@@ -1242,8 +1242,8 @@ if python3 - "$MF5" <<'MF_UN_PY'
 import json, sys
 m = json.load(open(sys.argv[1] + "/.autonomous-team/engine-files.json"))
 left = {e["path"] for e in m["files"]}
-# the edited file stays listed; removed engine files are gone; files outside the install folders stay listed
-sys.exit(0 if {"backend/db.py", "requirements.txt"} <= left and not ({"backend/server.py", "scripts/update-apply.sh"} & left) else 1)
+# the edited file stays listed; removed engine files (the template requirements.txt included) are gone
+sys.exit(0 if "backend/db.py" in left and not ({"backend/server.py", "scripts/update-apply.sh", "requirements.txt"} & left) else 1)
 MF_UN_PY
 then
   pass "uninstall: the manifest keeps what was left behind and drops what was removed"
@@ -1400,7 +1400,7 @@ ent = lambda p: {"path": p, "sha256": h, "source": "scripts/update-apply.sh", "s
 json.dump({"schema": 1, "engine_commit": "x", "files": [ent("scripts/link/x.sh")]}, open(d + "/.autonomous-team/engine-files.json", "w"))
 MF_PARENT_PY
 PF_RC=0; bash "$UNINSTALL" --engine-root "$REPO_ROOT" --repo-root "$D" --apply > "$RUN_TMP/mf-un.out" 2>&1 || PF_RC=$?
-if [[ "$PF_RC" -eq 0 && -f "$D/scripts/real/x.sh" ]] && grep -q "kept (not removable): scripts/link/x.sh" "$RUN_TMP/mf-un.out"; then
+if [[ "$PF_RC" -eq 0 && -f "$D/scripts/real/x.sh" ]] && grep -q "kept (not removable.*: scripts/link/x.sh" "$RUN_TMP/mf-un.out"; then
   pass "uninstall: an entry reached through a symlinked parent directory is refused"
 else
   fail "uninstall: symlinked parent rc=$PF_RC or the real file was removed"
@@ -1992,6 +1992,394 @@ for _lk in ".claude/commands/start-the-day.md" "scripts/generate-initial-plan.py
     fi
   done
 done
+
+# --- Uninstall completion and fx-doctor collisions (safe-installer A5) ---
+# Uninstall also takes the engine's marked sections out of CLAUDE.md and
+# .gitignore and its hook entries out of .claude/settings.json, removes the
+# requirements sidecar, and never goes through a link. fx-doctor collisions is
+# read-only. Every write and delete path below has a planted-link case.
+echo ""
+echo "--- Uninstall: root files, settings, sidecar; fx-doctor collisions ---"
+
+UD_DOCTOR="$REPO_ROOT/scripts/fx-doctor.sh"
+ud_hash() { # content hash of every file outside .git and .autonomous-team
+  (cd "$1" && find . \( -path ./.git -o -path ./.autonomous-team \) -prune -o -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)
+}
+ud_user_repo() { # <dir>: a repo with files of its own, including every root file the install merges into
+  local d="$1"; rm -rf "$d"; mkdir -p "$d/scripts" "$d/.claude"; git -C "$d" init -q
+  printf '#!/bin/sh\necho "my build"\n' > "$d/scripts/build.sh"
+  printf '# my project\n\nsome notes\n' > "$d/CLAUDE.md"
+  printf 'node_modules/\n.env\n' > "$d/.gitignore"
+  python3 -c 'import json,sys; print(json.dumps({"permissions":{"allow":["Bash(ls)"]},"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"./my-hook.sh"}]}]}}, indent=4))' > "$d/.claude/settings.json"
+  printf 'flask==3.0\n' > "$d/requirements.txt"
+}
+ud_run() { PF_RC=0; bash "$BOOTSTRAP" --repo acme/ud-own "$@" > "$RUN_TMP/ud-run.out" 2>&1 || PF_RC=$?; }
+ud_un() { # <dir> [flags...] -> PF_RC, output in $RUN_TMP/ud-un.out
+  local d="$1"; shift
+  PF_RC=0; bash "$UNINSTALL" --engine-root "$REPO_ROOT" --repo-root "$d" "$@" > "$RUN_TMP/ud-un.out" 2>&1 || PF_RC=$?
+}
+ud_doc() { # <dir> [flags...] -> PF_RC, output in $RUN_TMP/ud-doc.out (stderr too)
+  local d="$1"; shift
+  PF_RC=0; bash "$UD_DOCTOR" collisions --repo-root "$d" "$@" > "$RUN_TMP/ud-doc.out" 2>&1 || PF_RC=$?
+}
+UD_PRE="$RUN_TMP/ud-pre"; ud_user_repo "$UD_PRE"
+UD_BASE="$RUN_TMP/ud-base"; cp -a "$UD_PRE" "$UD_BASE"; ud_run "$UD_BASE"
+UD_BASE_RC="$PF_RC"
+ud_installed() { rm -rf "$1"; cp -a "$UD_BASE" "$1"; }
+# What is left under the engine's install folders (files only), for "nothing of the engine remains".
+ud_left() { (cd "$1" && find backend hooks .claude/agents .claude/commands scripts requirements-fulcrumaxe.txt templates -type f 2>/dev/null | LC_ALL=C sort | tr '\n' ' ' || true); }
+
+# 1. A full install then uninstall leaves the repo as it was.
+D="$RUN_TMP/ud-1"; ud_installed "$D"
+if [[ "$UD_BASE_RC" -eq 0 ]] && grep -q "LOOP_BOOTSTRAP_TEAM_LEAD_PROTOCOL_START" "$D/CLAUDE.md" && grep -q "sandbox.py" "$D/.claude/settings.json" && [[ -f "$D/requirements-fulcrumaxe.txt" ]]; then
+  pass "uninstall: fixture install put the section, the hook entries and the sidecar in place"
+else
+  fail "uninstall: fixture install rc=$UD_BASE_RC or its root-file edits are missing"
+fi
+BEFORE_ALL="$(pf_tree_hash "$D")"
+ud_un "$D"
+if [[ "$PF_RC" -eq 10 && "$(pf_tree_hash "$D")" == "$BEFORE_ALL" ]] \
+   && grep -q "would take the engine's section out of CLAUDE.md" "$RUN_TMP/ud-un.out" \
+   && grep -q "would take the engine's section out of .gitignore" "$RUN_TMP/ud-un.out" \
+   && grep -q "engine hook entries out of .claude/settings.json" "$RUN_TMP/ud-un.out"; then
+  pass "uninstall: the preview names the root-file edits and writes nothing (exit 10)"
+else
+  fail "uninstall: preview rc=$PF_RC or it changed the tree"
+fi
+ud_un "$D" --apply
+if [[ "$PF_RC" -eq 0 && "$(ud_hash "$D")" == "$(ud_hash "$UD_PRE")" && -z "$(ud_left "$D" | sed 's#scripts/build.sh##; s/ //g')" ]] \
+   && [[ -z "$(find "$D" -name '.fx-*.tmp' -o -name '.engine-files.*' | head -1)" ]]; then
+  pass "uninstall: install then uninstall leaves every file of the repo byte-identical (CLAUDE.md, .gitignore, settings.json, requirements.txt included)"
+else
+  fail "uninstall: round trip rc=$PF_RC, hash differs, or engine files remain: $(ud_left "$D")"
+  diff -r -x .git -x .autonomous-team "$UD_PRE" "$D" 2>&1 | head -10 || true
+fi
+
+# 2. A user edit is kept; everything else goes.
+D="$RUN_TMP/ud-2"; ud_installed "$D"
+printf 'print("mine")\n' >> "$D/backend/db.py"
+printf 'flask==3.0\nextra==1\n' >> "$D/requirements-fulcrumaxe.txt"
+printf '\n## after the engine section\nmy later notes\n' >> "$D/CLAUDE.md"
+ud_un "$D" --apply
+if [[ "$PF_RC" -eq 0 && "$(ud_left "$D")" == "backend/db.py requirements-fulcrumaxe.txt scripts/build.sh " ]] \
+   && grep -q "kept (edited): backend/db.py" "$RUN_TMP/ud-un.out" && grep -q "kept (edited): requirements-fulcrumaxe.txt" "$RUN_TMP/ud-un.out" \
+   && ! grep -q "LOOP_BOOTSTRAP_TEAM_LEAD" "$D/CLAUDE.md" \
+   && [[ "$(cat "$D/CLAUDE.md")" == "$(cat "$UD_PRE/CLAUDE.md"; printf '\n## after the engine section\nmy later notes\n')" ]]; then
+  pass "uninstall: edited files are kept and named; text the user added after the section survives"
+else
+  fail "uninstall: edit case rc=$PF_RC, left: $(ud_left "$D")"
+fi
+
+# 3. An edited engine section is kept, with the reason.
+D="$RUN_TMP/ud-3"; ud_installed "$D"
+sed -i '0,/^## /s//## (edited) /' "$D/CLAUDE.md"
+if cmp -s "$D/CLAUDE.md" "$UD_BASE/CLAUDE.md"; then sed -i 's/^### Start-of-Session Ritual/### Start-of-Session Ritual (mine)/' "$D/CLAUDE.md"; fi
+SEC_BEFORE="$(cat "$D/CLAUDE.md")"
+ud_un "$D" --apply
+if [[ "$PF_RC" -eq 0 && "$(cat "$D/CLAUDE.md")" == "$SEC_BEFORE" ]] && grep -q "kept (merged file): CLAUDE.md: the engine's section has been edited" "$RUN_TMP/ud-un.out"; then
+  pass "uninstall: an edited engine section is left in place and reported"
+else
+  fail "uninstall: edited section rc=$PF_RC or CLAUDE.md changed"
+fi
+
+# 4. Marker problems keep the file; settings: only the exact entries go.
+D="$RUN_TMP/ud-4"; ud_installed "$D"
+grep -v "LOOP_BOOTSTRAP_TEAM_LEAD_PROTOCOL_END" "$D/CLAUDE.md" > "$RUN_TMP/ud-4.md" || true; cp "$RUN_TMP/ud-4.md" "$D/CLAUDE.md"
+python3 - "$D" <<'UD_SET_PY'
+import json, sys
+p = sys.argv[1] + "/.claude/settings.json"
+d = json.load(open(p))
+# the engine's command under a matcher the install never uses is somebody else's entry
+d["hooks"]["PreToolUse"].append({"matcher": "Glob", "hooks": [{"type": "command", "command": 'python3 "$CLAUDE_PROJECT_DIR/hooks/sandbox.py"'}]})
+json.dump(d, open(p, "w"), indent=4)
+open(p, "a").write("\n")
+UD_SET_PY
+CL_BEFORE="$(cat "$D/CLAUDE.md")"
+ud_un "$D" --apply
+if [[ "$PF_RC" -eq 0 && "$(cat "$D/CLAUDE.md")" == "$CL_BEFORE" ]] && grep -q "kept (merged file): .*CLAUDE.md" "$RUN_TMP/ud-un.out" \
+   && python3 - "$D" <<'UD_CHK_PY'
+import json, sys
+d = json.load(open(sys.argv[1] + "/.claude/settings.json"))
+pre = d["hooks"]["PreToolUse"]
+cmds = [(e["matcher"], h["command"]) for e in pre for h in e["hooks"]]
+ok = ("Bash", "./my-hook.sh") in cmds and any(m == "Glob" for m, c in cmds) and not any(m in ("Bash", "Edit", "Write") and "sandbox.py" in c for m, c in cmds)
+ok = ok and "SubagentStop" not in d["hooks"] and d["permissions"] == {"allow": ["Bash(ls)"]}
+sys.exit(0 if ok else 1)
+UD_CHK_PY
+then
+  pass "uninstall: a doubled/missing marker keeps CLAUDE.md; settings lose only the engine's exact entries (user hook, user permissions, a Glob entry stay)"
+else
+  fail "uninstall: marker/settings case rc=$PF_RC"
+fi
+
+# 5. A crafted manifest cannot get the user's own template-named files deleted.
+D="$RUN_TMP/ud-5"; ud_user_repo "$D"; mkdir -p "$D/templates" "$D/.autonomous-team"
+printf '{"x": 1}\n' > "$D/templates/jsonl-rotation.json"
+python3 - "$D" <<'UD_CRAFT_PY'
+import hashlib, json, sys
+d = sys.argv[1]
+ent = lambda p: {"path": p, "sha256": hashlib.sha256(open(d + "/" + p, "rb").read()).hexdigest()}
+json.dump({"schema": 1, "engine_commit": "x", "files": [ent("requirements.txt"), ent("templates/jsonl-rotation.json")]}, open(d + "/.autonomous-team/engine-files.json", "w"))
+UD_CRAFT_PY
+BEFORE_ALL="$(ud_hash "$D")"
+ud_un "$D" --apply
+if [[ "$PF_RC" -eq 0 && "$(ud_hash "$D")" == "$BEFORE_ALL" ]] && grep -c "kept (not verified against the engine)" "$RUN_TMP/ud-un.out" | grep -q '^2$'; then
+  pass "uninstall: a manifest naming the user's requirements.txt and templates file (not the engine's template) deletes neither"
+else
+  fail "uninstall: crafted template entries rc=$PF_RC or a file changed"
+fi
+
+# 6. adopted-originals: the report prints the restore command, and it works.
+D="$RUN_TMP/ud-6"; pf_make_fixture "$D"
+ud_run --adopt "$D"
+ud_un "$D" --apply
+if [[ "$PF_RC" -eq 0 ]] && grep -q "cp -a .autonomous-team/adopted-originals/" "$RUN_TMP/ud-un.out" && [[ ! -e "$D/scripts/setup-dev.sh" ]]; then
+  UD_HINT="$(grep -o 'cp -a .autonomous-team/adopted-originals/[^ ]*/\. \.' "$RUN_TMP/ud-un.out" | head -1)"
+  (cd "$D" && eval "$UD_HINT")
+  if [[ "$(cat "$D/scripts/setup-dev.sh")" == "$(printf '#!/bin/sh\necho "my own setup"\n')" && "$(cat "$D/backend/server.py")" == 'print("my server")' ]]; then
+    pass "uninstall: adopted paths are reported with a restore command that brings the user's originals back"
+  else
+    fail "uninstall: the restore command did not bring the originals back"
+  fi
+else
+  fail "uninstall: adopt case rc=$PF_RC or no restore hint"
+fi
+
+# 7. Planted links: nothing outside the repo is read into a write, written or deleted.
+ud_link_case() { # <label> <setup-fn-body: shell run with D and OUT set>
+  local label="$1" body="$2" OUT="$RUN_TMP/ud-out" D="$RUN_TMP/ud-link"
+  rm -rf "$OUT"; mkdir -p "$OUT"; ud_installed "$D"
+  eval "$body"
+  local oh; oh="$(cd "$OUT" && find . -type f -print0 | sort -z | xargs -0 -r sha256sum | sha256sum)"
+  ud_un "$D" --apply
+  local rc="$PF_RC" nh; nh="$(cd "$OUT" && find . -type f -print0 | sort -z | xargs -0 -r sha256sum | sha256sum)"
+  if [[ "$rc" -eq 0 && "$nh" == "$oh" ]] && grep -q "kept" "$RUN_TMP/ud-un.out"; then
+    pass "uninstall link: $label -> kept, the file behind the link untouched"
+  else
+    fail "uninstall link: $label rc=$rc or the outside file changed"
+  fi
+}
+ud_link_case "CLAUDE.md is a link" 'cp "$D/CLAUDE.md" "$OUT/target"; rm "$D/CLAUDE.md"; ln -s "$OUT/target" "$D/CLAUDE.md"'
+ud_link_case ".gitignore is a link" 'cp "$D/.gitignore" "$OUT/target"; rm "$D/.gitignore"; ln -s "$OUT/target" "$D/.gitignore"'
+ud_link_case ".claude/settings.json is a link" 'cp "$D/.claude/settings.json" "$OUT/target"; rm "$D/.claude/settings.json"; ln -s "$OUT/target" "$D/.claude/settings.json"'
+ud_link_case ".claude is a link to a copy" 'cp -a "$D/.claude/." "$OUT/"; rm -rf "$D/.claude"; ln -s "$OUT" "$D/.claude"'
+ud_link_case "scripts is a link to a copy" 'cp -a "$D/scripts/." "$OUT/"; rm -rf "$D/scripts"; ln -s "$OUT" "$D/scripts"'
+ud_link_case "an owned file is a link to a copy" 'cp "$D/backend/db.py" "$OUT/target"; rm "$D/backend/db.py"; ln -s "$OUT/target" "$D/backend/db.py"'
+ud_link_case "the requirements sidecar is a link" 'cp "$D/requirements-fulcrumaxe.txt" "$OUT/target"; rm "$D/requirements-fulcrumaxe.txt"; ln -s "$OUT/target" "$D/requirements-fulcrumaxe.txt"'
+ud_link_case "a dangling link stands where an owned file was" 'rm "$D/backend/db.py"; ln -s "$OUT/nothing" "$D/backend/db.py"'
+
+# A link at .autonomous-team stops the run before the manifest is read.
+D="$RUN_TMP/ud-link-at"; ud_installed "$D"; mkdir -p "$RUN_TMP/ud-at-out"; cp -a "$D/.autonomous-team/." "$RUN_TMP/ud-at-out/"
+rm -rf "$D/.autonomous-team"; ln -s "$RUN_TMP/ud-at-out" "$D/.autonomous-team"
+AT_BEFORE="$(pf_tree_hash "$RUN_TMP/ud-at-out")"
+ud_un "$D" --apply
+if [[ "$PF_RC" -eq 20 && "$(pf_tree_hash "$RUN_TMP/ud-at-out")" == "$AT_BEFORE" && -f "$D/CLAUDE.md" ]] && grep -q "reason=manifest_path_unsafe" "$RUN_TMP/ud-un.out"; then
+  pass "uninstall link: .autonomous-team as a link -> exit 20, nothing changed"
+else
+  fail "uninstall link: .autonomous-team link rc=$PF_RC"
+fi
+
+# No environment variable weakens a check: the helper's own root variable is ignored.
+D="$RUN_TMP/ud-env"; ud_installed "$D"; rm -rf "$RUN_TMP/ud-env-out"; mkdir -p "$RUN_TMP/ud-env-out"
+cp -a "$D/.claude/." "$RUN_TMP/ud-env-out/"; rm -rf "$D/.claude"; ln -s "$RUN_TMP/ud-env-out" "$D/.claude"
+ENV_BEFORE="$(pf_tree_hash "$RUN_TMP/ud-env-out")"
+PF_RC=0; FX_TARGET_ROOT="$RUN_TMP/ud-env-out" bash "$UNINSTALL" --engine-root "$REPO_ROOT" --repo-root "$D" --apply > "$RUN_TMP/ud-un.out" 2>&1 || PF_RC=$?
+if [[ "$PF_RC" -eq 0 && "$(pf_tree_hash "$RUN_TMP/ud-env-out")" == "$ENV_BEFORE" ]]; then
+  pass "uninstall: FX_TARGET_ROOT pointed past a linked .claude does not make the settings write go through"
+else
+  fail "uninstall: FX_TARGET_ROOT changed what the linked .claude check does (rc=$PF_RC)"
+fi
+
+# Neither script leaves bytecode or temp files in the engine checkout.
+D="$RUN_TMP/ud-clean"; ud_installed "$D"; touch "$RUN_TMP/ud-marker"; sleep 1
+ud_un "$D" --apply; ud_doc "$D" --engine-root "$REPO_ROOT" --repo acme/ud-own
+if [[ -z "$(find "$REPO_ROOT/loop-bootstrap" "$REPO_ROOT/scripts" -newer "$RUN_TMP/ud-marker" 2>/dev/null | head -1)" ]]; then
+  pass "uninstall and doctor write nothing into the engine checkout (no bytecode, no temp files)"
+else
+  fail "uninstall or doctor wrote into the engine checkout: $(find "$REPO_ROOT/loop-bootstrap" "$REPO_ROOT/scripts" -newer "$RUN_TMP/ud-marker" 2>/dev/null | head -3 | tr '\n' ' ')"
+fi
+
+# 8. fx-doctor collisions.
+# 8a. Clean repo (nothing of the engine yet, nothing in the way).
+D="$RUN_TMP/ud-doc-clean"; ud_user_repo "$D"
+BEFORE_ALL="$(pf_tree_hash "$D")"
+ud_doc "$D" --engine-root "$REPO_ROOT" --repo acme/ud-own
+if [[ "$PF_RC" -eq 0 && "$(pf_tree_hash "$D")" == "$BEFORE_ALL" ]] && grep -q "^clashes .*: none" "$RUN_TMP/ud-doc.out" && grep -q "^markers and root files .*: none" "$RUN_TMP/ud-doc.out"; then
+  pass "doctor: a clean repo -> exit 0, every section 'none', nothing written"
+else
+  fail "doctor: clean repo rc=$PF_RC"; cat "$RUN_TMP/ud-doc.out"
+fi
+# 8b. Colliding repo.
+D="$RUN_TMP/ud-doc-clash"; pf_make_fixture "$D"
+BEFORE_ALL="$(pf_tree_hash "$D")"
+ud_doc "$D" --engine-root "$REPO_ROOT" --repo acme/ud-own
+if [[ "$PF_RC" -eq 10 && "$(pf_tree_hash "$D")" == "$BEFORE_ALL" ]] \
+   && grep -q "scripts/setup-dev.sh" "$RUN_TMP/ud-doc.out" && grep -q "backend/server.py" "$RUN_TMP/ud-doc.out" \
+   && grep -q ".claude/commands/start-the-day.md" "$RUN_TMP/ud-doc.out" && ! grep -q "scripts/build.sh" "$RUN_TMP/ud-doc.out"; then
+  pass "doctor: colliding repo -> exit 10, names each clashing path (not the user's other files), nothing written"
+else
+  fail "doctor: colliding repo rc=$PF_RC"; cat "$RUN_TMP/ud-doc.out"
+fi
+# 8c. Edited owned file, no clash.
+D="$RUN_TMP/ud-doc-edit"; ud_installed "$D"; printf 'print("mine")\n' >> "$D/backend/db.py"
+BEFORE_ALL="$(pf_tree_hash "$D")"
+ud_doc "$D" --engine-root "$REPO_ROOT" --repo acme/ud-own
+if [[ "$PF_RC" -eq 10 && "$(pf_tree_hash "$D")" == "$BEFORE_ALL" ]] && grep -q "backend/db.py  (changed since the install" "$RUN_TMP/ud-doc.out" && grep -q "^clashes .*: none" "$RUN_TMP/ud-doc.out"; then
+  pass "doctor: an edited installed file -> exit 10, listed under 'edited', no clash, nothing written"
+else
+  fail "doctor: edited repo rc=$PF_RC"; cat "$RUN_TMP/ud-doc.out"
+fi
+# 8d. A repo that carries an unedited install is clean.
+D="$RUN_TMP/ud-doc-installed"; ud_installed "$D"
+ud_doc "$D" --engine-root "$REPO_ROOT" --repo acme/ud-own
+if [[ "$PF_RC" -eq 0 ]]; then pass "doctor: an unedited install is clean (exit 0)"; else fail "doctor: unedited install rc=$PF_RC"; cat "$RUN_TMP/ud-doc.out"; fi
+# 8e. Links, one in each kind of place.
+D="$RUN_TMP/ud-doc-links"; ud_installed "$D"; printf 'x\n' > "$RUN_TMP/ud-doc-target"
+ln -s "$RUN_TMP/ud-doc-target" "$D/scripts/planted-link.sh"; rm "$D/CLAUDE.md"; ln -s "$RUN_TMP/ud-doc-target" "$D/CLAUDE.md"
+mkdir -p "$RUN_TMP/ud-doc-dir"; rm -rf "$D/hooks"; ln -s "$RUN_TMP/ud-doc-dir" "$D/hooks"
+BEFORE_ALL="$(pf_tree_hash "$D")"
+ud_doc "$D" --engine-root "$REPO_ROOT" --repo acme/ud-own
+if [[ "$PF_RC" -eq 10 && "$(pf_tree_hash "$D")" == "$BEFORE_ALL" && "$(cat "$RUN_TMP/ud-doc-target")" == x ]] \
+   && grep -q "scripts/planted-link.sh" "$RUN_TMP/ud-doc.out" && grep -q "^  CLAUDE.md  (->" "$RUN_TMP/ud-doc.out" && grep -q "^  hooks  (a link" "$RUN_TMP/ud-doc.out"; then
+  pass "doctor: a link under a payload folder, a linked payload folder and a linked CLAUDE.md are each listed; nothing followed or written"
+else
+  fail "doctor: links rc=$PF_RC"; cat "$RUN_TMP/ud-doc.out"
+fi
+# 8f. Marker problems.
+D="$RUN_TMP/ud-doc-marker"; ud_installed "$D"
+grep -v "LOOP_BOOTSTRAP_TEAM_LEAD_PROTOCOL_END" "$D/CLAUDE.md" > "$RUN_TMP/ud-doc-md" || true; cp "$RUN_TMP/ud-doc-md" "$D/CLAUDE.md"
+printf '{ not json' > "$D/.claude/settings.json"
+BEFORE_ALL="$(pf_tree_hash "$D")"
+ud_doc "$D" --engine-root "$REPO_ROOT" --repo acme/ud-own
+if [[ "$PF_RC" -eq 10 && "$(pf_tree_hash "$D")" == "$BEFORE_ALL" ]] && grep -q "CLAUDE.md" "$RUN_TMP/ud-doc.out" && grep -q "settings.json: not valid JSON" "$RUN_TMP/ud-doc.out"; then
+  pass "doctor: a broken marker pair and an invalid settings.json are listed (exit 10), nothing written"
+else
+  fail "doctor: marker case rc=$PF_RC"; cat "$RUN_TMP/ud-doc.out"
+fi
+# 8g. Exit codes: no engine checkout, a wrong one, bad usage, help.
+D="$RUN_TMP/ud-doc-clean"
+ud_doc "$D"
+if [[ "$PF_RC" -eq 20 ]] && grep -q "reason=engine_root_missing" "$RUN_TMP/ud-doc.out"; then pass "doctor: no --engine-root and nothing found -> exit 20, reason named"; else fail "doctor: no engine root rc=$PF_RC"; fi
+ud_doc "$D" --engine-root "$RUN_TMP"
+if [[ "$PF_RC" -eq 20 ]] && grep -q "reason=engine_root_invalid" "$RUN_TMP/ud-doc.out"; then pass "doctor: a directory that is not an engine checkout -> exit 20"; else fail "doctor: invalid engine root rc=$PF_RC"; fi
+PF_RC=0; bash "$UD_DOCTOR" frobnicate > /dev/null 2>&1 || PF_RC=$?
+if [[ "$PF_RC" -eq 2 ]]; then pass "doctor: an unknown subcommand -> exit 2"; else fail "doctor: unknown subcommand rc=$PF_RC"; fi
+if bash "$UD_DOCTOR" --help | grep -q "^Exit codes" && bash "$UNINSTALL" --help | grep -q "^Exit codes"; then pass "doctor and uninstall: --help documents the exit codes"; else fail "doctor/uninstall: --help lacks the exit codes"; fi
+# The marker lines the two scripts look for are the ones bootstrap writes.
+UD_MARK_OK=true
+for m in '<!-- LOOP_BOOTSTRAP_TEAM_LEAD_PROTOCOL_START -->' '<!-- LOOP_BOOTSTRAP_TEAM_LEAD_PROTOCOL_END -->' '# >>> AUTONOMOUS_TEAM_BOOTSTRAP_GITIGNORE_START >>>' '# <<< AUTONOMOUS_TEAM_BOOTSTRAP_GITIGNORE_END <<<'; do
+  grep -qF "$m" "$BOOTSTRAP" && grep -qF "$m" "$UNINSTALL" && grep -qF "$m" "$UD_DOCTOR" || UD_MARK_OK=false
+done
+if [[ "$UD_MARK_OK" == true ]]; then pass "doctor and uninstall: the four marker lines match bootstrap's"; else fail "doctor/uninstall: a marker line differs from bootstrap's"; fi
+
+# --- A5 review fixes: pipes and sockets, the delete-time re-check, hook objects, manifest rewrite ---
+echo ""
+echo "--- Uninstall: non-regular files, re-check at delete time, customised hooks ---"
+
+# A pipe or socket at a listed path must not hang the open: every run finishes and keeps it.
+ud_bounded() { PF_RC=0; timeout --kill-after=5s 60 "$@" > "$RUN_TMP/ud-bounded.out" 2>&1 || PF_RC=$?; }
+D="$RUN_TMP/ud-fifo"; ud_installed "$D"
+rm -f "$D/backend/db.py" "$D/scripts/update-apply.sh" "$D/scripts/start-the-day.sh" "$D/hooks/sandbox.py" "$D/CLAUDE.md"
+mkfifo "$D/backend/db.py" "$D/CLAUDE.md"
+(cd "$D/scripts" && python3 -c 'import socket; s = socket.socket(socket.AF_UNIX); s.bind("update-apply.sh")')
+UD_NODE=""
+if mknod "$D/hooks/sandbox.py" c 1 3 2>/dev/null; then UD_NODE=" and a device node"; fi
+ud_bounded bash "$UNINSTALL" --engine-root "$REPO_ROOT" --repo-root "$D"
+UD_P_RC="$PF_RC"; UD_P_OUT="$(cat "$RUN_TMP/ud-bounded.out")"
+ud_bounded bash "$UNINSTALL" --engine-root "$REPO_ROOT" --repo-root "$D" --apply
+UD_A_RC="$PF_RC"; UD_A_OUT="$(cat "$RUN_TMP/ud-bounded.out")"
+if [[ "$UD_P_RC" -eq 10 && "$UD_A_RC" -eq 0 && -p "$D/backend/db.py" && -p "$D/CLAUDE.md" && -S "$D/scripts/update-apply.sh" ]] \
+   && grep -q "kept (not removable.*: backend/db.py" <<< "$UD_A_OUT" && grep -q "kept (not removable.*: scripts/update-apply.sh" <<< "$UD_A_OUT" \
+   && grep -q "kept (merged file): .*CLAUDE.md" <<< "$UD_A_OUT"; then
+  pass "uninstall: a pipe${UD_NODE:-}, a socket and a pipe at CLAUDE.md finish promptly (preview and --apply) and are kept"
+else
+  fail "uninstall: non-regular files preview rc=$UD_P_RC apply rc=$UD_A_RC (124/137 = hung)"
+fi
+ud_bounded bash "$UD_DOCTOR" collisions --repo-root "$D" --engine-root "$REPO_ROOT" --repo acme/ud-own
+if [[ "$PF_RC" -eq 10 ]] && grep -q "backend/db.py  (not a regular file" "$RUN_TMP/ud-bounded.out" && grep -q "scripts/update-apply.sh  (not a regular file" "$RUN_TMP/ud-bounded.out"; then
+  pass "doctor: a pipe and a socket at listed paths finish promptly and are reported as not regular"
+else
+  fail "doctor: non-regular files rc=$PF_RC (124/137 = hung)"; cat "$RUN_TMP/ud-bounded.out"
+fi
+
+# The delete-time re-check, with faults injected by editing a copy of the script (never a variable).
+ud_copy_uninstall() { # <python-replace-old> <python-replace-new> -> $UD_COPY
+  UD_COPY="$RUN_TMP/uninstall-ud-copy.sh"
+  python3 - "$UNINSTALL" "$UD_COPY" "$1" "$2" <<'UD_COPY_PY'
+import sys
+src, dst, old, new = sys.argv[1:5]
+t = open(src).read()
+if old not in t:
+    sys.exit("injection point not found")
+open(dst, "w").write(t.replace(old, new.replace("@@", "\n"), 1))
+UD_COPY_PY
+}
+UD_AT='    if not delete_verified(rel, by_path[rel]["sha256"]):'
+D="$RUN_TMP/ud-late-edit"; ud_installed "$D"
+ud_copy_uninstall "$UD_AT" '    if rel == "backend/db.py": open(os.path.join(root, rel), "ab").write(b"late edit\n")@@'"$UD_AT"
+PF_RC=0; bash "$UD_COPY" --engine-root "$REPO_ROOT" --repo-root "$D" --apply > "$RUN_TMP/ud-un.out" 2>&1 || PF_RC=$?
+if [[ "$PF_RC" -eq 0 && "$(tail -c 10 "$D/backend/db.py")" == "late edit"* ]] && grep -q "late edit" "$D/backend/db.py" \
+   && grep -q "kept (changed while running): backend/db.py" "$RUN_TMP/ud-un.out" && [[ ! -e "$D/backend/server.py" ]]; then
+  pass "uninstall: a file edited between classification and delete is kept (hash re-checked on the open file); the rest is removed"
+else
+  fail "uninstall: late edit rc=$PF_RC, or the edited file was removed"
+fi
+D="$RUN_TMP/ud-late-swap"; ud_installed "$D"; printf 'outside\n' > "$RUN_TMP/ud-late-outside"
+ud_copy_uninstall "$UD_AT" '    if rel == "backend/db.py": os.unlink(os.path.join(root, rel)); os.symlink("'"$RUN_TMP"'/ud-late-outside", os.path.join(root, rel))@@'"$UD_AT"
+PF_RC=0; bash "$UD_COPY" --engine-root "$REPO_ROOT" --repo-root "$D" --apply > "$RUN_TMP/ud-un.out" 2>&1 || PF_RC=$?
+if [[ "$PF_RC" -eq 0 && -L "$D/backend/db.py" && "$(cat "$RUN_TMP/ud-late-outside")" == outside ]] && grep -q "kept (changed while running): backend/db.py" "$RUN_TMP/ud-un.out"; then
+  pass "uninstall: a file swapped for a link after classification is neither followed nor removed"
+else
+  fail "uninstall: late swap rc=$PF_RC"
+fi
+# Same content, different file: the name must still be the file that was read.
+D="$RUN_TMP/ud-late-inode"; ud_installed "$D"
+UD_LST='            lst = os.stat(parts[-1], dir_fd=dfd, follow_symlinks=False)'
+ud_copy_uninstall "$UD_LST" '            if parts[-1] == "db.py": os.unlink(parts[-1], dir_fd=dfd); os.close(os.open(parts[-1], os.O_CREAT | os.O_WRONLY, 0o644, dir_fd=dfd))@@'"$UD_LST"
+PF_RC=0; bash "$UD_COPY" --engine-root "$REPO_ROOT" --repo-root "$D" --apply > "$RUN_TMP/ud-un.out" 2>&1 || PF_RC=$?
+if [[ "$PF_RC" -eq 0 && -f "$D/backend/db.py" && ! -s "$D/backend/db.py" ]] && grep -q "kept (changed while running): backend/db.py" "$RUN_TMP/ud-un.out"; then
+  pass "uninstall: a different file under the same name at unlink time (inode compare on the directory fd) is kept"
+else
+  fail "uninstall: late replacement rc=$PF_RC, the new file was removed"
+fi
+
+# A hook the user customised is not the install's, even with the same command.
+D="$RUN_TMP/ud-hook"; ud_installed "$D"
+python3 - "$D" <<'UD_HOOK_PY'
+import json, sys
+p = sys.argv[1] + "/.claude/settings.json"
+d = json.load(open(p))
+for e in d["hooks"]["PreToolUse"]:
+    if e["matcher"] == "Bash":
+        for h in e["hooks"]:
+            if "sandbox.py" in h["command"]:
+                h["timeout"] = 5
+open(p, "w").write(json.dumps(d, indent=4) + "\n")
+UD_HOOK_PY
+ud_un "$D" --apply
+if [[ "$PF_RC" -eq 0 ]] && python3 - "$D" <<'UD_HOOK_CHK'
+import json, sys
+d = json.load(open(sys.argv[1] + "/.claude/settings.json"))
+cmds = [(e["matcher"], h) for e in d["hooks"]["PreToolUse"] for h in e["hooks"]]
+ok = [m for m, h in cmds if "sandbox.py" in h["command"]] == ["Bash"] and any(h.get("timeout") == 5 for m, h in cmds) and "SubagentStop" not in d["hooks"]
+sys.exit(0 if ok else 1)
+UD_HOOK_CHK
+then
+  pass "uninstall: a sandbox hook with an extra key (timeout) stays; the plain entries go"
+else
+  fail "uninstall: customised hook rc=$PF_RC"
+fi
+
+# The manifest that is kept is rewritten through the directory chain: valid, mode 644, no temp left.
+D="$RUN_TMP/ud-mf"; ud_installed "$D"; printf 'print("mine")\n' >> "$D/backend/db.py"
+ud_un "$D" --apply
+if [[ "$PF_RC" -eq 0 && -z "$(find "$D/.autonomous-team" -name '.engine-files.*' | head -1)" ]] \
+   && [[ "$(stat -c %a "$D/.autonomous-team/engine-files.json" 2>/dev/null || stat -f %Lp "$D/.autonomous-team/engine-files.json")" == 644 ]] \
+   && python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); sys.exit(0 if [e["path"] for e in m["files"]]==["backend/db.py"] else 1)' "$D/.autonomous-team/engine-files.json"; then
+  pass "uninstall: the kept manifest lists only what was kept, is mode 644 and leaves no temp file"
+else
+  fail "uninstall: kept manifest rc=$PF_RC"
+fi
 
 # --- Summary ---
 echo ""
