@@ -359,6 +359,13 @@ else
   MIRROR_RC=$?
   set -e
 
+  if [[ $MIRROR_RC -eq 3 ]]; then
+    # bootstrap's own refusal: files that differ from the engine's copy and are
+    # not recorded in .autonomous-team/engine-files.json as the engine's.
+    echo "--- bootstrap output (mirror run) ---" >&2
+    tail -40 "$MIRROR_LOG" >&2
+    cannot_proceed "bootstrap refused to replace files the engine does not own (reason=not_engine_owned) — nothing was written to this repo. Move or rename the files listed above, or run bootstrap.sh with --adopt to take them over (originals are saved first)"
+  fi
   if [[ $MIRROR_RC -ne 0 ]]; then
     echo "--- bootstrap output (mirror run) ---" >&2
     tail -40 "$MIRROR_LOG" >&2
@@ -385,6 +392,8 @@ target_marker = f".claude/projects/-{slug(target)}/"
 
 SKIP_DIRS = {".git"}
 SKIP_RELS = {".autonomous-team/update-preview.json"}
+# originals bootstrap saves before replacing a file; reported separately below
+SKIP_PREFIXES = (".autonomous-team/adopted-originals/",)
 
 created, overwritten, unchanged = [], [], 0
 
@@ -393,7 +402,7 @@ for root, dirs, files in os.walk(mirror):
     for name in files:
         src = Path(root) / name
         rel = str(src.relative_to(mirror))
-        if rel in SKIP_RELS:
+        if rel in SKIP_RELS or rel.startswith(SKIP_PREFIXES):
             continue
         # Normalize the memory destination back to the real target's slug —
         # see this script's header: bootstrap derives it from the target's
@@ -453,6 +462,20 @@ DIFF_PY
   # bootstrap writes its own $TARGET into those lines, which is the mirror
   # here; rewrite it to this repo so the remedy it prints is runnable. (Plain
   # substring replacement: a mktemp -d path contains no glob metacharacters.)
+  # Ownership, as bootstrap read it from .autonomous-team/engine-files.json
+  # (the same run, so the same answer the apply will act on). Files the engine
+  # installed that you have edited since are replaced, with your version saved
+  # first; say so before anything is written.
+  OWNERSHIP_LINE="$(grep -m1 'ownership manifest:' "$MIRROR_LOG" | sed 's/^ *//' || true)"
+  [[ -n "$OWNERSHIP_LINE" ]] && echo "$OWNERSHIP_LINE"
+  CHANGED_REPORT="$(grep 'changed-by-you: ' "$MIRROR_LOG" | sed 's/^ *changed-by-you: /  /' || true)"
+  if [[ -n "$CHANGED_REPORT" ]]; then
+    echo "Files the engine installed earlier that you have changed since. The apply installs the engine's"
+    echo "new copy and saves yours under .autonomous-team/adopted-originals/ first:"
+    echo "$CHANGED_REPORT"
+    echo ""
+  fi
+
   AGENT_REPORT="$(awk '/^[0-9]+ agent definition\(s\) have upstream updates you are not receiving:/{f=1} f&&/^==>/{f=0} f' "$MIRROR_LOG")"
   if [[ -n "$AGENT_REPORT" ]]; then
     echo "Upstream agent-definition updates this apply will NOT take:"
