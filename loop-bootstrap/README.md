@@ -23,7 +23,15 @@ bash loop-bootstrap/bootstrap.sh --dry-run /path/to/target-repo
 ## Target repo assumptions
 
 - The target must be a git repository (`git rev-parse` must succeed).
-- `$target/scripts/` will be created if absent. Existing files are overwritten.
+- `$target/scripts/` will be created if absent.
+- Before anything is written, the installer checks every path it would replace.
+  A file that already exists with different content is a clash: the install
+  stops with exit code 3 and the full list of paths, and writes nothing.
+  `--dry-run` prints the same plan and clashes. `--adopt` lets the engine's
+  files take over the clashing paths (your originals are saved under
+  `.autonomous-team/adopted-originals/` first). A repo that already carries an
+  install (`.autonomous-team/engine-install.json`) is treated as an update and
+  is not stopped.
 - `$target/.claude/agents/` will be created if absent.
 - `$target/backend/spawn_templates/` will be created if absent.
 - A minimal `$target/CLAUDE.md` is created only if one doesn't already exist.
