@@ -52,6 +52,23 @@ bash loop-bootstrap/bootstrap.sh --dry-run /path/to/target-repo
   installed file is that engine file (or differs only where the install rewrote
   the repo name), it is unchanged since install, and no directory above it is a
   symlink. It removes nothing without a valid manifest or an engine checkout.
+  The same run takes the engine's part out of the files the install merged
+  into: the section between the markers in `CLAUDE.md` and `.gitignore` (when
+  it is still what the engine wrote; your text stays byte for byte) and the
+  hook entries the install added to `.claude/settings.json` (matched by exact
+  command and matcher; the file keeps its indent and your other keys). The
+  `requirements-fulcrumaxe.txt` sidecar goes when it still equals the engine's
+  list. `.mcp.json` and `.autonomous-team/` are never touched. What was kept is
+  listed with the reason, and for every `adopted-originals/<run>/` the report
+  prints the `cp -a` that puts that run's files back. Exit codes: 0 applied,
+  10 preview, 20 cannot proceed (`reason=` token), 2 usage.
+- `bash scripts/fx-doctor.sh collisions [--engine-root <engine checkout>]` is a
+  read-only check that never writes. It lists the paths where the engine's
+  files would replace yours (from the engine's own `--dry-run` plan), installed
+  files you have edited, links under the install folders (or standing in for a
+  root file), and broken markers or invalid root files. Exit codes: 0 nothing
+  found, 10 findings, 20 a check could not run (for instance no engine
+  checkout), 2 usage.
 - A missing or corrupt manifest is treated as no manifest. Then a repo counts
   as already installed (an update, not stopped) only when
   `.autonomous-team/engine-install.json` is valid JSON with a non-empty

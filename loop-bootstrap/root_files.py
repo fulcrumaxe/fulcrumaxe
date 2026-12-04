@@ -33,6 +33,10 @@ line on stderr and writes nothing):
       Refuse when any PATH (relative to ROOT), or a directory between ROOT and
       it, is a symlink. ROOT itself may be one.
 
+Also importable, for scripts/uninstall-engine.sh: block_remove takes the
+managed section out again, leaving everything else byte for byte. Importers pass the repo root explicitly; the
+FX_TARGET_ROOT variable is only the installer's own way of saying the same.
+
 Every write goes through _write: a unique temp file made with O_EXCL in the
 file's own directory, fsynced, then renamed over the target with the target's
 original mode. A symlink at the target, or in a directory between the repo
@@ -43,6 +47,7 @@ Also importable: dump_json_like(original_text, obj) serialises obj the way
 original_text was written (indent width or tabs, trailing newline, non-ASCII
 characters), so a merge into .claude/settings.json does not reformat it.
 """
+import errno
 import json
 import os
 import re
@@ -81,16 +86,22 @@ def _refuse_symlinks(path, root=None):
         cur = parent
 
 
-def _read(path, engine_file=False):
+def _read(path, engine_file=False, root=None):
     if not engine_file:
-        _refuse_symlinks(path)
+        _refuse_symlinks(path, root)
     try:
         if not engine_file and os.path.exists(path) and not os.path.isfile(path):
             raise Refused(f"{path}: not a regular file, left untouched")
-        with open(path, "r", encoding="utf-8", newline="") as f:
+        # O_NOFOLLOW: a link swapped in after the check above is refused, not read.
+        flags = os.O_RDONLY | (0 if engine_file else getattr(os, "O_NOFOLLOW", 0))
+        with os.fdopen(os.open(path, flags), "r", encoding="utf-8", newline="") as f:
             return f.read()
     except FileNotFoundError:
         return None
+    except OSError as exc:
+        if not engine_file and getattr(exc, "errno", None) == errno.ELOOP:
+            raise Refused(f"{path}: is a symbolic link; refusing to read through it.")
+        raise
     except UnicodeDecodeError:
         raise Refused(f"{path}: not valid UTF-8 text, left untouched")
 
@@ -173,8 +184,8 @@ def block_apply(path, start, end, blockfile):
     return "replaced"
 
 
-def _write(path, text):
-    _refuse_symlinks(path)
+def _write(path, text, root=None):
+    _refuse_symlinks(path, root)
     parent = os.path.dirname(os.path.abspath(path))
     os.makedirs(parent, exist_ok=True)
     if os.path.lexists(path) and not os.path.isfile(path):
@@ -201,6 +212,32 @@ def _write(path, text):
         except OSError:
             pass
         raise
+
+
+def block_remove(path, start, end, accept=None, root=None, apply=True):
+    """Take the managed section (marker lines included) out of PATH.
+
+    Returns "absent" (no markers, or no file), "edited" (the section is not what
+    accept(section_text) vouches for; left in place) or "removed". Text outside
+    the markers is kept byte for byte, apart from the one blank line the append
+    put in front of the section. A missing, duplicate or misordered marker
+    raises Refused. With apply=False nothing is written.
+    """
+    text = _read(path, root=root)
+    if text is None:
+        return "absent"
+    lines, span = _locate(path, text, start, end)
+    if span is None:
+        return "absent"
+    s, e = span
+    if accept is not None and not accept("".join(lines[s:e + 1])):
+        return "edited"
+    before = lines[:s]
+    if before and not before[-1].strip():
+        before = before[:-1]
+    if apply:
+        _write(path, "".join(before) + "".join(lines[e + 1:]), root)
+    return "removed"
 
 
 def copy_file(src, dst):
@@ -230,8 +267,8 @@ def dump_json_like(original_text, obj):
     return out
 
 
-def write_json_like(path, original_text, obj):
-    _write(path, dump_json_like(original_text, obj))
+def write_json_like(path, original_text, obj, root=None):
+    _write(path, dump_json_like(original_text, obj), root)
 
 
 # --- .mcp.json -------------------------------------------------------------
