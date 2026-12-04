@@ -13,7 +13,7 @@ BOOTSTRAP="$REPO_ROOT/loop-bootstrap/bootstrap.sh"
 # concurrent runs of this suite (e.g. two reviewers in separate worktrees)
 # never race on a shared fixed /tmp path (D#2254).
 RUN_TMP="$(mktemp -d /tmp/test_loop_bootstrap.XXXXXX)"
-trap 'rm -rf "$RUN_TMP"' EXIT
+trap 'rm -rf "$RUN_TMP"; rm -f "$REPO_ROOT"/loop-bootstrap/.bootstrap-st-copy.*.sh' EXIT
 
 TARGET="$RUN_TMP/test-cold-start"
 
@@ -1745,6 +1745,253 @@ if [[ ! -e "$RF_FRESH/.mcp.json" && -f "$RF_FRESH/requirements.txt" && ! -e "$RF
 else
   fail "fresh repo: unexpected .mcp.json, missing requirements.txt or stray sidecar"
 fi
+
+# --- Stage-then-commit (A4) ---
+# st_run <dir> [flags...]: runs bootstrap with a private TMPDIR so a leftover
+# staging dir is visible. Sets ST_RC. ST_ENV may carry one VAR=value.
+st_run() {
+  local dir="$1"; shift
+  ST_TMP="$RUN_TMP/st-tmp"; rm -rf "$ST_TMP"; mkdir -p "$ST_TMP"
+  ST_RC=0
+  env TMPDIR="$ST_TMP" ${ST_ENV:-ST_UNUSED=1} bash "${ST_BOOT:-$BOOTSTRAP}" --repo acme/st-stage "$@" "$dir" > "$RUN_TMP/st-run.out" 2>&1 || ST_RC=$?
+}
+# st_copy_sed <sed-expr>...: make a modified copy of the installer next to the
+# real one (it finds its templates relative to itself) and point st_run at it.
+# The shipped installer reads no test variables; faults are injected by editing
+# a copy. Fails the test run if an expression changed nothing.
+st_copy_sed() {
+  local expr
+  ST_BOOT="$REPO_ROOT/loop-bootstrap/.bootstrap-st-copy.$$.sh"
+  cp "$BOOTSTRAP" "$ST_BOOT"
+  for expr in "$@"; do
+    sed -i.bak -e "$expr" "$ST_BOOT"; rm -f "$ST_BOOT.bak"
+  done
+  if cmp -s "$BOOTSTRAP" "$ST_BOOT"; then fail "stage: test copy of the installer is identical to the shipped one"; fi
+}
+st_copy_drop() { rm -f "$ST_BOOT"; ST_BOOT=""; }
+# st_fail_commit_expr <N>: sed expression making the commit fail after N files.
+st_fail_commit_expr() {
+  printf '%s' 's|^    mv -f "\$tmp" "\$dst"$|    if [[ "\$n" -ge '"$1"' ]]; then echo "[test-only] failing the commit" >\&2; return 1; fi; mv -f "\$tmp" "\$dst"|'
+}
+st_leftovers() { find "$ST_TMP" -mindepth 1 | wc -l; }
+st_make_fixture() { # files the install takes over (needs --adopt) and files it appends to
+  pf_make_fixture "$1"
+  printf 'node_modules/\n' > "$1/.gitignore"
+  printf '# my project\n' > "$1/CLAUDE.md"
+}
+
+# A smoke-test failure leaves the target byte-for-byte untouched and removes the stage.
+D="$RUN_TMP/st-smoke"; st_make_fixture "$D"
+BEFORE="$(pf_tree_hash "$D")"
+ST_ENV="" st_run "$D" --adopt --simulate-missing backend/server.py
+if [[ "$ST_RC" -ne 0 && "$(pf_tree_hash "$D")" == "$BEFORE" && "$(st_leftovers)" -eq 0 ]] \
+   && grep -q "failed to import" "$RUN_TMP/st-run.out" && [[ ! -e "$D/.autonomous-team" ]]; then
+  pass "stage: forced smoke failure leaves the target untouched and the stage removed"
+else
+  fail "stage: smoke failure rc=$ST_RC, tree changed, or stage left behind ($(st_leftovers) item(s) in TMPDIR)"
+fi
+
+# A copy that dies part-way through the commit rolls back: replaced files
+# restored, new files and directories gone, no temp files left.
+D="$RUN_TMP/st-interrupt"; st_make_fixture "$D"
+BEFORE="$(pf_tree_hash "$D")"
+st_copy_sed "$(st_fail_commit_expr 40)"
+ST_ENV="" st_run "$D" --adopt
+st_copy_drop
+if [[ "$ST_RC" -ne 0 && "$(pf_tree_hash "$D")" == "$BEFORE" && "$(st_leftovers)" -eq 0 ]] \
+   && grep -q "failing the commit" "$RUN_TMP/st-run.out" \
+   && [[ -z "$(find "$D" -name '*.fx-new.*' -o -name '*.fx-undo.*')" ]] \
+   && [[ ! -e "$D/hooks" && ! -e "$D/.autonomous-team" ]]; then
+  pass "stage: a copy interrupted mid-commit is rolled back completely"
+else
+  fail "stage: interrupted commit rc=$ST_RC, tree changed, or debris left"
+fi
+
+# Success: files land in the target, the user's content survives, the stage
+# is removed and its path appears in no installed file.
+D="$RUN_TMP/st-ok"; st_make_fixture "$D"
+ST_ENV="" st_run "$D" --adopt
+if [[ "$ST_RC" -eq 0 && "$(st_leftovers)" -eq 0 ]] \
+   && [[ -f "$D/.autonomous-team/engine-install.json" && -d "$D/scripts" ]] \
+   && ! grep -rqF "fx-install-stage" "$D/.autonomous-team" "$D/.claude/settings.json" "$D/CLAUDE.md" 2>/dev/null \
+   && grep -q "^# my project" "$D/CLAUDE.md" && grep -q "^node_modules/" "$D/.gitignore" \
+   && [[ -n "$(find "$D/.autonomous-team/adopted-originals" -path "*/backend/server.py" -type f 2>/dev/null)" ]]; then
+  pass "stage: a successful install commits the files, keeps the user's content and removes the stage"
+else
+  fail "stage: success path rc=$ST_RC, stage left behind, or stage path leaked into a file"
+fi
+
+# The A1 clash preflight still runs first: a clash stops the install before
+# any stage exists.
+D="$RUN_TMP/st-preflight"; st_make_fixture "$D"
+BEFORE="$(pf_tree_hash "$D")"
+ST_ENV="" st_run "$D"
+if [[ "$ST_RC" -eq 3 && "$(pf_tree_hash "$D")" == "$BEFORE" && "$(st_leftovers)" -eq 0 ]] \
+   && grep -q "scripts/setup-dev.sh" "$RUN_TMP/st-run.out" && ! grep -q "staging the install" "$RUN_TMP/st-run.out"; then
+  pass "stage: the clash preflight still refuses first (exit 3, no stage created)"
+else
+  fail "stage: preflight order rc=$ST_RC"
+fi
+
+# The shipped installer reads no FX_TEST_* variable: nothing in the environment
+# can switch a safeguard off.
+if ! grep -q 'FX_TEST_' "$BOOTSTRAP"; then
+  pass "stage: the shipped bootstrap.sh reads no FX_TEST_* variables"
+else
+  fail "stage: bootstrap.sh still mentions an FX_TEST_ variable"
+fi
+
+# --dry-run stages nothing.
+D="$RUN_TMP/st-dry"; st_make_fixture "$D"
+BEFORE="$(pf_tree_hash "$D")"
+ST_ENV="" st_run "$D" --adopt --dry-run
+if [[ "$ST_RC" -eq 0 && "$(pf_tree_hash "$D")" == "$BEFORE" && "$(st_leftovers)" -eq 0 ]]; then
+  pass "stage: --dry-run writes nothing and creates no stage"
+else
+  fail "stage: dry-run rc=$ST_RC or wrote something"
+fi
+
+# st_hash <dir>: like pf_tree_hash, but also covers permission bits and symlink
+# targets, so a mode-only change or a re-pointed link is noticed.
+st_hash() {
+  (cd "$1" && find . -path ./.git -prune -o \( -type f -o -type l \) -print | LC_ALL=C sort | while IFS= read -r f; do
+    if [[ -L "$f" ]]; then
+      printf '%s -> %s\n' "$f" "$(readlink "$f")"
+    else
+      printf '%s %s %s\n' "$f" "$(stat -c %a "$f" 2>/dev/null || stat -f %Lp "$f")" "$(sha256sum "$f" 2>/dev/null | cut -d' ' -f1)"
+    fi
+  done | sha256sum | cut -d' ' -f1)
+}
+
+# The commit's temp names are exclusive: a symlink planted at every name the old
+# pid-based scheme could have used must not be followed to the file outside.
+D="$RUN_TMP/st-plant"; st_make_fixture "$D"
+# Root-level files are rewritten by the commit and are not covered by the
+# payload link scan, so the plant sits where only the temp-name defence helps.
+printf 'outside original\n' > "$RUN_TMP/st-outside-file"
+for ((_p = $$ - 200; _p < $$ + 4000; _p++)); do
+  ln -s "$RUN_TMP/st-outside-file" "$D/CLAUDE.md.fx-new.$_p"
+  ln -s "$RUN_TMP/st-outside-file" "$D/.gitignore.fx-new.$_p"
+done
+ST_ENV="" st_run "$D" --adopt
+if [[ "$ST_RC" -eq 0 && "$(cat "$RUN_TMP/st-outside-file")" == "outside original" ]] \
+   && grep -q "^# my project" "$D/CLAUDE.md" && [[ ! -L "$D/CLAUDE.md" ]]; then
+  pass "stage: a symlink planted at a guessable temp name is not followed (outside file untouched)"
+else
+  fail "stage: planted temp-name link rc=$ST_RC or the outside file changed"
+fi
+
+# A payload directory that is a symlink is refused before any stage exists.
+D="$RUN_TMP/st-linkdir"; st_make_fixture "$D"
+rm -rf "$D/backend"; mkdir -p "$RUN_TMP/st-outside-dir"; ln -s "$RUN_TMP/st-outside-dir" "$D/backend"
+BEFORE="$(st_hash "$D")"
+ST_ENV="" st_run "$D" --adopt
+if [[ "$ST_RC" -eq 3 && "$(st_hash "$D")" == "$BEFORE" && "$(st_leftovers)" -eq 0 && -z "$(ls -A "$RUN_TMP/st-outside-dir")" ]] \
+   && grep -q "backend" "$RUN_TMP/st-run.out" && ! grep -q "staging the install" "$RUN_TMP/st-run.out"; then
+  pass "stage: a symlinked payload directory is refused before staging, nothing written outside"
+else
+  fail "stage: symlinked backend rc=$ST_RC or something was written"
+fi
+
+# A link inside a payload directory that leaves the repo is refused too.
+D="$RUN_TMP/st-linkinner"; st_make_fixture "$D"
+ln -s "$RUN_TMP/st-outside-dir" "$D/scripts/lib"
+BEFORE="$(st_hash "$D")"
+ST_ENV="" st_run "$D" --adopt
+if [[ "$ST_RC" -eq 3 && "$(st_hash "$D")" == "$BEFORE" && -z "$(ls -A "$RUN_TMP/st-outside-dir")" ]] \
+   && grep -q "scripts/lib" "$RUN_TMP/st-run.out"; then
+  pass "stage: a link inside the payload that leaves the repo is refused"
+else
+  fail "stage: inner outside link rc=$ST_RC or something was written"
+fi
+
+# Stage exclusions: unreadable files in the excluded directories would break the
+# copy if the exclusion were missing (skipped when running as root).
+if [[ "$(id -u)" -ne 0 ]]; then
+  D="$RUN_TMP/st-excl"; st_make_fixture "$D"
+  for _x in node_modules sub/node_modules .venv dist build; do
+    mkdir -p "$D/$_x"; printf 'x\n' > "$D/$_x/secret"; chmod 000 "$D/$_x/secret"
+  done
+  ST_ENV="" st_run "$D" --adopt
+  if [[ "$ST_RC" -eq 0 && "$(st_leftovers)" -eq 0 && -f "$D/.autonomous-team/engine-install.json" ]]; then
+    pass "stage: .git, node_modules (nested too), .venv, dist and build are not copied into the stage"
+  else
+    fail "stage: exclusions rc=$ST_RC"
+  fi
+  find "$D" -name secret -exec chmod 600 {} + 2>/dev/null || true
+fi
+
+# Unchanged files are skipped, and a mode-only change is committed.
+D="$RUN_TMP/st-skip"; st_make_fixture "$D"
+ST_ENV="" st_run "$D" --adopt
+FIRST_RC="$ST_RC"
+SKIP_FILE="$(cd "$D" && find scripts -maxdepth 1 -type f -perm 755 | LC_ALL=C sort | head -1)"
+M1="$(stat -c %Y "$D/$SKIP_FILE" 2>/dev/null || stat -f %m "$D/$SKIP_FILE")"
+chmod 750 "$D/$SKIP_FILE"
+sleep 1
+ST_ENV="" st_run "$D" --adopt
+M2="$(stat -c %a "$D/$SKIP_FILE" 2>/dev/null || stat -f %Lp "$D/$SKIP_FILE")"
+N2="$(sed -n 's/.*committed \([0-9]*\) file(s).*/\1/p' "$RUN_TMP/st-run.out")"
+if [[ "$FIRST_RC" -eq 0 && "$ST_RC" -eq 0 && "$M2" == "755" && -n "$N2" && "$N2" -lt 20 ]]; then
+  pass "stage: a second run commits only what changed (including a mode-only change: $N2 file(s))"
+else
+  fail "stage: skip/mode rc=$FIRST_RC/$ST_RC mode=$M2 committed=$N2"
+fi
+BEFORE="$(st_hash "$D")"
+st_copy_sed "$(st_fail_commit_expr 0)"
+ST_ENV="" st_run "$D" --adopt
+st_copy_drop
+if [[ "$(st_hash "$D")" == "$BEFORE" ]]; then
+  pass "stage: a failed commit leaves modes and link targets as they were"
+else
+  fail "stage: failed commit changed modes or links"
+fi
+
+# TMPDIR inside the target is refused.
+D="$RUN_TMP/st-tmpin"; st_make_fixture "$D"; mkdir -p "$D/tmpdir"
+BEFORE="$(st_hash "$D")"
+ST_RC=0
+TMPDIR="$D/tmpdir" bash "$BOOTSTRAP" --repo acme/st-stage --adopt "$D" > "$RUN_TMP/st-run.out" 2>&1 || ST_RC=$?
+if [[ "$ST_RC" -ne 0 && "$(st_hash "$D")" == "$BEFORE" ]] && grep -q "TMPDIR" "$RUN_TMP/st-run.out"; then
+  pass "stage: TMPDIR inside the target is refused"
+else
+  fail "stage: TMPDIR inside target rc=$ST_RC"
+fi
+
+# Leaf links: an absolute link at a file the install copies (one copied by
+# do_install, one by a single-file cp) must never be written through, with the
+# link scan on (refused) and with it off (the stage and the copy helpers hold).
+for _lk in ".claude/commands/start-the-day.md" "scripts/generate-initial-plan.py"; do
+  for _mode in refuse stripped layer3; do
+    D="$RUN_TMP/st-leaf-$_mode-$(echo "$_lk" | tr '/.' '__')"; st_make_fixture "$D"
+    mkdir -p "$D/$(dirname "$_lk")"
+    printf 'outside original\n' > "$RUN_TMP/st-leaf-outside"
+    rm -f "$D/$_lk"; ln -s "$RUN_TMP/st-leaf-outside" "$D/$_lk"
+    if [[ "$_mode" == refuse ]]; then
+      ST_ENV="" st_run "$D" --adopt
+      if [[ "$ST_RC" -eq 3 && "$(cat "$RUN_TMP/st-leaf-outside")" == "outside original" ]] && grep -q "$_lk" "$RUN_TMP/st-run.out"; then
+        pass "stage: a leaf link at $_lk that leaves the repo is refused, outside file untouched"
+      else
+        fail "stage: leaf link $_lk rc=$ST_RC or the outside file changed"
+      fi
+    else
+      # Layers 1+3 (scan off) and layer 3 alone (scan and stage strip off), by
+      # editing a copy of the installer; the shipped one has no such switch.
+      if [[ "$_mode" == stripped ]]; then
+        st_copy_sed 's/^  fx_symlink_preflight$/  :/'
+      else
+        st_copy_sed 's/^  fx_symlink_preflight$/  :/' 's/^  fx_strip_stage_links$/  :/'
+      fi
+      ST_ENV="" st_run "$D" --adopt
+      st_copy_drop
+      if [[ "$ST_RC" -eq 0 && "$(cat "$RUN_TMP/st-leaf-outside")" == "outside original" && -f "$D/$_lk" && ! -L "$D/$_lk" ]]; then
+        pass "stage: with the safeguards edited out ($_mode), a leaf link at $_lk is replaced, never written through"
+      else
+        fail "stage: leaf link ($_mode) $_lk rc=$ST_RC, outside changed, or still a link"
+      fi
+    fi
+  done
+done
 
 # --- Summary ---
 echo ""

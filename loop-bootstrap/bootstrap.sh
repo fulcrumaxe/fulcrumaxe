@@ -290,6 +290,10 @@ fi
 TARGET_SLUG=$(echo "$TARGET" | sed 's|^/||; s|/|-|g')
 MEMORY_DEST="$TARGET/.claude/projects/-${TARGET_SLUG}/memory"
 
+# fx_unlink <path>: remove <path> if it is a symlink, so the write that follows
+# creates a new file there instead of writing through the link.
+fx_unlink() { if [[ -L "$1" ]]; then rm -f "$1"; fi; }
+
 do_install() {
   local src="$1"
   local dst_dir="$2"
@@ -307,6 +311,7 @@ do_install() {
   fi
 
   mkdir -p "$dst_dir"
+  fx_unlink "$dst"
   cp -P "$src" "$dst"
   # cp propagates the source file's mode bits, including a read-only source
   # (a verify_tree_build tree, a Nix store path, a restrictive CI checkout).
@@ -949,29 +954,6 @@ if [[ "$MF_STATE" != "valid" && "${#PF_CLASHES[@]}" -gt 0 && "$PF_IS_UPDATE" != 
   exit "$PREFLIGHT_CLASH_EXIT"
 fi
 
-if [[ "${#PF_CLASHES[@]}" -gt 0 && ( "$MF_STATE" == "valid" || "$PF_IS_UPDATE" == "true" || "$ADOPT" == "true" ) ]]; then
-  if [[ "$DRY_RUN" == "true" ]]; then
-    echo "    [dry-run] would save the originals of the files above under .autonomous-team/adopted-originals/ and replace them"
-  else
-    mkdir -p "$TARGET/.autonomous-team/adopted-originals"
-    for rel in "${PF_CLASHES[@]}"; do
-      mkdir -p "$TARGET/$PF_BACKUP_REL/$(dirname "$rel")"
-      cp -P "$TARGET/$rel" "$TARGET/$PF_BACKUP_REL/$rel"
-    done
-    echo "    saved ${#PF_CLASHES[@]} original file(s) under $PF_BACKUP_REL/"
-    echo "    to put them back:  cp -a $PF_BACKUP_REL/. ."
-    if [[ "${#PF_CHANGED[@]}" -gt 0 ]]; then
-      echo "    NOTE: ${#PF_CHANGED[@]} file(s) the engine installed earlier had been changed since (listed as changed-by-you above)."
-      echo "          The engine's new copies were installed; your versions are in adopted-originals/."
-    fi
-  fi
-fi
-# A corrupt manifest is replaced at the end of this run; keep the bad copy.
-if [[ "$MF_STATE" == "corrupt" && "$DRY_RUN" != "true" ]]; then
-  mkdir -p "$TARGET/$PF_BACKUP_REL/.autonomous-team"
-  cp -P "$TARGET/$MANIFEST_REL" "$TARGET/$PF_BACKUP_REL/$MANIFEST_REL" 2>/dev/null || true
-fi
-
 # ---------------------------------------------------------------------------
 # Root-file rules (safe-installer A3). The helper is loop-bootstrap/root_files.py.
 #   CLAUDE.md, .gitignore   the engine's text lives between marker lines and is
@@ -1006,6 +988,247 @@ root_files_precheck() {
   fi
 }
 root_files_precheck
+
+# ---------------------------------------------------------------------------
+# Stage-then-commit (safe-installer A4). Everything below that writes to
+# $TARGET writes to a private copy of it instead (the "stage"). The import
+# smoke test (step 22) runs against the stage, and only if it passes are the
+# changed files moved into the real target (fx_commit_stage). A failure at
+# any point before that, including an uncaught `set -e` exit, leaves the real
+# target as it was. The commit itself is journaled: if it is interrupted
+# (error, INT, TERM, HUP) every file it replaced or created is put back or
+# removed again. SIGKILL and power loss cannot be caught; each file is moved
+# in with a same-directory rename so none is ever half-written.
+# Every refusal (A1 clashes, A2 ownership, A3 root-file checks, the link scan
+# below) runs against the real target before the stage exists. The saved
+# originals and the manifest are written into the stage like everything else.
+# ---------------------------------------------------------------------------
+FX_REAL_TARGET="$TARGET"
+FX_STAGE_BASE=""
+FX_COMMITTING=false
+FX_COMMIT_DONE=false
+FX_JOURNAL_REPLACED=()
+FX_JOURNAL_CREATED=()
+FX_JOURNAL_DIRS=()
+FX_PENDING_TMP=""
+# Directories the install never writes and that can be huge: not copied.
+FX_STAGE_EXCLUDES=(--exclude=/.git --exclude=node_modules --exclude=__pycache__
+  --exclude=.venv --exclude=/venv --exclude=/dist --exclude=/build
+  --exclude=/.next --exclude=/target)
+
+# fx_clone <src> <dst-prefix>: copy <src> (a file or a symlink, kept as a link)
+# to a brand-new name <dst-prefix>.XXXXXX and set FX_CLONE to it. The name is
+# made with mktemp (O_EXCL for files; `ln -s` refuses an existing name for
+# links), so a link planted at a guessable name is never followed.
+fx_clone() {
+  if [[ -L "$1" ]]; then
+    FX_CLONE="$(mktemp -u "$2.XXXXXX")" || return 1
+    FX_PENDING_TMP="$FX_CLONE"
+    ln -s "$(readlink "$1")" "$FX_CLONE"
+  else
+    FX_CLONE="$(mktemp "$2.XXXXXX")" || return 1
+    FX_PENDING_TMP="$FX_CLONE"
+    cp -p "$1" "$FX_CLONE"
+  fi
+}
+
+fx_rollback_commit() {
+  local rel i
+  [[ -n "$FX_PENDING_TMP" ]] && rm -f "$FX_PENDING_TMP"
+  for rel in ${FX_JOURNAL_REPLACED[@]+"${FX_JOURNAL_REPLACED[@]}"}; do
+    if fx_clone "$FX_STAGE_BASE/backup/$rel" "$FX_REAL_TARGET/$rel.fx-undo"; then
+      mv -f "$FX_CLONE" "$FX_REAL_TARGET/$rel"
+      FX_PENDING_TMP=""
+    fi
+  done
+  for rel in ${FX_JOURNAL_CREATED[@]+"${FX_JOURNAL_CREATED[@]}"}; do
+    rm -f "$FX_REAL_TARGET/$rel"
+  done
+  for ((i = ${#FX_JOURNAL_DIRS[@]} - 1; i >= 0; i--)); do
+    rmdir "$FX_REAL_TARGET/${FX_JOURNAL_DIRS[$i]}" 2>/dev/null || true
+  done
+  echo "ERROR: install interrupted while writing to $FX_REAL_TARGET; every file it touched was put back." >&2
+}
+
+fx_finish() { # EXIT trap: roll back an unfinished commit, then drop the stage
+  local rc=$?
+  trap - EXIT
+  if [[ "$FX_COMMITTING" == "true" && "$FX_COMMIT_DONE" != "true" ]]; then
+    fx_rollback_commit
+  fi
+  [[ -n "$FX_STAGE_BASE" ]] && rm -rf "$FX_STAGE_BASE"
+  [[ -n "${PF_TMP:-}" ]] && rm -rf "$PF_TMP"
+  exit "$rc"
+}
+
+# fx_stage_unchanged <rel>: true when the staged file already equals the real one.
+fx_stage_unchanged() {
+  local src="$TARGET/$1" dst="$FX_REAL_TARGET/$1"
+  if [[ -L "$src" ]]; then
+    [[ -L "$dst" && "$(readlink "$src")" == "$(readlink "$dst")" ]]
+    return
+  fi
+  [[ -f "$dst" && ! -L "$dst" ]] || return 1
+  cmp -s "$src" "$dst" || return 1
+  [[ "$(fx_mode "$src")" == "$(fx_mode "$dst")" ]]
+}
+
+# fx_mode <path>: permission bits, GNU or BSD stat.
+fx_mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
+
+# fx_symlink_preflight: before any stage exists, refuse a target whose payload
+# roots are symlinks, or hold links that resolve outside the repo -- the
+# install would write through them. Fills PF_BLOCKERS like the A1 preflight.
+fx_symlink_preflight() {
+  local r l real
+  local -a roots=(backend scripts hooks templates .claude .claude/agents
+    .claude/commands .claude/projects .autonomous-team)
+  for r in "${roots[@]}"; do
+    [[ -L "$TARGET/$r" ]] && PF_BLOCKERS+=("$r (a symlink; the engine will not write through links)")
+  done
+  for r in CLAUDE.md .gitignore .mcp.json requirements.txt requirements-fulcrumaxe.txt .claude/settings.json; do
+    if [[ -L "$TARGET/$r" ]]; then
+      real="$(realpath "$TARGET/$r" 2>/dev/null || true)"
+      case "$real" in "$TARGET"/*) ;; *) PF_BLOCKERS+=("$r (a symlink that leaves the repo)") ;; esac
+    fi
+  done
+  for r in backend scripts hooks templates .claude .autonomous-team; do
+    [[ -d "$TARGET/$r" && ! -L "$TARGET/$r" ]] || continue
+    while IFS= read -r l; do
+      # A2's own test plants this one on purpose; the manifest writer replaces it.
+      [[ "${l#$TARGET/}" == ".autonomous-team/engine-files.json.tmp" ]] && continue
+      real="$(realpath -m "$l" 2>/dev/null || realpath "$l" 2>/dev/null || true)"
+      case "$real" in "$TARGET"/*) ;; *) PF_BLOCKERS+=("${l#$TARGET/} (a symlink that leaves the repo)") ;; esac
+    done < <(find "$TARGET/$r" -type l 2>/dev/null)
+  done
+  if [[ "${#PF_BLOCKERS[@]}" -gt 0 ]]; then
+    {
+      echo "ERROR: ${#PF_BLOCKERS[@]} path(s) in $TARGET are symlinks the install would write through:"
+      printf '%s\n' "${PF_BLOCKERS[@]}" | LC_ALL=C sort -u | sed 's|^|  |'
+      echo "Nothing was written. Replace them with real directories or files and run again."
+    } >&2
+    exit "$PREFLIGHT_CLASH_EXIT"
+  fi
+}
+
+# fx_strip_stage_links: the stage is a copy, but an absolute link still points at
+# the real repo or beyond, and a relative one can leave it. Drop every leaf link
+# in the stage that is absolute or resolves outside the repo (relative to where it
+# sits in the real target), so nothing the install writes follows one. The real
+# link is untouched; if the install writes that path, the commit renames a new
+# file over it.
+fx_strip_stage_links() {
+  local l rel tgt
+  while IFS= read -r -d '' l; do
+    [[ -d "$l" ]] && continue
+    rel="${l#"$TARGET"/}"
+    tgt="$(readlink "$l")"
+    case "$tgt" in
+      /*) rm -f "$l"; continue ;;
+    esac
+    if ! python3 -c 'import os,sys; r,rel,t=sys.argv[1:4]; p=os.path.normpath(os.path.join(os.path.dirname(os.path.join(r,rel)),t)); sys.exit(0 if p==r or p.startswith(r.rstrip("/")+"/") else 1)' "$FX_REAL_TARGET" "$rel" "$tgt"; then
+      rm -f "$l"
+    fi
+  done < <(find "$TARGET" -type l -print0 2>/dev/null)
+}
+
+# fx_stage_space_check: TMPDIR must be outside the target, and have room for
+# a copy of it (plus a margin), before anything is staged.
+fx_stage_space_check() {
+  local tmp="${TMPDIR:-/tmp}" tmp_real need_kb avail_kb bytes
+  tmp_real="$(realpath "$tmp" 2>/dev/null || printf '%s' "$tmp")"
+  case "$tmp_real/" in
+    "$TARGET"/*)
+      echo "ERROR: TMPDIR ($tmp_real) is inside the target; point TMPDIR elsewhere. Nothing was written." >&2
+      exit 1 ;;
+  esac
+  bytes="$(rsync -an --stats "${FX_STAGE_EXCLUDES[@]}" "$TARGET/" /nonexistent-fx-dest/ 2>/dev/null \
+    | awk -F': ' '/^Total file size/ {gsub(/[^0-9]/, "", $2); print $2}')" || bytes=""
+  need_kb=$(( ${bytes:-0} / 1024 + 65536 ))
+  avail_kb="$(df -Pk "$tmp_real" 2>/dev/null | awk 'NR==2 {print $4}')"
+  if [[ -n "$avail_kb" && "$avail_kb" -lt "$need_kb" ]]; then
+    echo "ERROR: not enough free space in $tmp_real to stage the install (need about $((need_kb / 1024)) MB, have $((avail_kb / 1024)) MB). Set TMPDIR to a bigger disk. Nothing was written." >&2
+    exit 1
+  fi
+}
+
+fx_commit_stage() {
+  local rel dir part cur n=0 dst tmp
+  local -a parts
+  FX_COMMITTING=true
+  while IFS= read -r -d '' rel; do
+    rel="${rel#./}"
+    fx_stage_unchanged "$rel" && continue
+    dst="$FX_REAL_TARGET/$rel"
+    dir="$(dirname "$rel")"
+    cur=""
+    if [[ "$dir" != "." ]]; then
+      IFS=/ read -r -a parts <<< "$dir"
+      for part in "${parts[@]}"; do
+        cur="${cur:+$cur/}$part"
+        if [[ ! -e "$FX_REAL_TARGET/$cur" ]]; then
+          mkdir "$FX_REAL_TARGET/$cur"
+          FX_JOURNAL_DIRS+=("$cur")
+        fi
+      done
+    fi
+    if [[ -e "$dst" || -L "$dst" ]]; then
+      mkdir -p "$FX_STAGE_BASE/backup/$dir"
+      cp -P -p "$dst" "$FX_STAGE_BASE/backup/$rel"
+      FX_JOURNAL_REPLACED+=("$rel")
+    else
+      FX_JOURNAL_CREATED+=("$rel")
+    fi
+    fx_clone "$TARGET/$rel" "$dst.fx-new"
+    tmp="$FX_CLONE"
+    mv -f "$tmp" "$dst"
+    FX_PENDING_TMP=""
+    n=$((n + 1))
+  done < <(cd "$TARGET" && find . \( -type f -o -type l \) -print0 | LC_ALL=C sort -z)
+  FX_COMMIT_DONE=true
+  echo "    committed $n file(s) to $FX_REAL_TARGET"
+}
+
+if [[ "$DRY_RUN" != "true" ]]; then
+  fx_symlink_preflight
+  fx_stage_space_check
+  FX_STAGE_BASE="$(mktemp -d "${TMPDIR:-/tmp}/fx-install-stage.XXXXXX")"
+  trap fx_finish EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  trap 'exit 129' HUP
+  mkdir -p "$FX_STAGE_BASE/tree"
+  rsync -a "${FX_STAGE_EXCLUDES[@]}" "$FX_REAL_TARGET/" "$FX_STAGE_BASE/tree/"
+  TARGET="$FX_STAGE_BASE/tree"
+  fx_strip_stage_links
+  MEMORY_DEST="$TARGET/.claude/projects/-${TARGET_SLUG}/memory"
+  export FX_TARGET_ROOT="$TARGET"
+  echo ""
+  echo "==> staging the install (nothing is written to $FX_REAL_TARGET until the import check passes)"
+fi
+
+if [[ "${#PF_CLASHES[@]}" -gt 0 && ( "$MF_STATE" == "valid" || "$PF_IS_UPDATE" == "true" || "$ADOPT" == "true" ) ]]; then
+  if [[ "$DRY_RUN" == "true" ]]; then
+    echo "    [dry-run] would save the originals of the files above under .autonomous-team/adopted-originals/ and replace them"
+  else
+    mkdir -p "$TARGET/.autonomous-team/adopted-originals"
+    for rel in "${PF_CLASHES[@]}"; do
+      mkdir -p "$TARGET/$PF_BACKUP_REL/$(dirname "$rel")"
+      cp -P "${FX_REAL_TARGET:-$TARGET}/$rel" "$TARGET/$PF_BACKUP_REL/$rel"
+    done
+    echo "    saved ${#PF_CLASHES[@]} original file(s) under $PF_BACKUP_REL/"
+    echo "    to put them back:  cp -a $PF_BACKUP_REL/. ."
+    if [[ "${#PF_CHANGED[@]}" -gt 0 ]]; then
+      echo "    NOTE: ${#PF_CHANGED[@]} file(s) the engine installed earlier had been changed since (listed as changed-by-you above)."
+      echo "          The engine's new copies were installed; your versions are in adopted-originals/."
+    fi
+  fi
+fi
+# A corrupt manifest is replaced at the end of this run; keep the bad copy.
+if [[ "$MF_STATE" == "corrupt" && "$DRY_RUN" != "true" ]]; then
+  mkdir -p "$TARGET/$PF_BACKUP_REL/.autonomous-team"
+  cp -P "${FX_REAL_TARGET:-$TARGET}/$MANIFEST_REL" "$TARGET/$PF_BACKUP_REL/$MANIFEST_REL" 2>/dev/null || true
+fi
 
 # 1. Memories — derived from scripts/memory-triage/ by tier (D#2598), not a
 #    hand-maintained loop-bootstrap/memories/ copy (that directory is gone).
@@ -1128,6 +1351,7 @@ for entry in "${BOOTSTRAP_PATHS[@]}"; do
         continue
       fi
       mkdir -p "$(dirname "$TARGET/$entry")"
+      fx_unlink "$TARGET/$entry"
       cp -P "$src_file" "$TARGET/$entry"
       chmod u+w "$TARGET/$entry"
       ;;
@@ -1200,6 +1424,7 @@ if [[ ! -f "$TARGET/CLAUDE.md" ]]; then
   if [[ "$DRY_RUN" == "true" ]]; then
     echo "[dry-run] would create: $TARGET/CLAUDE.md (minimal stub)"
   else
+    fx_unlink "$TARGET/CLAUDE.md"
     cat > "$TARGET/CLAUDE.md" << 'CLAUDE_STUB'
 # CLAUDE.md
 
@@ -1253,6 +1478,7 @@ if [[ ! -f "$LOOP_METRICS_TARGET" ]]; then
     echo "[dry-run] would create placeholder: $LOOP_METRICS_TARGET"
   else
     mkdir -p "$(dirname "$LOOP_METRICS_TARGET")"
+    fx_unlink "$LOOP_METRICS_TARGET"
     touch "$LOOP_METRICS_TARGET"
     echo "Created placeholder: $LOOP_METRICS_TARGET"
   fi
@@ -1341,6 +1567,7 @@ else:
 else
   mkdir -p "$TARGET/.claude"
   if [[ ! -f "$SETTINGS_FILE_STOP" ]]; then
+    fx_unlink "$SETTINGS_FILE_STOP"
     echo '{}' > "$SETTINGS_FILE_STOP"
   fi
   python3 - "$SETTINGS_FILE_STOP" "$STOP_HOOK_CMD" "$STOP_HOOK_STALE_SUFFIX" "$STOP_HOOK_ADAPTER_SUFFIX" <<'STOP_SETTINGS_PY'
@@ -1445,6 +1672,7 @@ except:
 else
   mkdir -p "$TARGET/.claude"
   if [[ ! -f "$SETTINGS_FILE" ]]; then
+    fx_unlink "$SETTINGS_FILE"
     echo '{}' > "$SETTINGS_FILE"
   fi
   python3 - "$SETTINGS_FILE" "$HOOK_CMD" <<'SETTINGS_PY'
@@ -1483,45 +1711,8 @@ fi
 #     installed by the BOOTSTRAP_PATHS loop above (step 2), as part of the
 #     derived scripts/ tree.
 
-# 13. GitHub labels bootstrap (C3): scripts/bootstrap-github-labels.sh is
-#     already installed by the BOOTSTRAP_PATHS loop above (step 2), as part
-#     of the derived scripts/ tree.
-
-# Run labels bootstrap if we have a gh token and the repo is resolvable
-if [[ "$DRY_RUN" != "true" ]]; then
-  RESOLVED_REPO="$TARGET_REPO"
-  if [[ -f "$TARGET/.autonomous-team/project.json" ]]; then
-    PJ_REPO=$(python3 -c "
-import json, sys
-d = json.load(open(sys.argv[1]))
-print(d.get('repo', ''))
-" "$TARGET/.autonomous-team/project.json" 2>/dev/null || echo "")
-    if [[ -n "$PJ_REPO" ]]; then
-      RESOLVED_REPO="$PJ_REPO"
-    fi
-  fi
-  # RESOLVED_REPO may have just been overridden from project.json, a file
-  # this script doesn't control the contents of -- --repo itself was
-  # already validated against this same shape above, but an override from
-  # the file was not. Run it through the same check rather than handing an
-  # unvalidated string to a `gh` write (confused-deputy shape, CWE-20/441).
-  if [[ -n "$RESOLVED_REPO" ]] && [[ ! "$RESOLVED_REPO" =~ ^[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+$ ]]; then
-    echo "ERROR: repo slug resolved from $TARGET/.autonomous-team/project.json is malformed: $RESOLVED_REPO" >&2
-    echo "       Expected OWNER/NAME, same format as --repo. Fix project.json's 'repo' field and re-run." >&2
-    exit 1
-  fi
-  if [[ -n "$RESOLVED_REPO" ]] && command -v gh >/dev/null 2>&1 && [[ -f "$TARGET/scripts/bootstrap-github-labels.sh" ]]; then
-    echo ""
-    echo "==> Creating GitHub labels for $RESOLVED_REPO"
-    bash "$TARGET/scripts/bootstrap-github-labels.sh" --repo "$RESOLVED_REPO" 2>/dev/null \
-      && echo "Labels created." \
-      || echo "Warning: label creation failed (no gh token? labels can be created later with: bash scripts/bootstrap-github-labels.sh)"
-  else
-    echo ""
-    echo "Note: GitHub labels not created (gh not available or repo unclear)."
-    echo "      Run manually: cd $TARGET && bash scripts/bootstrap-github-labels.sh"
-  fi
-fi
+# 13. GitHub labels: runs after the commit (they act on GitHub, not on the
+#     staged tree) -- see "Post-commit steps" below.
 
 # 14. .mcp.json (I1): merge, never overwrite. The engine needs no MCP server of
 #     its own today, so the template names none and nothing is written; a
@@ -1567,6 +1758,7 @@ if [[ -f "$REQ_TEMPLATE" ]]; then
   elif [[ "$DRY_RUN" == "true" ]]; then
     echo "[dry-run] would copy: $REQ_TEMPLATE → $REQ_DST"
   else
+    fx_unlink "$REQ_DST"
     cp -P "$REQ_TEMPLATE" "$REQ_DST"
     chmod u+w "$REQ_DST"
     echo "requirements.txt" >> "$PF_CREATED_FILE"
@@ -1595,6 +1787,7 @@ if [[ -f "$CP_DEFAULTS_TEMPLATE" ]]; then
     echo "[dry-run] would copy: $CP_DEFAULTS_TEMPLATE → $CP_DEFAULTS_DST"
   else
     mkdir -p "$TARGET/.autonomous-team"
+    fx_unlink "$CP_DEFAULTS_DST"
     cp -P "$CP_DEFAULTS_TEMPLATE" "$CP_DEFAULTS_DST"
     chmod u+w "$CP_DEFAULTS_DST"
     echo "Installed control-plane defaults → $CP_DEFAULTS_DST"
@@ -1638,6 +1831,8 @@ if cfg.get("bot_account"):
     print(f"[=] bot_account already set in {path} — leaving as-is")
 else:
     cfg["bot_account"] = login
+    if __import__("os").path.islink(path):
+        __import__("os").unlink(path)
     with open(path, "w") as f:
         json.dump(cfg, f, indent=2)
         f.write("\n")
@@ -1683,6 +1878,8 @@ if cfg.get("repo"):
     print(f"[=] repo already set in {path} — leaving as-is")
 else:
     cfg["repo"] = repo
+    if __import__("os").path.islink(path):
+        __import__("os").unlink(path)
     with open(path, "w") as f:
         json.dump(cfg, f, indent=2)
         f.write("\n")
@@ -1692,61 +1889,7 @@ else
   echo "[!] WARN: $CP_DEFAULTS_DST not present — repo field not written (control-plane-defaults.json.template missing above?)." >&2
 fi
 
-# 17. Team-log Issue auto-create (I4).
-#     Creates the first team-log Issue in the target repo so the loop can post
-#     to it immediately after bootstrap. Skipped when:
-#       - BOOTSTRAP_SKIP_TEAMLOG=1 env var is set
-#       - gh CLI is not available
-#       - team-log label doesn't exist yet in the target repo
-#       - an open team-log issue already exists
-#
-#     Depends on the GitHub labels bootstrap step above having run first.
-if [[ "${BOOTSTRAP_SKIP_TEAMLOG:-}" == "1" ]]; then
-  echo "[=] BOOTSTRAP_SKIP_TEAMLOG=1 — skipping team-log Issue creation"
-elif [[ "$DRY_RUN" == "true" ]]; then
-  echo "[dry-run] would check for and create team-log Issue in $TARGET_REPO"
-elif ! command -v gh >/dev/null 2>&1; then
-  echo "[=] gh CLI not available — skipping team-log Issue creation (run manually: bash scripts/rotate-team-log.sh current)"
-elif [[ -f "$TARGET/scripts/rotate-team-log.sh" ]]; then
-  RESOLVED_TEAMLOG_REPO="$TARGET_REPO"
-  if [[ -f "$TARGET/.autonomous-team/project.json" ]]; then
-    PJ_REPO2=$(python3 -c "
-import json, sys
-d = json.load(open(sys.argv[1]))
-print(d.get('repo', ''))
-" "$TARGET/.autonomous-team/project.json" 2>/dev/null || echo "")
-    if [[ -n "$PJ_REPO2" ]]; then
-      RESOLVED_TEAMLOG_REPO="$PJ_REPO2"
-    fi
-  fi
-  # Same rule as RESOLVED_REPO above: a value overridden from project.json
-  # -- a file this script doesn't control the contents of -- goes through
-  # the same OWNER/NAME check --repo itself was already validated against,
-  # rather than reaching a `gh` read unvalidated.
-  if [[ -n "$RESOLVED_TEAMLOG_REPO" ]] && [[ ! "$RESOLVED_TEAMLOG_REPO" =~ ^[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+$ ]]; then
-    echo "ERROR: repo slug resolved from $TARGET/.autonomous-team/project.json is malformed: $RESOLVED_TEAMLOG_REPO" >&2
-    echo "       Expected OWNER/NAME, same format as --repo. Fix project.json's 'repo' field and re-run." >&2
-    exit 1
-  fi
-  # Check if team-log label exists
-  if gh label list --repo "$RESOLVED_TEAMLOG_REPO" --json name --jq '.[].name' 2>/dev/null | grep -q "^team-log$"; then
-    # Check if open team-log issue already exists
-    EXISTING_LOG=$(gh issue list --repo "$RESOLVED_TEAMLOG_REPO" --label team-log --state open --json number --jq '.[0].number' 2>/dev/null || echo "")
-    if [[ -z "$EXISTING_LOG" || "$EXISTING_LOG" == "null" ]]; then
-      echo ""
-      echo "==> Creating initial team-log Issue in $RESOLVED_TEAMLOG_REPO"
-      ROTATE_LOG_OUT=$(bash "$TARGET/scripts/rotate-team-log.sh" current 2>&1) || true
-      echo "Team-log Issue: $ROTATE_LOG_OUT"
-    else
-      echo "[=] Team-log Issue #$EXISTING_LOG already exists — skipping"
-    fi
-  else
-    echo "[=] team-log label not found in $RESOLVED_TEAMLOG_REPO — skipping team-log Issue creation"
-    echo "      Run after labels are created: bash scripts/rotate-team-log.sh current"
-  fi
-else
-  echo "[=] scripts/rotate-team-log.sh not installed — skipping team-log Issue creation"
-fi
+# 17. Team-log Issue auto-create: runs after the commit, see "Post-commit steps".
 
 # 18. jsonl-rotation config (D#976) — install default rotation thresholds.
 #     scripts/sweep-jsonl.sh reads .autonomous-team/jsonl-rotation.json first,
@@ -1760,6 +1903,7 @@ if [[ -f "$JSONL_ROT_SRC" ]]; then
     echo "[dry-run] would copy: $JSONL_ROT_SRC → $JSONL_ROT_DST"
   else
     mkdir -p "$TARGET/templates"
+    fx_unlink "$JSONL_ROT_DST"
     cp -P "$JSONL_ROT_SRC" "$JSONL_ROT_DST"
     chmod u+w "$JSONL_ROT_DST"
     echo "templates/jsonl-rotation.json" >> "$PF_CREATED_FILE"
@@ -1792,6 +1936,8 @@ else
   python3 - "$PROJECT_JSON_DST" "$TARGET_REPO" <<'PROJECT_JSON_PY'
 import json, sys
 dst, repo = sys.argv[1], sys.argv[2]
+if __import__("os").path.islink(dst):
+    __import__("os").unlink(dst)
 with open(dst, "w") as f:
     json.dump({"repo": repo}, f, indent=2)
     f.write("\n")
@@ -1881,6 +2027,8 @@ data = {
     "source_repo": source_repo,
     "bootstrapped_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
 }
+if __import__("os").path.islink(dst):
+    __import__("os").unlink(dst)
 with open(dst, "w") as f:
     json.dump(data, f, indent=2)
     f.write("\n")
@@ -2044,6 +2192,114 @@ if [[ "$DRY_RUN" != "true" ]]; then
     echo "Bootstrap did NOT complete successfully." >&2
     exit 1
   fi
+fi
+
+# Commit: the smoke test passed on the stage, so move the changed files into
+# the real target. On a dry run nothing was staged and there is nothing to do.
+if [[ "$DRY_RUN" != "true" ]]; then
+  echo ""
+  echo "==> committing the staged install to $FX_REAL_TARGET"
+  fx_commit_stage
+  TARGET="$FX_REAL_TARGET"
+fi
+
+# Post-commit steps: these act on GitHub through scripts that are now in the
+# real target, so they run only once the install is in place.
+
+# 13. GitHub labels bootstrap (C3): scripts/bootstrap-github-labels.sh is
+#     already installed by the BOOTSTRAP_PATHS loop above (step 2), as part
+#     of the derived scripts/ tree.
+
+# Run labels bootstrap if we have a gh token and the repo is resolvable
+if [[ "$DRY_RUN" != "true" ]]; then
+  RESOLVED_REPO="$TARGET_REPO"
+  if [[ -f "$TARGET/.autonomous-team/project.json" ]]; then
+    PJ_REPO=$(python3 -c "
+import json, sys
+d = json.load(open(sys.argv[1]))
+print(d.get('repo', ''))
+" "$TARGET/.autonomous-team/project.json" 2>/dev/null || echo "")
+    if [[ -n "$PJ_REPO" ]]; then
+      RESOLVED_REPO="$PJ_REPO"
+    fi
+  fi
+  # RESOLVED_REPO may have just been overridden from project.json, a file
+  # this script doesn't control the contents of -- --repo itself was
+  # already validated against this same shape above, but an override from
+  # the file was not. Run it through the same check rather than handing an
+  # unvalidated string to a `gh` write (confused-deputy shape, CWE-20/441).
+  if [[ -n "$RESOLVED_REPO" ]] && [[ ! "$RESOLVED_REPO" =~ ^[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+$ ]]; then
+    echo "ERROR: repo slug resolved from $TARGET/.autonomous-team/project.json is malformed: $RESOLVED_REPO" >&2
+    echo "       Expected OWNER/NAME, same format as --repo. Fix project.json's 'repo' field and re-run." >&2
+    exit 1
+  fi
+  if [[ -n "$RESOLVED_REPO" ]] && command -v gh >/dev/null 2>&1 && [[ -f "$TARGET/scripts/bootstrap-github-labels.sh" ]]; then
+    echo ""
+    echo "==> Creating GitHub labels for $RESOLVED_REPO"
+    bash "$TARGET/scripts/bootstrap-github-labels.sh" --repo "$RESOLVED_REPO" 2>/dev/null \
+      && echo "Labels created." \
+      || echo "Warning: label creation failed (no gh token? labels can be created later with: bash scripts/bootstrap-github-labels.sh)"
+  else
+    echo ""
+    echo "Note: GitHub labels not created (gh not available or repo unclear)."
+    echo "      Run manually: cd $TARGET && bash scripts/bootstrap-github-labels.sh"
+  fi
+fi
+
+# 17. Team-log Issue auto-create (I4).
+#     Creates the first team-log Issue in the target repo so the loop can post
+#     to it immediately after bootstrap. Skipped when:
+#       - BOOTSTRAP_SKIP_TEAMLOG=1 env var is set
+#       - gh CLI is not available
+#       - team-log label doesn't exist yet in the target repo
+#       - an open team-log issue already exists
+#
+#     Depends on the GitHub labels bootstrap step above having run first.
+if [[ "${BOOTSTRAP_SKIP_TEAMLOG:-}" == "1" ]]; then
+  echo "[=] BOOTSTRAP_SKIP_TEAMLOG=1 — skipping team-log Issue creation"
+elif [[ "$DRY_RUN" == "true" ]]; then
+  echo "[dry-run] would check for and create team-log Issue in $TARGET_REPO"
+elif ! command -v gh >/dev/null 2>&1; then
+  echo "[=] gh CLI not available — skipping team-log Issue creation (run manually: bash scripts/rotate-team-log.sh current)"
+elif [[ -f "$TARGET/scripts/rotate-team-log.sh" ]]; then
+  RESOLVED_TEAMLOG_REPO="$TARGET_REPO"
+  if [[ -f "$TARGET/.autonomous-team/project.json" ]]; then
+    PJ_REPO2=$(python3 -c "
+import json, sys
+d = json.load(open(sys.argv[1]))
+print(d.get('repo', ''))
+" "$TARGET/.autonomous-team/project.json" 2>/dev/null || echo "")
+    if [[ -n "$PJ_REPO2" ]]; then
+      RESOLVED_TEAMLOG_REPO="$PJ_REPO2"
+    fi
+  fi
+  # Same rule as RESOLVED_REPO above: a value overridden from project.json
+  # -- a file this script doesn't control the contents of -- goes through
+  # the same OWNER/NAME check --repo itself was already validated against,
+  # rather than reaching a `gh` read unvalidated.
+  if [[ -n "$RESOLVED_TEAMLOG_REPO" ]] && [[ ! "$RESOLVED_TEAMLOG_REPO" =~ ^[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+$ ]]; then
+    echo "ERROR: repo slug resolved from $TARGET/.autonomous-team/project.json is malformed: $RESOLVED_TEAMLOG_REPO" >&2
+    echo "       Expected OWNER/NAME, same format as --repo. Fix project.json's 'repo' field and re-run." >&2
+    exit 1
+  fi
+  # Check if team-log label exists
+  if gh label list --repo "$RESOLVED_TEAMLOG_REPO" --json name --jq '.[].name' 2>/dev/null | grep -q "^team-log$"; then
+    # Check if open team-log issue already exists
+    EXISTING_LOG=$(gh issue list --repo "$RESOLVED_TEAMLOG_REPO" --label team-log --state open --json number --jq '.[0].number' 2>/dev/null || echo "")
+    if [[ -z "$EXISTING_LOG" || "$EXISTING_LOG" == "null" ]]; then
+      echo ""
+      echo "==> Creating initial team-log Issue in $RESOLVED_TEAMLOG_REPO"
+      ROTATE_LOG_OUT=$(bash "$TARGET/scripts/rotate-team-log.sh" current 2>&1) || true
+      echo "Team-log Issue: $ROTATE_LOG_OUT"
+    else
+      echo "[=] Team-log Issue #$EXISTING_LOG already exists — skipping"
+    fi
+  else
+    echo "[=] team-log label not found in $RESOLVED_TEAMLOG_REPO — skipping team-log Issue creation"
+    echo "      Run after labels are created: bash scripts/rotate-team-log.sh current"
+  fi
+else
+  echo "[=] scripts/rotate-team-log.sh not installed — skipping team-log Issue creation"
 fi
 
 echo ""
