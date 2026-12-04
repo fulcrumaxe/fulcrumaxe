@@ -972,6 +972,41 @@ if [[ "$MF_STATE" == "corrupt" && "$DRY_RUN" != "true" ]]; then
   cp -P "$TARGET/$MANIFEST_REL" "$TARGET/$PF_BACKUP_REL/$MANIFEST_REL" 2>/dev/null || true
 fi
 
+# ---------------------------------------------------------------------------
+# Root-file rules (safe-installer A3). The helper is loop-bootstrap/root_files.py.
+#   CLAUDE.md, .gitignore   the engine's text lives between marker lines and is
+#                           replaced there on every run; text outside is never
+#                           touched. A missing, extra or misordered marker
+#                           refuses the run (exit 4, nothing written).
+#   .mcp.json               servers are merged in by name, never overwritten;
+#                           invalid JSON refuses the run (exit 4).
+#   requirements            an existing requirements.txt is never touched; the
+#                           engine's list goes to requirements-fulcrumaxe.txt.
+# ---------------------------------------------------------------------------
+ROOT_FILES_PY="$SCRIPT_DIR/root_files.py"
+ROOT_FILES_EXIT=4
+TL_START_MARKER="<!-- LOOP_BOOTSTRAP_TEAM_LEAD_PROTOCOL_START -->"
+TL_END_MARKER="<!-- LOOP_BOOTSTRAP_TEAM_LEAD_PROTOCOL_END -->"
+GI_START_MARKER="# >>> AUTONOMOUS_TEAM_BOOTSTRAP_GITIGNORE_START >>>"
+GI_END_MARKER="# <<< AUTONOMOUS_TEAM_BOOTSTRAP_GITIGNORE_END <<<"
+export FX_BOOTSTRAP_DIR="$SCRIPT_DIR"
+export FX_TARGET_ROOT="$TARGET"
+
+root_files_precheck() {
+  local rc=0
+  python3 "$ROOT_FILES_PY" block-check "$TARGET/CLAUDE.md" "$TL_START_MARKER" "$TL_END_MARKER" || rc=$?
+  [[ $rc -eq 0 ]] && { python3 "$ROOT_FILES_PY" block-check "$TARGET/.gitignore" "$GI_START_MARKER" "$GI_END_MARKER" || rc=$?; }
+  [[ $rc -eq 0 ]] && { python3 "$ROOT_FILES_PY" mcp-check "$TARGET/.mcp.json" || rc=$?; }
+  [[ $rc -eq 0 ]] && { python3 "$ROOT_FILES_PY" json-check "$TARGET/.claude/settings.json" || rc=$?; }
+  # Never write through a link: these are all paths the installer writes or merges.
+  [[ $rc -eq 0 ]] && { python3 "$ROOT_FILES_PY" path-check "$TARGET" requirements.txt requirements-fulcrumaxe.txt .claude/settings.json || rc=$?; }
+  if [[ $rc -ne 0 ]]; then
+    echo "Refusing to install: a root file is not in a state the installer can safely edit (nothing written)." >&2
+    exit "$ROOT_FILES_EXIT"
+  fi
+}
+root_files_precheck
+
 # 1. Memories — derived from scripts/memory-triage/ by tier (D#2598), not a
 #    hand-maintained loop-bootstrap/memories/ copy (that directory is gone).
 #    Only files carrying `tier: transferable` frontmatter ship: a
@@ -1186,26 +1221,22 @@ else
   echo "CLAUDE.md already exists in $TARGET — skipping"
 fi
 
-# 6. Append Team Lead protocol stub to CLAUDE.md (idempotent via marker)
+# 6. Team Lead protocol: the engine's section of CLAUDE.md, between markers.
+#    Replaced on every run (so an update refreshes it); text outside is kept.
 TL_PROTOCOL_SRC="$SCRIPT_DIR/team-lead-protocol.md"
-TL_START_MARKER="<!-- LOOP_BOOTSTRAP_TEAM_LEAD_PROTOCOL_START -->"
 if [[ -f "$TL_PROTOCOL_SRC" ]]; then
   if [[ "$DRY_RUN" == "true" ]]; then
-    if grep -q "$TL_START_MARKER" "$TARGET/CLAUDE.md" 2>/dev/null; then
-      echo "[dry-run] team-lead-protocol.md: already appended to CLAUDE.md — skipping"
+    if grep -qxF "$TL_START_MARKER" "$TARGET/CLAUDE.md" 2>/dev/null; then
+      echo "[dry-run] would refresh the team-lead-protocol.md section of $TARGET/CLAUDE.md"
     else
       echo "[dry-run] would append team-lead-protocol.md to $TARGET/CLAUDE.md"
     fi
   else
-    if grep -q "$TL_START_MARKER" "$TARGET/CLAUDE.md" 2>/dev/null; then
-      echo "team-lead-protocol.md: already present in CLAUDE.md — skipping"
-    else
-      echo "" >> "$TARGET/CLAUDE.md"
-      # Apply repo rewrite to the content before appending.
-      PROTOCOL_CONTENT=$(sed "s|${SOURCE_REPO}|${TARGET_REPO}|g" "$TL_PROTOCOL_SRC")
-      printf '%s\n' "$PROTOCOL_CONTENT" >> "$TARGET/CLAUDE.md"
-      echo "Appended team-lead-protocol.md to $TARGET/CLAUDE.md"
-    fi
+    TL_BLOCK_TMP="$(mktemp)"
+    sed "s|${SOURCE_REPO}|${TARGET_REPO}|g" "$TL_PROTOCOL_SRC" > "$TL_BLOCK_TMP"
+    TL_RESULT="$(python3 "$ROOT_FILES_PY" block-apply "$TARGET/CLAUDE.md" "$TL_START_MARKER" "$TL_END_MARKER" "$TL_BLOCK_TMP")" || { rm -f "$TL_BLOCK_TMP"; exit "$ROOT_FILES_EXIT"; }
+    rm -f "$TL_BLOCK_TMP"
+    echo "CLAUDE.md team-lead-protocol section: $TL_RESULT"
   fi
 fi
 
@@ -1319,8 +1350,11 @@ hook_command   = sys.argv[2]
 stale_suffix   = sys.argv[3]
 adapter_suffix = sys.argv[4]
 
-with open(settings_path) as f:
-    settings = json.load(f)
+sys.path.insert(0, os.environ["FX_BOOTSTRAP_DIR"])
+from root_files import write_json_like
+with open(settings_path, newline="") as f:
+    original_text = f.read()
+settings = json.loads(original_text)
 hooks = settings.setdefault("hooks", {})
 subagent_stop = hooks.setdefault("SubagentStop", [])
 
@@ -1371,11 +1405,7 @@ if not already:
     added = True
 
 if removed_stale or added:
-    tmp = settings_path + ".tmp"
-    with open(tmp, "w") as f:
-        json.dump(settings, f, indent=2)
-        f.write("\n")
-    os.replace(tmp, settings_path)
+    write_json_like(settings_path, original_text, settings)
     if removed_stale and added:
         print(f"Replaced stale post-agent-hook.sh SubagentStop entry with adapter in {settings_path}")
     elif added:
@@ -1421,8 +1451,11 @@ else
 import json, os, sys
 settings_path = sys.argv[1]
 hook_command  = sys.argv[2]
-with open(settings_path) as f:
-    settings = json.load(f)
+sys.path.insert(0, os.environ["FX_BOOTSTRAP_DIR"])
+from root_files import write_json_like
+with open(settings_path, newline="") as f:
+    original_text = f.read()
+settings = json.loads(original_text)
 hooks = settings.setdefault("hooks", {})
 pre_tool_use = hooks.setdefault("PreToolUse", [])
 
@@ -1439,11 +1472,7 @@ if not already:
             "matcher": tool_name,
             "hooks": [{"type": "command", "command": hook_command}],
         })
-    tmp = settings_path + ".tmp"
-    with open(tmp, "w") as f:
-        json.dump(settings, f, indent=2)
-        f.write("\n")
-    os.replace(tmp, settings_path)
+    write_json_like(settings_path, original_text, settings)
     print(f"Registered sandbox hook in {settings_path}")
 else:
     print(f".claude/settings.json: sandbox hook already registered")
@@ -1494,24 +1523,21 @@ print(d.get('repo', ''))
   fi
 fi
 
-# 14. .mcp.json template (I1) — scaffold MCP server config if absent.
-#     Does NOT overwrite existing .mcp.json — each project uses different servers.
+# 14. .mcp.json (I1): merge, never overwrite. The engine needs no MCP server of
+#     its own today, so the template names none and nothing is written; a
+#     server the template names is added only when the user's file lacks that
+#     name. A user's servers and layout are kept.
 MCP_TEMPLATE="$SCRIPT_DIR/templates/.mcp.json.template"
 MCP_DST="$TARGET/.mcp.json"
-if [[ -f "$MCP_TEMPLATE" ]]; then
-  if [[ -f "$MCP_DST" ]]; then
-    echo "[=] .mcp.json already exists in $TARGET — skipping (project-specific)"
-  elif [[ "$DRY_RUN" == "true" ]]; then
-    echo "[dry-run] would copy: $MCP_TEMPLATE → $MCP_DST"
-  else
-    cp -P "$MCP_TEMPLATE" "$MCP_DST"
-    chmod u+w "$MCP_DST"
-    echo ".mcp.json" >> "$PF_CREATED_FILE"
-    echo "Installed .mcp.json scaffold → $MCP_DST"
-    echo "NOTE: Edit $MCP_DST to configure MCP servers for your project."
-  fi
+if [[ ! -f "$MCP_TEMPLATE" ]]; then
+  echo "WARNING: loop-bootstrap/templates/.mcp.json.template not found — skipping MCP merge."
+elif [[ "$DRY_RUN" == "true" ]]; then
+  echo "[dry-run] .mcp.json: would merge the engine's servers (none today) into $MCP_DST"
 else
-  echo "WARNING: loop-bootstrap/templates/.mcp.json.template not found — skipping MCP scaffold."
+  MCP_RESULT="$(python3 "$ROOT_FILES_PY" mcp-merge "$MCP_DST" "$MCP_TEMPLATE")" || exit "$ROOT_FILES_EXIT"
+  echo ".mcp.json: $MCP_RESULT"
+  # A file the engine created is the engine's to remove; a merged one is the user's.
+  [[ "$MCP_RESULT" == created ]] && echo ".mcp.json" >> "$PF_CREATED_FILE"
 fi
 
 # 15. requirements.txt template + setup-deps.sh (I3).
@@ -1521,10 +1547,23 @@ fi
 #     copied verbatim from the live root requirements.txt.
 REQ_TEMPLATE="$SCRIPT_DIR/templates/requirements.txt.template"
 REQ_DST="$TARGET/requirements.txt"
+REQ_SIDECAR="$TARGET/requirements-fulcrumaxe.txt"
 
 if [[ -f "$REQ_TEMPLATE" ]]; then
   if [[ -f "$REQ_DST" ]]; then
-    echo "[=] requirements.txt already exists in $TARGET — skipping"
+    # The user's requirements.txt is never touched. The engine's list goes next
+    # to it, refreshed on every run, and setup-deps.sh / bootstrap-deps.sh read
+    # both. A requirements.txt that already equals the engine's list (an earlier
+    # install) needs no sidecar.
+    if cmp -s "$REQ_TEMPLATE" "$REQ_DST"; then
+      echo "[=] requirements.txt already holds the engine's list — no sidecar needed"
+    elif [[ "$DRY_RUN" == "true" ]]; then
+      echo "[dry-run] requirements.txt exists — would write the engine's list to $REQ_SIDECAR"
+    else
+      python3 "$ROOT_FILES_PY" copy "$REQ_TEMPLATE" "$REQ_SIDECAR" || exit "$ROOT_FILES_EXIT"
+      echo "requirements-fulcrumaxe.txt" >> "$PF_CREATED_FILE"
+      echo "requirements.txt is yours and was left alone; the engine's dependencies are in requirements-fulcrumaxe.txt"
+    fi
   elif [[ "$DRY_RUN" == "true" ]]; then
     echo "[dry-run] would copy: $REQ_TEMPLATE → $REQ_DST"
   else
@@ -1877,34 +1916,24 @@ fi
 #     Marker-guarded append-only, same shape as step 6's CLAUDE.md append:
 #     never truncates an existing .gitignore, never appends a second block.
 GITIGNORE_TEMPLATE="$SCRIPT_DIR/templates/.gitignore.template"
-GI_START_MARKER="# >>> AUTONOMOUS_TEAM_BOOTSTRAP_GITIGNORE_START >>>"
 GITIGNORE_WRITTEN="false"
 if [[ ! -f "$GITIGNORE_TEMPLATE" ]]; then
   echo "WARNING: loop-bootstrap/templates/.gitignore.template not found — skipping .gitignore install." >&2
 else
   GITIGNORE_DST="$TARGET/.gitignore"
-  if grep -q "$GI_START_MARKER" "$GITIGNORE_DST" 2>/dev/null; then
-    echo "[=] .gitignore: managed block already present — skipping"
-  elif [[ "$DRY_RUN" == "true" ]]; then
-    if [[ -f "$GITIGNORE_DST" ]]; then
+  if [[ "$DRY_RUN" == "true" ]]; then
+    if grep -qxF "$GI_START_MARKER" "$GITIGNORE_DST" 2>/dev/null; then
+      echo "[dry-run] would refresh the managed block in $GITIGNORE_DST"
+    elif [[ -f "$GITIGNORE_DST" ]]; then
       echo "[dry-run] would append managed block to $GITIGNORE_DST"
     else
       echo "[dry-run] would create $GITIGNORE_DST with managed block"
     fi
   else
-    if [[ -f "$GITIGNORE_DST" ]]; then
-      # Defensive: an existing $GITIGNORE_DST could itself have arrived via a
-      # mode-propagating copy earlier in the pipeline (or from a read-only
-      # source tree the adopter cloned in). Ensure it's writable before append.
-      chmod u+w "$GITIGNORE_DST" 2>/dev/null || true
-      echo "" >> "$GITIGNORE_DST"
-      cat "$GITIGNORE_TEMPLATE" >> "$GITIGNORE_DST"
-      echo "Appended managed block to $GITIGNORE_DST"
-    else
-      cp "$GITIGNORE_TEMPLATE" "$GITIGNORE_DST"
-      chmod u+w "$GITIGNORE_DST"
-      echo "Installed .gitignore → $GITIGNORE_DST"
-    fi
+    # The managed block is replaced between its markers on every run; the
+    # adopter's own rules before and after it are kept.
+    GI_RESULT="$(python3 "$ROOT_FILES_PY" block-apply "$GITIGNORE_DST" "$GI_START_MARKER" "$GI_END_MARKER" "$GITIGNORE_TEMPLATE")" || exit "$ROOT_FILES_EXIT"
+    echo ".gitignore managed block: $GI_RESULT"
     GITIGNORE_WRITTEN="true"
   fi
 fi

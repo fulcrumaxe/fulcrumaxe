@@ -1,0 +1,332 @@
+#!/usr/bin/env python3
+"""Root-file rules for bootstrap.sh (safe-installer A3).
+
+A repo's root files belong to its owner. The engine writes into them only
+inside a marked section, or by adding keys, and never rewrites what is
+outside. Everything here fails closed: a file it cannot read with certainty
+is reported and left byte for byte as it was.
+
+Subcommands (all exit 0 on success, 4 on a refusal; a refusal prints one
+line on stderr and writes nothing):
+
+  block-check FILE START END
+      FILE (may be absent) carries zero marker pairs or exactly one pair,
+      START before END, each alone on its line.
+  block-apply FILE START END BLOCKFILE
+      Put BLOCKFILE's text (which includes its own marker lines) in FILE:
+      replace the existing pair and everything between it, or append when
+      FILE has none, or create FILE. Text outside is untouched. Prints
+      created | appended | replaced | unchanged.
+  mcp-check FILE
+      FILE (may be absent) is a JSON object, and its "mcpServers", if any,
+      is an object.
+  mcp-merge FILE TEMPLATE
+      Add the servers TEMPLATE names that FILE lacks. A server FILE already
+      has is never changed. A template with no servers writes nothing.
+      Prints created | merged | unchanged | none.
+  json-check FILE
+      FILE (may be absent) is a JSON object.
+  copy SRC DST
+      Write SRC's text to DST through the same safe write (never follows a
+      symlink at DST or above it).
+  path-check ROOT PATH...
+      Refuse when any PATH (relative to ROOT), or a directory between ROOT and
+      it, is a symlink. ROOT itself may be one.
+
+Every write goes through _write: a unique temp file made with O_EXCL in the
+file's own directory, fsynced, then renamed over the target with the target's
+original mode. A symlink at the target, or in a directory between the repo
+root (FX_TARGET_ROOT, default the file's own directory) and the target, is
+refused, never replaced and never written through.
+
+Also importable: dump_json_like(original_text, obj) serialises obj the way
+original_text was written (indent width or tabs, trailing newline, non-ASCII
+characters), so a merge into .claude/settings.json does not reformat it.
+"""
+import json
+import os
+import re
+import stat
+import sys
+import tempfile
+
+REFUSED = 4
+
+
+class Refused(Exception):
+    pass
+
+
+# --- marked sections -------------------------------------------------------
+
+def _root_for(path):
+    return os.environ.get("FX_TARGET_ROOT") or os.path.dirname(os.path.abspath(path))
+
+
+def _refuse_symlinks(path, root=None):
+    """Refuse a symlink at path or in any directory between root and path."""
+    apath = os.path.abspath(path)
+    aroot = os.path.abspath(root or _root_for(path))
+    cur = apath
+    while True:
+        if os.path.islink(cur):
+            raise Refused(
+                f"{cur}: is a symbolic link; refusing to read or write through it. "
+                "Replace it with a regular file or directory and re-run."
+            )
+        parent = os.path.dirname(cur)
+        # Stop below the root: the root itself may legitimately be a link.
+        if parent == cur or parent == aroot or not (parent + os.sep).startswith(aroot + os.sep):
+            break
+        cur = parent
+
+
+def _read(path, engine_file=False):
+    if not engine_file:
+        _refuse_symlinks(path)
+    try:
+        if not engine_file and os.path.exists(path) and not os.path.isfile(path):
+            raise Refused(f"{path}: not a regular file, left untouched")
+        with open(path, "r", encoding="utf-8", newline="") as f:
+            return f.read()
+    except FileNotFoundError:
+        return None
+    except UnicodeDecodeError:
+        raise Refused(f"{path}: not valid UTF-8 text, left untouched")
+
+
+def _marker_lines(lines, marker):
+    # A marker counts only when it is the whole line, starting in column 0
+    # (CRLF tolerated; the same test as bootstrap's `grep -qxF`), and not inside
+    # a fenced code block. Prose that mentions it does not count.
+    found = []
+    fence = None
+    for i, ln in enumerate(lines):
+        body = ln.rstrip("\r\n")
+        m = re.match(r"^ {0,3}(`{3,}|~{3,})", body)
+        if m:
+            tick = m.group(1)[0]
+            if fence is None:
+                fence = tick
+            elif fence == tick:
+                fence = None
+            continue
+        if fence is None and body == marker:
+            found.append(i)
+    return found
+
+
+def _locate(path, text, start, end):
+    """Return (start_index, end_index) of the managed section, or None."""
+    lines = text.splitlines(keepends=True)
+    s = _marker_lines(lines, start)
+    e = _marker_lines(lines, end)
+    if not s and not e:
+        return lines, None
+    if len(s) != 1 or len(e) != 1:
+        raise Refused(
+            f"{path}: expected exactly one '{start}' and one '{end}' line, "
+            f"found {len(s)} and {len(e)}; left untouched. Fix the markers "
+            "by hand (keep one pair, or remove them all) and re-run."
+        )
+    if s[0] > e[0]:
+        raise Refused(f"{path}: the end marker comes before the start marker; left untouched.")
+    return lines, (s[0], e[0])
+
+
+def block_check(path, start, end):
+    text = _read(path)
+    if text is not None:
+        _locate(path, text, start, end)
+
+
+def block_apply(path, start, end, blockfile):
+    block = _read(blockfile, engine_file=True)
+    if block is None or not block.strip():
+        raise Refused(f"{blockfile}: block source is missing or empty; refusing to remove the section")
+    block = block.rstrip("\n") + "\n"
+    # The block must carry exactly one marker pair itself, or it could not be
+    # found again (the next run would append a second copy).
+    _locate(blockfile, block, start, end)
+    if not _marker_lines(block.splitlines(keepends=True), start) \
+            or not _marker_lines(block.splitlines(keepends=True), end):
+        raise Refused(f"{blockfile}: block source lacks its own marker lines")
+    text = _read(path)
+    if text is None:
+        _write(path, block)
+        return "created"
+    lines, span = _locate(path, text, start, end)
+    if span is None:
+        sep = ""
+        if text and not text.endswith("\n"):
+            sep += "\n"
+        if text.strip():
+            sep += "\n"
+        new = text + sep + block
+        _write(path, new)
+        return "appended"
+    s, e = span
+    new = "".join(lines[:s]) + block + "".join(lines[e + 1:])
+    if new == text:
+        return "unchanged"
+    _write(path, new)
+    return "replaced"
+
+
+def _write(path, text):
+    _refuse_symlinks(path)
+    parent = os.path.dirname(os.path.abspath(path))
+    os.makedirs(parent, exist_ok=True)
+    if os.path.lexists(path) and not os.path.isfile(path):
+        raise Refused(f"{path}: not a regular file, left untouched")
+    if os.path.exists(path):
+        mode = stat.S_IMODE(os.stat(path).st_mode)
+    else:
+        umask = os.umask(0)
+        os.umask(umask)
+        mode = 0o666 & ~umask
+    # mkstemp creates with O_CREAT|O_EXCL and a random name: a planted file or
+    # symlink at a guessable temp name is never opened.
+    fd, tmp = tempfile.mkstemp(prefix=".fx-", suffix=".tmp", dir=parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(tmp, mode)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def copy_file(src, dst):
+    text = _read(src, engine_file=True)
+    if text is None:
+        raise Refused(f"{src}: missing")
+    _write(dst, text)
+
+
+def path_check(root, paths):
+    for rel in paths:
+        _refuse_symlinks(os.path.join(root, rel), root)
+
+
+# --- JSON that keeps the file's look ---------------------------------------
+
+def dump_json_like(original_text, obj):
+    indent = 2
+    m = re.search(r"^([ \t]+)\S", original_text or "", re.M)
+    if m:
+        ws = m.group(1)
+        indent = "\t" if ws.startswith("\t") else len(ws)
+    ascii_only = bool(re.search(r"\\u[0-9a-fA-F]{4}", original_text or ""))
+    out = json.dumps(obj, indent=indent, ensure_ascii=ascii_only)
+    if original_text is None or original_text.endswith("\n"):
+        out += "\n"
+    return out
+
+
+def write_json_like(path, original_text, obj):
+    _write(path, dump_json_like(original_text, obj))
+
+
+# --- .mcp.json -------------------------------------------------------------
+
+def _load_mcp(path, text):
+    try:
+        data = json.loads(text)
+    except RecursionError:
+        raise Refused(f"{path}: JSON nested too deeply; left untouched.")
+    except ValueError as exc:
+        raise Refused(f"{path}: not valid JSON ({exc}); left untouched. Fix it and re-run.")
+    if not isinstance(data, dict):
+        raise Refused(f"{path}: top level is not a JSON object; left untouched.")
+    if "mcpServers" in data and not isinstance(data["mcpServers"], dict):
+        raise Refused(f"{path}: \"mcpServers\" is not an object; left untouched.")
+    return data
+
+
+def mcp_check(path):
+    text = _read(path)
+    if text is not None:
+        _load_mcp(path, text)
+
+
+def json_check(path):
+    """FILE (may be absent) is a JSON object, nested no deeper than the parser allows."""
+    text = _read(path)
+    if text is None:
+        return
+    try:
+        data = json.loads(text)
+    except RecursionError:
+        raise Refused(f"{path}: JSON nested too deeply; left untouched.")
+    except ValueError as exc:
+        raise Refused(f"{path}: not valid JSON ({exc}); left untouched. Fix it and re-run.")
+    if not isinstance(data, dict):
+        raise Refused(f"{path}: top level is not a JSON object; left untouched.")
+
+
+def mcp_merge(path, template):
+    ttext = _read(template, engine_file=True)
+    if ttext is None:
+        return "none"
+    try:
+        tdata = json.loads(ttext)
+    except RecursionError:
+        raise Refused(f"{template}: engine template nested too deeply")
+    except ValueError as exc:
+        raise Refused(f"{template}: engine template is not valid JSON ({exc})")
+    servers = tdata.get("mcpServers") if isinstance(tdata, dict) else None
+    if not isinstance(servers, dict) or not servers:
+        return "none"
+    text = _read(path)
+    if text is None:
+        _write(path, dump_json_like(None, {"mcpServers": servers}))
+        return "created"
+    data = _load_mcp(path, text)
+    have = data.setdefault("mcpServers", {})
+    added = [k for k in servers if k not in have]
+    if not added:
+        return "unchanged"
+    for k in added:
+        have[k] = servers[k]
+    write_json_like(path, text, data)
+    return "merged"
+
+
+def main(argv):
+    cmd, args = (argv[1], argv[2:]) if len(argv) > 1 else ("", [])
+    try:
+        if cmd == "block-check" and len(args) == 3:
+            block_check(*args)
+        elif cmd == "block-apply" and len(args) == 4:
+            print(block_apply(*args))
+        elif cmd == "mcp-check" and len(args) == 1:
+            mcp_check(*args)
+        elif cmd == "mcp-merge" and len(args) == 2:
+            print(mcp_merge(*args))
+        elif cmd == "json-check" and len(args) == 1:
+            json_check(*args)
+        elif cmd == "copy" and len(args) == 2:
+            copy_file(*args)
+        elif cmd == "path-check" and len(args) >= 2:
+            path_check(args[0], args[1:])
+        else:
+            print(__doc__, file=sys.stderr)
+            return 2
+    except Refused as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return REFUSED
+    except RecursionError:
+        print("ERROR: input nested too deeply; left untouched.", file=sys.stderr)
+        return REFUSED
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

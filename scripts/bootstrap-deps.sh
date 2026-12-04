@@ -131,8 +131,16 @@ bootstrap_deps_python() {
     return 1
   fi
 
+  # The installer leaves a user's own requirements.txt alone and writes the
+  # engine's list to requirements-fulcrumaxe.txt; install it alongside.
+  local sidecar="$REPO_ROOT/requirements-fulcrumaxe.txt"
+  local -a req_args=(-r "$req")
+  if [[ -f "$sidecar" && "$sidecar" != "$req" ]]; then
+    req_args+=(-r "$sidecar")
+  fi
+
   echo "[bootstrap-deps] python: installing from $req..."
-  if ! "$venv/bin/pip" install -r "$req"; then
+  if ! "$venv/bin/pip" install "${req_args[@]}"; then
     echo "[bootstrap-deps] ERROR: 'pip install -r $req' failed — see output above." >&2
     return 1
   fi

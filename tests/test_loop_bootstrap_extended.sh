@@ -252,7 +252,7 @@ BEFORE_ENGINE_COMMIT=$(python3 -c "import json; print(json.load(open('$ENGINE_IN
 # what they need right here and let them assert against it instead of
 # re-installing four more times. BOOTSTRAP_SKIP_TEAMLOG=1 is added to this
 # re-run so I4 can check its log below instead of running its own.
-MCP_HASH_BEFORE=$(md5sum "$TARGET/.mcp.json" 2>/dev/null | awk '{print $1}')
+MCP_HASH_BEFORE=$(md5sum "$TARGET/.mcp.json" 2>/dev/null | awk '{print $1}' || true)
 REQ_HASH_BEFORE=$(md5sum "$TARGET/requirements.txt" 2>/dev/null | awk '{print $1}')
 CP_HASH_BEFORE=$(md5sum "$TARGET/.autonomous-team/config.json" 2>/dev/null | awk '{print $1}')
 
@@ -260,7 +260,7 @@ BOOTSTRAP_SKIP_TEAMLOG=1 bash "$BOOTSTRAP" --repo acme/test-cold-start-v2 --forc
 
 AFTER=$(find "$TARGET" -type f -not -path '*/.git/*' -not -path "$ENGINE_INSTALL_STAMP" | sort | xargs md5sum 2>/dev/null)
 AFTER_ENGINE_COMMIT=$(python3 -c "import json; print(json.load(open('$ENGINE_INSTALL_STAMP')).get('engine_commit'))" 2>/dev/null || echo "")
-MCP_HASH_AFTER=$(md5sum "$TARGET/.mcp.json" 2>/dev/null | awk '{print $1}')
+MCP_HASH_AFTER=$(md5sum "$TARGET/.mcp.json" 2>/dev/null | awk '{print $1}' || true)
 REQ_HASH_AFTER=$(md5sum "$TARGET/requirements.txt" 2>/dev/null | awk '{print $1}')
 CP_HASH_AFTER=$(md5sum "$TARGET/.autonomous-team/config.json" 2>/dev/null | awk '{print $1}')
 
@@ -912,17 +912,23 @@ echo "--- I1: .mcp.json template ---"
 MCP_TEMPLATE_SRC="$REPO_ROOT/loop-bootstrap/templates/.mcp.json.template"
 assert_file "$MCP_TEMPLATE_SRC"
 assert_contains "$MCP_TEMPLATE_SRC" "mcpServers" ".mcp.json.template has mcpServers key"
-assert_contains "$MCP_TEMPLATE_SRC" "chrome-devtools" ".mcp.json.template lists chrome-devtools as example"
-# bootstrap must have installed .mcp.json into the target (since it didn't exist)
-assert_file "$TARGET/.mcp.json"
-assert_contains "$TARGET/.mcp.json" "mcpServers" "installed .mcp.json has mcpServers"
-# Idempotency: re-run should not overwrite existing .mcp.json. Checked
-# against the whole-tree idempotency re-run above (D#2624) rather than
-# paying for a bootstrap.sh install of its own.
-if [[ -n "$MCP_HASH_BEFORE" && "$MCP_HASH_BEFORE" == "$MCP_HASH_AFTER" ]]; then
-  pass "I1 idempotent: .mcp.json not overwritten on re-run"
+if python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$MCP_TEMPLATE_SRC" 2>/dev/null; then
+  pass ".mcp.json.template is valid JSON"
 else
-  fail "I1 idempotent: .mcp.json was modified on re-run"
+  fail ".mcp.json.template is not valid JSON"
+fi
+# The engine needs no MCP server, so bootstrap writes no .mcp.json of its own
+# (A3: a file is only ever merged into, never created empty).
+if [[ ! -e "$TARGET/.mcp.json" ]]; then
+  pass "I1: no .mcp.json is created when the engine has no server to add"
+else
+  fail "I1: bootstrap created .mcp.json although the template names no server"
+fi
+# Idempotency: the whole-tree re-run above must leave it absent too.
+if [[ "$MCP_HASH_BEFORE" == "$MCP_HASH_AFTER" ]]; then
+  pass "I1 idempotent: .mcp.json unchanged on re-run"
+else
+  fail "I1 idempotent: .mcp.json appeared or changed on re-run"
 fi
 
 # I3: requirements.txt.template + setup-deps.sh
