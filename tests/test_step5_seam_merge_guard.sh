@@ -242,12 +242,13 @@ _remove_pr_state_entry() {
   rm -f "$BB_PR_STATE_DIR/$1.json"
 }
 
-# All-green check-runs fixture (8 required checks, github-actions app, success).
+# All-green check-runs fixture (9 required checks, github-actions app, success).
 ALL_GREEN_CHECK_RUNS=$(python3 -c "
 import json
 names = ['tui', 'dashboard', 'ts-backend', 'backend (import-smoke)',
          'publish denylist', 'preflight (always-on gates)',
-         'PR link policy', 'PR mutation evidence']
+         'PR link policy', 'PR mutation evidence',
+         'bootstrap-suite (loop-bootstrap)']
 print(json.dumps([
     {'name': n, 'status': 'completed', 'conclusion': 'success',
      'app': {'slug': 'github-actions'}} for n in names
