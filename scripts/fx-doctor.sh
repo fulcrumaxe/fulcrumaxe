@@ -86,9 +86,35 @@ if not engine:
 elif not engine_ok:
     not_run.append(("engine_root_invalid", f"clashes and markers ({engine} does not look like an engine checkout)"))
 
+# Pipes, sockets and device nodes in the install folders or at a root file: the engine's
+# dry run reads these paths and could wait on them forever, so it is not started.
+odd_nodes = []
+for tree in TREES:
+    for cur, dirs, files in os.walk(os.path.join(root, tree), followlinks=False):
+        for n in files:
+            full = os.path.join(cur, n)
+            try:
+                m = os.lstat(full).st_mode
+            except OSError:
+                continue
+            if not (stat.S_ISREG(m) or stat.S_ISLNK(m) or stat.S_ISDIR(m)):
+                odd_nodes.append(os.path.relpath(full, root))
+for rel in ROOT_FILES + (MANIFEST,):
+    try:
+        m = os.lstat(os.path.join(root, rel)).st_mode
+    except OSError:
+        continue
+    if not (stat.S_ISREG(m) or stat.S_ISLNK(m) or stat.S_ISDIR(m)):
+        odd_nodes.append(rel)
+if odd_nodes:
+    engine_ok_for_dry_run = False
+    not_run.append(("non_regular_file", "clashes (the engine's dry run was not started: " + ", ".join(sorted(set(odd_nodes))[:5]) + " is a pipe, socket or device)"))
+else:
+    engine_ok_for_dry_run = True
+
 # 1. clashes: the engine's own dry-run plan
 clashes = []
-if engine_ok:
+if engine_ok and engine_ok_for_dry_run:
     if not slug:
         try:
             with open(os.path.join(root, ".autonomous-team/project.json")) as f:
@@ -103,7 +129,7 @@ if engine_ok:
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
     try:
         r = subprocess.run(["bash", os.path.join(engine, "loop-bootstrap/bootstrap.sh"), "--dry-run", "--repo", slug, root],
-                           capture_output=True, text=True, env=env, timeout=600)
+                           capture_output=True, text=True, env=env, timeout=300)
         text, rc = r.stdout + "\n" + r.stderr, r.returncode
     except Exception as exc:
         text, rc = "", -1
@@ -169,11 +195,14 @@ for p, h in entries:
     if not os.path.lexists(full) or not parents_real(p) or os.path.islink(full):
         continue   # gone is not a collision; links are listed in section 3
     try:
-        fd = os.open(full, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        # O_NONBLOCK: a pipe planted at a listed path must not hang the open.
+        fd = os.open(full, os.O_RDONLY | os.O_NONBLOCK | getattr(os, "O_NOFOLLOW", 0))
     except OSError:
+        edited.append(f"{p}  (not a regular file or cannot be opened; left alone)")
         continue
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
+            edited.append(f"{p}  (not a regular file: a pipe, socket or device; left alone)")
             continue
         with os.fdopen(os.dup(fd), "rb") as f:
             cur = hashlib.sha256(f.read()).hexdigest()

@@ -93,7 +93,7 @@ def _read(path, engine_file=False, root=None):
         if not engine_file and os.path.exists(path) and not os.path.isfile(path):
             raise Refused(f"{path}: not a regular file, left untouched")
         # O_NOFOLLOW: a link swapped in after the check above is refused, not read.
-        flags = os.O_RDONLY | (0 if engine_file else getattr(os, "O_NOFOLLOW", 0))
+        flags = os.O_RDONLY | (0 if engine_file else os.O_NONBLOCK | getattr(os, "O_NOFOLLOW", 0))
         with os.fdopen(os.open(path, flags), "r", encoding="utf-8", newline="") as f:
             return f.read()
     except FileNotFoundError:

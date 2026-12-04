@@ -1400,7 +1400,7 @@ ent = lambda p: {"path": p, "sha256": h, "source": "scripts/update-apply.sh", "s
 json.dump({"schema": 1, "engine_commit": "x", "files": [ent("scripts/link/x.sh")]}, open(d + "/.autonomous-team/engine-files.json", "w"))
 MF_PARENT_PY
 PF_RC=0; bash "$UNINSTALL" --engine-root "$REPO_ROOT" --repo-root "$D" --apply > "$RUN_TMP/mf-un.out" 2>&1 || PF_RC=$?
-if [[ "$PF_RC" -eq 0 && -f "$D/scripts/real/x.sh" ]] && grep -q "kept (not removable): scripts/link/x.sh" "$RUN_TMP/mf-un.out"; then
+if [[ "$PF_RC" -eq 0 && -f "$D/scripts/real/x.sh" ]] && grep -q "kept (not removable.*: scripts/link/x.sh" "$RUN_TMP/mf-un.out"; then
   pass "uninstall: an entry reached through a symlinked parent directory is refused"
 else
   fail "uninstall: symlinked parent rc=$PF_RC or the real file was removed"
@@ -2271,6 +2271,115 @@ for m in '<!-- LOOP_BOOTSTRAP_TEAM_LEAD_PROTOCOL_START -->' '<!-- LOOP_BOOTSTRAP
   grep -qF "$m" "$BOOTSTRAP" && grep -qF "$m" "$UNINSTALL" && grep -qF "$m" "$UD_DOCTOR" || UD_MARK_OK=false
 done
 if [[ "$UD_MARK_OK" == true ]]; then pass "doctor and uninstall: the four marker lines match bootstrap's"; else fail "doctor/uninstall: a marker line differs from bootstrap's"; fi
+
+# --- A5 review fixes: pipes and sockets, the delete-time re-check, hook objects, manifest rewrite ---
+echo ""
+echo "--- Uninstall: non-regular files, re-check at delete time, customised hooks ---"
+
+# A pipe or socket at a listed path must not hang the open: every run finishes and keeps it.
+ud_bounded() { PF_RC=0; timeout --kill-after=5s 60 "$@" > "$RUN_TMP/ud-bounded.out" 2>&1 || PF_RC=$?; }
+D="$RUN_TMP/ud-fifo"; ud_installed "$D"
+rm -f "$D/backend/db.py" "$D/scripts/update-apply.sh" "$D/scripts/start-the-day.sh" "$D/hooks/sandbox.py" "$D/CLAUDE.md"
+mkfifo "$D/backend/db.py" "$D/CLAUDE.md"
+(cd "$D/scripts" && python3 -c 'import socket; s = socket.socket(socket.AF_UNIX); s.bind("update-apply.sh")')
+UD_NODE=""
+if mknod "$D/hooks/sandbox.py" c 1 3 2>/dev/null; then UD_NODE=" and a device node"; fi
+ud_bounded bash "$UNINSTALL" --engine-root "$REPO_ROOT" --repo-root "$D"
+UD_P_RC="$PF_RC"; UD_P_OUT="$(cat "$RUN_TMP/ud-bounded.out")"
+ud_bounded bash "$UNINSTALL" --engine-root "$REPO_ROOT" --repo-root "$D" --apply
+UD_A_RC="$PF_RC"; UD_A_OUT="$(cat "$RUN_TMP/ud-bounded.out")"
+if [[ "$UD_P_RC" -eq 10 && "$UD_A_RC" -eq 0 && -p "$D/backend/db.py" && -p "$D/CLAUDE.md" && -S "$D/scripts/update-apply.sh" ]] \
+   && grep -q "kept (not removable.*: backend/db.py" <<< "$UD_A_OUT" && grep -q "kept (not removable.*: scripts/update-apply.sh" <<< "$UD_A_OUT" \
+   && grep -q "kept (merged file): .*CLAUDE.md" <<< "$UD_A_OUT"; then
+  pass "uninstall: a pipe${UD_NODE:-}, a socket and a pipe at CLAUDE.md finish promptly (preview and --apply) and are kept"
+else
+  fail "uninstall: non-regular files preview rc=$UD_P_RC apply rc=$UD_A_RC (124/137 = hung)"
+fi
+ud_bounded bash "$UD_DOCTOR" collisions --repo-root "$D" --engine-root "$REPO_ROOT" --repo acme/ud-own
+if [[ "$PF_RC" -eq 10 ]] && grep -q "backend/db.py  (not a regular file" "$RUN_TMP/ud-bounded.out" && grep -q "scripts/update-apply.sh  (not a regular file" "$RUN_TMP/ud-bounded.out"; then
+  pass "doctor: a pipe and a socket at listed paths finish promptly and are reported as not regular"
+else
+  fail "doctor: non-regular files rc=$PF_RC (124/137 = hung)"; cat "$RUN_TMP/ud-bounded.out"
+fi
+
+# The delete-time re-check, with faults injected by editing a copy of the script (never a variable).
+ud_copy_uninstall() { # <python-replace-old> <python-replace-new> -> $UD_COPY
+  UD_COPY="$RUN_TMP/uninstall-ud-copy.sh"
+  python3 - "$UNINSTALL" "$UD_COPY" "$1" "$2" <<'UD_COPY_PY'
+import sys
+src, dst, old, new = sys.argv[1:5]
+t = open(src).read()
+if old not in t:
+    sys.exit("injection point not found")
+open(dst, "w").write(t.replace(old, new.replace("@@", "\n"), 1))
+UD_COPY_PY
+}
+UD_AT='    if not delete_verified(rel, by_path[rel]["sha256"]):'
+D="$RUN_TMP/ud-late-edit"; ud_installed "$D"
+ud_copy_uninstall "$UD_AT" '    if rel == "backend/db.py": open(os.path.join(root, rel), "ab").write(b"late edit\n")@@'"$UD_AT"
+PF_RC=0; bash "$UD_COPY" --engine-root "$REPO_ROOT" --repo-root "$D" --apply > "$RUN_TMP/ud-un.out" 2>&1 || PF_RC=$?
+if [[ "$PF_RC" -eq 0 && "$(tail -c 10 "$D/backend/db.py")" == "late edit"* ]] && grep -q "late edit" "$D/backend/db.py" \
+   && grep -q "kept (changed while running): backend/db.py" "$RUN_TMP/ud-un.out" && [[ ! -e "$D/backend/server.py" ]]; then
+  pass "uninstall: a file edited between classification and delete is kept (hash re-checked on the open file); the rest is removed"
+else
+  fail "uninstall: late edit rc=$PF_RC, or the edited file was removed"
+fi
+D="$RUN_TMP/ud-late-swap"; ud_installed "$D"; printf 'outside\n' > "$RUN_TMP/ud-late-outside"
+ud_copy_uninstall "$UD_AT" '    if rel == "backend/db.py": os.unlink(os.path.join(root, rel)); os.symlink("'"$RUN_TMP"'/ud-late-outside", os.path.join(root, rel))@@'"$UD_AT"
+PF_RC=0; bash "$UD_COPY" --engine-root "$REPO_ROOT" --repo-root "$D" --apply > "$RUN_TMP/ud-un.out" 2>&1 || PF_RC=$?
+if [[ "$PF_RC" -eq 0 && -L "$D/backend/db.py" && "$(cat "$RUN_TMP/ud-late-outside")" == outside ]] && grep -q "kept (changed while running): backend/db.py" "$RUN_TMP/ud-un.out"; then
+  pass "uninstall: a file swapped for a link after classification is neither followed nor removed"
+else
+  fail "uninstall: late swap rc=$PF_RC"
+fi
+# Same content, different file: the name must still be the file that was read.
+D="$RUN_TMP/ud-late-inode"; ud_installed "$D"
+UD_LST='            lst = os.stat(parts[-1], dir_fd=dfd, follow_symlinks=False)'
+ud_copy_uninstall "$UD_LST" '            if parts[-1] == "db.py": os.unlink(parts[-1], dir_fd=dfd); os.close(os.open(parts[-1], os.O_CREAT | os.O_WRONLY, 0o644, dir_fd=dfd))@@'"$UD_LST"
+PF_RC=0; bash "$UD_COPY" --engine-root "$REPO_ROOT" --repo-root "$D" --apply > "$RUN_TMP/ud-un.out" 2>&1 || PF_RC=$?
+if [[ "$PF_RC" -eq 0 && -f "$D/backend/db.py" && ! -s "$D/backend/db.py" ]] && grep -q "kept (changed while running): backend/db.py" "$RUN_TMP/ud-un.out"; then
+  pass "uninstall: a different file under the same name at unlink time (inode compare on the directory fd) is kept"
+else
+  fail "uninstall: late replacement rc=$PF_RC, the new file was removed"
+fi
+
+# A hook the user customised is not the install's, even with the same command.
+D="$RUN_TMP/ud-hook"; ud_installed "$D"
+python3 - "$D" <<'UD_HOOK_PY'
+import json, sys
+p = sys.argv[1] + "/.claude/settings.json"
+d = json.load(open(p))
+for e in d["hooks"]["PreToolUse"]:
+    if e["matcher"] == "Bash":
+        for h in e["hooks"]:
+            if "sandbox.py" in h["command"]:
+                h["timeout"] = 5
+open(p, "w").write(json.dumps(d, indent=4) + "\n")
+UD_HOOK_PY
+ud_un "$D" --apply
+if [[ "$PF_RC" -eq 0 ]] && python3 - "$D" <<'UD_HOOK_CHK'
+import json, sys
+d = json.load(open(sys.argv[1] + "/.claude/settings.json"))
+cmds = [(e["matcher"], h) for e in d["hooks"]["PreToolUse"] for h in e["hooks"]]
+ok = [m for m, h in cmds if "sandbox.py" in h["command"]] == ["Bash"] and any(h.get("timeout") == 5 for m, h in cmds) and "SubagentStop" not in d["hooks"]
+sys.exit(0 if ok else 1)
+UD_HOOK_CHK
+then
+  pass "uninstall: a sandbox hook with an extra key (timeout) stays; the plain entries go"
+else
+  fail "uninstall: customised hook rc=$PF_RC"
+fi
+
+# The manifest that is kept is rewritten through the directory chain: valid, mode 644, no temp left.
+D="$RUN_TMP/ud-mf"; ud_installed "$D"; printf 'print("mine")\n' >> "$D/backend/db.py"
+ud_un "$D" --apply
+if [[ "$PF_RC" -eq 0 && -z "$(find "$D/.autonomous-team" -name '.engine-files.*' | head -1)" ]] \
+   && [[ "$(stat -c %a "$D/.autonomous-team/engine-files.json" 2>/dev/null || stat -f %Lp "$D/.autonomous-team/engine-files.json")" == 644 ]] \
+   && python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); sys.exit(0 if [e["path"] for e in m["files"]]==["backend/db.py"] else 1)' "$D/.autonomous-team/engine-files.json"; then
+  pass "uninstall: the kept manifest lists only what was kept, is mode 644 and leaves no temp file"
+else
+  fail "uninstall: kept manifest rc=$PF_RC"
+fi
 
 # --- Summary ---
 echo ""

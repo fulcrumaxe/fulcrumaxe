@@ -20,9 +20,15 @@
 #      on lines where the engine's copy names the engine's own repo (the install
 #      rewrites those), the same line count otherwise;
 #   4. its hash still equals the `sha256` recorded at install (nobody edited it),
-#      checked again on the open file immediately before it is removed;
+#      checked again on the open file immediately before it is removed, and the
+#      name must still be that same file (inode and device) when it is unlinked.
+#      That narrows the window between the check and the removal to the unlink
+#      call itself; it cannot close it against a process running as the same user;
 #   5. every directory above it is a real directory, not a symlink; the removal
 #      itself walks those directories without following a link.
+#
+# A pipe, socket or device node at a listed path is opened without blocking, found
+# not to be a regular file, and kept.
 #
 # Merged files are not deleted; the engine's part is taken out of them:
 #   CLAUDE.md, .gitignore   the section between the engine's marker lines, when it
@@ -31,7 +37,10 @@
 #                           or misordered marker, or a link: the file is kept, named.
 #   .claude/settings.json   only the hook entries the install added (the sandbox
 #                           hook on Bash/Edit/Write and the SubagentStop adapter,
-#                           matched by their exact command and matcher); your other
+#                           matched by the whole hook object, type and command only, and the
+#                           matcher, so a hook you customised stays; an exact copy you
+#                           made yourself cannot be told from the install's and goes with
+#                           it); your other
 #                           keys keep their order and the file's indent.
 #   .mcp.json               never touched (the engine adds no server today).
 # .autonomous-team/ (state, config, backups) is never touched. Files the install
@@ -83,7 +92,7 @@ fi
 [[ -d "$ENGINE" ]] || { echo "ERROR: --engine-root is not a directory: $ENGINE" >&2; exit 2; }
 
 python3 - "$ROOT" "$ENGINE" "$APPLY" <<'UNINSTALL_PY'
-import errno, hashlib, json, os, re, stat, sys, tempfile
+import errno, hashlib, json, os, re, secrets, stat, sys
 
 root = os.path.realpath(sys.argv[1])
 engine = os.path.realpath(sys.argv[2])
@@ -191,7 +200,8 @@ def real_parents(rel):
 def read_nofollow(path):
     """Bytes of a regular file opened without following a final symlink, or None."""
     try:
-        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        # O_NONBLOCK: a pipe planted at a listed path must not hang the open; it fails the regular-file check below.
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | getattr(os, "O_NOFOLLOW", 0))
     except OSError:
         return None
     try:
@@ -248,18 +258,23 @@ def delete_verified(rel, want_sha):
         return False
     try:
         try:
-            ffd = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW, dir_fd=dfd)
+            ffd = os.open(parts[-1], os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=dfd)
         except OSError:
             return False
         try:
-            if not stat.S_ISREG(os.fstat(ffd).st_mode):
+            fst = os.fstat(ffd)
+            if not stat.S_ISREG(fst.st_mode):
                 return False
             with os.fdopen(os.dup(ffd), "rb") as f:
                 data = f.read()
+            if sha(data) != want_sha:
+                return False
+            # The name must still be the file just read (same inode and device) when it is unlinked.
+            lst = os.stat(parts[-1], dir_fd=dfd, follow_symlinks=False)
+            if (lst.st_ino, lst.st_dev) != (fst.st_ino, fst.st_dev) or not stat.S_ISREG(lst.st_mode):
+                return False
         finally:
             os.close(ffd)
-        if sha(data) != want_sha:
-            return False
         os.unlink(parts[-1], dir_fd=dfd)
         return True
     finally:
@@ -355,7 +370,8 @@ def strip_settings(apply):
         for ent in arr:
             if isinstance(ent, dict) and isinstance(ent.get("hooks"), list):
                 ours = {c for ev, m, c in HOOK_ENTRIES if ev == event and m == ent.get("matcher")}
-                kept = [h for h in ent["hooks"] if not (isinstance(h, dict) and h.get("type") == "command" and h.get("command") in ours)]
+                # Only a hook object exactly as the install writes it; one with extra keys (a timeout, say) is the user's.
+                kept = [h for h in ent["hooks"] if not (isinstance(h, dict) and h in [{"type": "command", "command": c} for c in ours])]
                 if len(kept) != len(ent["hooks"]):
                     n += len(ent["hooks"]) - len(kept)
                     if not kept and set(ent) <= {"matcher", "hooks"}:
@@ -392,7 +408,7 @@ if unverified:
 if odd:
     print(f"keeping {len(odd)} path(s) outside the engine's install folders or no longer plain files")
     for rel in sorted(odd):
-        print(f"  kept (not removable): {rel}")
+        print(f"  kept (not removable; a link, a pipe, a socket or otherwise not a plain file, or behind a link): {rel}")
 if gone:
     print(f"{len(gone)} listed file(s) were already gone")
 for pl in plans:
@@ -457,19 +473,29 @@ gone_set = set(removed)
 keep = [e for e in entries if e["path"] not in gone_set]
 if keep:
     out = {"schema": 1, "engine_commit": doc.get("engine_commit"), "files": [e["raw"] for e in sorted(keep, key=lambda e: e["path"])]}
-    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(mf_path), prefix=".engine-files.", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w") as f:
-            json.dump(out, f, indent=1)
-            f.write("\n")
-        os.chmod(tmp, 0o644)
-        os.replace(tmp, mf_path)
-    except BaseException:
+    # Written through the same link-refusing directory chain as the deletes: a unique O_EXCL temp
+    # in .autonomous-team, then a rename inside that directory's fd.
+    mfd = open_dir_chain([".autonomous-team"])
+    if mfd is None:
+        print("  kept: .autonomous-team/engine-files.json (the folder is no longer a plain directory)")
+    else:
+        tmp = ".engine-files." + secrets.token_hex(8) + ".tmp"
         try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644, dir_fd=mfd)
+            with os.fdopen(fd, "w") as f:
+                json.dump(out, f, indent=1)
+                f.write("\n")
+                f.flush()
+                os.fsync(f.fileno())
+            os.rename(tmp, "engine-files.json", src_dir_fd=mfd, dst_dir_fd=mfd)
+        except BaseException:
+            try:
+                os.unlink(tmp, dir_fd=mfd)
+            except OSError:
+                pass
+            raise
+        finally:
+            os.close(mfd)
 else:
     mfd = open_dir_chain([".autonomous-team"])
     if mfd is not None:
