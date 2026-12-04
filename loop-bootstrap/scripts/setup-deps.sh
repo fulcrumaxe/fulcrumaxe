@@ -14,6 +14,11 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 REQUIREMENTS="$REPO_ROOT/requirements.txt"
+# An install that found the user's own requirements.txt left it alone and put
+# the engine's list in requirements-fulcrumaxe.txt; that is the file to use.
+if [[ -f "$REPO_ROOT/requirements-fulcrumaxe.txt" ]]; then
+  REQUIREMENTS="$REPO_ROOT/requirements-fulcrumaxe.txt"
+fi
 
 CHECK_ONLY=false
 USE_VENV=false
@@ -27,7 +32,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 if [[ ! -f "$REQUIREMENTS" ]]; then
-  echo "ERROR: requirements.txt not found at $REQUIREMENTS" >&2
+  echo "ERROR: $(basename "$REQUIREMENTS") not found at $REQUIREMENTS" >&2
   echo "       Run: cp loop-bootstrap/templates/requirements.txt.template requirements.txt" >&2
   echo "       Then edit it to match your project's needs." >&2
   exit 1

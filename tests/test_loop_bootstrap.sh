@@ -968,7 +968,7 @@ pf_expect_refused "engine removed, CLAUDE.md block left behind (no install recor
 
 # A genuine installed repo is an update: not refused, but replaced files are saved.
 D="$RUN_TMP/pf-update"; pf_make_fixture "$D"
-printf '%s\n' "$MARKER" > "$D/CLAUDE.md"
+printf '%s\n%s\n' "$MARKER" '<!-- LOOP_BOOTSTRAP_TEAM_LEAD_PROTOCOL_END -->' > "$D/CLAUDE.md"
 mkdir -p "$D/.autonomous-team"; printf '{"engine_commit": "abc123"}\n' > "$D/.autonomous-team/engine-install.json"
 pf_run "$D"
 if [[ "$PF_RC" -eq 0 ]] && grep -q 'print("my server")' "$(bkp $D backend/server.py)" \
@@ -984,7 +984,7 @@ else
 fi
 
 D="$RUN_TMP/pf-update-adopt"; pf_make_fixture "$D"
-printf '%s\n' "$MARKER" > "$D/CLAUDE.md"
+printf '%s\n%s\n' "$MARKER" '<!-- LOOP_BOOTSTRAP_TEAM_LEAD_PROTOCOL_END -->' > "$D/CLAUDE.md"
 mkdir -p "$D/.autonomous-team"; printf '{"engine_commit": "abc123"}\n' > "$D/.autonomous-team/engine-install.json"
 pf_run "$D" --adopt
 if [[ "$PF_RC" -eq 0 ]] && grep -q "my own setup" "$(bkp $D scripts/setup-dev.sh)"; then
@@ -1411,6 +1411,339 @@ if [[ "$PF_RC" -eq 0 && ! -e "$D/scripts/real/x.sh" ]]; then
   pass "uninstall: the same entry under a real directory is removed (the engine verifies it)"
 else
   fail "uninstall: control entry rc=$PF_RC, file still there"
+fi
+
+# --- Root-file rules (safe-installer A3) ---
+echo ""
+echo "--- Root files: marked sections, .mcp.json merge, requirements sidecar, settings layout ---"
+
+RF_HELPER="$REPO_ROOT/loop-bootstrap/root_files.py"
+RF_TLS='<!-- LOOP_BOOTSTRAP_TEAM_LEAD_PROTOCOL_START -->'
+RF_TLE='<!-- LOOP_BOOTSTRAP_TEAM_LEAD_PROTOCOL_END -->'
+rf_block() { printf '%s\nengine text %s\n%s\n' "$RF_TLS" "$1" "$RF_TLE" > "$RUN_TMP/rf-block"; }
+rf_apply() { python3 "$RF_HELPER" block-apply "$1" "$RF_TLS" "$RF_TLE" "$RUN_TMP/rf-block"; }
+
+# Marker replace keeps the text outside, in both directions, and is idempotent.
+RF_F="$RUN_TMP/rf-claude.md"
+printf 'my intro\n\nmy rules\n' > "$RF_F"
+rf_block v1; rf_apply "$RF_F" > /dev/null
+printf '\nmy outro, written after the install\n' >> "$RF_F"
+rf_block v2; RF_OUT="$(rf_apply "$RF_F")"
+if [[ "$RF_OUT" == replaced ]] \
+   && grep -q 'engine text v2' "$RF_F" && ! grep -q 'engine text v1' "$RF_F" \
+   && [[ "$(head -3 "$RF_F")" == $'my intro\n\nmy rules' ]] \
+   && [[ "$(tail -1 "$RF_F")" == 'my outro, written after the install' ]]; then
+  pass "root files: update replaces only the marked section; text before and after is kept"
+else
+  fail "root files: marker replace lost or kept the wrong text (out=$RF_OUT)"
+fi
+RF_BEFORE="$(sha256sum < "$RF_F")"
+RF_OUT="$(rf_apply "$RF_F")"
+if [[ "$RF_OUT" == unchanged && "$(sha256sum < "$RF_F")" == "$RF_BEFORE" ]]; then
+  pass "root files: applying the same section twice leaves the file byte-identical"
+else
+  fail "root files: marker replace is not idempotent (out=$RF_OUT)"
+fi
+# Stripping start..end (what an uninstall does) leaves the user's text.
+python3 -c '
+import sys
+t = open(sys.argv[1]).read().splitlines(keepends=True)
+s = [i for i, l in enumerate(t) if l.strip() == sys.argv[2]][0]
+e = [i for i, l in enumerate(t) if l.strip() == sys.argv[3]][0]
+open(sys.argv[1], "w").write("".join(t[:s] + t[e + 1:]))
+' "$RF_F" "$RF_TLS" "$RF_TLE"
+if grep -q 'my intro' "$RF_F" && grep -q 'my outro' "$RF_F" && ! grep -q 'engine text' "$RF_F"; then
+  pass "root files: stripping from the start marker to the end marker leaves only the user's text"
+else
+  fail "root files: stripping the section did not leave the user's text"
+fi
+# No trailing newline, and no file at all.
+printf 'no newline at end' > "$RF_F"; rf_block v1; rf_apply "$RF_F" > /dev/null
+if [[ "$(head -1 "$RF_F")" == 'no newline at end' ]] && grep -qxF "$RF_TLS" "$RF_F"; then
+  pass "root files: a file with no final newline gets the section on its own lines"
+else
+  fail "root files: append onto a file with no final newline is wrong"
+fi
+rm -f "$RF_F"; rf_block v1; RF_OUT="$(rf_apply "$RF_F")"
+if [[ "$RF_OUT" == created && -f "$RF_F" ]]; then pass "root files: missing file is created with the section"; else fail "root files: missing file was not created"; fi
+
+# Malformed or duplicate markers fail closed: exit 4, file untouched.
+rf_refuses() { # <label> <content>
+  printf '%b' "$2" > "$RUN_TMP/rf-bad"
+  local before rc=0 rc2=0; before="$(sha256sum < "$RUN_TMP/rf-bad")"
+  rf_block v9
+  rf_apply "$RUN_TMP/rf-bad" > /dev/null 2>&1 || rc=$?
+  python3 "$RF_HELPER" block-check "$RUN_TMP/rf-bad" "$RF_TLS" "$RF_TLE" > /dev/null 2>&1 || rc2=$?
+  if [[ $rc -eq 4 && $rc2 -eq 4 && "$(sha256sum < "$RUN_TMP/rf-bad")" == "$before" ]]; then
+    pass "root files: $1 -> refused (exit 4), file untouched"
+  else
+    fail "root files: $1 -> rc=$rc check=$rc2 or file changed"
+  fi
+}
+rf_refuses "start marker with no end marker" "mine\n$RF_TLS\nbody\n"
+rf_refuses "end marker with no start marker" "mine\nbody\n$RF_TLE\n"
+rf_refuses "duplicate pair" "$RF_TLS\na\n$RF_TLE\nmid\n$RF_TLS\nb\n$RF_TLE\n"
+rf_refuses "two start markers, one end" "$RF_TLS\na\n$RF_TLS\nb\n$RF_TLE\n"
+rf_refuses "end marker before start marker" "$RF_TLE\na\n$RF_TLS\n"
+printf 'docs: look for %s in this file\n' "$RF_TLS" > "$RUN_TMP/rf-prose"
+if python3 "$RF_HELPER" block-check "$RUN_TMP/rf-prose" "$RF_TLS" "$RF_TLE" 2>/dev/null; then
+  pass "root files: a marker mentioned inside a sentence is not a marker"
+else
+  fail "root files: prose mentioning the marker was treated as a marker"
+fi
+
+# .mcp.json: merge keeps the user's servers; invalid JSON is refused.
+printf '{"mcpServers": {"fx-demo": {"command": "fx-demo"}, "mine": {"command": "template-version"}}}\n' > "$RUN_TMP/rf-tpl.json"
+printf '{\n    "mcpServers": {\n        "mine": {"command": "mine"},\n        "other": {"command": "other"}\n    },\n    "extra": 1\n}\n' > "$RUN_TMP/rf-mcp.json"
+RF_OUT="$(python3 "$RF_HELPER" mcp-merge "$RUN_TMP/rf-mcp.json" "$RUN_TMP/rf-tpl.json")"
+if [[ "$RF_OUT" == merged ]] && python3 -c '
+import json, sys
+d = json.load(open(sys.argv[1]))
+s = d["mcpServers"]
+ok = list(s) == ["mine", "other", "fx-demo"] and s["mine"]["command"] == "mine" and d["extra"] == 1
+raw = open(sys.argv[1]).read()
+sys.exit(0 if ok and "\n    \"mcpServers\"" in raw else 1)
+' "$RUN_TMP/rf-mcp.json"; then
+  pass "mcp merge: user servers and values kept, engine server added, 4-space layout kept"
+else
+  fail "mcp merge: user servers lost or changed (out=$RF_OUT)"
+fi
+RF_BEFORE="$(sha256sum < "$RUN_TMP/rf-mcp.json")"
+RF_OUT="$(python3 "$RF_HELPER" mcp-merge "$RUN_TMP/rf-mcp.json" "$RUN_TMP/rf-tpl.json")"
+if [[ "$RF_OUT" == unchanged && "$(sha256sum < "$RUN_TMP/rf-mcp.json")" == "$RF_BEFORE" ]]; then
+  pass "mcp merge: second merge changes nothing"
+else
+  fail "mcp merge: not idempotent (out=$RF_OUT)"
+fi
+printf '{ "mcpServers": { "a": ' > "$RUN_TMP/rf-badmcp.json"
+RF_BEFORE="$(sha256sum < "$RUN_TMP/rf-badmcp.json")"; RF_RC=0
+python3 "$RF_HELPER" mcp-merge "$RUN_TMP/rf-badmcp.json" "$RUN_TMP/rf-tpl.json" > /dev/null 2>&1 || RF_RC=$?
+if [[ $RF_RC -eq 4 && "$(sha256sum < "$RUN_TMP/rf-badmcp.json")" == "$RF_BEFORE" ]]; then
+  pass "mcp merge: invalid user JSON is refused (exit 4) and left untouched"
+else
+  fail "mcp merge: invalid JSON rc=$RF_RC or file changed"
+fi
+printf '[1, 2]\n' > "$RUN_TMP/rf-badmcp2.json"; RF_RC=0
+python3 "$RF_HELPER" mcp-check "$RUN_TMP/rf-badmcp2.json" > /dev/null 2>&1 || RF_RC=$?
+if [[ $RF_RC -eq 4 ]]; then pass "mcp merge: a non-object top level is refused"; else fail "mcp merge: non-object accepted"; fi
+printf '{"mcpServers": {}}\n' > "$RUN_TMP/rf-empty-tpl.json"; rm -f "$RUN_TMP/rf-new.json"
+RF_OUT="$(python3 "$RF_HELPER" mcp-merge "$RUN_TMP/rf-new.json" "$RUN_TMP/rf-empty-tpl.json")"
+if [[ "$RF_OUT" == none && ! -e "$RUN_TMP/rf-new.json" ]]; then
+  pass "mcp merge: a template with no servers writes no file"
+else
+  fail "mcp merge: wrote a file for an empty template"
+fi
+if python3 -c "import json,sys; d=json.load(open(sys.argv[1])); assert not d['mcpServers']" "$REPO_ROOT/loop-bootstrap/templates/.mcp.json.template"; then
+  pass "mcp merge: the shipped template is valid JSON"
+else
+  fail "mcp merge: the shipped template is not valid JSON"
+fi
+
+# Full install into a repo that already has every root file.
+RF_T="$RUN_TMP/rf-install"; rm -rf "$RF_T"; mkdir -p "$RF_T/.claude"
+git -C "$RF_T" init -q
+printf '# Mine\n\nbuild: make\n' > "$RF_T/CLAUDE.md"
+printf 'dist/\n.env\n' > "$RF_T/.gitignore"
+printf 'flask==3.0\n' > "$RF_T/requirements.txt"
+printf '{\n    "zeta": 1,\n    "permissions": {"allow": ["Bash(ls)"]},\n    "alpha": {"b": 2, "a": 1}\n}' > "$RF_T/.claude/settings.json"
+printf '{"mcpServers": {"mine": {"command": "mine"}}}\n' > "$RF_T/.mcp.json"
+RF_MCP_BEFORE="$(sha256sum < "$RF_T/.mcp.json")"
+RF_RC=0
+bash "$BOOTSTRAP" --repo acme/rf-install "$RF_T" > "$RUN_TMP/rf-install.out" 2>&1 || RF_RC=$?
+if [[ $RF_RC -eq 0 ]]; then pass "root files: install into a repo with every root file exits 0"; else fail "root files: install rc=$RF_RC (see $RUN_TMP/rf-install.out)"; fi
+
+if [[ "$(head -3 "$RF_T/CLAUDE.md")" == $'# Mine\n\nbuild: make' ]] && grep -qxF "$RF_TLS" "$RF_T/CLAUDE.md" && grep -qxF "$RF_TLE" "$RF_T/CLAUDE.md"; then
+  pass "CLAUDE.md: user text first, engine section between markers"
+else
+  fail "CLAUDE.md: user text or markers wrong after install"
+fi
+if [[ "$(head -2 "$RF_T/.gitignore")" == $'dist/\n.env' ]] && grep -qxF '# <<< AUTONOMOUS_TEAM_BOOTSTRAP_GITIGNORE_END <<<' "$RF_T/.gitignore"; then
+  pass ".gitignore: user rules first, managed block with both markers"
+else
+  fail ".gitignore: user rules or markers wrong after install"
+fi
+if [[ "$(cat "$RF_T/requirements.txt")" == "flask==3.0" ]] && grep -q duckdb "$RF_T/requirements-fulcrumaxe.txt"; then
+  pass "requirements: the user's requirements.txt is untouched and the engine list is in the sidecar"
+else
+  fail "requirements: user file changed or sidecar missing"
+fi
+if [[ "$(sha256sum < "$RF_T/.mcp.json")" == "$RF_MCP_BEFORE" ]]; then
+  pass ".mcp.json: user file untouched when the engine has no server to add"
+else
+  fail ".mcp.json: user file was rewritten"
+fi
+if python3 -c '
+import json, sys
+raw = open(sys.argv[1]).read()
+d = json.loads(raw)
+ok = list(d)[:3] == ["zeta", "permissions", "alpha"] and list(d["alpha"]) == ["b", "a"]
+ok = ok and d["permissions"]["allow"] == ["Bash(ls)"] and "hooks" in d
+ok = ok and raw.startswith("{\n    \"zeta\": 1,\n    \"permissions\"") and not raw.endswith("\n")
+sys.exit(0 if ok else 1)
+' "$RF_T/.claude/settings.json"; then
+  pass "settings.json: key order, 4-space indent and no-final-newline kept; hooks added"
+else
+  fail "settings.json: user layout or keys changed (see $RF_T/.claude/settings.json)"
+fi
+
+# Update, both directions: engine text changes inside the markers, user text outside.
+python3 -c '
+import sys
+c = open(sys.argv[1]).read().replace("Team Lead", "OLD ENGINE WORDS", 1)
+open(sys.argv[1], "w").write("user line above\n" + c + "user line below\n")
+g = open(sys.argv[2]).read().replace(".autonomous-team/loop.log", "OLD-ENGINE-RULE", 1)
+open(sys.argv[2], "w").write("# my top rule\n" + g + "my-bottom-rule/\n")
+' "$RF_T/CLAUDE.md" "$RF_T/.gitignore"
+RF_RC=0
+bash "$BOOTSTRAP" --repo acme/rf-install "$RF_T" > "$RUN_TMP/rf-update.out" 2>&1 || RF_RC=$?
+if [[ $RF_RC -eq 0 ]] && ! grep -q 'OLD ENGINE WORDS' "$RF_T/CLAUDE.md" && ! grep -q 'OLD-ENGINE-RULE' "$RF_T/.gitignore" \
+   && grep -qx 'user line above' "$RF_T/CLAUDE.md" && [[ "$(tail -1 "$RF_T/CLAUDE.md")" == 'user line below' ]] \
+   && [[ "$(head -1 "$RF_T/.gitignore")" == '# my top rule' ]] && [[ "$(tail -1 "$RF_T/.gitignore")" == 'my-bottom-rule/' ]] \
+   && grep -qx '.autonomous-team/loop.log' "$RF_T/.gitignore"; then
+  pass "update: engine sections are refreshed from the engine, user text above and below survives"
+else
+  fail "update: section refresh or user text wrong (rc=$RF_RC, see $RUN_TMP/rf-update.out)"
+fi
+rf_snap() { (cd "$RF_T" && sha256sum CLAUDE.md .gitignore .mcp.json requirements.txt requirements-fulcrumaxe.txt .claude/settings.json); }
+RF_SNAP="$(rf_snap)"
+bash "$BOOTSTRAP" --repo acme/rf-install "$RF_T" > "$RUN_TMP/rf-update2.out" 2>&1 || true
+if [[ "$RF_SNAP" == "$(rf_snap)" ]]; then
+  pass "root files: a further run leaves all six root files byte-identical"
+else
+  fail "root files: a further run changed a root file"
+fi
+
+# A refusal happens before anything is written.
+rf_bootstrap_refused() { # <label> <file> <content>
+  local d="$RUN_TMP/rf-refuse"; rm -rf "$d"; mkdir -p "$d"; git -C "$d" init -q
+  printf '%b' "$3" > "$d/$2"
+  local before rc=0; before="$(pf_tree_hash "$d")"
+  bash "$BOOTSTRAP" --repo acme/rf-refuse "$d" > "$RUN_TMP/rf-refuse.out" 2>&1 || rc=$?
+  if [[ $rc -eq 4 && "$(pf_tree_hash "$d")" == "$before" ]]; then
+    pass "bootstrap: $1 -> exit 4, nothing written"
+  else
+    fail "bootstrap: $1 -> rc=$rc or tree changed (see $RUN_TMP/rf-refuse.out)"
+  fi
+}
+rf_bootstrap_refused "CLAUDE.md with a start marker and no end marker" CLAUDE.md "mine\n$RF_TLS\nbody\n"
+rf_bootstrap_refused ".gitignore with a duplicated managed block" .gitignore "# >>> AUTONOMOUS_TEAM_BOOTSTRAP_GITIGNORE_START >>>\n# <<< AUTONOMOUS_TEAM_BOOTSTRAP_GITIGNORE_END <<<\n# >>> AUTONOMOUS_TEAM_BOOTSTRAP_GITIGNORE_START >>>\n# <<< AUTONOMOUS_TEAM_BOOTSTRAP_GITIGNORE_END <<<\n"
+rf_bootstrap_refused "invalid .mcp.json" .mcp.json '{ "mcpServers": '
+
+# --- Root files: never write through a link, keep the mode, refuse odd input ---
+# A planted temp name is never opened: the helper picks its own unique name.
+RF_P="$RUN_TMP/rf-plant"; rm -rf "$RF_P"; mkdir -p "$RF_P"
+printf 'outside file, must not change\n' > "$RUN_TMP/rf-outside"
+printf 'mine\n' > "$RF_P/CLAUDE.md"
+ln -s "$RUN_TMP/rf-outside" "$RF_P/CLAUDE.md.fx-tmp"
+ln -s "$RUN_TMP/rf-outside" "$RF_P/.fx-tmp"
+rf_block v1; RF_RC=0
+python3 "$RF_HELPER" block-apply "$RF_P/CLAUDE.md" "$RF_TLS" "$RF_TLE" "$RUN_TMP/rf-block" > /dev/null 2>&1 || RF_RC=$?
+if [[ $RF_RC -eq 0 && "$(cat "$RUN_TMP/rf-outside")" == 'outside file, must not change' ]] \
+   && grep -q 'engine text v1' "$RF_P/CLAUDE.md" && [[ -z "$(ls -A "$RF_P" | grep -v -e '^CLAUDE.md' -e '^.fx-tmp$')" ]]; then
+  pass "write safety: links planted at guessable temp names are not followed, no temp file left behind"
+else
+  fail "write safety: planted temp-name link was followed or a temp file was left (rc=$RF_RC)"
+fi
+
+# A symlinked target is refused by the helper, and by a whole install, before any write.
+rf_link_refused() { # <label> <relative path to plant as a link> <kind: file|dir>
+  local d="$RUN_TMP/rf-link"; rm -rf "$d" "$RUN_TMP/rf-link-out"; mkdir -p "$d"; git -C "$d" init -q
+  printf 'outside file, must not change\n' > "$RUN_TMP/rf-link-out"
+  mkdir -p "$d/$(dirname "$2")"
+  if [[ "$3" == dir ]]; then
+    mkdir -p "$RUN_TMP/rf-link-outdir"; rm -rf "$RUN_TMP/rf-link-outdir"/*; ln -s "$RUN_TMP/rf-link-outdir" "$d/$2"
+  else
+    ln -s "$RUN_TMP/rf-link-out" "$d/$2"
+  fi
+  local rc=0
+  bash "$BOOTSTRAP" --repo acme/rf-link "$d" > "$RUN_TMP/rf-link.out" 2>&1 || rc=$?
+  if [[ $rc -eq 4 && "$(cat "$RUN_TMP/rf-link-out")" == 'outside file, must not change' ]] \
+     && [[ -z "$(ls -A "$RUN_TMP/rf-link-outdir" 2>/dev/null)" ]] && [[ ! -d "$d/backend" ]]; then
+    pass "write safety: $1 -> exit 4, nothing written through the link, nothing else installed"
+  else
+    fail "write safety: $1 -> rc=$rc or the link target changed (see $RUN_TMP/rf-link.out)"
+  fi
+}
+rf_link_refused "symlinked CLAUDE.md" CLAUDE.md file
+rf_link_refused "symlinked .gitignore" .gitignore file
+rf_link_refused "symlinked .mcp.json" .mcp.json file
+rf_link_refused "symlinked .claude/settings.json" .claude/settings.json file
+rf_link_refused "dangling-or-live requirements-fulcrumaxe.txt link" requirements-fulcrumaxe.txt file
+rf_link_refused "symlinked .claude directory" .claude dir
+
+# The sidecar is only ever written when requirements.txt exists; a planted link there must also be refused on its own.
+RF_S="$RUN_TMP/rf-sidecar"; rm -rf "$RF_S"; mkdir -p "$RF_S"; git -C "$RF_S" init -q
+printf 'flask==3.0\n' > "$RF_S/requirements.txt"
+printf 'outside file, must not change\n' > "$RUN_TMP/rf-sidecar-out"
+ln -s "$RUN_TMP/rf-sidecar-out" "$RF_S/requirements-fulcrumaxe.txt"
+RF_RC=0; bash "$BOOTSTRAP" --repo acme/rf-sidecar "$RF_S" > "$RUN_TMP/rf-sidecar.out" 2>&1 || RF_RC=$?
+if [[ $RF_RC -eq 4 && "$(cat "$RUN_TMP/rf-sidecar-out")" == 'outside file, must not change' && "$(cat "$RF_S/requirements.txt")" == 'flask==3.0' ]]; then
+  pass "write safety: a planted requirements-fulcrumaxe.txt link is refused, user requirements.txt untouched"
+else
+  fail "write safety: sidecar link rc=$RF_RC or the link target changed"
+fi
+RF_RC=0; python3 "$RF_HELPER" copy "$REPO_ROOT/loop-bootstrap/templates/requirements.txt.template" "$RF_S/requirements-fulcrumaxe.txt" > /dev/null 2>&1 || RF_RC=$?
+if [[ $RF_RC -eq 4 && "$(cat "$RUN_TMP/rf-sidecar-out")" == 'outside file, must not change' ]]; then
+  pass "write safety: the copy helper itself refuses a link at the destination"
+else
+  fail "write safety: the copy helper wrote through a link (rc=$RF_RC)"
+fi
+
+# The file's mode is kept (a 0444 file stays 0444), for sections and for JSON.
+printf 'locked\n' > "$RUN_TMP/rf-mode.md"; chmod 444 "$RUN_TMP/rf-mode.md"
+rf_block v1; python3 "$RF_HELPER" block-apply "$RUN_TMP/rf-mode.md" "$RF_TLS" "$RF_TLE" "$RUN_TMP/rf-block" > /dev/null 2>&1 || true
+printf '{"mcpServers": {}}\n' > "$RUN_TMP/rf-mode.json"; chmod 640 "$RUN_TMP/rf-mode.json"
+python3 "$RF_HELPER" mcp-merge "$RUN_TMP/rf-mode.json" "$RUN_TMP/rf-tpl.json" > /dev/null 2>&1 || true
+if [[ "$(stat -c %a "$RUN_TMP/rf-mode.md")" == 444 ]] && grep -q 'engine text v1' "$RUN_TMP/rf-mode.md" \
+   && [[ "$(stat -c %a "$RUN_TMP/rf-mode.json")" == 640 ]] && grep -q 'fx-demo' "$RUN_TMP/rf-mode.json"; then
+  pass "write safety: original file modes (0444, 0640) are kept across a write"
+else
+  fail "write safety: file mode changed (md=$(stat -c %a "$RUN_TMP/rf-mode.md") json=$(stat -c %a "$RUN_TMP/rf-mode.json"))"
+fi
+chmod 644 "$RUN_TMP/rf-mode.md"
+
+# Deep JSON is a refusal, not a crash with a traceback.
+python3 -c 'import sys; sys.stdout.write("[" * 200000)' > "$RUN_TMP/rf-deep.json"
+RF_RC=0; RF_ERR="$(python3 "$RF_HELPER" mcp-check "$RUN_TMP/rf-deep.json" 2>&1 >/dev/null)" || RF_RC=$?
+if [[ $RF_RC -eq 4 && "$RF_ERR" != *Traceback* ]]; then
+  pass "mcp merge: JSON nested far too deep is refused (exit 4), no traceback"
+else
+  fail "mcp merge: deep JSON rc=$RF_RC err=${RF_ERR:0:80}"
+fi
+RF_RC=0; python3 "$RF_HELPER" json-check "$RUN_TMP/rf-deep.json" > /dev/null 2>&1 || RF_RC=$?
+[[ $RF_RC -eq 4 ]] && pass "settings check: deep JSON is refused (exit 4)" || fail "settings check: deep JSON rc=$RF_RC"
+
+# A marker inside a fenced code block, or indented, is not a marker.
+printf 'See:\n```\n%s\n%s\n```\n  %s\nmore\n' "$RF_TLS" "$RF_TLE" "$RF_TLS" > "$RUN_TMP/rf-fence"
+RF_RC=0; python3 "$RF_HELPER" block-check "$RUN_TMP/rf-fence" "$RF_TLS" "$RF_TLE" > /dev/null 2>&1 || RF_RC=$?
+rf_block v1; RF_OUT="$(python3 "$RF_HELPER" block-apply "$RUN_TMP/rf-fence" "$RF_TLS" "$RF_TLE" "$RUN_TMP/rf-block")"
+if [[ $RF_RC -eq 0 && "$RF_OUT" == appended ]] && [[ "$(head -5 "$RUN_TMP/rf-fence" | tail -1)" == '```' ]] \
+   && [[ "$(grep -cxF "$RF_TLS" "$RUN_TMP/rf-fence")" == 2 ]]; then
+  pass "root files: markers inside a fenced code block or indented are text; the section is appended after them"
+else
+  fail "root files: fenced or indented marker was treated as a real one (rc=$RF_RC out=$RF_OUT)"
+fi
+
+# An empty or markerless block source never removes or duplicates a section.
+printf 'keep me\n' > "$RUN_TMP/rf-keep.md"; rf_block v1; python3 "$RF_HELPER" block-apply "$RUN_TMP/rf-keep.md" "$RF_TLS" "$RF_TLE" "$RUN_TMP/rf-block" > /dev/null
+RF_BEFORE="$(sha256sum < "$RUN_TMP/rf-keep.md")"
+: > "$RUN_TMP/rf-empty-block"; printf 'text with no markers\n' > "$RUN_TMP/rf-nomark-block"
+RF_RC=0; RF_RC2=0
+python3 "$RF_HELPER" block-apply "$RUN_TMP/rf-keep.md" "$RF_TLS" "$RF_TLE" "$RUN_TMP/rf-empty-block" > /dev/null 2>&1 || RF_RC=$?
+python3 "$RF_HELPER" block-apply "$RUN_TMP/rf-keep.md" "$RF_TLS" "$RF_TLE" "$RUN_TMP/rf-nomark-block" > /dev/null 2>&1 || RF_RC2=$?
+if [[ $RF_RC -eq 4 && $RF_RC2 -eq 4 && "$(sha256sum < "$RUN_TMP/rf-keep.md")" == "$RF_BEFORE" ]]; then
+  pass "root files: an empty or markerless block source is refused and the file is left as it was"
+else
+  fail "root files: empty/markerless block source rc=$RF_RC/$RF_RC2 or file changed"
+fi
+
+# Fresh repo: no .mcp.json is invented, requirements.txt is the engine's.
+RF_FRESH="$RUN_TMP/rf-fresh"; rm -rf "$RF_FRESH"; mkdir -p "$RF_FRESH"; git -C "$RF_FRESH" init -q
+bash "$BOOTSTRAP" --repo acme/rf-fresh "$RF_FRESH" > "$RUN_TMP/rf-fresh.out" 2>&1 || true
+if [[ ! -e "$RF_FRESH/.mcp.json" && -f "$RF_FRESH/requirements.txt" && ! -e "$RF_FRESH/requirements-fulcrumaxe.txt" ]]; then
+  pass "fresh repo: no .mcp.json created, requirements.txt installed, no sidecar"
+else
+  fail "fresh repo: unexpected .mcp.json, missing requirements.txt or stray sidecar"
 fi
 
 # --- Summary ---
