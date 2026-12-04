@@ -522,20 +522,6 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash tests/test_commands_twin_divergence.sh
 
-      # D#2598: tests/test_loop_bootstrap.sh installs the live bootstrap
-      # payload into a fresh mktemp'd target and asserts, among other things,
-      # that scripts/start-the-day.sh and scripts/merge-and-hook.sh ship
-      # byte-identical to the live copies (no more hand-maintained
-      # loop-bootstrap/scripts/ twins for either), that the installed
-      # start-the-day.sh carries its self-heal and step-1b HEAD-restore
-      # sections, and that memories are tier-filtered from
-      # scripts/memory-triage/ rather than hand-copied. A regression here is
-      # exactly the "stale 301-line adopter script" defect D#2598 fixed —
-      # this suite is what keeps it fixed.
-      - name: Bootstrap payload suite (loop-bootstrap)
-        if: ${{ !cancelled() }}
-        run: bash tests/test_loop_bootstrap.sh
-
       # D#2598 fix-round 2 item 3: tests/test_data_completeness_graphql_injection.sh
       # drives the real _dcc_is_valid_github_owner / _dcc_is_valid_github_name
       # validators scripts/data-completeness-check.sh's Discussion-count
@@ -557,6 +543,42 @@ jobs:
       # dashboard/, testsupport/, root conftest.py, loop-bootstrap/, and
       # ts-backend/'s Python test generators — is not covered by this
       # ratchet and remains unmonitored.
+
+  # The bootstrap payload suite runs in its own job so it does not share the
+  # `backend (import-smoke)` 10-minute cap: the suite alone takes close to
+  # that now and keeps growing. Same runner, setup and install as the
+  # backend job; runs in parallel with it.
+  bootstrap-suite:
+    name: bootstrap-suite (loop-bootstrap)
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    # Same CI_DISABLED kill switch as the backend job (D#1944).
+    if: vars.CI_DISABLED != 'true'
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
+      # D#2598: tests/test_loop_bootstrap.sh installs the live bootstrap
+      # payload into a fresh mktemp'd target and asserts, among other things,
+      # that scripts/start-the-day.sh and scripts/merge-and-hook.sh ship
+      # byte-identical to the live copies (no more hand-maintained
+      # loop-bootstrap/scripts/ twins for either), that the installed
+      # start-the-day.sh carries its self-heal and step-1b HEAD-restore
+      # sections, and that memories are tier-filtered from
+      # scripts/memory-triage/ rather than hand-copied. A regression here is
+      # exactly the "stale 301-line adopter script" defect D#2598 fixed —
+      # this suite is what keeps it fixed.
+      - name: Bootstrap payload suite (loop-bootstrap)
+        run: bash tests/test_loop_bootstrap.sh
 
   # Runs the always-on preflight gates in CI itself (D#2271/D#2289 PR-b).
   # Before this job existed, no CI job invoked preflight at all — an
