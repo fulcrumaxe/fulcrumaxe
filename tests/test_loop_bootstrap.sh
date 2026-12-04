@@ -769,6 +769,258 @@ fi
 # Restore write bits so /tmp cleanup (and a re-run of this suite) doesn't choke on it.
 chmod -R u+w "$RO_SRC" 2>/dev/null || true
 
+# --- Clash preflight (safe-installer A1) ---
+# A repo that already has files the engine would replace must be refused
+# before anything is written. Fixture: a typical Python project whose own
+# files share names with engine files.
+echo ""
+echo "--- Clash preflight ---"
+
+PF_RC=0
+PF_CLASH="$RUN_TMP/pf-clash"
+PF_FRESH="$RUN_TMP/pf-fresh"
+
+pf_make_fixture() {
+  local dir="$1"
+  rm -rf "$dir"
+  mkdir -p "$dir/scripts" "$dir/backend" "$dir/.claude/commands"
+  git -C "$dir" init -q
+  printf '#!/bin/sh\necho "my own setup"\n' > "$dir/scripts/setup-dev.sh"
+  printf '#!/bin/sh\necho "my build"\n' > "$dir/scripts/build.sh"
+  printf 'print("my server")\n' > "$dir/backend/server.py"
+  printf '# my own command\n' > "$dir/.claude/commands/start-the-day.md"
+  printf 'flask==3.0\n' > "$dir/requirements.txt"
+}
+
+# Hash of every file outside .git, so "nothing written" is an exact claim.
+pf_tree_hash() {
+  (cd "$1" && find . -path ./.git -prune -o -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)
+}
+
+# 1. Clashing files: refused, exit 3, every path named, nothing written.
+pf_make_fixture "$PF_CLASH"
+PF_BEFORE="$(pf_tree_hash "$PF_CLASH")"
+bash "$BOOTSTRAP" --repo acme/pf-clash "$PF_CLASH" > "$RUN_TMP/pf-clash.out" 2> "$RUN_TMP/pf-clash.err" || PF_RC=$?
+if [[ "$PF_RC" -eq 3 ]]; then
+  pass "preflight: clashing repo exits 3"
+else
+  fail "preflight: clashing repo exited $PF_RC, expected 3"
+fi
+for p in scripts/setup-dev.sh backend/server.py .claude/commands/start-the-day.md; do
+  if grep -qx "  $p" "$RUN_TMP/pf-clash.err"; then
+    pass "preflight: clash list names $p"
+  else
+    fail "preflight: clash list is missing $p"
+  fi
+done
+if grep -q "requirements.txt\|scripts/build.sh" "$RUN_TMP/pf-clash.err"; then
+  fail "preflight: listed a file that is not a clash (requirements.txt or scripts/build.sh)"
+else
+  pass "preflight: requirements.txt and non-engine files are not listed as clashes"
+fi
+if [[ "$(pf_tree_hash "$PF_CLASH")" == "$PF_BEFORE" ]]; then
+  pass "preflight: a refused install wrote nothing (tree hash unchanged)"
+else
+  fail "preflight: a refused install changed the target"
+fi
+if [[ ! -e "$PF_CLASH/.autonomous-team" && ! -e "$PF_CLASH/CLAUDE.md" && ! -e "$PF_CLASH/hooks" ]]; then
+  pass "preflight: no .autonomous-team, CLAUDE.md or hooks/ created by a refused install"
+else
+  fail "preflight: a refused install created files"
+fi
+
+# --dry-run prints the plan including the clashes, writes nothing, and
+# reports the same exit code a real run would.
+PF_RC=0
+bash "$BOOTSTRAP" --repo acme/pf-clash --dry-run "$PF_CLASH" > "$RUN_TMP/pf-dry.out" 2> "$RUN_TMP/pf-dry.err" || PF_RC=$?
+if [[ "$PF_RC" -eq 3 ]] && grep -q "replaced: scripts/setup-dev.sh" "$RUN_TMP/pf-dry.out" \
+   && grep -q "scripts/setup-dev.sh" "$RUN_TMP/pf-dry.err"; then
+  pass "preflight: --dry-run prints the clashes and exits 3"
+else
+  fail "preflight: --dry-run did not report the clashes (rc=$PF_RC)"
+fi
+if [[ "$(pf_tree_hash "$PF_CLASH")" == "$PF_BEFORE" ]]; then
+  pass "preflight: --dry-run wrote nothing"
+else
+  fail "preflight: --dry-run changed the target"
+fi
+
+# 3. Fresh empty repo: installs exactly as before.
+rm -rf "$PF_FRESH"
+mkdir -p "$PF_FRESH"
+git -C "$PF_FRESH" init -q
+PF_RC=0
+bash "$BOOTSTRAP" --repo acme/pf-fresh "$PF_FRESH" > "$RUN_TMP/pf-fresh.out" 2>&1 || PF_RC=$?
+if [[ "$PF_RC" -eq 0 ]]; then
+  pass "preflight: fresh empty repo installs (exit 0)"
+else
+  fail "preflight: fresh empty repo exited $PF_RC"
+fi
+if grep -q "0 existing file(s) would be replaced" "$RUN_TMP/pf-fresh.out"; then
+  pass "preflight: fresh repo reports no clashes"
+else
+  fail "preflight: fresh repo did not report 0 clashes"
+fi
+assert_file "$PF_FRESH/scripts/setup-dev.sh"
+assert_file "$PF_FRESH/.autonomous-team/engine-install.json"
+if [[ ! -e "$PF_FRESH/.autonomous-team/adopted-originals" ]]; then
+  pass "preflight: fresh install saves no originals"
+else
+  fail "preflight: fresh install created adopted-originals/"
+fi
+
+# 2. Identical files are not clashes: put the engine's own installed copies
+# (same --repo, so the identifier rewrite matches) into a fixture repo.
+PF_SAME="$RUN_TMP/pf-same"
+rm -rf "$PF_SAME"
+mkdir -p "$PF_SAME/scripts" "$PF_SAME/backend" "$PF_SAME/.claude/commands"
+git -C "$PF_SAME" init -q
+cp "$PF_FRESH/scripts/setup-dev.sh" "$PF_SAME/scripts/setup-dev.sh"
+cp "$PF_FRESH/backend/server.py" "$PF_SAME/backend/server.py"
+cp "$PF_FRESH/.claude/commands/start-the-day.md" "$PF_SAME/.claude/commands/start-the-day.md"
+printf 'flask==3.0\n' > "$PF_SAME/requirements.txt"
+PF_RC=0
+bash "$BOOTSTRAP" --repo acme/pf-fresh "$PF_SAME" > "$RUN_TMP/pf-same.out" 2> "$RUN_TMP/pf-same.err" || PF_RC=$?
+if [[ "$PF_RC" -eq 0 ]]; then
+  pass "preflight: identical engine files are not a clash (exit 0)"
+else
+  fail "preflight: identical engine files exited $PF_RC (see $RUN_TMP/pf-same.err)"
+fi
+if [[ "$(cat "$PF_SAME/requirements.txt")" == "flask==3.0" ]]; then
+  pass "preflight: user requirements.txt kept"
+else
+  fail "preflight: user requirements.txt changed"
+fi
+
+# 4. --adopt: the engine's files take over the listed paths, originals saved.
+PF_RC=0
+bash "$BOOTSTRAP" --repo acme/pf-clash --adopt "$PF_CLASH" > "$RUN_TMP/pf-adopt.out" 2>&1 || PF_RC=$?
+if [[ "$PF_RC" -eq 0 ]]; then
+  pass "preflight: --adopt installs over the clashes (exit 0)"
+else
+  fail "preflight: --adopt exited $PF_RC (see $RUN_TMP/pf-adopt.out)"
+fi
+if ! grep -q "my own setup" "$PF_CLASH/scripts/setup-dev.sh"; then
+  pass "preflight: --adopt replaced the clashing file with the engine's"
+else
+  fail "preflight: --adopt left the user's file in place"
+fi
+if grep -q "my own setup" "$PF_CLASH/.autonomous-team/adopted-originals/scripts/setup-dev.sh" \
+   && grep -q 'print("my server")' "$PF_CLASH/.autonomous-team/adopted-originals/backend/server.py" \
+   && grep -q "my own command" "$PF_CLASH/.autonomous-team/adopted-originals/.claude/commands/start-the-day.md"; then
+  pass "preflight: --adopt saved the originals"
+else
+  fail "preflight: --adopt did not save the originals"
+fi
+if grep -q "my build" "$PF_CLASH/scripts/build.sh"; then
+  pass "preflight: --adopt left the user's non-clashing file alone"
+else
+  fail "preflight: --adopt touched scripts/build.sh"
+fi
+
+# Re-running over an install made by the engine is an update, not a clash.
+PF_RC=0
+bash "$BOOTSTRAP" --repo acme/pf-clash "$PF_CLASH" > "$RUN_TMP/pf-rerun.out" 2>&1 || PF_RC=$?
+if [[ "$PF_RC" -eq 0 ]]; then
+  pass "preflight: re-running over an adopted install is not a clash"
+else
+  fail "preflight: re-run exited $PF_RC"
+fi
+
+# --- Update signal must be strong; backups in update mode; wrong-kind paths ---
+pf_run() { # <dir> [flags...] -> sets PF_RC, output in $RUN_TMP/pf-run.out
+  local dir="$1"; shift
+  PF_RC=0
+  bash "$BOOTSTRAP" --repo acme/pf-clash "$@" "$dir" > "$RUN_TMP/pf-run.out" 2>&1 || PF_RC=$?
+}
+pf_expect_refused() { # <label> <dir>
+  local before; before="$(pf_tree_hash "$2")"
+  pf_run "$2"
+  if [[ "$PF_RC" -eq 3 && "$(pf_tree_hash "$2")" == "$before" ]]; then
+    pass "preflight: $1 -> refused, exit 3, nothing written"
+  else
+    fail "preflight: $1 -> rc=$PF_RC or tree changed"
+  fi
+}
+MARKER='<!-- LOOP_BOOTSTRAP_TEAM_LEAD_PROTOCOL_START -->'
+
+D="$RUN_TMP/pf-prose"; pf_make_fixture "$D"
+printf 'Docs: the installer looks for %s in this file.\n' "$MARKER" > "$D/CLAUDE.md"
+mkdir -p "$D/.autonomous-team"; printf '{"engine_commit": "abc123"}\n' > "$D/.autonomous-team/engine-install.json"
+pf_expect_refused "marker mentioned in prose" "$D"
+
+D="$RUN_TMP/pf-emptyjson"; pf_make_fixture "$D"
+printf '%s\n' "$MARKER" > "$D/CLAUDE.md"
+mkdir -p "$D/.autonomous-team"; printf '{}\n' > "$D/.autonomous-team/engine-install.json"
+pf_expect_refused "empty {} engine-install.json" "$D"
+
+D="$RUN_TMP/pf-leftover"; pf_make_fixture "$D"
+printf '# mine\n' > "$D/CLAUDE.md"
+mkdir -p "$D/.autonomous-team"; printf '{"engine_commit": "abc123"}\n' > "$D/.autonomous-team/engine-install.json"
+pf_expect_refused "engine removed, install record left behind (no marker)" "$D"
+
+D="$RUN_TMP/pf-leftover2"; pf_make_fixture "$D"
+printf '%s\n' "$MARKER" > "$D/CLAUDE.md"
+pf_expect_refused "engine removed, CLAUDE.md block left behind (no install record)" "$D"
+
+# A genuine installed repo is an update: not refused, but replaced files are saved.
+D="$RUN_TMP/pf-update"; pf_make_fixture "$D"
+printf '%s\n' "$MARKER" > "$D/CLAUDE.md"
+mkdir -p "$D/.autonomous-team"; printf '{"engine_commit": "abc123"}\n' > "$D/.autonomous-team/engine-install.json"
+pf_run "$D"
+if [[ "$PF_RC" -eq 0 ]] && grep -q 'print("my server")' "$D/.autonomous-team/adopted-originals/backend/server.py" \
+   && ! grep -q 'print("my server")' "$D/backend/server.py"; then
+  pass "preflight: update mode replaces but backs up the differing file"
+else
+  fail "preflight: update mode rc=$PF_RC or no backup (see $RUN_TMP/pf-run.out)"
+fi
+if grep -q "cp -a .autonomous-team/adopted-originals/. ." "$RUN_TMP/pf-run.out"; then
+  pass "preflight: output prints the restore command"
+else
+  fail "preflight: output lacks the restore command"
+fi
+
+D="$RUN_TMP/pf-update-adopt"; pf_make_fixture "$D"
+printf '%s\n' "$MARKER" > "$D/CLAUDE.md"
+mkdir -p "$D/.autonomous-team"; printf '{"engine_commit": "abc123"}\n' > "$D/.autonomous-team/engine-install.json"
+pf_run "$D" --adopt
+if [[ "$PF_RC" -eq 0 ]] && grep -q "my own setup" "$D/.autonomous-team/adopted-originals/scripts/setup-dev.sh"; then
+  pass "preflight: --adopt on an installed repo saves originals"
+else
+  fail "preflight: --adopt on an installed repo saved nothing (rc=$PF_RC)"
+fi
+
+# No duplicate paths in the clash list.
+D="$RUN_TMP/pf-dedupe"; pf_make_fixture "$D"
+pf_run "$D" --dry-run
+if [[ -z "$(grep 'replaced:' "$RUN_TMP/pf-run.out" | sort | uniq -d)" ]]; then
+  pass "preflight: clash list has no duplicates"
+else
+  fail "preflight: clash list has duplicate entries"
+fi
+
+# A directory where the engine puts a file, and a file where it needs a directory:
+# refused before any write, even with --adopt.
+D="$RUN_TMP/pf-dirinway"; pf_make_fixture "$D"
+rm "$D/scripts/setup-dev.sh"; mkdir -p "$D/scripts/setup-dev.sh"; printf 'x\n' > "$D/scripts/setup-dev.sh/keep"
+BEFORE="$(pf_tree_hash "$D")"
+pf_run "$D" --adopt
+if [[ "$PF_RC" -eq 3 && "$(pf_tree_hash "$D")" == "$BEFORE" ]] && grep -q "scripts/setup-dev.sh" "$RUN_TMP/pf-run.out"; then
+  pass "preflight: directory in the way is refused even with --adopt, nothing written"
+else
+  fail "preflight: directory in the way rc=$PF_RC or tree changed"
+fi
+
+D="$RUN_TMP/pf-fileinway"; pf_make_fixture "$D"
+rm -rf "$D/backend"; printf 'i am a file\n' > "$D/backend"
+BEFORE="$(pf_tree_hash "$D")"
+pf_run "$D" --adopt
+if [[ "$PF_RC" -eq 3 && "$(pf_tree_hash "$D")" == "$BEFORE" ]] && grep -q "backend" "$RUN_TMP/pf-run.out"; then
+  pass "preflight: file where a directory is needed is refused even with --adopt, nothing written"
+else
+  fail "preflight: file in the way rc=$PF_RC or tree changed"
+fi
+
 # --- Summary ---
 echo ""
 echo "=== Results: $PASS passed, $FAIL failed ==="

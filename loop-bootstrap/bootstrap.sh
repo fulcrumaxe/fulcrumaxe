@@ -14,6 +14,12 @@
 #                        REQUIRED to avoid agents pointing at the wrong repo.
 #   --dry-run           Print planned actions without writing.
 #   --force             Allow overwrite of populated .claude/agents/ in target.
+#   --adopt             Let the engine's files take over paths that already
+#                        exist in the target with different content. Without
+#                        it, such a clash stops the install before anything is
+#                        written (exit 3, paths listed). Originals are saved
+#                        under .autonomous-team/adopted-originals/. See the
+#                        "Clash preflight" block below.
 #   --simulate-missing <relative-path>
 #                        TEST-ONLY. After install, removes <relative-path>
 #                        from the target so the post-install import-smoke
@@ -169,6 +175,7 @@ _engine_identity_allowlisted() {
 
 DRY_RUN=false
 FORCE=false
+ADOPT=false
 TARGET=""
 TARGET_REPO=""
 SIMULATE_MISSING=""
@@ -179,6 +186,7 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --dry-run) DRY_RUN=true; shift ;;
     --force) FORCE=true; shift ;;
+    --adopt) ADOPT=true; shift ;;
     --simulate-missing)
       SIMULATE_MISSING="${2:-}"; shift 2 || { echo "ERROR: --simulate-missing requires a relative path" >&2; exit 1; } ;;
     --repo)
@@ -191,7 +199,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 if [[ -z "$TARGET" ]]; then
-  echo "Usage: bash loop-bootstrap/bootstrap.sh --repo OWNER/NAME [--dry-run] [--force] [--branch B] /path/to/target-repo" >&2
+  echo "Usage: bash loop-bootstrap/bootstrap.sh --repo OWNER/NAME [--dry-run] [--force] [--adopt] [--branch B] /path/to/target-repo" >&2
   exit 1
 fi
 
@@ -537,6 +545,14 @@ if [[ "${#RSYNC_EXCLUDES[@]}" -eq 0 ]]; then
   exit 1
 fi
 
+# Excludes applied only to the scripts/ entry (rationale at the install site
+# in step 2). One list, used by the install and by the clash preflight.
+SCRIPTS_EXTRA_EXCLUDES=(
+  --exclude='start-dashboard.sh'
+  --exclude='memory-triage/'
+  --exclude='/coldstart-unified.sh'
+)
+
 # memory_is_tier_transferable <file> — true iff <file>'s YAML FRONTMATTER
 # (the region between the first "---" line and the second one) carries a
 # `tier: transferable` line. Fix for a fix-round finding (D#2598): a bare
@@ -551,6 +567,251 @@ memory_is_tier_transferable() {
   local f="$1"
   awk '/^---$/{n++; next} n==1' "$f" 2>/dev/null | grep -q '^tier: transferable$'
 }
+
+# ---------------------------------------------------------------------------
+# Clash preflight (safe-installer A1). Runs before ANY write to $TARGET.
+#
+# A "clash" is a path this install would REPLACE in the target: a file that
+# already exists there with different content from what the install would
+# leave in its place (the engine's copy after the identifier rewrite, so a
+# repo that already carries this install is not flagged against itself).
+# Paths the install only creates, skips when present (requirements.txt,
+# .mcp.json, CLAUDE.md, an existing .claude/agents file without --force) or
+# merges (settings.json, .gitignore) are not clashes.
+#
+#   no clashes          install proceeds exactly as before
+#   clashes             exit 3 (PREFLIGHT_CLASH_EXIT), every path listed on
+#                       stderr, nothing written
+#   clashes + --adopt   the engine's files take over the listed paths; the
+#                       user's originals are saved first under
+#                       .autonomous-team/adopted-originals/<path>
+#   --dry-run           prints the same plan and the same clashes, writes
+#                       nothing, and exits 3 when a real run would
+#   already installed   this is an update only when BOTH signals hold:
+#                       .autonomous-team/engine-install.json parses as JSON with
+#                       a non-empty engine_commit, AND CLAUDE.md has the Team
+#                       Lead start marker on a line of its own. The engine's
+#                       earlier files differ from the new ones by design and
+#                       cannot yet be told apart from a user's, so they do not
+#                       stop the run, but every one that would be replaced is
+#                       saved to adopted-originals/ first. Ownership tracking
+#                       (a file manifest) is a separate change.
+#   in the way          a directory where the engine puts a file, or a file
+#                       where it needs a directory, is refused outright (exit 3,
+#                       even with --adopt) before anything is written.
+# ---------------------------------------------------------------------------
+PREFLIGHT_CLASH_EXIT=3
+PF_CAND_SRC=()
+PF_CAND_REL=()
+PF_NEW=0
+PF_SAME=0
+PF_CLASHES=()
+PF_BLOCKERS=()
+PF_IS_UPDATE=false
+
+# _pf_blocked <rel> — records and returns 0 when the target has the wrong kind
+# of thing at <rel>: a file standing where the engine needs a directory, or a
+# directory standing where it puts a file. --adopt cannot override these.
+_pf_blocked() {
+  local rel="$1" anc
+  anc="$(dirname "$rel")"
+  while [[ "$anc" != "." && "$anc" != "/" ]]; do
+    if [[ -e "$TARGET/$anc" || -L "$TARGET/$anc" ]] && [[ ! -d "$TARGET/$anc" ]]; then
+      PF_BLOCKERS+=("$anc (a file; the engine needs a directory here)")
+      return 0
+    fi
+    anc="$(dirname "$anc")"
+  done
+  if [[ -d "$TARGET/$rel" && ! -L "$TARGET/$rel" ]]; then
+    PF_BLOCKERS+=("$rel (a directory; the engine puts a file here)")
+    return 0
+  fi
+  return 1
+}
+
+_pf_candidate() {
+  local src="$1" rel="$2"
+  _pf_blocked "$rel" && return 0
+  if [[ ! -e "$TARGET/$rel" && ! -L "$TARGET/$rel" ]]; then
+    PF_NEW=$((PF_NEW + 1))
+  elif [[ -f "$TARGET/$rel" && ! -L "$TARGET/$rel" ]] && cmp -s "$src" "$TARGET/$rel"; then
+    PF_SAME=$((PF_SAME + 1))
+  else
+    PF_CAND_SRC+=("$src")
+    PF_CAND_REL+=("$rel")
+  fi
+}
+
+preflight_scan() {
+  local entry glob_dir src_dir f rel d i n stage rs_out rs_all nb empty_dir
+  local -a extra
+  for entry in "${BOOTSTRAP_PATHS[@]}"; do
+    case "$entry" in
+      */\*.md)
+        glob_dir="${entry%/*.md}"
+        src_dir="$REPO_ROOT/$glob_dir"
+        [[ -d "$src_dir" ]] || continue
+        for f in "$src_dir"/*.md; do
+          [[ -f "$f" ]] || continue
+          # an existing agent file is kept unless --force, so it is not replaced
+          if [[ "$glob_dir" == ".claude/agents" && "$FORCE" != "true" && -f "$TARGET/$glob_dir/$(basename "$f")" ]]; then
+            continue
+          fi
+          _pf_candidate "$f" "$glob_dir/$(basename "$f")"
+        done
+        ;;
+      */)
+        [[ -d "$REPO_ROOT/$entry" ]] || continue
+        extra=()
+        [[ "$entry" == "scripts/" ]] && extra=("${SCRIPTS_EXTRA_EXCLUDES[@]}")
+        # rsync lists the files it would transfer (absent or different), with
+        # the same excludes the install uses; identical files never appear.
+        if [[ -e "$TARGET/$entry" || -L "$TARGET/$entry" ]] && [[ ! -d "$TARGET/$entry" ]]; then
+          PF_BLOCKERS+=("${entry%/} (a file; the engine needs a directory here)")
+          continue
+        fi
+        # First, every path the install would write, against an empty tree, so
+        # a wrong-kind path is found even when rsync cannot scan past it.
+        nb=${#PF_BLOCKERS[@]}
+        empty_dir="$(mktemp -d)"
+        rs_all="$(rsync -rln --out-format='%n' "${RSYNC_EXCLUDES[@]}" "${extra[@]}" "$REPO_ROOT/$entry" "$empty_dir/")" || {
+          rm -rf "$empty_dir"
+          echo "ERROR: preflight could not list $entry (rsync failed, see above). Nothing was written." >&2
+          exit 1
+        }
+        rm -rf "$empty_dir"
+        while IFS= read -r rel; do
+          [[ -z "$rel" || "$rel" == */ ]] && continue
+          _pf_blocked "$entry$rel" || true
+        done <<< "$rs_all"
+        [[ "${#PF_BLOCKERS[@]}" -gt "$nb" ]] && continue
+        rs_out="$(rsync -rlcn --out-format='%n' "${RSYNC_EXCLUDES[@]}" "${extra[@]}" "$REPO_ROOT/$entry" "$TARGET/$entry")" || {
+          echo "ERROR: preflight could not scan $entry against $TARGET (rsync failed, see above). Nothing was written." >&2
+          exit 1
+        }
+        while IFS= read -r rel; do
+          [[ -z "$rel" || "$rel" == */ ]] && continue
+          _pf_candidate "$REPO_ROOT/$entry$rel" "$entry$rel"
+        done <<< "$rs_out"
+        ;;
+      *)
+        [[ "$entry" == "requirements.txt" ]] && continue
+        [[ -f "$REPO_ROOT/$entry" ]] && _pf_candidate "$REPO_ROOT/$entry" "$entry"
+        ;;
+    esac
+  done
+  # Hand-placed files (steps 3, 4 and 4b) and the tier:transferable memories.
+  for f in "$SCRIPT_DIR/scripts/start-dashboard.sh" "$SCRIPT_DIR/scripts/generate-initial-plan.py" "$SCRIPT_DIR/scripts/setup-deps.sh"; do
+    [[ -f "$f" ]] && _pf_candidate "$f" "scripts/$(basename "$f")"
+  done
+  if [[ -f "$SCRIPT_DIR/templates/PLAN-template.md" ]]; then
+    _pf_candidate "$SCRIPT_DIR/templates/PLAN-template.md" "backend/spawn_templates/PLAN-template.md"
+  fi
+  if [[ -d "$REPO_ROOT/scripts/memory-triage" ]]; then
+    for f in "$REPO_ROOT/scripts/memory-triage"/*.md; do
+      [[ -f "$f" && "$(basename "$f")" != "MEMORY.md" ]] || continue
+      memory_is_tier_transferable "$f" || continue
+      _pf_candidate "$f" ".claude/projects/-${TARGET_SLUG}/memory/$(basename "$f")"
+    done
+  fi
+
+  # Each candidate differs from the raw engine file. The install rewrites the
+  # repo identifier after copying, so compare against the rewritten copy.
+  n=${#PF_CAND_REL[@]}
+  [[ "$n" -eq 0 ]] && return 0
+  stage="$(mktemp -d)"
+  for ((i = 0; i < n; i++)); do
+    mkdir -p "$stage/$(dirname "${PF_CAND_REL[$i]}")"
+    cp -P "${PF_CAND_SRC[$i]}" "$stage/${PF_CAND_REL[$i]}"
+    chmod u+w "$stage/${PF_CAND_REL[$i]}" 2>/dev/null || true
+  done
+  (
+    TARGET="$stage"
+    for d in backend scripts hooks .claude/agents .claude/commands; do
+      rewrite_tree_identifiers "$stage/$d"
+    done
+  )
+  for ((i = 0; i < n; i++)); do
+    rel="${PF_CAND_REL[$i]}"
+    if [[ -f "$TARGET/$rel" && ! -L "$TARGET/$rel" ]] && cmp -s "$stage/$rel" "$TARGET/$rel"; then
+      PF_SAME=$((PF_SAME + 1))
+    else
+      PF_CLASHES+=("$rel")
+    fi
+  done
+  rm -rf "$stage"
+}
+
+# True only for a repo that really carries an earlier install: a parseable
+# engine-install.json with a non-empty engine_commit, and the Team Lead start
+# marker alone on a line of CLAUDE.md. Prose that mentions the marker, an empty
+# {} or leftovers from a removed engine do not qualify.
+_pf_is_update() {
+  local j="$TARGET/.autonomous-team/engine-install.json"
+  [[ -f "$j" && -f "$TARGET/CLAUDE.md" ]] || return 1
+  python3 -c '
+import json, sys
+d = json.load(open(sys.argv[1]))
+c = d.get("engine_commit") if isinstance(d, dict) else None
+sys.exit(0 if isinstance(c, str) and c.strip() else 1)
+' "$j" 2>/dev/null || return 1
+  grep -qxF '<!-- LOOP_BOOTSTRAP_TEAM_LEAD_PROTOCOL_START -->' "$TARGET/CLAUDE.md"
+}
+
+preflight_scan
+if _pf_is_update; then
+  PF_IS_UPDATE=true
+fi
+# One entry per path (a hand-placed script and the rsync tree can name the same one).
+if [[ "${#PF_CLASHES[@]}" -gt 0 ]]; then
+  mapfile -t PF_CLASHES < <(printf '%s\n' "${PF_CLASHES[@]}" | LC_ALL=C sort -u)
+fi
+if [[ "${#PF_BLOCKERS[@]}" -gt 0 ]]; then
+  mapfile -t PF_BLOCKERS < <(printf '%s\n' "${PF_BLOCKERS[@]}" | LC_ALL=C sort -u)
+fi
+
+echo ""
+echo "==> preflight: checking the payload against $TARGET"
+echo "    ${PF_NEW} new file(s) would be created, ${PF_SAME} already match, ${#PF_CLASHES[@]} existing file(s) would be replaced"
+if [[ "${#PF_CLASHES[@]}" -gt 0 ]]; then
+  if [[ "$PF_IS_UPDATE" == "true" ]]; then
+    echo "    this repo already carries an install: the files below are updates, not clashes"
+  fi
+  printf '%s\n' "${PF_CLASHES[@]}" | LC_ALL=C sort | sed 's|^|    replaced: |'
+fi
+
+if [[ "${#PF_BLOCKERS[@]}" -gt 0 ]]; then
+  {
+    echo "ERROR: ${#PF_BLOCKERS[@]} path(s) in $TARGET are the wrong kind for this install, and --adopt does not override that:"
+    printf '%s\n' "${PF_BLOCKERS[@]}" | sed 's|^|  |'
+    echo "Nothing was written. Move or rename them and run again."
+  } >&2
+  exit "$PREFLIGHT_CLASH_EXIT"
+fi
+
+if [[ "${#PF_CLASHES[@]}" -gt 0 && "$PF_IS_UPDATE" != "true" && "$ADOPT" != "true" ]]; then
+  {
+    echo "ERROR: ${#PF_CLASHES[@]} file(s) in $TARGET already exist with different content and would be overwritten by this install:"
+    printf '%s\n' "${PF_CLASHES[@]}" | LC_ALL=C sort | sed 's|^|  |'
+    echo "Nothing was written. Move or rename these files, or re-run with --adopt to let the engine's files"
+    echo "take over these paths (your originals are saved under .autonomous-team/adopted-originals/ first,"
+    echo "and 'cp -a .autonomous-team/adopted-originals/. .' puts them back)."
+  } >&2
+  exit "$PREFLIGHT_CLASH_EXIT"
+fi
+
+if [[ "${#PF_CLASHES[@]}" -gt 0 && ( "$PF_IS_UPDATE" == "true" || "$ADOPT" == "true" ) ]]; then
+  if [[ "$DRY_RUN" == "true" ]]; then
+    echo "    [dry-run] would save the originals of the files above under .autonomous-team/adopted-originals/ and replace them"
+  else
+    for rel in "${PF_CLASHES[@]}"; do
+      mkdir -p "$TARGET/.autonomous-team/adopted-originals/$(dirname "$rel")"
+      cp -P "$TARGET/$rel" "$TARGET/.autonomous-team/adopted-originals/$rel"
+    done
+    echo "    saved ${#PF_CLASHES[@]} original file(s) under .autonomous-team/adopted-originals/"
+    echo "    to put them back:  cp -a .autonomous-team/adopted-originals/. ."
+  fi
+fi
 
 # 1. Memories — derived from scripts/memory-triage/ by tier (D#2598), not a
 #    hand-maintained loop-bootstrap/memories/ copy (that directory is gone).
@@ -639,10 +900,7 @@ for entry in "${BOOTSTRAP_PATHS[@]}"; do
           #     loop-bootstrap/ is itself export-listed; this exclude is
           #     scoped to this consumer only, not open-source/export.sh's
           #     shared open-source/lib/rsync-excludes.sh list.
-          rsync_bootstrap_dir "$REPO_ROOT/$entry" "$TARGET/$entry" \
-            --exclude='start-dashboard.sh' \
-            --exclude='memory-triage/' \
-            --exclude='/coldstart-unified.sh'
+          rsync_bootstrap_dir "$REPO_ROOT/$entry" "$TARGET/$entry" "${SCRIPTS_EXTRA_EXCLUDES[@]}"
           ;;
         *)
           rsync_bootstrap_dir "$REPO_ROOT/$entry" "$TARGET/$entry"
