@@ -20,6 +20,9 @@ TARGET="$RUN_TMP/test-cold-start"
 PASS=0
 FAIL=0
 
+# Originals are saved per run under adopted-originals/<run>/<rel>; print the newest.
+bkp() { local f; for f in "$1"/.autonomous-team/adopted-originals/*/"$2"; do :; done; echo "$f"; }
+
 pass() { echo "  PASS: $1"; PASS=$((PASS + 1)); }
 fail() { echo "  FAIL: $1"; FAIL=$((FAIL + 1)); }
 
@@ -905,9 +908,9 @@ if ! grep -q "my own setup" "$PF_CLASH/scripts/setup-dev.sh"; then
 else
   fail "preflight: --adopt left the user's file in place"
 fi
-if grep -q "my own setup" "$PF_CLASH/.autonomous-team/adopted-originals/scripts/setup-dev.sh" \
-   && grep -q 'print("my server")' "$PF_CLASH/.autonomous-team/adopted-originals/backend/server.py" \
-   && grep -q "my own command" "$PF_CLASH/.autonomous-team/adopted-originals/.claude/commands/start-the-day.md"; then
+if grep -q "my own setup" "$(bkp $PF_CLASH scripts/setup-dev.sh)" \
+   && grep -q 'print("my server")' "$(bkp $PF_CLASH backend/server.py)" \
+   && grep -q "my own command" "$(bkp $PF_CLASH .claude/commands/start-the-day.md)"; then
   pass "preflight: --adopt saved the originals"
 else
   fail "preflight: --adopt did not save the originals"
@@ -968,13 +971,13 @@ D="$RUN_TMP/pf-update"; pf_make_fixture "$D"
 printf '%s\n' "$MARKER" > "$D/CLAUDE.md"
 mkdir -p "$D/.autonomous-team"; printf '{"engine_commit": "abc123"}\n' > "$D/.autonomous-team/engine-install.json"
 pf_run "$D"
-if [[ "$PF_RC" -eq 0 ]] && grep -q 'print("my server")' "$D/.autonomous-team/adopted-originals/backend/server.py" \
+if [[ "$PF_RC" -eq 0 ]] && grep -q 'print("my server")' "$(bkp $D backend/server.py)" \
    && ! grep -q 'print("my server")' "$D/backend/server.py"; then
   pass "preflight: update mode replaces but backs up the differing file"
 else
   fail "preflight: update mode rc=$PF_RC or no backup (see $RUN_TMP/pf-run.out)"
 fi
-if grep -q "cp -a .autonomous-team/adopted-originals/. ." "$RUN_TMP/pf-run.out"; then
+if grep -qE "cp -a \.autonomous-team/adopted-originals/[^ ]+/\. \." "$RUN_TMP/pf-run.out"; then
   pass "preflight: output prints the restore command"
 else
   fail "preflight: output lacks the restore command"
@@ -984,7 +987,7 @@ D="$RUN_TMP/pf-update-adopt"; pf_make_fixture "$D"
 printf '%s\n' "$MARKER" > "$D/CLAUDE.md"
 mkdir -p "$D/.autonomous-team"; printf '{"engine_commit": "abc123"}\n' > "$D/.autonomous-team/engine-install.json"
 pf_run "$D" --adopt
-if [[ "$PF_RC" -eq 0 ]] && grep -q "my own setup" "$D/.autonomous-team/adopted-originals/scripts/setup-dev.sh"; then
+if [[ "$PF_RC" -eq 0 ]] && grep -q "my own setup" "$(bkp $D scripts/setup-dev.sh)"; then
   pass "preflight: --adopt on an installed repo saves originals"
 else
   fail "preflight: --adopt on an installed repo saved nothing (rc=$PF_RC)"
@@ -1019,6 +1022,395 @@ if [[ "$PF_RC" -eq 3 && "$(pf_tree_hash "$D")" == "$BEFORE" ]] && grep -q "backe
   pass "preflight: file where a directory is needed is refused even with --adopt, nothing written"
 else
   fail "preflight: file in the way rc=$PF_RC or tree changed"
+fi
+
+# --- Ownership manifest (safe-installer A2) ---
+# bootstrap records every file it writes in .autonomous-team/engine-files.json
+# (path + sha256). Update replaces what the engine owns and the user has not
+# touched, backs up what the user changed, and refuses what the engine does
+# not own. Uninstall removes only owned, unchanged files. A manifest that is
+# missing or corrupt is treated as absent: the A1 rules apply.
+echo ""
+echo "--- Ownership manifest ---"
+
+MF_REL=".autonomous-team/engine-files.json"
+mf_run() { # <dir> [flags...] -> sets PF_RC, output in $RUN_TMP/mf-run.out
+  local dir="$1"; shift
+  PF_RC=0
+  bash "$BOOTSTRAP" --repo acme/mf-own "$@" "$dir" > "$RUN_TMP/mf-run.out" 2>&1 || PF_RC=$?
+}
+# Rewrite the recorded sha256 of <rel> to match what is on disk now (simulates
+# "the engine installed this exact content earlier").
+mf_record_current() { # <dir> <rel>
+  python3 - "$1" "$2" <<'MF_REC_PY'
+import hashlib, json, sys
+d, rel = sys.argv[1:3]
+p = d + "/.autonomous-team/engine-files.json"
+m = json.load(open(p))
+h = hashlib.sha256(open(d + "/" + rel, "rb").read()).hexdigest()
+for e in m["files"]:
+    if e["path"] == rel:
+        e["sha256"] = h
+json.dump(m, open(p, "w"), indent=1)
+MF_REC_PY
+}
+mf_drop_entry() { # <dir> <rel>
+  python3 - "$1" "$2" <<'MF_DROP_PY'
+import json, sys
+d, rel = sys.argv[1:3]
+p = d + "/.autonomous-team/engine-files.json"
+m = json.load(open(p))
+m["files"] = [e for e in m["files"] if e["path"] != rel]
+json.dump(m, open(p, "w"), indent=1)
+MF_DROP_PY
+}
+# One real install (a repo with a file of the user's own); every scenario starts
+# from a byte-for-byte copy of it, so the suite does not pay for a dozen installs.
+MF_BASE="$RUN_TMP/mf-base"
+mf_install() { # <dir>
+  local dir="$1"
+  if [[ ! -d "$MF_BASE" ]]; then
+    mkdir -p "$MF_BASE/scripts"; git -C "$MF_BASE" init -q
+    printf '#!/bin/sh\necho "my build"\n' > "$MF_BASE/scripts/build.sh"
+    mf_run "$MF_BASE"
+    MF_BASE_RC="$PF_RC"
+  fi
+  rm -rf "$dir"; cp -a "$MF_BASE" "$dir"
+  PF_RC="$MF_BASE_RC"
+}
+
+# 1. The manifest is written, parses, and is complete.
+MF1="$MF_BASE"
+mf_install "$RUN_TMP/mf-seed"
+if [[ "$PF_RC" -eq 0 && -f "$MF1/$MF_REL" ]]; then
+  pass "manifest: a fresh install writes $MF_REL"
+else
+  fail "manifest: fresh install rc=$PF_RC, manifest present: $([[ -f "$MF1/$MF_REL" ]] && echo yes || echo no)"
+fi
+MF_CHECK="$(python3 - "$MF1" <<'MF_CHECK_PY'
+import hashlib, json, os, sys
+d = sys.argv[1]
+m = json.load(open(d + "/.autonomous-team/engine-files.json"))
+listed = {e["path"]: e["sha256"] for e in m["files"]}
+problems = []
+if m.get("schema") != 1:
+    problems.append("schema")
+# every recorded sha matches the bytes on disk
+for p, h in listed.items():
+    f = os.path.join(d, p)
+    if not os.path.isfile(f) or hashlib.sha256(open(f, "rb").read()).hexdigest() != h:
+        problems.append("stale:" + p)
+# every regular file under the payload trees is recorded (complete)
+missing = []
+for tree in ("backend", "scripts", "hooks", ".claude/agents", ".claude/commands"):
+    for root, dirs, files in os.walk(os.path.join(d, tree)):
+        dirs[:] = [x for x in dirs if x != "__pycache__"]
+        for n in files:
+            rel = os.path.relpath(os.path.join(root, n), d)
+            if os.path.islink(os.path.join(d, rel)) or rel == "scripts/build.sh":
+                continue
+            if rel not in listed:
+                missing.append(rel)
+if missing:
+    problems.append("unlisted:" + ",".join(sorted(missing)[:5]))
+if "scripts/build.sh" in listed:
+    problems.append("the user's own scripts/build.sh is listed")
+for need in ("scripts/uninstall-engine.sh", "backend/server.py", ".claude/commands/update.md", "requirements.txt"):
+    if need not in listed:
+        problems.append("not listed:" + need)
+srcs = {e["path"]: e for e in m["files"]}
+if srcs["backend/server.py"].get("source") != "backend/server.py" or len(srcs["backend/server.py"].get("source_sha256", "")) != 64:
+    problems.append("no engine source recorded for backend/server.py")
+for never in ("CLAUDE.md", ".gitignore", ".claude/settings.json", ".autonomous-team/engine-install.json",
+              ".autonomous-team/engine-files.json", ".autonomous-team/config.json"):
+    if never in listed:
+        problems.append("must not be listed:" + never)
+print("ok" if not problems else "; ".join(problems))
+MF_CHECK_PY
+)"
+if [[ "$MF_CHECK" == "ok" ]]; then
+  pass "manifest: complete (every installed file listed, shas match disk, user's own file and merged files not listed)"
+else
+  fail "manifest: $MF_CHECK"
+fi
+cp "$MF1/$MF_REL" "$RUN_TMP/mf-first.json"
+mf_run "$MF1"
+if [[ "$PF_RC" -eq 0 ]] && cmp -s "$RUN_TMP/mf-first.json" "$MF1/$MF_REL"; then
+  pass "manifest: a second run leaves the manifest byte-identical"
+else
+  fail "manifest: second run rc=$PF_RC or the manifest changed"
+fi
+mf_run "$MF1" --dry-run
+if [[ "$PF_RC" -eq 0 ]] && cmp -s "$RUN_TMP/mf-first.json" "$MF1/$MF_REL"; then
+  pass "manifest: --dry-run leaves the manifest alone"
+else
+  fail "manifest: --dry-run rc=$PF_RC or touched the manifest"
+fi
+
+# 2. Update replaces files the engine owns and the user has not changed.
+MF2="$RUN_TMP/mf-update"
+mf_install "$MF2"
+printf '#!/bin/sh\necho "engine, older version"\n' > "$MF2/scripts/setup-dev.sh"
+mf_record_current "$MF2" scripts/setup-dev.sh
+mf_run "$MF2"
+if [[ "$PF_RC" -eq 0 ]] && ! grep -q "older version" "$MF2/scripts/setup-dev.sh" \
+   && ! grep -q "changed-by-you: scripts/setup-dev.sh" "$RUN_TMP/mf-run.out" \
+   && grep -q "1 installed by the engine and unchanged, 0 installed by the engine but changed" "$RUN_TMP/mf-run.out"; then
+  pass "update: an owned, unchanged file is replaced and not reported as the user's change"
+else
+  fail "update: owned unchanged file rc=$PF_RC or wrong report (see $RUN_TMP/mf-run.out)"
+fi
+# an owned agent file replaces without --force when unchanged
+printf '# old agent\n' > "$MF2/.claude/agents/executor.md"
+mf_record_current "$MF2" .claude/agents/executor.md
+mf_run "$MF2"
+if [[ "$PF_RC" -eq 0 ]] && ! grep -q "old agent" "$MF2/.claude/agents/executor.md"; then
+  pass "update: an owned, unchanged agent file is updated without --force"
+else
+  fail "update: owned agent file not updated (rc=$PF_RC)"
+fi
+
+# 3. Update backs up and reports an owned file the user changed since.
+MF3="$RUN_TMP/mf-changed"
+mf_install "$MF3"
+printf 'print("my edit")\n' >> "$MF3/backend/server.py"
+cp "$MF3/backend/server.py" "$RUN_TMP/mf-server-edited.py"
+mf_run "$MF3"
+if [[ "$PF_RC" -eq 0 ]] \
+   && grep -q "changed-by-you: backend/server.py" "$RUN_TMP/mf-run.out" \
+   && cmp -s "$RUN_TMP/mf-server-edited.py" "$(bkp $MF3 backend/server.py)" \
+   && ! grep -q 'my edit' "$MF3/backend/server.py"; then
+  pass "update: a user-changed owned file is backed up to adopted-originals/ and reported"
+else
+  fail "update: user-changed owned file rc=$PF_RC or no backup/report (see $RUN_TMP/mf-run.out)"
+fi
+# a user-changed owned agent file stays the user's (agents keep local overrides)
+MF3B="$RUN_TMP/mf-changed-agent"
+mf_install "$MF3B"
+printf '\n# my team note\n' >> "$MF3B/.claude/agents/executor.md"
+mf_run "$MF3B"
+if [[ "$PF_RC" -eq 0 ]] && grep -q "my team note" "$MF3B/.claude/agents/executor.md"; then
+  pass "update: a user-edited agent file is left in place (and not claimed as unchanged)"
+else
+  fail "update: user-edited agent file rc=$PF_RC or was overwritten"
+fi
+
+# 4. Update refuses a file the engine does not own.
+MF4="$RUN_TMP/mf-foreign"
+mf_install "$MF4"
+printf '#!/bin/sh\necho "mine, not the engine'"'"'s"\n' > "$MF4/scripts/smoke-test.sh"
+mf_drop_entry "$MF4" scripts/smoke-test.sh
+MF4_BEFORE="$(pf_tree_hash "$MF4")"
+mf_run "$MF4"
+if [[ "$PF_RC" -eq 3 && "$(pf_tree_hash "$MF4")" == "$MF4_BEFORE" ]] \
+   && grep -q "not installed by the engine" "$RUN_TMP/mf-run.out" && grep -q "scripts/smoke-test.sh" "$RUN_TMP/mf-run.out"; then
+  pass "update: a file the engine does not own is refused (exit 3), nothing written"
+else
+  fail "update: non-owned file rc=$PF_RC or the tree changed"
+fi
+mf_run "$MF4" --adopt
+if [[ "$PF_RC" -eq 0 ]] && grep -q "mine, not the engine" "$(bkp $MF4 scripts/smoke-test.sh)"; then
+  pass "update: --adopt takes a non-owned file over after saving the original"
+else
+  fail "update: --adopt on a non-owned file rc=$PF_RC or no backup"
+fi
+
+# 5. Uninstall removes only owned, unchanged files.
+MF5="$RUN_TMP/mf-uninstall"
+mf_install "$MF5"
+printf 'print("keep me")\n' >> "$MF5/backend/db.py"
+printf 'notes\n' > "$MF5/NOTES.md"
+printf 'docs\n' > "$MF5/scripts/mine.sh"
+UNINSTALL="$REPO_ROOT/scripts/uninstall-engine.sh"
+BEFORE="$(pf_tree_hash "$MF5")"
+PF_RC=0; bash "$UNINSTALL" --engine-root "$REPO_ROOT" --repo-root "$MF5" > "$RUN_TMP/mf-un.out" 2>&1 || PF_RC=$?
+if [[ "$PF_RC" -eq 10 && "$(pf_tree_hash "$MF5")" == "$BEFORE" ]]; then
+  pass "uninstall: without --apply it previews (exit 10) and writes nothing"
+else
+  fail "uninstall: preview rc=$PF_RC or changed the tree"
+fi
+PF_RC=0; bash "$UNINSTALL" --engine-root "$REPO_ROOT" --repo-root "$MF5" --apply > "$RUN_TMP/mf-un.out" 2>&1 || PF_RC=$?
+UN_LEFT="$(cd "$MF5" && find backend scripts hooks .claude/agents .claude/commands -type f 2>/dev/null | LC_ALL=C sort | tr '\n' ' ' || true)"
+if [[ "$PF_RC" -eq 0 && "$UN_LEFT" == "backend/db.py scripts/build.sh scripts/mine.sh " \
+   && -f "$MF5/NOTES.md" && -f "$MF5/CLAUDE.md" && -f "$MF5/.gitignore" ]] \
+   && grep -q "kept (edited): backend/db.py" "$RUN_TMP/mf-un.out"; then
+  pass "uninstall: removes owned unchanged files; keeps the edited file, the user's own files and CLAUDE.md"
+else
+  fail "uninstall: rc=$PF_RC, left: $UN_LEFT"
+fi
+if python3 - "$MF5" <<'MF_UN_PY'
+import json, sys
+m = json.load(open(sys.argv[1] + "/.autonomous-team/engine-files.json"))
+left = {e["path"] for e in m["files"]}
+# the edited file stays listed; removed engine files are gone; files outside the install folders stay listed
+sys.exit(0 if {"backend/db.py", "requirements.txt"} <= left and not ({"backend/server.py", "scripts/update-apply.sh"} & left) else 1)
+MF_UN_PY
+then
+  pass "uninstall: the manifest keeps what was left behind and drops what was removed"
+else
+  fail "uninstall: manifest not trimmed to the kept file"
+fi
+
+# 6. A corrupt or missing manifest fails closed: treated as no manifest, A1 rules.
+for variant in garbage wrong-schema traversal bad-sha duplicate empty; do
+  D="$RUN_TMP/mf-bad-$variant"; mf_install "$D"
+  case "$variant" in
+    garbage) printf 'not json {{{' > "$D/$MF_REL" ;;
+    wrong-schema) printf '{"schema": 2, "files": []}' > "$D/$MF_REL" ;;
+    traversal) printf '{"schema":1,"files":[{"path":"../outside","sha256":"%064d"}]}' 0 > "$D/$MF_REL" ;;
+    bad-sha) printf '{"schema":1,"files":[{"path":"backend/server.py","sha256":"xyz"}]}' > "$D/$MF_REL" ;;
+    duplicate) printf '{"schema":1,"files":[{"path":"a","sha256":"%064d"},{"path":"a","sha256":"%064d"}]}' 0 0 > "$D/$MF_REL" ;;
+    empty) printf '{"schema":1,"files":[]}' > "$D/$MF_REL" ;;
+  esac
+  mf_run "$D" --dry-run
+  if [[ "$PF_RC" -eq 0 ]] && grep -q "ownership manifest: corrupt" "$RUN_TMP/mf-run.out"; then
+    pass "corrupt manifest ($variant): reported as corrupt and ignored"
+  else
+    fail "corrupt manifest ($variant): rc=$PF_RC, output: $(grep 'ownership manifest' "$RUN_TMP/mf-run.out")"
+  fi
+done
+
+# Corrupt + no update signals: the A1 refusal applies, nothing written.
+D="$RUN_TMP/mf-bad-refuse"; mf_install "$D"
+printf 'not json {{{' > "$D/$MF_REL"
+printf '# mine\n' > "$D/CLAUDE.md"          # no marker: A1 does not call this an update
+printf 'print("mine")\n' > "$D/backend/server.py"
+BEFORE="$(pf_tree_hash "$D")"
+mf_run "$D"
+if [[ "$PF_RC" -eq 3 && "$(pf_tree_hash "$D")" == "$BEFORE" ]]; then
+  pass "corrupt manifest: A1 rules apply (clash refused, exit 3, nothing written)"
+else
+  fail "corrupt manifest + clash rc=$PF_RC or tree changed"
+fi
+# Missing manifest on a genuinely installed repo: A1 update mode, with backups; the manifest is rebuilt.
+D="$RUN_TMP/mf-missing"; mf_install "$D"
+rm "$D/$MF_REL"
+printf 'print("mine")\n' > "$D/backend/server.py"
+mf_run "$D"
+if [[ "$PF_RC" -eq 0 && -f "$D/$MF_REL" ]] && grep -q 'print("mine")' "$(bkp $D backend/server.py)"; then
+  pass "missing manifest: A1 update rules apply (backup made) and the manifest is rebuilt"
+else
+  fail "missing manifest rc=$PF_RC or no backup/rebuild"
+fi
+# A corrupt manifest is kept as evidence when it is replaced.
+D="$RUN_TMP/mf-bad-kept"; mf_install "$D"
+printf 'not json {{{' > "$D/$MF_REL"
+mf_run "$D"
+if [[ "$PF_RC" -eq 0 ]] && grep -q "not json" "$(bkp $D $MF_REL)" && python3 -c 'import json,sys; json.load(open(sys.argv[1]))' "$D/$MF_REL"; then
+  pass "corrupt manifest: the bad copy is saved to adopted-originals/ and a valid manifest is written"
+else
+  fail "corrupt manifest: not preserved/replaced (rc=$PF_RC)"
+fi
+# Uninstall without a usable manifest removes nothing.
+for variant in missing corrupt; do
+  D="$RUN_TMP/mf-un-$variant"; mf_install "$D"
+  if [[ "$variant" == missing ]]; then rm "$D/$MF_REL"; else printf 'junk' > "$D/$MF_REL"; fi
+  BEFORE="$(pf_tree_hash "$D")"
+  PF_RC=0; bash "$UNINSTALL" --engine-root "$REPO_ROOT" --repo-root "$D" --apply > "$RUN_TMP/mf-un.out" 2>&1 || PF_RC=$?
+  if [[ "$PF_RC" -eq 20 && "$(pf_tree_hash "$D")" == "$BEFORE" ]] && grep -q "reason=manifest_" "$RUN_TMP/mf-un.out"; then
+    pass "uninstall: $variant manifest -> exit 20, nothing removed"
+  else
+    fail "uninstall: $variant manifest rc=$PF_RC or the tree changed"
+  fi
+done
+
+
+# 7. Review findings: a crafted manifest, planted symlinks, backups that must not collide.
+# 7a. A manifest that lists the user's own files with their real hashes deletes nothing.
+CR="$RUN_TMP/mf-crafted"
+rm -rf "$CR"; mkdir -p "$CR/src" "$CR/scripts" "$CR/.claude" "$CR/.autonomous-team"; git -C "$CR" init -q
+printf 'print("mine")\n' > "$CR/src/mine.py"
+printf '# my claude\n' > "$CR/CLAUDE.md"
+printf 'node_modules\n' > "$CR/.gitignore"
+printf '{"mine": true}\n' > "$CR/.claude/settings.json"
+printf '#!/bin/sh\necho mine\n' > "$CR/scripts/mine.sh"
+printf '#!/bin/sh\necho "my own update-apply"\n' > "$CR/scripts/update-apply.sh"
+python3 - "$CR" "$REPO_ROOT" <<'MF_CRAFT_PY'
+import hashlib, json, sys
+d, eng = sys.argv[1:3]
+h = lambda p: hashlib.sha256(open(p, "rb").read()).hexdigest()
+files = [{"path": p, "sha256": h(d + "/" + p)} for p in
+         ("src/mine.py", "CLAUDE.md", ".gitignore", ".claude/settings.json", ".git/config", "scripts/mine.sh")]
+# a file at an engine path, with a source the engine really has but content that is not the engine's
+files.append({"path": "scripts/update-apply.sh", "sha256": h(d + "/scripts/update-apply.sh"),
+              "source": "scripts/update-apply.sh", "source_sha256": h(eng + "/scripts/update-apply.sh")})
+json.dump({"schema": 1, "engine_commit": "x", "files": files}, open(d + "/.autonomous-team/engine-files.json", "w"))
+MF_CRAFT_PY
+PF_RC=0; bash "$UNINSTALL" --engine-root "$REPO_ROOT" --repo-root "$CR" --apply > "$RUN_TMP/mf-un.out" 2>&1 || PF_RC=$?
+CR_OK=yes
+for f in src/mine.py CLAUDE.md .gitignore .claude/settings.json .git/config scripts/mine.sh scripts/update-apply.sh; do
+  [[ -f "$CR/$f" ]] || { CR_OK="missing $f"; break; }
+done
+if [[ "$PF_RC" -eq 0 && "$CR_OK" == yes ]]; then
+  pass "uninstall: a crafted manifest deletes none of the user's files (source, CLAUDE.md, .gitignore, settings.json, .git/config, same-named engine path)"
+else
+  fail "uninstall: crafted manifest rc=$PF_RC, $CR_OK"
+fi
+# without --engine-root nothing is removed at all
+PF_RC=0; bash "$UNINSTALL" --repo-root "$MF1" --apply > "$RUN_TMP/mf-un.out" 2>&1 || PF_RC=$?
+if [[ "$PF_RC" -eq 20 ]] && grep -q "reason=engine_root_missing" "$RUN_TMP/mf-un.out" && [[ -f "$MF1/backend/server.py" ]]; then
+  pass "uninstall: no --engine-root -> exit 20, nothing removed"
+else
+  fail "uninstall: missing --engine-root rc=$PF_RC"
+fi
+
+# 7b. A symlink planted at the temp name is never written through (bootstrap and uninstall).
+D="$RUN_TMP/mf-tmplink"; mf_install "$D"
+printf 'outside, keep\n' > "$RUN_TMP/mf-outside.txt"
+ln -s "$RUN_TMP/mf-outside.txt" "$D/.autonomous-team/engine-files.json.tmp"
+printf 'print("edit")\n' >> "$D/backend/server.py"
+mf_run "$D"
+if [[ "$PF_RC" -eq 0 && "$(cat "$RUN_TMP/mf-outside.txt")" == "outside, keep" && -f "$D/$MF_REL" && ! -L "$D/$MF_REL" ]]; then
+  pass "bootstrap: a symlink planted at engine-files.json.tmp is not written through"
+else
+  fail "bootstrap: planted tmp symlink rc=$PF_RC or the outside file changed"
+fi
+D="$RUN_TMP/mf-tmplink2"; mf_install "$D"
+ln -s "$RUN_TMP/mf-outside.txt" "$D/.autonomous-team/engine-files.json.tmp"
+printf 'print("edit")\n' >> "$D/backend/db.py"
+PF_RC=0; bash "$UNINSTALL" --engine-root "$REPO_ROOT" --repo-root "$D" --apply > "$RUN_TMP/mf-un.out" 2>&1 || PF_RC=$?
+if [[ "$PF_RC" -eq 0 && "$(cat "$RUN_TMP/mf-outside.txt")" == "outside, keep" && -f "$D/$MF_REL" && ! -L "$D/$MF_REL" ]]; then
+  pass "uninstall: a symlink planted at engine-files.json.tmp is not written through"
+else
+  fail "uninstall: planted tmp symlink rc=$PF_RC or the outside file changed"
+fi
+
+# 7c. Two updates in a row keep both backups.
+D="$RUN_TMP/mf-twice"; mf_install "$D"
+printf 'print("first edit")\n' >> "$D/backend/server.py"; mf_run "$D"
+printf 'print("second edit")\n' >> "$D/backend/server.py"; mf_run "$D"
+B1="$(grep -l "first edit" "$D"/.autonomous-team/adopted-originals/*/backend/server.py 2>/dev/null | wc -l)"
+B2="$(grep -l "second edit" "$D"/.autonomous-team/adopted-originals/*/backend/server.py 2>/dev/null | wc -l)"
+if [[ "$B1" -eq 1 && "$B2" -eq 1 ]]; then
+  pass "update: two updates keep both backups (each run has its own directory)"
+else
+  fail "update: backups collided (first=$B1 second=$B2)"
+fi
+
+# 7d. A symlinked parent directory is refused; the same file under a real directory is removed.
+D="$RUN_TMP/mf-parent"
+rm -rf "$D"; mkdir -p "$D/scripts/real" "$D/.autonomous-team"; git -C "$D" init -q
+cp "$REPO_ROOT/scripts/update-apply.sh" "$D/scripts/real/x.sh"
+ln -s real "$D/scripts/link"
+python3 - "$D" "$REPO_ROOT" <<'MF_PARENT_PY'
+import hashlib, json, sys
+d, eng = sys.argv[1:3]
+h = hashlib.sha256(open(d + "/scripts/real/x.sh", "rb").read()).hexdigest()
+ent = lambda p: {"path": p, "sha256": h, "source": "scripts/update-apply.sh", "source_sha256": h}
+json.dump({"schema": 1, "engine_commit": "x", "files": [ent("scripts/link/x.sh")]}, open(d + "/.autonomous-team/engine-files.json", "w"))
+MF_PARENT_PY
+PF_RC=0; bash "$UNINSTALL" --engine-root "$REPO_ROOT" --repo-root "$D" --apply > "$RUN_TMP/mf-un.out" 2>&1 || PF_RC=$?
+if [[ "$PF_RC" -eq 0 && -f "$D/scripts/real/x.sh" ]] && grep -q "kept (not removable): scripts/link/x.sh" "$RUN_TMP/mf-un.out"; then
+  pass "uninstall: an entry reached through a symlinked parent directory is refused"
+else
+  fail "uninstall: symlinked parent rc=$PF_RC or the real file was removed"
+fi
+sed -i 's#scripts/link/x.sh#scripts/real/x.sh#' "$D/.autonomous-team/engine-files.json"
+PF_RC=0; bash "$UNINSTALL" --engine-root "$REPO_ROOT" --repo-root "$D" --apply > "$RUN_TMP/mf-un.out" 2>&1 || PF_RC=$?
+if [[ "$PF_RC" -eq 0 && ! -e "$D/scripts/real/x.sh" ]]; then
+  pass "uninstall: the same entry under a real directory is removed (the engine verifies it)"
+else
+  fail "uninstall: control entry rc=$PF_RC, file still there"
 fi
 
 # --- Summary ---

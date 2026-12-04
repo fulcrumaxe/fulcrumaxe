@@ -20,6 +20,13 @@
 #                        written (exit 3, paths listed). Originals are saved
 #                        under .autonomous-team/adopted-originals/. See the
 #                        "Clash preflight" block below.
+#                        Ownership: every file this install writes is recorded
+#                        in .autonomous-team/engine-files.json (path + sha256).
+#                        On an update, files recorded there are the engine's to
+#                        replace; a file NOT recorded there is the user's and is
+#                        refused (exit 3) unless --adopt. A recorded file the
+#                        user has since edited is saved to adopted-originals/
+#                        and reported before it is replaced.
 #   --simulate-missing <relative-path>
 #                        TEST-ONLY. After install, removes <relative-path>
 #                        from the target so the post-install import-smoke
@@ -323,7 +330,8 @@ do_install_agent() {
   local dst_dir="$2"
   local dst="$dst_dir/$(basename "$src")"
 
-  if [[ "$FORCE" != "true" ]] && [[ -f "$dst" ]]; then
+  if [[ "$FORCE" != "true" ]] && [[ -f "$dst" ]] \
+     && ! _pf_in_list ".claude/agents/$(basename "$src")" ${PF_AGENT_REPLACE[@]+"${PF_AGENT_REPLACE[@]}"}; then
     # $dst went through rewrite_tree_identifiers on install; $src (the
     # engine's copy) never does. On a target whose --repo slug differs from
     # the engine's, a raw cmp of the two therefore differs for every agent
@@ -336,6 +344,7 @@ do_install_agent() {
     rewrite_tree_identifiers "$rewrite_tmp"
     if ! cmp -s "$rewrite_tmp/$(basename "$src")" "$dst"; then
       AGENT_UPSTREAM_UPDATES+=("$(basename "$src")")
+      printf '%s\n' ".claude/agents/$(basename "$src")" >> "$PF_KEPT_FILE"
     fi
     rm -rf "$rewrite_tmp"
     return
@@ -601,6 +610,23 @@ memory_is_tier_transferable() {
 #                       even with --adopt) before anything is written.
 # ---------------------------------------------------------------------------
 PREFLIGHT_CLASH_EXIT=3
+MANIFEST_REL=".autonomous-team/engine-files.json"
+PF_TMP="$(mktemp -d)"
+trap 'rm -rf "$PF_TMP"' EXIT
+PF_PAYLOAD_FILE="$PF_TMP/payload.txt"   # every path this run writes, one per line
+PF_CREATED_FILE="$PF_TMP/created.txt"   # create-if-absent files this run really created
+PF_KEPT_FILE="$PF_TMP/kept.txt"         # agent files left alone (the user's differing copy)
+: > "$PF_PAYLOAD_FILE"; : > "$PF_CREATED_FILE"; : > "$PF_KEPT_FILE"
+MF_STATE="none"                         # none | valid | corrupt
+MF_TSV="$PF_TMP/manifest.tsv"           # path<TAB>sha256 of the recorded manifest, when valid
+: > "$MF_TSV"
+# Originals are saved to a directory made for this run and never reused, so a
+# second update cannot overwrite what the first one saved.
+PF_BACKUP_REL=".autonomous-team/adopted-originals/$(date -u +%Y%m%dT%H%M%SZ)-$$"
+PF_AGENT_REPLACE=()                     # owned, unchanged agent files that are replaced without --force
+PF_OWNED=()
+PF_CHANGED=()
+PF_FOREIGN=()
 PF_CAND_SRC=()
 PF_CAND_REL=()
 PF_NEW=0
@@ -609,18 +635,90 @@ PF_CLASHES=()
 PF_BLOCKERS=()
 PF_IS_UPDATE=false
 
+# _pf_payload <installed-rel> [<engine-source-rel>] — the source path (relative
+# to the engine tree) defaults to the installed path.
+_pf_payload() { printf '%s\t%s\n' "$1" "${2:-$1}" >> "$PF_PAYLOAD_FILE"; }
+# Engine-tree-relative form of loop-bootstrap/ (for the hand-placed files).
+LB_REL="${SCRIPT_DIR#"$REPO_ROOT"/}"
+
+_sha256_of() {
+  python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$1"
+}
+
+# _mf_sha <rel> — the sha256 the manifest records for <rel>, or nothing.
+_mf_sha() { awk -F'\t' -v p="$1" '$1==p{print $2; exit}' "$MF_TSV"; }
+
+# _pf_in_list <needle> <items...> — exact-match membership test.
+_pf_in_list() { local n="$1" x; shift; for x in "$@"; do [[ "$x" == "$n" ]] && return 0; done; return 1; }
+
+# Read and validate the ownership manifest. All-or-nothing: any malformed entry
+# makes the whole file corrupt, and a corrupt manifest is treated as no
+# manifest (the A1 rules apply) -- it never widens what the engine may touch.
+load_manifest() {
+  local mf="$TARGET/$MANIFEST_REL" reason
+  [[ -e "$mf" || -L "$mf" ]] || return 0
+  if reason="$(python3 - "$mf" "$MF_TSV" <<'MF_LOAD_PY' 2>&1
+import json, os, re, sys
+src, out = sys.argv[1:3]
+def bad(msg):
+    print(msg); sys.exit(1)
+if os.path.islink(src) or not os.path.isfile(src):
+    bad("not a regular file")
+try:
+    d = json.load(open(src))
+except Exception:
+    bad("not valid JSON")
+if not isinstance(d, dict) or d.get("schema") != 1 or not isinstance(d.get("files"), list):
+    bad("unexpected shape (need schema 1 and a files list)")
+seen, rows = set(), []
+for e in d["files"]:
+    if not isinstance(e, dict) or not isinstance(e.get("path"), str) or not isinstance(e.get("sha256"), str):
+        bad("an entry is not {path, sha256}")
+    pth, sha = e["path"], e["sha256"]
+    parts = pth.split("/")
+    if (not pth or pth.startswith("/") or "\\" in pth or "\t" in pth or "\n" in pth
+            or any(x in ("", ".", "..") for x in parts) or pth == ".autonomous-team/engine-files.json"):
+        bad("an entry has an unsafe path")
+    if not re.fullmatch(r"[0-9a-f]{64}", sha):
+        bad("an entry has a malformed sha256")
+    if pth in seen:
+        bad("a path is listed twice")
+    src, ssha = e.get("source", ""), e.get("source_sha256", "")
+    if src != "" or ssha != "":
+        sp = src.split("/") if isinstance(src, str) else [""]
+        if (not isinstance(src, str) or src.startswith("/") or "\\" in src or "\t" in src or "\n" in src
+                or any(x in ("", ".", "..") for x in sp)
+                or not isinstance(ssha, str) or not re.fullmatch(r"[0-9a-f]{64}", ssha)):
+            bad("an entry has a malformed source")
+    seen.add(pth); rows.append((pth, sha, src, ssha))
+if not rows:
+    bad("no entries")
+with open(out, "w") as f:
+    for pth, sha, src, ssha in rows:
+        f.write(f"{pth}\t{sha}\t{src}\t{ssha}\n")
+MF_LOAD_PY
+)"; then
+    MF_STATE="valid"
+  else
+    MF_STATE="corrupt"
+    : > "$MF_TSV"
+    echo "WARNING: $MANIFEST_REL is unusable ($reason); ignoring it and using the install-clash rules instead." >&2
+  fi
+}
+
 # _pf_blocked <rel> — records and returns 0 when the target has the wrong kind
 # of thing at <rel>: a file standing where the engine needs a directory, or a
 # directory standing where it puts a file. --adopt cannot override these.
 _pf_blocked() {
-  local rel="$1" anc
-  anc="$(dirname "$rel")"
-  while [[ "$anc" != "." && "$anc" != "/" ]]; do
+  local rel="$1" anc="$1"
+  # Parameter expansion, not dirname: this runs once per payload file and a
+  # fork each made the preflight the slowest part of an install.
+  while [[ "$anc" == */* ]]; do
+    anc="${anc%/*}"
     if [[ -e "$TARGET/$anc" || -L "$TARGET/$anc" ]] && [[ ! -d "$TARGET/$anc" ]]; then
       PF_BLOCKERS+=("$anc (a file; the engine needs a directory here)")
       return 0
     fi
-    anc="$(dirname "$anc")"
   done
   if [[ -d "$TARGET/$rel" && ! -L "$TARGET/$rel" ]]; then
     PF_BLOCKERS+=("$rel (a directory; the engine puts a file here)")
@@ -653,9 +751,17 @@ preflight_scan() {
         [[ -d "$src_dir" ]] || continue
         for f in "$src_dir"/*.md; do
           [[ -f "$f" ]] || continue
+          _pf_payload "$glob_dir/$(basename "$f")"
           # an existing agent file is kept unless --force, so it is not replaced
+          # -- except one the manifest says the engine installed and the user has
+          # not touched since: that one is the engine's to update.
           if [[ "$glob_dir" == ".claude/agents" && "$FORCE" != "true" && -f "$TARGET/$glob_dir/$(basename "$f")" ]]; then
-            continue
+            rel="$glob_dir/$(basename "$f")"
+            if [[ "$MF_STATE" == "valid" && ! -L "$TARGET/$rel" && "$(_mf_sha "$rel")" == "$(_sha256_of "$TARGET/$rel")" ]]; then
+              PF_AGENT_REPLACE+=("$rel")
+            else
+              continue
+            fi
           fi
           _pf_candidate "$f" "$glob_dir/$(basename "$f")"
         done
@@ -682,6 +788,7 @@ preflight_scan() {
         rm -rf "$empty_dir"
         while IFS= read -r rel; do
           [[ -z "$rel" || "$rel" == */ ]] && continue
+          _pf_payload "$entry$rel"
           _pf_blocked "$entry$rel" || true
         done <<< "$rs_all"
         [[ "${#PF_BLOCKERS[@]}" -gt "$nb" ]] && continue
@@ -696,21 +803,29 @@ preflight_scan() {
         ;;
       *)
         [[ "$entry" == "requirements.txt" ]] && continue
-        [[ -f "$REPO_ROOT/$entry" ]] && _pf_candidate "$REPO_ROOT/$entry" "$entry"
+        if [[ -f "$REPO_ROOT/$entry" ]]; then
+          _pf_payload "$entry"
+          _pf_candidate "$REPO_ROOT/$entry" "$entry"
+        fi
         ;;
     esac
   done
   # Hand-placed files (steps 3, 4 and 4b) and the tier:transferable memories.
   for f in "$SCRIPT_DIR/scripts/start-dashboard.sh" "$SCRIPT_DIR/scripts/generate-initial-plan.py" "$SCRIPT_DIR/scripts/setup-deps.sh"; do
-    [[ -f "$f" ]] && _pf_candidate "$f" "scripts/$(basename "$f")"
+    if [[ -f "$f" ]]; then
+      _pf_payload "scripts/$(basename "$f")" "$LB_REL/scripts/$(basename "$f")"
+      _pf_candidate "$f" "scripts/$(basename "$f")"
+    fi
   done
   if [[ -f "$SCRIPT_DIR/templates/PLAN-template.md" ]]; then
+    _pf_payload "backend/spawn_templates/PLAN-template.md" "$LB_REL/templates/PLAN-template.md"
     _pf_candidate "$SCRIPT_DIR/templates/PLAN-template.md" "backend/spawn_templates/PLAN-template.md"
   fi
   if [[ -d "$REPO_ROOT/scripts/memory-triage" ]]; then
     for f in "$REPO_ROOT/scripts/memory-triage"/*.md; do
       [[ -f "$f" && "$(basename "$f")" != "MEMORY.md" ]] || continue
       memory_is_tier_transferable "$f" || continue
+      _pf_payload ".claude/projects/-${TARGET_SLUG}/memory/$(basename "$f")" "scripts/memory-triage/$(basename "$f")"
       _pf_candidate "$f" ".claude/projects/-${TARGET_SLUG}/memory/$(basename "$f")"
     done
   fi
@@ -758,6 +873,7 @@ sys.exit(0 if isinstance(c, str) and c.strip() else 1)
   grep -qxF '<!-- LOOP_BOOTSTRAP_TEAM_LEAD_PROTOCOL_START -->' "$TARGET/CLAUDE.md"
 }
 
+load_manifest
 preflight_scan
 if _pf_is_update; then
   PF_IS_UPDATE=true
@@ -770,14 +886,37 @@ if [[ "${#PF_BLOCKERS[@]}" -gt 0 ]]; then
   mapfile -t PF_BLOCKERS < <(printf '%s\n' "${PF_BLOCKERS[@]}" | LC_ALL=C sort -u)
 fi
 
+# Ownership: with a valid manifest, every file that would be replaced is one of
+#   owned    recorded, unchanged since install   -> the engine's, updated
+#   changed  recorded, user edited it since      -> original saved, reported, replaced
+#   foreign  not recorded                        -> the user's; refused unless --adopt
+if [[ "$MF_STATE" == "valid" && "${#PF_CLASHES[@]}" -gt 0 ]]; then
+  for rel in "${PF_CLASHES[@]}"; do
+    mf_sha="$(_mf_sha "$rel")"
+    if [[ -z "$mf_sha" ]]; then
+      PF_FOREIGN+=("$rel")
+    elif [[ ! -L "$TARGET/$rel" && "$mf_sha" == "$(_sha256_of "$TARGET/$rel")" ]]; then
+      PF_OWNED+=("$rel")
+    else
+      PF_CHANGED+=("$rel")
+    fi
+  done
+fi
+
 echo ""
 echo "==> preflight: checking the payload against $TARGET"
+echo "    ownership manifest: $MF_STATE$([[ "$MF_STATE" == "valid" ]] && echo " ($(wc -l < "$MF_TSV" | tr -d ' ') files recorded)")"
 echo "    ${PF_NEW} new file(s) would be created, ${PF_SAME} already match, ${#PF_CLASHES[@]} existing file(s) would be replaced"
 if [[ "${#PF_CLASHES[@]}" -gt 0 ]]; then
   if [[ "$PF_IS_UPDATE" == "true" ]]; then
     echo "    this repo already carries an install: the files below are updates, not clashes"
   fi
   printf '%s\n' "${PF_CLASHES[@]}" | LC_ALL=C sort | sed 's|^|    replaced: |'
+  if [[ "$MF_STATE" == "valid" ]]; then
+    echo "    ownership: ${#PF_OWNED[@]} installed by the engine and unchanged, ${#PF_CHANGED[@]} installed by the engine but changed since, ${#PF_FOREIGN[@]} not installed by the engine"
+    [[ "${#PF_CHANGED[@]}" -gt 0 ]] && printf '%s\n' "${PF_CHANGED[@]}" | LC_ALL=C sort | sed 's|^|    changed-by-you: |'
+    [[ "${#PF_FOREIGN[@]}" -gt 0 ]] && printf '%s\n' "${PF_FOREIGN[@]}" | LC_ALL=C sort | sed 's|^|    not-engine-owned: |'
+  fi
 fi
 
 if [[ "${#PF_BLOCKERS[@]}" -gt 0 ]]; then
@@ -789,28 +928,48 @@ if [[ "${#PF_BLOCKERS[@]}" -gt 0 ]]; then
   exit "$PREFLIGHT_CLASH_EXIT"
 fi
 
-if [[ "${#PF_CLASHES[@]}" -gt 0 && "$PF_IS_UPDATE" != "true" && "$ADOPT" != "true" ]]; then
+if [[ "$MF_STATE" == "valid" && "${#PF_FOREIGN[@]}" -gt 0 && "$ADOPT" != "true" ]]; then
+  {
+    echo "ERROR: ${#PF_FOREIGN[@]} file(s) in $TARGET were not installed by the engine (they are not in $MANIFEST_REL) and differ from the engine's copy:"
+    printf '%s\n' "${PF_FOREIGN[@]}" | LC_ALL=C sort | sed 's|^|  |'
+    echo "Nothing was written. Move or rename these files, or re-run with --adopt to let the engine's files"
+    echo "take over these paths (your originals are saved under .autonomous-team/adopted-originals/ first)."
+  } >&2
+  exit "$PREFLIGHT_CLASH_EXIT"
+fi
+
+if [[ "$MF_STATE" != "valid" && "${#PF_CLASHES[@]}" -gt 0 && "$PF_IS_UPDATE" != "true" && "$ADOPT" != "true" ]]; then
   {
     echo "ERROR: ${#PF_CLASHES[@]} file(s) in $TARGET already exist with different content and would be overwritten by this install:"
     printf '%s\n' "${PF_CLASHES[@]}" | LC_ALL=C sort | sed 's|^|  |'
     echo "Nothing was written. Move or rename these files, or re-run with --adopt to let the engine's files"
     echo "take over these paths (your originals are saved under .autonomous-team/adopted-originals/ first,"
-    echo "and 'cp -a .autonomous-team/adopted-originals/. .' puts them back)."
+    echo "and 'cp -a .autonomous-team/adopted-originals/<run>/. .' puts them back; each run saves to its own directory)."
   } >&2
   exit "$PREFLIGHT_CLASH_EXIT"
 fi
 
-if [[ "${#PF_CLASHES[@]}" -gt 0 && ( "$PF_IS_UPDATE" == "true" || "$ADOPT" == "true" ) ]]; then
+if [[ "${#PF_CLASHES[@]}" -gt 0 && ( "$MF_STATE" == "valid" || "$PF_IS_UPDATE" == "true" || "$ADOPT" == "true" ) ]]; then
   if [[ "$DRY_RUN" == "true" ]]; then
     echo "    [dry-run] would save the originals of the files above under .autonomous-team/adopted-originals/ and replace them"
   else
+    mkdir -p "$TARGET/.autonomous-team/adopted-originals"
     for rel in "${PF_CLASHES[@]}"; do
-      mkdir -p "$TARGET/.autonomous-team/adopted-originals/$(dirname "$rel")"
-      cp -P "$TARGET/$rel" "$TARGET/.autonomous-team/adopted-originals/$rel"
+      mkdir -p "$TARGET/$PF_BACKUP_REL/$(dirname "$rel")"
+      cp -P "$TARGET/$rel" "$TARGET/$PF_BACKUP_REL/$rel"
     done
-    echo "    saved ${#PF_CLASHES[@]} original file(s) under .autonomous-team/adopted-originals/"
-    echo "    to put them back:  cp -a .autonomous-team/adopted-originals/. ."
+    echo "    saved ${#PF_CLASHES[@]} original file(s) under $PF_BACKUP_REL/"
+    echo "    to put them back:  cp -a $PF_BACKUP_REL/. ."
+    if [[ "${#PF_CHANGED[@]}" -gt 0 ]]; then
+      echo "    NOTE: ${#PF_CHANGED[@]} file(s) the engine installed earlier had been changed since (listed as changed-by-you above)."
+      echo "          The engine's new copies were installed; your versions are in adopted-originals/."
+    fi
   fi
+fi
+# A corrupt manifest is replaced at the end of this run; keep the bad copy.
+if [[ "$MF_STATE" == "corrupt" && "$DRY_RUN" != "true" ]]; then
+  mkdir -p "$TARGET/$PF_BACKUP_REL/.autonomous-team"
+  cp -P "$TARGET/$MANIFEST_REL" "$TARGET/$PF_BACKUP_REL/$MANIFEST_REL" 2>/dev/null || true
 fi
 
 # 1. Memories — derived from scripts/memory-triage/ by tier (D#2598), not a
@@ -1347,6 +1506,7 @@ if [[ -f "$MCP_TEMPLATE" ]]; then
   else
     cp -P "$MCP_TEMPLATE" "$MCP_DST"
     chmod u+w "$MCP_DST"
+    echo ".mcp.json" >> "$PF_CREATED_FILE"
     echo "Installed .mcp.json scaffold → $MCP_DST"
     echo "NOTE: Edit $MCP_DST to configure MCP servers for your project."
   fi
@@ -1370,6 +1530,7 @@ if [[ -f "$REQ_TEMPLATE" ]]; then
   else
     cp -P "$REQ_TEMPLATE" "$REQ_DST"
     chmod u+w "$REQ_DST"
+    echo "requirements.txt" >> "$PF_CREATED_FILE"
     echo "Installed requirements.txt → $REQ_DST"
   fi
 else
@@ -1562,6 +1723,7 @@ if [[ -f "$JSONL_ROT_SRC" ]]; then
     mkdir -p "$TARGET/templates"
     cp -P "$JSONL_ROT_SRC" "$JSONL_ROT_DST"
     chmod u+w "$JSONL_ROT_DST"
+    echo "templates/jsonl-rotation.json" >> "$PF_CREATED_FILE"
     echo "Installed jsonl-rotation default config → $JSONL_ROT_DST"
   fi
 else
@@ -1745,6 +1907,84 @@ else
     fi
     GITIGNORE_WRITTEN="true"
   fi
+fi
+
+# 21b. Ownership manifest (safe-installer A2). One record per file this run
+#      wrote: path and the sha256 of the bytes now on disk (after the identifier
+#      rewrite). Update and uninstall use it to tell the engine's files from
+#      the user's and to notice a file the user has edited since. Carried over
+#      from the previous manifest: entries for files that still exist and were
+#      not written this run (an agent file the user kept, a file a newer engine
+#      no longer ships). Not recorded: CLAUDE.md, settings.json, .gitignore
+#      (merged, not owned), engine-install.json and config/state files, and
+#      symlinks. No timestamp in the file, so a second run changes nothing.
+if [[ "$DRY_RUN" == "true" ]]; then
+  echo "[dry-run] would write: $TARGET/$MANIFEST_REL"
+else
+  python3 - "$TARGET" "$MANIFEST_REL" "$MF_TSV" "$PF_PAYLOAD_FILE" "$PF_CREATED_FILE" "$PF_KEPT_FILE" "$REPO_ROOT" <<'MF_WRITE_PY'
+import hashlib, json, os, sys, tempfile
+target, rel_out, prev_tsv, payload, created, kept, engine = sys.argv[1:8]
+def lines(p):
+    return [l.rstrip("\n") for l in open(p) if l.strip()]
+skip = {rel_out, ".autonomous-team/engine-install.json"}
+entries = {}   # path -> (sha256, source, source_sha256)
+for l in lines(prev_tsv):
+    pth, sha, src, ssha = (l.split("\t") + ["", ""])[:4]
+    full = os.path.join(target, pth)
+    if os.path.isfile(full) and not os.path.islink(full):
+        entries[pth] = (sha, src, ssha)
+kept_set = set(lines(kept))
+def sha_of(full):
+    h = hashlib.sha256()
+    with open(full, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+def written(pth, src):
+    full = os.path.join(target, pth)
+    if pth in skip or pth in kept_set or not os.path.isfile(full) or os.path.islink(full):
+        return
+    sf = os.path.join(engine, src) if src else ""
+    ssha = sha_of(sf) if src and os.path.isfile(sf) and not os.path.islink(sf) else ""
+    entries[pth] = (sha_of(full), src if ssha else "", ssha)
+for l in lines(payload):
+    pth, src = (l.split("\t") + [""])[:2]
+    written(pth, src)
+for pth in lines(created):
+    written(pth, "")
+commit = None
+try:
+    commit = json.load(open(os.path.join(target, ".autonomous-team/engine-install.json"))).get("engine_commit")
+except Exception:
+    pass
+def row(p):
+    sha, src, ssha = entries[p]
+    d = {"path": p, "sha256": sha}
+    if ssha:
+        d["source"] = src
+        d["source_sha256"] = ssha
+    return d
+doc = {"schema": 1, "engine_commit": commit, "files": [row(p) for p in sorted(entries)]}
+out = os.path.join(target, rel_out)
+os.makedirs(os.path.dirname(out), exist_ok=True)
+# Never write through a name an attacker could have planted: a fresh, exclusively
+# created temp file in the same directory, then an atomic rename over the target
+# (rename replaces a symlink at that name instead of following it).
+fd, tmp = tempfile.mkstemp(dir=os.path.dirname(out), prefix=".engine-files.", suffix=".tmp")
+try:
+    with os.fdopen(fd, "w") as f:
+        json.dump(doc, f, indent=1)
+        f.write("\n")
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, out)
+except BaseException:
+    try:
+        os.unlink(tmp)
+    except OSError:
+        pass
+    raise
+print(f"Wrote {out} ({len(entries)} files)")
+MF_WRITE_PY
 fi
 
 # 22. Post-install import-smoke-test (D#1890 Spec §1.6, §1.8) — verify the

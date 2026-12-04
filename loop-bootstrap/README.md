@@ -29,15 +29,36 @@ bash loop-bootstrap/bootstrap.sh --dry-run /path/to/target-repo
   stops with exit code 3 and the full list of paths, and writes nothing.
   `--dry-run` prints the same plan and clashes. `--adopt` lets the engine's
   files take over the clashing paths (your originals are saved under
-  `.autonomous-team/adopted-originals/` first; the backup mirrors repo paths, so
-  `cp -a .autonomous-team/adopted-originals/. .` puts them all back). A
+  `.autonomous-team/adopted-originals/<run>/` first; each run saves to its own
+  directory and never overwrites an earlier one, and the backup mirrors repo
+  paths, so `cp -a .autonomous-team/adopted-originals/<run>/. .` puts that run's
+  files back). A
   directory where the engine puts a file, or a file where it needs a directory,
-  is always refused, even with `--adopt`. Until the ownership manifest lands, a
-  repo counts as already installed (an update, not stopped) only when
+  is always refused, even with `--adopt`.
+- Ownership manifest: every file the install writes is recorded, with its
+  sha256, in `.autonomous-team/engine-files.json` (merged files such as
+  `CLAUDE.md`, `.gitignore` and `.claude/settings.json` are not owned and not
+  listed). On an update: a recorded file you have not changed is replaced; a
+  recorded file you HAVE changed is saved to `adopted-originals/`, listed as
+  `changed-by-you`, and the engine's new copy installed (an edited agent file
+  under `.claude/agents/` is left alone, as before); a file that is not
+  recorded and differs from the engine's is refused (exit 3) unless `--adopt`.
+  `bash scripts/uninstall-engine.sh --engine-root <engine checkout>` (preview;
+  `--apply` to run) does not trust the manifest's own hashes, since a repo can
+  carry one someone else wrote. It removes a file only when it is inside the
+  engine's install folders (never `CLAUDE.md`, `.gitignore`, `.mcp.json`,
+  `.claude/settings*.json`, the repo's own metadata folder or `.autonomous-team/`),
+  the engine checkout has the source file and hash the manifest names, the
+  installed file is that engine file (or differs only where the install rewrote
+  the repo name), it is unchanged since install, and no directory above it is a
+  symlink. It removes nothing without a valid manifest or an engine checkout.
+- A missing or corrupt manifest is treated as no manifest. Then a repo counts
+  as already installed (an update, not stopped) only when
   `.autonomous-team/engine-install.json` is valid JSON with a non-empty
   `engine_commit` and `CLAUDE.md` has the Team Lead start marker on a line of
   its own; even then every file that gets replaced is saved to
-  `adopted-originals/` first.
+  `adopted-originals/` first. A corrupt manifest is kept in `adopted-originals/`
+  when the run writes a fresh one.
 - `$target/.claude/agents/` will be created if absent.
 - `$target/backend/spawn_templates/` will be created if absent.
 - A minimal `$target/CLAUDE.md` is created only if one doesn't already exist.
