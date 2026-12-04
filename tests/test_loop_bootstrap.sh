@@ -927,6 +927,100 @@ else
   fail "preflight: re-run exited $PF_RC"
 fi
 
+# --- Update signal must be strong; backups in update mode; wrong-kind paths ---
+pf_run() { # <dir> [flags...] -> sets PF_RC, output in $RUN_TMP/pf-run.out
+  local dir="$1"; shift
+  PF_RC=0
+  bash "$BOOTSTRAP" --repo acme/pf-clash "$@" "$dir" > "$RUN_TMP/pf-run.out" 2>&1 || PF_RC=$?
+}
+pf_expect_refused() { # <label> <dir>
+  local before; before="$(pf_tree_hash "$2")"
+  pf_run "$2"
+  if [[ "$PF_RC" -eq 3 && "$(pf_tree_hash "$2")" == "$before" ]]; then
+    pass "preflight: $1 -> refused, exit 3, nothing written"
+  else
+    fail "preflight: $1 -> rc=$PF_RC or tree changed"
+  fi
+}
+MARKER='<!-- LOOP_BOOTSTRAP_TEAM_LEAD_PROTOCOL_START -->'
+
+D="$RUN_TMP/pf-prose"; pf_make_fixture "$D"
+printf 'Docs: the installer looks for %s in this file.\n' "$MARKER" > "$D/CLAUDE.md"
+mkdir -p "$D/.autonomous-team"; printf '{"engine_commit": "abc123"}\n' > "$D/.autonomous-team/engine-install.json"
+pf_expect_refused "marker mentioned in prose" "$D"
+
+D="$RUN_TMP/pf-emptyjson"; pf_make_fixture "$D"
+printf '%s\n' "$MARKER" > "$D/CLAUDE.md"
+mkdir -p "$D/.autonomous-team"; printf '{}\n' > "$D/.autonomous-team/engine-install.json"
+pf_expect_refused "empty {} engine-install.json" "$D"
+
+D="$RUN_TMP/pf-leftover"; pf_make_fixture "$D"
+printf '# mine\n' > "$D/CLAUDE.md"
+mkdir -p "$D/.autonomous-team"; printf '{"engine_commit": "abc123"}\n' > "$D/.autonomous-team/engine-install.json"
+pf_expect_refused "engine removed, install record left behind (no marker)" "$D"
+
+D="$RUN_TMP/pf-leftover2"; pf_make_fixture "$D"
+printf '%s\n' "$MARKER" > "$D/CLAUDE.md"
+pf_expect_refused "engine removed, CLAUDE.md block left behind (no install record)" "$D"
+
+# A genuine installed repo is an update: not refused, but replaced files are saved.
+D="$RUN_TMP/pf-update"; pf_make_fixture "$D"
+printf '%s\n' "$MARKER" > "$D/CLAUDE.md"
+mkdir -p "$D/.autonomous-team"; printf '{"engine_commit": "abc123"}\n' > "$D/.autonomous-team/engine-install.json"
+pf_run "$D"
+if [[ "$PF_RC" -eq 0 ]] && grep -q 'print("my server")' "$D/.autonomous-team/adopted-originals/backend/server.py" \
+   && ! grep -q 'print("my server")' "$D/backend/server.py"; then
+  pass "preflight: update mode replaces but backs up the differing file"
+else
+  fail "preflight: update mode rc=$PF_RC or no backup (see $RUN_TMP/pf-run.out)"
+fi
+if grep -q "cp -a .autonomous-team/adopted-originals/. ." "$RUN_TMP/pf-run.out"; then
+  pass "preflight: output prints the restore command"
+else
+  fail "preflight: output lacks the restore command"
+fi
+
+D="$RUN_TMP/pf-update-adopt"; pf_make_fixture "$D"
+printf '%s\n' "$MARKER" > "$D/CLAUDE.md"
+mkdir -p "$D/.autonomous-team"; printf '{"engine_commit": "abc123"}\n' > "$D/.autonomous-team/engine-install.json"
+pf_run "$D" --adopt
+if [[ "$PF_RC" -eq 0 ]] && grep -q "my own setup" "$D/.autonomous-team/adopted-originals/scripts/setup-dev.sh"; then
+  pass "preflight: --adopt on an installed repo saves originals"
+else
+  fail "preflight: --adopt on an installed repo saved nothing (rc=$PF_RC)"
+fi
+
+# No duplicate paths in the clash list.
+D="$RUN_TMP/pf-dedupe"; pf_make_fixture "$D"
+pf_run "$D" --dry-run
+if [[ -z "$(grep 'replaced:' "$RUN_TMP/pf-run.out" | sort | uniq -d)" ]]; then
+  pass "preflight: clash list has no duplicates"
+else
+  fail "preflight: clash list has duplicate entries"
+fi
+
+# A directory where the engine puts a file, and a file where it needs a directory:
+# refused before any write, even with --adopt.
+D="$RUN_TMP/pf-dirinway"; pf_make_fixture "$D"
+rm "$D/scripts/setup-dev.sh"; mkdir -p "$D/scripts/setup-dev.sh"; printf 'x\n' > "$D/scripts/setup-dev.sh/keep"
+BEFORE="$(pf_tree_hash "$D")"
+pf_run "$D" --adopt
+if [[ "$PF_RC" -eq 3 && "$(pf_tree_hash "$D")" == "$BEFORE" ]] && grep -q "scripts/setup-dev.sh" "$RUN_TMP/pf-run.out"; then
+  pass "preflight: directory in the way is refused even with --adopt, nothing written"
+else
+  fail "preflight: directory in the way rc=$PF_RC or tree changed"
+fi
+
+D="$RUN_TMP/pf-fileinway"; pf_make_fixture "$D"
+rm -rf "$D/backend"; printf 'i am a file\n' > "$D/backend"
+BEFORE="$(pf_tree_hash "$D")"
+pf_run "$D" --adopt
+if [[ "$PF_RC" -eq 3 && "$(pf_tree_hash "$D")" == "$BEFORE" ]] && grep -q "backend" "$RUN_TMP/pf-run.out"; then
+  pass "preflight: file where a directory is needed is refused even with --adopt, nothing written"
+else
+  fail "preflight: file in the way rc=$PF_RC or tree changed"
+fi
+
 # --- Summary ---
 echo ""
 echo "=== Results: $PASS passed, $FAIL failed ==="

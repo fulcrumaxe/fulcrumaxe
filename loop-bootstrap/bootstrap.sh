@@ -587,12 +587,18 @@ memory_is_tier_transferable() {
 #                       .autonomous-team/adopted-originals/<path>
 #   --dry-run           prints the same plan and the same clashes, writes
 #                       nothing, and exits 3 when a real run would
-#   already installed   (.autonomous-team/engine-install.json, or the Team Lead
-#                       block in CLAUDE.md) this is an update: the engine's own
+#   already installed   this is an update only when BOTH signals hold:
+#                       .autonomous-team/engine-install.json parses as JSON with
+#                       a non-empty engine_commit, AND CLAUDE.md has the Team
+#                       Lead start marker on a line of its own. The engine's
 #                       earlier files differ from the new ones by design and
-#                       cannot yet be told apart from a user's, so they are
-#                       reported as updates and do not stop the run. Ownership
-#                       tracking (a file manifest) is a separate change.
+#                       cannot yet be told apart from a user's, so they do not
+#                       stop the run, but every one that would be replaced is
+#                       saved to adopted-originals/ first. Ownership tracking
+#                       (a file manifest) is a separate change.
+#   in the way          a directory where the engine puts a file, or a file
+#                       where it needs a directory, is refused outright (exit 3,
+#                       even with --adopt) before anything is written.
 # ---------------------------------------------------------------------------
 PREFLIGHT_CLASH_EXIT=3
 PF_CAND_SRC=()
@@ -600,10 +606,32 @@ PF_CAND_REL=()
 PF_NEW=0
 PF_SAME=0
 PF_CLASHES=()
+PF_BLOCKERS=()
 PF_IS_UPDATE=false
+
+# _pf_blocked <rel> — records and returns 0 when the target has the wrong kind
+# of thing at <rel>: a file standing where the engine needs a directory, or a
+# directory standing where it puts a file. --adopt cannot override these.
+_pf_blocked() {
+  local rel="$1" anc
+  anc="$(dirname "$rel")"
+  while [[ "$anc" != "." && "$anc" != "/" ]]; do
+    if [[ -e "$TARGET/$anc" || -L "$TARGET/$anc" ]] && [[ ! -d "$TARGET/$anc" ]]; then
+      PF_BLOCKERS+=("$anc (a file; the engine needs a directory here)")
+      return 0
+    fi
+    anc="$(dirname "$anc")"
+  done
+  if [[ -d "$TARGET/$rel" && ! -L "$TARGET/$rel" ]]; then
+    PF_BLOCKERS+=("$rel (a directory; the engine puts a file here)")
+    return 0
+  fi
+  return 1
+}
 
 _pf_candidate() {
   local src="$1" rel="$2"
+  _pf_blocked "$rel" && return 0
   if [[ ! -e "$TARGET/$rel" && ! -L "$TARGET/$rel" ]]; then
     PF_NEW=$((PF_NEW + 1))
   elif [[ -f "$TARGET/$rel" && ! -L "$TARGET/$rel" ]] && cmp -s "$src" "$TARGET/$rel"; then
@@ -615,7 +643,7 @@ _pf_candidate() {
 }
 
 preflight_scan() {
-  local entry glob_dir src_dir f rel d i n stage
+  local entry glob_dir src_dir f rel d i n stage rs_out rs_all nb empty_dir
   local -a extra
   for entry in "${BOOTSTRAP_PATHS[@]}"; do
     case "$entry" in
@@ -638,10 +666,33 @@ preflight_scan() {
         [[ "$entry" == "scripts/" ]] && extra=("${SCRIPTS_EXTRA_EXCLUDES[@]}")
         # rsync lists the files it would transfer (absent or different), with
         # the same excludes the install uses; identical files never appear.
+        if [[ -e "$TARGET/$entry" || -L "$TARGET/$entry" ]] && [[ ! -d "$TARGET/$entry" ]]; then
+          PF_BLOCKERS+=("${entry%/} (a file; the engine needs a directory here)")
+          continue
+        fi
+        # First, every path the install would write, against an empty tree, so
+        # a wrong-kind path is found even when rsync cannot scan past it.
+        nb=${#PF_BLOCKERS[@]}
+        empty_dir="$(mktemp -d)"
+        rs_all="$(rsync -rln --out-format='%n' "${RSYNC_EXCLUDES[@]}" "${extra[@]}" "$REPO_ROOT/$entry" "$empty_dir/")" || {
+          rm -rf "$empty_dir"
+          echo "ERROR: preflight could not list $entry (rsync failed, see above). Nothing was written." >&2
+          exit 1
+        }
+        rm -rf "$empty_dir"
+        while IFS= read -r rel; do
+          [[ -z "$rel" || "$rel" == */ ]] && continue
+          _pf_blocked "$entry$rel" || true
+        done <<< "$rs_all"
+        [[ "${#PF_BLOCKERS[@]}" -gt "$nb" ]] && continue
+        rs_out="$(rsync -rlcn --out-format='%n' "${RSYNC_EXCLUDES[@]}" "${extra[@]}" "$REPO_ROOT/$entry" "$TARGET/$entry")" || {
+          echo "ERROR: preflight could not scan $entry against $TARGET (rsync failed, see above). Nothing was written." >&2
+          exit 1
+        }
         while IFS= read -r rel; do
           [[ -z "$rel" || "$rel" == */ ]] && continue
           _pf_candidate "$REPO_ROOT/$entry$rel" "$entry$rel"
-        done < <(rsync -rlcn --out-format='%n' "${RSYNC_EXCLUDES[@]}" "${extra[@]}" "$REPO_ROOT/$entry" "$TARGET/$entry" 2>/dev/null)
+        done <<< "$rs_out"
         ;;
       *)
         [[ "$entry" == "requirements.txt" ]] && continue
@@ -691,9 +742,32 @@ preflight_scan() {
   rm -rf "$stage"
 }
 
+# True only for a repo that really carries an earlier install: a parseable
+# engine-install.json with a non-empty engine_commit, and the Team Lead start
+# marker alone on a line of CLAUDE.md. Prose that mentions the marker, an empty
+# {} or leftovers from a removed engine do not qualify.
+_pf_is_update() {
+  local j="$TARGET/.autonomous-team/engine-install.json"
+  [[ -f "$j" && -f "$TARGET/CLAUDE.md" ]] || return 1
+  python3 -c '
+import json, sys
+d = json.load(open(sys.argv[1]))
+c = d.get("engine_commit") if isinstance(d, dict) else None
+sys.exit(0 if isinstance(c, str) and c.strip() else 1)
+' "$j" 2>/dev/null || return 1
+  grep -qxF '<!-- LOOP_BOOTSTRAP_TEAM_LEAD_PROTOCOL_START -->' "$TARGET/CLAUDE.md"
+}
+
 preflight_scan
-if [[ -f "$TARGET/.autonomous-team/engine-install.json" ]] || grep -q "LOOP_BOOTSTRAP_TEAM_LEAD_PROTOCOL_START" "$TARGET/CLAUDE.md" 2>/dev/null; then
+if _pf_is_update; then
   PF_IS_UPDATE=true
+fi
+# One entry per path (a hand-placed script and the rsync tree can name the same one).
+if [[ "${#PF_CLASHES[@]}" -gt 0 ]]; then
+  mapfile -t PF_CLASHES < <(printf '%s\n' "${PF_CLASHES[@]}" | LC_ALL=C sort -u)
+fi
+if [[ "${#PF_BLOCKERS[@]}" -gt 0 ]]; then
+  mapfile -t PF_BLOCKERS < <(printf '%s\n' "${PF_BLOCKERS[@]}" | LC_ALL=C sort -u)
 fi
 
 echo ""
@@ -706,25 +780,36 @@ if [[ "${#PF_CLASHES[@]}" -gt 0 ]]; then
   printf '%s\n' "${PF_CLASHES[@]}" | LC_ALL=C sort | sed 's|^|    replaced: |'
 fi
 
+if [[ "${#PF_BLOCKERS[@]}" -gt 0 ]]; then
+  {
+    echo "ERROR: ${#PF_BLOCKERS[@]} path(s) in $TARGET are the wrong kind for this install, and --adopt does not override that:"
+    printf '%s\n' "${PF_BLOCKERS[@]}" | sed 's|^|  |'
+    echo "Nothing was written. Move or rename them and run again."
+  } >&2
+  exit "$PREFLIGHT_CLASH_EXIT"
+fi
+
 if [[ "${#PF_CLASHES[@]}" -gt 0 && "$PF_IS_UPDATE" != "true" && "$ADOPT" != "true" ]]; then
   {
     echo "ERROR: ${#PF_CLASHES[@]} file(s) in $TARGET already exist with different content and would be overwritten by this install:"
     printf '%s\n' "${PF_CLASHES[@]}" | LC_ALL=C sort | sed 's|^|  |'
     echo "Nothing was written. Move or rename these files, or re-run with --adopt to let the engine's files"
-    echo "take over these paths (your originals are saved under .autonomous-team/adopted-originals/ first)."
+    echo "take over these paths (your originals are saved under .autonomous-team/adopted-originals/ first,"
+    echo "and 'cp -a .autonomous-team/adopted-originals/. .' puts them back)."
   } >&2
   exit "$PREFLIGHT_CLASH_EXIT"
 fi
 
-if [[ "${#PF_CLASHES[@]}" -gt 0 && "$PF_IS_UPDATE" != "true" && "$ADOPT" == "true" ]]; then
+if [[ "${#PF_CLASHES[@]}" -gt 0 && ( "$PF_IS_UPDATE" == "true" || "$ADOPT" == "true" ) ]]; then
   if [[ "$DRY_RUN" == "true" ]]; then
-    echo "    [dry-run] --adopt: would save the originals of the files above under .autonomous-team/adopted-originals/ and replace them"
+    echo "    [dry-run] would save the originals of the files above under .autonomous-team/adopted-originals/ and replace them"
   else
     for rel in "${PF_CLASHES[@]}"; do
       mkdir -p "$TARGET/.autonomous-team/adopted-originals/$(dirname "$rel")"
       cp -P "$TARGET/$rel" "$TARGET/.autonomous-team/adopted-originals/$rel"
     done
-    echo "    --adopt: saved ${#PF_CLASHES[@]} original file(s) under .autonomous-team/adopted-originals/"
+    echo "    saved ${#PF_CLASHES[@]} original file(s) under .autonomous-team/adopted-originals/"
+    echo "    to put them back:  cp -a .autonomous-team/adopted-originals/. ."
   fi
 fi
 
