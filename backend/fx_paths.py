@@ -44,12 +44,16 @@ def _env(name: str) -> Optional[str]:
 
 
 def _git_toplevel() -> str:
+    # Bytes in, os.fsdecode out: a non-UTF-8 path round-trips exactly as the
+    # shell sees it. Only trailing newlines are dropped (what `$(...)` drops),
+    # so a directory whose name ends in a space keeps it.
     try:
-        out = subprocess.run(
+        raw = subprocess.run(
             ["git", "rev-parse", "--show-toplevel"],
-            capture_output=True, text=True, check=True,
-        ).stdout.strip()
-    except (OSError, subprocess.CalledProcessError) as exc:
+            capture_output=True, check=True,
+        ).stdout
+        out = os.fsdecode(raw).rstrip("\n")
+    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         raise FxPathsError(
             "fx_paths: not inside a git repository and FX_PROJECT_ROOT is not set"
         ) from exc
@@ -100,7 +104,7 @@ def _resolve() -> tuple:
     elif layout == 1:
         engine = root
     else:
-        engine = os.path.join(root, _ENGINE_SUBDIR)
+        engine = os.path.realpath(os.path.join(root, _ENGINE_SUBDIR))
     if layout == 2 and not os.path.isdir(engine):
         raise FxPathsError(f"fx_paths: layout 2 but the engine directory is missing: {engine}")
     return layout, root, engine

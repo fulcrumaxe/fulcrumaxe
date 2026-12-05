@@ -31,3 +31,13 @@ mkrepo badnull '{"layout": null}'
 mkrepo badlist '[2]'
 mkrepo malformed '{"layout": 2'
 mkdir -p "$D/nogit/sub"
+
+# Odd paths: trailing space, non-UTF-8 byte, symlinked engine directory.
+mkrepo "sp "
+mkrepo "u8_$(printf '\377')"
+mkrepo l2link '{"layout": 2}'
+mkdir -p "$D/l2link/.fulcrumaxe" "$D/l2link_target"
+ln -s ../../l2link_target "$D/l2link/.fulcrumaxe/engine"
+mkrepo l2dangling '{"layout": 2}'
+mkdir -p "$D/l2dangling/.fulcrumaxe"
+ln -s ../../nowhere "$D/l2dangling/.fulcrumaxe/engine"

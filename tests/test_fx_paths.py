@@ -21,14 +21,20 @@ import fx_paths  # noqa: E402
 PY_PROBE = (
     "import sys; sys.path.insert(0, sys.argv[1]); import fx_paths\n"
     "try:\n"
-    "    print(fx_paths.layout(), fx_paths.project_root(), fx_paths.engine_dir())\n"
+    "    line = ' '.join([str(fx_paths.layout()), fx_paths.project_root(), fx_paths.engine_dir()])\n"
     "except fx_paths.FxPathsError:\n"
-    "    print('ERR')\n"
+    "    line = 'ERR'\n"
+    "import os; sys.stdout.buffer.write(os.fsencode(line) + b'\\n')\n"
 )
 SH_PROBE = (
     'source "$1" 2>/dev/null || { echo ERR; exit 0; }\n'
     'echo "$FX_LAYOUT $FX_PROJECT_ROOT $FX_ENGINE_DIR"\n'
 )
+
+
+def _sub(text):
+    """Table placeholders: @SP is a space, @FF the non-UTF-8 byte 0xff."""
+    return text.replace("@SP", " ").replace("@FF", os.fsdecode(b"\xff"))
 
 
 def _cases():
@@ -61,19 +67,19 @@ def _expected(d, expect):
     if expect == "ERR":
         return "ERR"
     layout, root, engine = expect.split()
-    return f"{layout} {d / root} {d / engine}"
+    return f"{layout} {d / _sub(root)} {d / _sub(engine)}"
 
 
 @pytest.mark.parametrize("name,cwd,env,lib,expect", _cases(), ids=[c[0] for c in _cases()])
 def test_both_halves_match_table(fixtures, name, cwd, env, lib, expect):
     want = _expected(fixtures, expect)
     envd = _env(fixtures, env)
-    cwdp = fixtures / cwd
-    py = subprocess.run([sys.executable, "-I", "-c", PY_PROBE, str(ROOT / "backend")],
-                        cwd=cwdp, env=envd, capture_output=True, text=True).stdout.strip()
+    cwdp = fixtures / _sub(cwd)
+    py = os.fsdecode(subprocess.run([sys.executable, "-I", "-c", PY_PROBE, str(ROOT / "backend")],
+                                    cwd=cwdp, env=envd, capture_output=True).stdout).rstrip("\n")
     libp = SH_LIB if lib == "real" else fixtures / "l2" / "tools" / "fx-paths.sh"
-    sh = subprocess.run(["bash", "-c", SH_PROBE, "x", str(libp)],
-                        cwd=cwdp, env=envd, capture_output=True, text=True).stdout.strip()
+    sh = os.fsdecode(subprocess.run(["bash", "-c", SH_PROBE, "x", str(libp)],
+                                    cwd=cwdp, env=envd, capture_output=True).stdout).rstrip("\n")
     assert py == want, f"python half: {py!r} != {want!r}"
     assert sh == want, f"shell half: {sh!r} != {want!r}"
 
@@ -147,3 +153,16 @@ def test_public_surface_is_three_functions():
     public = {n for n in dir(fx_paths) if not n.startswith("_") and callable(getattr(fx_paths, n))
               and getattr(getattr(fx_paths, n), "__module__", "") == "fx_paths"}
     assert public == {"layout", "project_root", "engine_dir", "FxPathsError"}
+
+
+def test_undecodable_git_output_is_fx_paths_error(inproc, monkeypatch):
+    # Where the filesystem cannot make a path the codec rejects, drive the
+    # decode step directly: any decode failure must surface as FxPathsError.
+    monkeypatch.chdir(inproc / "l1")
+
+    def boom(_raw):
+        raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
+
+    monkeypatch.setattr(fx_paths.os, "fsdecode", boom)
+    with pytest.raises(fx_paths.FxPathsError):
+        fx_paths.project_root()

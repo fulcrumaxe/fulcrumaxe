@@ -11,11 +11,12 @@ T="$(mktemp -d)"; T="$(readlink -f "$T")"
 trap 'rm -rf "$T"' EXIT
 bash "$HERE/fixtures/fx_paths_fixtures.sh" "$T" || { echo "fixture build failed"; exit 1; }
 
-PY_PROBE='import sys; sys.path.insert(0, sys.argv[1]); import fx_paths
+PY_PROBE='import os, sys; sys.path.insert(0, sys.argv[1]); import fx_paths
 try:
-    print(fx_paths.layout(), fx_paths.project_root(), fx_paths.engine_dir())
+    line = " ".join([str(fx_paths.layout()), fx_paths.project_root(), fx_paths.engine_dir()])
 except fx_paths.FxPathsError:
-    print("ERR")'
+    line = "ERR"
+sys.stdout.buffer.write(os.fsencode(line) + b"\n")'
 SH_PROBE='source "$1" 2>/dev/null || { echo ERR; exit 0; }; echo "$FX_LAYOUT $FX_PROJECT_ROOT $FX_ENGINE_DIR"'
 
 pass=0; fail=0
@@ -23,13 +24,16 @@ while IFS=$'\t' read -r name cwd envf lib expect; do
   [ -n "$name" ] || continue
   want="ERR"
   if [ "$expect" != "ERR" ]; then
-    read -r l r e <<<"$expect"; want="$l $T/$r $T/$e"
+    read -r l r e <<<"$expect"
+    r="${r//@SP/ }"; r="${r//@FF/$'\xff'}"; e="${e//@SP/ }"; e="${e//@FF/$'\xff'}"
+    want="$l $T/$r $T/$e"
   fi
   envargs=(-u FX_LAYOUT -u FX_PROJECT_ROOT -u FX_ENGINE_DIR "GIT_CEILING_DIRECTORIES=$T")
   if [ "$envf" != "-" ]; then
     read -r -a toks <<<"${envf//@D/$T}"
     envargs+=("${toks[@]}")
   fi
+  cwd="${cwd//@SP/ }"; cwd="${cwd//@FF/$'\xff'}"
   libp="$LIB"; [ "$lib" = link ] && libp="$T/l2/tools/fx-paths.sh"
   sh_out="$(cd "$T/$cwd" && env "${envargs[@]}" bash -c "$SH_PROBE" x "$libp")"
   py_out="$(cd "$T/$cwd" && env "${envargs[@]}" python3 -I -c "$PY_PROBE" "$ROOT/backend")"

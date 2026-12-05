@@ -13,6 +13,9 @@
 #           other than integer 1 or 2, or bad JSON, is an error.
 #   engine  $FX_ENGINE_DIR, else <root> (layout 1) or <root>/.fulcrumaxe/engine
 #           (layout 2, which must exist).
+# The engine directory is always symlink-resolved. GIT_DIR and GIT_WORK_TREE are
+# honored (git sees them, e.g. under hooks). Sourced under `set -e`, an error
+# exits the caller: intended, fail closed; use `source ... || exit 1`.
 # Empty variables count as unset. The exports are inherited by child processes,
 # so a child resolves to the same answer; sourcing again in the same shell also
 # treats them as overrides. Does not change shell options. On failure nothing
@@ -75,7 +78,7 @@ print(v)
   elif [ "$layout" = 1 ]; then
     engine="$root"
   else
-    engine="$root/.fulcrumaxe/engine"
+    engine="$(readlink -f "$root/.fulcrumaxe/engine")"
   fi
   if [ "$layout" = 2 ] && [ ! -d "$engine" ]; then
     echo "fx-paths: layout 2 but the engine directory is missing: $engine" >&2
