@@ -14,8 +14,8 @@ or mixes both). Rules are in the script. `--list` prints every use.
 |---|---|
 | engine | 1863 |
 | project | 438 |
-| unclear | 1217 |
-| files | 662 |
+| unclear | 1222 |
+| files | 663 |
 
 | File | engine | project | unclear |
 |---|---|---|---|
@@ -556,6 +556,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_preflight_summary.sh | 4 | 0 | 0 |
 | tests/test_process_watchdog_patterns.py | 5 | 2 | 3 |
 | tests/test_product_item_skip.sh | 2 | 0 | 0 |
+| tests/test_project_paths_hooks_sh.sh | 0 | 0 | 5 |
 | tests/test_project_paths_spawn_merge_sh.sh | 0 | 0 | 4 |
 | tests/test_project_root_sh.sh | 0 | 0 | 2 |
 | tests/test_protocol.py | 4 | 0 | 0 |

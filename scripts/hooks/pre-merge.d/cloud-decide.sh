@@ -15,10 +15,14 @@ ENGINE_SCRIPTS="$(cd "$SCRIPT_DIR/../.." && pwd)"
 ENGINE_ROOT="$(cd "$ENGINE_SCRIPTS/.." && pwd)"
 # The operate switch is an authorisation input: read it from the trusted main checkout of the
 # project, never from the engine dir (layout 2 has no config there) or a linked worktree's copy.
-TRUSTED_ROOT="$ENGINE_ROOT"
+# Resolved in a subshell with the fx-paths variables cleared, so none of them can break the
+# lookup; if it still cannot be resolved the merge is refused (fail closed, exit 5), never read
+# from the engine dir.
 # shellcheck source=../../lib/project-root.sh
-if source "$ENGINE_SCRIPTS/lib/project-root.sh" 2>/dev/null; then
-  TRUSTED_ROOT="$(fx_trusted_main_root 2>/dev/null)" || TRUSTED_ROOT="$ENGINE_ROOT"
+TRUSTED_ROOT="$(unset FX_ENGINE_DIR FX_PROJECT_ROOT FX_LAYOUT; source "$ENGINE_SCRIPTS/lib/project-root.sh" 2>/dev/null && fx_trusted_main_root 2>/dev/null)" || TRUSTED_ROOT=""
+if [[ -z "$TRUSTED_ROOT" ]]; then
+  echo "cloud unreachable; merge refused (fail-closed)" >&2
+  exit 5
 fi
 # shellcheck source=../../lib/state-dir.sh
 source "$ENGINE_SCRIPTS/lib/state-dir.sh" 2>/dev/null || true

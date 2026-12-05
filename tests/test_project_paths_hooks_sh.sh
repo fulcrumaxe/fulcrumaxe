@@ -43,7 +43,12 @@ for f in engine-agent-start.sh pre-merge.d/cloud-decide.sh; do
   bad="$(grep -nE '"operate"|cloud_spawn_gate "|--repo-root "' "$ROOT/scripts/hooks/$f" | grep -v '^[0-9]*:[[:space:]]*#' | grep -v 'TRUSTED_ROOT' || true)"
   check "$f: operate/cloud gate reads only TRUSTED_ROOT" "" "$bad"
   check "$f: TRUSTED_ROOT is fx_trusted_main_root" 1 \
-    "$(grep -c 'TRUSTED_ROOT="$(fx_trusted_main_root' "$ROOT/scripts/hooks/$f" | awk '{print ($1>0)?1:0}')"
+    "$(grep -c 'fx_trusted_main_root 2>/dev/null)" || TRUSTED_ROOT=""' "$ROOT/scripts/hooks/$f" | awk '{print ($1>0)?1:0}')"
+  # no assignment of TRUSTED_ROOT from an engine path, in any spelling (fail open)
+  check "$f: TRUSTED_ROOT never falls back to an engine path" "" \
+    "$(grep -nE 'TRUSTED_ROOT="?(\$\{?(ENGINE|SCRIPT_DIR|REPO_ROOT)|\$\(cd |\$\(dirname)' "$ROOT/scripts/hooks/$f" | grep -v '^[0-9]*:[[:space:]]*#' || true)"
+  check "$f: unresolved TRUSTED_ROOT is a refusal" 1 \
+    "$(grep -c 'if \[\[ -z "\$TRUSTED_ROOT" \]\]' "$ROOT/scripts/hooks/$f" | awk '{print ($1>0)?1:0}')"
 done
 
 # --- fixtures ---------------------------------------------------------------
@@ -101,6 +106,33 @@ for c in "${CASES[@]}"; do
     "$eng/scripts/hooks/engine-agent-start.sh" "$PAYLOAD")"
   check "engine-agent-start $name: operate true at the trusted root blocks the spawn" 2 "$rc"
 done
+# environment that breaks sourcing the path library must not open the gate
+BREAK=("FX_ENGINE_DIR=/nonexistent" "FX_LAYOUT=bogus" "FX_PROJECT_ROOT=/nonexistent" "FX_ENGINE_DIR=$T/not-a-dir")
+for c in "${CASES[@]}"; do
+  IFS='|' read -r name eng cwd <<<"$c"
+  for b in "${BREAK[@]}"; do
+    rc="$(runin "$cwd" AUTONOMOUS_TEAM_STATE_DIR="$T/state" "$b" -- bash -c \
+      'set -euo pipefail; rc=0; bash "$1" < "$2" >/dev/null 2>&1 || rc=$?; echo "$rc"' _ \
+      "$eng/scripts/hooks/engine-agent-start.sh" "$PAYLOAD")"
+    check "engine-agent-start $name with $b: still blocks" 2 "$rc"
+    rc="$(runin "$cwd" AUTONOMOUS_TEAM_STATE_DIR="$T/state" "$b" -- bash -c \
+      'set -euo pipefail; rc=0; bash "$1" --pr 1 --head-sha abc123 >/dev/null 2>&1 || rc=$?; echo "$rc"' _ \
+      "$eng/scripts/hooks/pre-merge.d/cloud-decide.sh")"
+    check "cloud-decide $name with $b: still refuses" 5 "$rc"
+  done
+done
+# the path library missing altogether: refused, not read from the engine dir
+NOLIB="$T/nolib"; mkdir -p "$NOLIB/.autonomous-team"; git -C "$NOLIB" init -q; copy_engine "$NOLIB"
+printf '%s' "$NOOPERATE" > "$NOLIB/.autonomous-team/config.json"
+rm -f "$NOLIB/scripts/lib/project-root.sh"
+rc="$(runin "$NOLIB" AUTONOMOUS_TEAM_STATE_DIR="$T/state" -- bash -c \
+  'set -euo pipefail; rc=0; bash "$1" < "$2" >/dev/null 2>&1 || rc=$?; echo "$rc"' _ \
+  "$NOLIB/scripts/hooks/engine-agent-start.sh" "$PAYLOAD")"
+check "engine-agent-start: no path library -> refused" 2 "$rc"
+rc="$(runin "$NOLIB" AUTONOMOUS_TEAM_STATE_DIR="$T/state" -- bash -c \
+  'set -euo pipefail; rc=0; bash "$1" --pr 1 --head-sha abc123 >/dev/null 2>&1 || rc=$?; echo "$rc"' _ \
+  "$NOLIB/scripts/hooks/pre-merge.d/cloud-decide.sh")"
+check "cloud-decide: no path library -> refused" 5 "$rc"
 # operate off in the trusted root never blocks
 OFF="$T/off"; mkdir -p "$OFF/.autonomous-team"; git -C "$OFF" init -q; copy_engine "$OFF"
 printf '%s' "$NOOPERATE" > "$OFF/.autonomous-team/config.json"

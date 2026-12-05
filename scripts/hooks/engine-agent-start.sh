@@ -8,10 +8,14 @@ PAYLOAD="$(cat)"
 ENGINE_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 # The operate switch is an authorisation input: read it from the trusted main checkout of the
 # project, never from the engine dir (layout 2 has no config there) or a linked worktree's copy.
-TRUSTED_ROOT="$ENGINE_ROOT"
+# Resolved in a subshell with the fx-paths variables cleared, so none of them can break the
+# lookup; if it still cannot be resolved the spawn is refused (fail closed), never read from the
+# engine dir.
 # shellcheck source=../lib/project-root.sh
-if source "$SCRIPT_DIR/../lib/project-root.sh" 2>/dev/null; then
-  TRUSTED_ROOT="$(fx_trusted_main_root 2>/dev/null)" || TRUSTED_ROOT="$ENGINE_ROOT"
+TRUSTED_ROOT="$(unset FX_ENGINE_DIR FX_PROJECT_ROOT FX_LAYOUT; source "$SCRIPT_DIR/../lib/project-root.sh" 2>/dev/null && fx_trusted_main_root 2>/dev/null)" || TRUSTED_ROOT=""
+if [[ -z "$TRUSTED_ROOT" ]]; then
+  echo "cloud unreachable; spawn refused (fail-closed)" >&2
+  exit 2
 fi
 if [[ -f "$SCRIPT_DIR/../lib/cloud-spawn-gate.sh" ]]; then
   # shellcheck source=../lib/cloud-spawn-gate.sh
