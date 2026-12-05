@@ -272,6 +272,9 @@ CI_MERGE_PROBE_INTERVAL="${CI_MERGE_PROBE_INTERVAL:-2}"
 
 _CI_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 _CI_REPO_ROOT="$(cd "$_CI_LIB_DIR/../.." && pwd)"
+# shellcheck source=scripts/lib/two-repo-mode.sh
+# Soft-sourced: a copy of this lib without its sibling keeps today's behaviour.
+source "$_CI_LIB_DIR/two-repo-mode.sh" 2>/dev/null || true
 
 # ── Test-seam warning dedupe marker (D#2643, fix round 1) ───────────────────
 # See _ci_warn_seam_once, further down, for what this marker guards. Cleared
@@ -996,7 +999,9 @@ ci_merge_sha_pinned() {
   # branch.
   local delete_branch_mode="${4:-delete}"
   local -a _merge_flags=(--squash --match-head-commit "$sha")
-  if [ "$delete_branch_mode" != "keep" ]; then
+  # Two-repo mode: the code repo's own auto-delete removes merged branches.
+  if [ "$delete_branch_mode" != "keep" ] \
+     && ! { declare -F two_repo_mode_active >/dev/null 2>&1 && two_repo_mode_active; }; then
     _merge_flags+=(--delete-branch)
   fi
 

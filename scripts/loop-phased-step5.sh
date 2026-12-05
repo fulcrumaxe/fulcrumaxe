@@ -179,6 +179,9 @@ source "$SCRIPT_DIR/lib/ci-status-check.sh" 2>/dev/null || true
 # shellcheck source=scripts/lib/gh-label.sh
 source "$SCRIPT_DIR/lib/gh-label.sh" 2>/dev/null || true
 
+# shellcheck source=scripts/lib/two-repo-mode.sh
+source "$SCRIPT_DIR/lib/two-repo-mode.sh" 2>/dev/null || true
+
 # shellcheck source=scripts/lib/pr-dependents.sh
 # PR_DEPENDENTS_DISABLE=1 is a test-only seam simulating this soft-source
 # failing (D#2020 AC-7) — do not gate real behavior on it.
@@ -1823,7 +1826,7 @@ ${_ci_gate_detail}"
 
           MERGE_RC=0
           _MERGE_ARGS=(--squash --repo "$_CODE_REPO")
-          if [ "$_DEP_DELETE_BRANCH" = "true" ]; then
+          if [ "$_DEP_DELETE_BRANCH" = "true" ] && ! { declare -F two_repo_mode_active >/dev/null 2>&1 && two_repo_mode_active; }; then
             _MERGE_ARGS+=(--delete-branch)
           fi
           # D#2124: pin to the SHA the CI gate itself resolved — never a

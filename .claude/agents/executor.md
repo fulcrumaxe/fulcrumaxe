@@ -119,7 +119,7 @@ plane's actual `main`, and run it there with an **absolute path**:
 
 ```bash
 SC=$(mktemp -d)
-git archive code-plane/main | tar -x -C "$SC"
+git archive "$(bash scripts/lib/code-plane-pr.sh default-ref)" | tar -x -C "$SC"   # code-plane/<code_default_branch>
 git show <pr-head-ref>:<edited/path> > "$SC/<edited/path>"
 python3 "$SC/scripts/engine-sync/manifest.py" generate
 # "$SC/engine/manifest.json" is the file to add to the PR
@@ -241,7 +241,7 @@ rather than trusting it.
 
    Multiple logical changes = multiple commits. Don't batch unrelated work.
 
-   If `git merge-base HEAD code-plane/main` is empty, your worktree's branch
+   If `git merge-base HEAD code-plane/<code_default_branch>` is empty (`bash scripts/lib/code-plane-pr.sh default-ref` prints the ref; it is `code-plane/main` unless `code_default_branch` is set in `.autonomous-team/config.json`), your worktree's branch
    shares no history with the code plane and `git push -u origin HEAD` above
    does not apply — build the commit with `scripts/lib/code-plane-pr.sh`
    instead of any working-tree write. Its header documents the full
@@ -252,6 +252,14 @@ rather than trusting it.
 8. Create PR — write the description like a developer explaining their work to a teammate:
 
    Branch naming: short and semantic. "url-detection", "pill-overlay", "cost-calc"
+   When `code_branch_prefix` is set in `.autonomous-team/config.json` (two-repo
+   mode writes `fx/`), the code-plane branch must be `<prefix><name>`
+   ("fx/url-detection"): `code-plane-pr.sh build` and `push` refuse any other
+   name (exit 5), and the relay accepts nothing else. With it unset, name
+   branches as above. In two-repo mode never delete a code-plane branch after
+   the merge; the code repo's own auto-delete does that.
+   `build` also refuses (exit 5) any path on `.autonomous-team/plane-overlay.txt`:
+   those paths are private to this install and never go to the code plane.
    Not: "feature/discussion-42-url-detection"
 
    Title: plain English, no issue numbers in the title.
