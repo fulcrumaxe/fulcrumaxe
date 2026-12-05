@@ -359,35 +359,51 @@ def fold(x):
     return unicodedata.normalize("NFC", x).casefold()
 
 
+MAX_DEEP = 4   # `**` groups per entry after collapsing; more can backtrack badly
+
+
 def rx(pat):
-    out, i = [], 0
+    out, i, deep = [], 0, 0
     while i < len(pat):
         c = pat[i]
         if pat.startswith("/**", i) and i + 3 == len(pat):
             out.append("(?:/.*)?")      # `a/**` also matches `a` itself
             i += 3
+            deep += 1
             continue
         if pat.startswith("**/", i):
             out.append("(?:.*/)?")      # `**/x` matches `x` at the root too
             i += 3
+            while pat.startswith("**/", i):   # `**/**/` is the same set as `**/`
+                i += 3
+            deep += 1
             continue
         if pat.startswith("**", i):
             out.append(".*")
             i += 2
+            deep += 1
             continue
         out.append("[^/]*" if c == "*" else "[^/]" if c == "?" else re.escape(c))
         i += 1
-    return "".join(out)
+    return "".join(out), deep
 
 
 pats = []
+toomany = []
 for line in open(overlay, encoding="utf-8"):
     line = line.strip()
     if not line or line.startswith("#"):
         continue
     line = line.lstrip("/").rstrip("/")
     if line:
-        pats.append(re.compile(rx(fold(line)) + "(/.*)?", re.S))
+        body, deep = rx(fold(line))
+        if deep > MAX_DEEP:
+            toomany.append(line)
+            continue
+        pats.append(re.compile(body + "(/.*)?", re.S))
+
+for t in toomany:
+    print(f"TOOMANY:{t}")
 
 bad = []
 for raw in paths:
@@ -411,6 +427,7 @@ PYEOF
     case "$line" in
       OVERLAY:*) _cpp_err "build: REFUSED — '${line#OVERLAY:}' is on the overlay list (private to this install; it never goes to the code plane)"; hit=1 ;;
       BADPATH:*) _cpp_err "build: REFUSED — '${line#BADPATH:}' is not a clean repo-relative path"; hit=1 ;;
+      TOOMANY:*) _cpp_err "build: REFUSED — overlay entry '${line#TOOMANY:}' has too many '**' wildcards (limit 4 after collapsing '**/**/'); simplify the entry"; hit=1 ;;
     esac
   done <<<"$out"
   [[ "$hit" -eq 0 ]] || return 5

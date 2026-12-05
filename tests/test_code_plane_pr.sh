@@ -1578,6 +1578,41 @@ fi
 rm -rf "$FX4/.autonomous-team"
 
 echo ""
+echo "=== Case: repeated ** in one overlay entry does not backtrack (FU-563) ==="
+# 14 consecutive **/ against a 60-segment path that does not match used to run
+# for minutes. Consecutive **/ collapse to one, so this must finish at once.
+DEEP14="$(printf '**/%.0s' {1..14})zz"
+DEEP_PATH="$(printf 'a/%.0s' {1..59})b"
+DEEP_OVERLAY="$TEST_SCRATCH/deep-overlay.txt"
+printf '%s\n' "$DEEP14" > "$DEEP_OVERLAY"
+T0=$(date +%s%N)
+(cd "$FX4" && timeout 20 bash "$HELPER" build --base-ref "$COMMIT_BASE_4" --target-ref "$COMMIT_TARGET_4" --overlay-file "$DEEP_OVERLAY" \
+  --branch fx/ovl --message "m" "$DEEP_PATH=$TEST_SCRATCH/ovl-local.txt" >/dev/null 2>"$TEST_SCRATCH/deep.err")
+RC_D=$?
+MS=$(( ($(date +%s%N) - T0) / 1000000 ))
+if [[ "$RC_D" -eq 0 && "$MS" -lt 3000 ]]; then
+  _pass "14x **/ against a 60-segment path allowed in ${MS}ms"
+else
+  _fail "14x **/ overlay: rc=$RC_D after ${MS}ms: $(cat "$TEST_SCRATCH/deep.err")"
+fi
+printf '%s\n' "${DEEP14%zz}secret.pem" > "$DEEP_OVERLAY"
+(cd "$FX4" && timeout 20 bash "$HELPER" build --base-ref "$COMMIT_BASE_4" --target-ref "$COMMIT_TARGET_4" --overlay-file "$DEEP_OVERLAY" \
+  --branch fx/ovl --message "m" "x/y/secret.pem=$TEST_SCRATCH/ovl-local.txt" >/dev/null 2>"$TEST_SCRATCH/deep.err")
+if [[ $? -eq 5 ]]; then
+  _pass "collapsed **/**/ still matches like a single **/"
+else
+  _fail "collapsed **/ entry no longer matches: $(cat "$TEST_SCRATCH/deep.err")"
+fi
+printf 'a/**/b/**/c/**/d/**/e/**/f\n' > "$DEEP_OVERLAY"
+(cd "$FX4" && timeout 20 bash "$HELPER" build --base-ref "$COMMIT_BASE_4" --target-ref "$COMMIT_TARGET_4" --overlay-file "$DEEP_OVERLAY" \
+  --branch fx/ovl --message "m" "src/app.txt=$TEST_SCRATCH/ovl-local.txt" >/dev/null 2>"$TEST_SCRATCH/deep.err")
+if [[ $? -eq 5 ]] && grep -q "too many '\*\*' wildcards" "$TEST_SCRATCH/deep.err"; then
+  _pass "an entry over the ** cap is refused with a clear error"
+else
+  _fail "over-cap overlay entry not refused clearly: $(cat "$TEST_SCRATCH/deep.err")"
+fi
+
+echo ""
 echo "=== Case: default-ref follows code_default_branch ==="
 printf '{"code_default_branch": "trunk"}\n' > "$TEST_SCRATCH/cfg-trunk.json"
 printf '{}\n' > "$TEST_SCRATCH/cfg-empty.json"
