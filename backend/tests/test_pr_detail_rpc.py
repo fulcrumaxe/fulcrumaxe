@@ -192,8 +192,8 @@ class TestPrDetailRpc(unittest.TestCase):
 
             # Patch the fixture path inside server.py
             import backend.server as srv
-            original_root = srv._REPO_ROOT
-            srv._REPO_ROOT = Path(tmp_dir)
+            original_root = srv._repo_root
+            srv._repo_root = lambda: Path(tmp_dir)
 
             # Create the expected subpath
             (Path(tmp_dir) / ".autonomous-team" / "tmp").mkdir(parents=True)
@@ -206,7 +206,7 @@ class TestPrDetailRpc(unittest.TestCase):
                 self.assertIn("pr", result)
                 self.assertEqual(result["pr"]["number"], 385)
             finally:
-                srv._REPO_ROOT = original_root
+                srv._repo_root = original_root
 
     def test_fixture_mode_not_found(self):
         """In E2E fixture mode, returns not_found for PR 999999."""
@@ -224,8 +224,8 @@ class TestPrDetailRpc(unittest.TestCase):
                 "pr_detail_not_found": {"error": "not_found"},
             }
             import backend.server as srv
-            original_root = srv._REPO_ROOT
-            srv._REPO_ROOT = Path(tmp_dir)
+            original_root = srv._repo_root
+            srv._repo_root = lambda: Path(tmp_dir)
 
             (Path(tmp_dir) / ".autonomous-team" / "tmp").mkdir(parents=True)
             dest = Path(tmp_dir) / ".autonomous-team" / "tmp" / "e2e-fixtures.json"
@@ -236,7 +236,7 @@ class TestPrDetailRpc(unittest.TestCase):
                     result = self._call_rpc({"pr_number": 999999})
                 self.assertEqual(result.get("error"), "not_found")
             finally:
-                srv._REPO_ROOT = original_root
+                srv._repo_root = original_root
 
     def test_invalid_pr_number_raises(self):
         """Passing a non-integer pr_number raises InvalidParams."""

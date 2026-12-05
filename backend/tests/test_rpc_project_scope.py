@@ -402,7 +402,7 @@ def test_agents_tail_project_scoped_excludes_engine_feed(tmp_path, monkeypatch):
     monkeypatch.setattr(Path, "home", staticmethod(lambda: tmp_path))
 
     # The engine's own agent-feed.jsonl — before PR-b, agents.tail read this
-    # unconditionally regardless of the project param (AGENT_FEED_PATH was a
+    # unconditionally regardless of the project param (the own-feed constant was a
     # module constant bound to this checkout at import). Reproduces the
     # reported bug's actual event shape (2026-07-24, spawn_attempt).
     engine_feed = tmp_path / "engine-checkout" / ".autonomous-team" / "agent-feed.jsonl"
@@ -415,7 +415,7 @@ def test_agents_tail_project_scoped_excludes_engine_feed(tmp_path, monkeypatch):
         }) + "\n",
         encoding="utf-8",
     )
-    monkeypatch.setattr(srv, "AGENT_FEED_PATH", engine_feed)
+    monkeypatch.setattr(srv, "_own_agent_feed_path", lambda: engine_feed)
 
     # gatekeep's own repo checkout — first commit 2026-09-02, so its own feed
     # only ever has events from that date onward.
@@ -468,7 +468,7 @@ def test_agents_tail_no_project_still_reads_engine_feed(tmp_path, monkeypatch):
         }) + "\n",
         encoding="utf-8",
     )
-    monkeypatch.setattr(srv, "AGENT_FEED_PATH", engine_feed)
+    monkeypatch.setattr(srv, "_own_agent_feed_path", lambda: engine_feed)
 
     result = scope.dispatch_scoped(
         "agents.tail", {"limit": 50}, srv._RPC_METHODS["agents.tail"],
@@ -481,14 +481,14 @@ def test_agents_tail_no_project_still_reads_engine_feed(tmp_path, monkeypatch):
 
 def test_agent_feed_path_helper_resolution(tmp_path, monkeypatch):
     """Unit-level check on _agent_feed_path() itself, independent of any one
-    RPC handler: no project -> AGENT_FEED_PATH; a project with its own repo
+    RPC handler: no project -> the engine's own feed; a project with its own repo
     checkout -> that checkout's .autonomous-team/agent-feed.jsonl.
     """
     from backend import server as srv
 
     monkeypatch.setattr(Path, "home", staticmethod(lambda: tmp_path))
-    assert srv._agent_feed_path(None) == srv.AGENT_FEED_PATH
-    assert srv._agent_feed_path("") == srv.AGENT_FEED_PATH
+    assert srv._agent_feed_path(None) == srv._own_agent_feed_path()
+    assert srv._agent_feed_path("") == srv._own_agent_feed_path()
 
     expected = tmp_path / "someproj" / ".autonomous-team" / "agent-feed.jsonl"
     assert srv._agent_feed_path("someproj") == expected

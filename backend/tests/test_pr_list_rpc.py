@@ -68,11 +68,11 @@ def fixture_env(tmp_path, monkeypatch):
     fixture_file.write_text(json.dumps({"pr_list": FIXTURE_PR_LIST}))
 
     import backend.server as srv
-    original_root = srv._REPO_ROOT
+    original_root = srv._repo_root
     monkeypatch.setenv("AF_E2E_FIXTURES", "1")
-    srv._REPO_ROOT = tmp_path
+    srv._repo_root = lambda: tmp_path
     yield
-    srv._REPO_ROOT = original_root
+    srv._repo_root = original_root
 
 
 # ---------------------------------------------------------------------------
