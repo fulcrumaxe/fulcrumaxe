@@ -133,6 +133,42 @@ run_cs --code-repo acme/product2 --code-default-branch dev
 [[ "$(key "$(TEAM)/project.json" code_repo)" == "acme/product2" && "$(key "$(TEAM)/config.json" code_default_branch)" == "dev" ]] \
   && ok "changed flags take effect on a re-run" || bad "stale values after re-run"
 
+echo "== symlinks are never followed"
+# A planted config.json.tmp -> victim, a symlinked config.json, a symlinked
+# project.json.tmp and a symlinked .autonomous-team dir are all refused, and
+# the victim is left byte-for-byte alone.
+symlink_case() { # DESC SETUP-FUNCTION
+  local desc="$1" setup="$2" before after
+  new_sb
+  run_cs                       # a normal install first, so both files exist
+  VICTIM="$T/victim.txt"; printf 'precious\n' > "$VICTIM"
+  "$setup"
+  before="$(sha256sum "$VICTIM")"
+  run_cs --code-repo acme/product --code-default-branch main
+  after="$(sha256sum "$VICTIM")"
+  if [[ $RC -ne 0 && "$before" == "$after" ]]; then
+    ok "$desc"
+  else
+    bad "$desc (rc=$RC, victim $([[ "$before" == "$after" ]] && echo intact || echo CHANGED))"
+  fi
+}
+plant_tmp_config()  { ln -s "$VICTIM" "$(TEAM)/config.json.tmp"; }
+plant_tmp_project() { ln -s "$VICTIM" "$(TEAM)/project.json.tmp"; }
+plant_target()      { rm -f "$(TEAM)/config.json"; ln -s "$VICTIM" "$(TEAM)/config.json"; }
+plant_dir()         { mv "$(TEAM)" "$SB/real-team"; ln -s "$SB/real-team" "$(TEAM)"; }
+symlink_case "symlink at config.json.tmp is refused, victim untouched" plant_tmp_config
+symlink_case "symlink at project.json.tmp is refused, victim untouched" plant_tmp_project
+symlink_case "symlinked config.json is refused, victim untouched" plant_target
+symlink_case "symlinked .autonomous-team dir is refused" plant_dir
+
+echo "== file mode kept, no temp files left"
+new_sb
+run_cs --code-repo acme/product --code-default-branch main
+chmod 600 "$(TEAM)/config.json"
+run_cs --code-repo acme/product --code-default-branch dev
+[[ "$(stat -c %a "$(TEAM)/config.json")" == "600" ]] && ok "config.json keeps mode 600" || bad "mode changed: $(stat -c %a "$(TEAM)/config.json")"
+! ls "$(TEAM)" | grep -qE '\.(new|tmp)$' && ok "no temp files left behind" || bad "temp files left: $(ls "$(TEAM)")"
+
 echo ""
 echo "passed: $PASS  failed: $FAIL"
 [[ $FAIL -eq 0 ]]

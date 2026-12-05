@@ -55,13 +55,22 @@ coldstart_code_plane_validate() {
 coldstart_code_plane_apply() {
   local repo_path="$1" code_repo="$2" code_branch="$3"
   python3 -I - "$repo_path/.autonomous-team" "$code_repo" "$code_branch" <<'PYEOF'
-import json, os, sys
+import json, os, stat, sys, tempfile
 
 team_dir, code_repo, branch = sys.argv[1:4]
 paths = [os.path.join(team_dir, "config.json"), os.path.join(team_dir, "project.json")]
 
 
+def refuse_symlinks(path):
+    """Never read or write through a symlink: the target, the temp name the
+    old writer used (<path>.tmp) and the parent directory must all be real."""
+    for p in (os.path.dirname(path), path, path + ".tmp"):
+        if os.path.islink(p):
+            sys.exit(f"ERROR: refusing to touch {path}: {p} is a symlink")
+
+
 def load(path):
+    refuse_symlinks(path)
     if not os.path.exists(path):
         return {}
     try:
@@ -94,16 +103,36 @@ want = {
     "code_branch_prefix": "fx/",
 }
 os.makedirs(team_dir, exist_ok=True)
+for path in docs:
+    refuse_symlinks(path)
+
+
+def write_atomic(path, doc):
+    """Temp file made by mkstemp in the same directory (O_EXCL, never follows a
+    planted name), mode kept, fsynced, then renamed over the real file."""
+    refuse_symlinks(path)
+    mode = stat.S_IMODE(os.lstat(path).st_mode) if os.path.lexists(path) else 0o644
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=os.path.basename(path) + ".", suffix=".new")
+    try:
+        with os.fdopen(fd, "w") as fh:
+            json.dump(doc, fh, indent=2)
+            fh.write("\n")
+            fh.flush()
+            os.fchmod(fh.fileno(), mode)
+            os.fsync(fh.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        if os.path.lexists(tmp):
+            os.unlink(tmp)
+        raise
+
+
 changed = []
 for path, doc in docs.items():
     if all(doc.get(k) == v for k, v in want.items()):
         continue
     doc.update(want)
-    tmp = path + ".tmp"
-    with open(tmp, "w") as fh:
-        json.dump(doc, fh, indent=2)
-        fh.write("\n")
-    os.replace(tmp, path)
+    write_atomic(path, doc)
     changed.append(os.path.basename(path))
 print(f"[coldstart] code plane {code_repo} (default branch {branch}): "
       + ("wrote " + ", ".join(changed) if changed else "already configured"))
