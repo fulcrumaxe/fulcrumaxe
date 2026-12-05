@@ -61,6 +61,6 @@ def test_classes_follow_the_rules(tmp_path):
         'REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"\n'
         'REPO_ROOT="$(git rev-parse --show-toplevel)"\n')
     subprocess.run(["git", "-C", str(tmp_path), "add", "-A"], check=True)
-    got = [l.split(":", 3)[2] for l in run("--list", "--root", str(tmp_path)).stdout.splitlines()
-           if l.startswith("scripts/c.sh")]
+    got = [ln.split(":", 3)[2] for ln in run("--list", "--root", str(tmp_path)).stdout.splitlines()
+           if ln.startswith("scripts/c.sh")]
     assert got == ["project", "unclear", "engine", "project"]

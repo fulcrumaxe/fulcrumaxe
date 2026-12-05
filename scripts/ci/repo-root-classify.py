@@ -12,6 +12,7 @@ identifier containing REPO_ROOT is one "use". Each use gets exactly one class:
   unclear  the line does not say, or the line mixes both
 
 Usage:
+  repo-root-classify.py [--check]    (default) exit 1 if the committed table is stale
   repo-root-classify.py --write      regenerate docs/dev/repo-root-classification.md
   repo-root-classify.py --check      exit 1 if the committed table is stale
   repo-root-classify.py --list       print one line per use (file:line:class:text)
@@ -148,11 +149,13 @@ def table(root: Path) -> str:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    g = ap.add_mutually_exclusive_group(required=True)
+    g = ap.add_mutually_exclusive_group()
     for k in ("write", "check", "list", "print"):
         g.add_argument("--" + k, action="store_true")
     ap.add_argument("--root", default=None)
     a = ap.parse_args()
+    if not (a.write or a.check or a.list or a.print):
+        a.check = True  # like the other guards: no flag means check
     root = Path(a.root) if a.root else Path(
         subprocess.run(["git", "rev-parse", "--show-toplevel"], check=True,
                        capture_output=True, text=True).stdout.strip())

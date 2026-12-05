@@ -11,12 +11,21 @@
 #           This file's own location is never used to guess the project root.
 #   layout  $FX_LAYOUT, else integer key "layout" of
 #           <root>/.autonomous-team/engine-install.json (absent = 1); anything
-#           other than integer 1 or 2, or bad JSON, is an error. With no root
-#           and no $FX_LAYOUT it is left unset.
+#           other than integer 1 or 2, or bad JSON, is a recorded project-side
+#           error. With no root and no $FX_LAYOUT it is left unset.
 #   engine  $FX_ENGINE_DIR, else the tree holding this library
 #           (FX_PATHS_LIB_DIR/../..), whatever the current directory is. When a
 #           root resolves, layout 2 requires <root>/.fulcrumaxe/engine to exist
-#           and to be that engine dir; a mismatch is an error.
+#           and to be that engine dir; a mismatch is a recorded project-side
+#           error.
+#
+# Source time fails only when FX_ENGINE_DIR is set but not a directory, or the
+# library's own tree cannot be resolved. Every project-side problem (bad
+# FX_PROJECT_ROOT or FX_LAYOUT, malformed engine-install.json, layout 2 with a
+# missing or different engine dir) is recorded in FX_PATHS_PROJECT_ERROR (a
+# plain variable, not exported); FX_PROJECT_ROOT and FX_LAYOUT are then left
+# unset, and fx_require_project_root prints the error and returns 1. A caller
+# that reads the layout must call fx_require_project_root first.
 # The engine directory is always symlink-resolved. GIT_DIR and GIT_WORK_TREE are
 # honored (git sees them, e.g. under hooks). Sourced under `set -e`, an error
 # exits the caller: intended, fail closed; use `source ... || exit 1`.
@@ -31,13 +40,15 @@
 # shellcheck disable=SC2034
 FX_PATHS_LIB_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" 2>/dev/null && pwd -P)"
 
-_fx_paths_resolve() {
-  local root layout engine f expected
-  root=""
+# Project side: sets root, layout and perr in the caller's (dynamic) scope. A
+# problem here is recorded in perr, never fatal: engine-only scripts must keep
+# working from a cwd whose project is broken.
+_fx_paths_project() {
+  local f
   if [ -n "${FX_PROJECT_ROOT:-}" ]; then
     if [ ! -d "$FX_PROJECT_ROOT" ]; then
-      echo "fx-paths: FX_PROJECT_ROOT is not a directory: $FX_PROJECT_ROOT" >&2
-      return 1
+      perr="fx-paths: FX_PROJECT_ROOT is not a directory: $FX_PROJECT_ROOT"
+      return 0
     fi
     root="$(readlink -f "$FX_PROJECT_ROOT")"
   else
@@ -45,11 +56,10 @@ _fx_paths_resolve() {
     [ -z "$root" ] || root="$(readlink -f "$root")"
   fi
 
-  layout=""
   if [ -n "${FX_LAYOUT:-}" ]; then
     case "$FX_LAYOUT" in
       1|2) layout="$FX_LAYOUT" ;;
-      *) echo "fx-paths: FX_LAYOUT must be 1 or 2, got '$FX_LAYOUT'" >&2; return 1 ;;
+      *) perr="fx-paths: FX_LAYOUT must be 1 or 2, got '$FX_LAYOUT'"; return 0 ;;
     esac
   elif [ -n "$root" ]; then
     f="$root/.autonomous-team/engine-install.json"
@@ -71,35 +81,56 @@ v = d["layout"] if "layout" in d else 1
 if type(v) is not int or v not in (1, 2):
     sys.exit("layout must be 1 or 2, got %r in %s" % (v, sys.argv[1]))
 print(v)
-' "$f")" || { echo "fx-paths: bad $f" >&2; return 1; }
+' "$f" 2>/dev/null)" || { perr="fx-paths: bad $f"; layout=""; return 0; }
     fi
   fi
 
-  # The engine is the tree holding this library, wherever the shell is.
+  if [ "$layout" = 2 ] && [ -n "$root" ]; then
+    f="$(readlink -f "$root/.fulcrumaxe/engine")"
+    if [ ! -d "$f" ]; then
+      perr="fx-paths: layout 2 but the engine directory is missing: $f"
+    elif [ "$engine" != "$f" ]; then
+      perr="fx-paths: layout 2 but the engine directory is $engine, not $f"
+    fi
+  fi
+  return 0
+}
+
+_fx_paths_resolve() {
+  local root="" layout="" engine perr=""
+  # Fatal: the engine itself cannot be located.
   if [ -n "${FX_ENGINE_DIR:-}" ]; then
+    if [ ! -d "$FX_ENGINE_DIR" ]; then
+      echo "fx-paths: FX_ENGINE_DIR is not a directory: $FX_ENGINE_DIR" >&2
+      return 1
+    fi
     engine="$(readlink -f "$FX_ENGINE_DIR")"
   else
     engine="$(readlink -f "$FX_PATHS_LIB_DIR/../..")"
-  fi
-  if [ "$layout" = 2 ] && [ -n "$root" ]; then
-    expected="$(readlink -f "$root/.fulcrumaxe/engine")"
-    if [ ! -d "$expected" ]; then
-      echo "fx-paths: layout 2 but the engine directory is missing: $expected" >&2
-      return 1
-    fi
-    if [ "$engine" != "$expected" ]; then
-      echo "fx-paths: layout 2 but the engine directory is $engine, not $expected" >&2
+    if [ -z "$engine" ] || [ ! -d "$engine" ]; then
+      echo "fx-paths: cannot resolve the engine directory from $FX_PATHS_LIB_DIR" >&2
       return 1
     fi
   fi
 
+  _fx_paths_project
+  if [ -n "$perr" ]; then root=""; layout=""; fi
+
+  # FX_LAYOUT and FX_PROJECT_ROOT are left unset when the project is unresolved
+  # or broken; fx_require_project_root then reports why.
+  FX_PATHS_PROJECT_ERROR="$perr"
   if [ -n "$layout" ]; then FX_LAYOUT="$layout"; export FX_LAYOUT; else unset FX_LAYOUT; fi
   if [ -n "$root" ]; then FX_PROJECT_ROOT="$root"; export FX_PROJECT_ROOT; else unset FX_PROJECT_ROOT; fi
   FX_ENGINE_DIR="$engine"; export FX_ENGINE_DIR
 }
 
-# For callers that need the project (git, CLAUDE.md, the project state dir).
+# For callers that need the project or the layout (git, CLAUDE.md, the project
+# state dir): fails loudly with the recorded project-side problem, if any.
 fx_require_project_root() {
+  if [ -n "${FX_PATHS_PROJECT_ERROR:-}" ]; then
+    echo "$FX_PATHS_PROJECT_ERROR" >&2
+    return 1
+  fi
   if [ -z "${FX_PROJECT_ROOT:-}" ]; then
     echo "fx-paths: not inside a git repository and FX_PROJECT_ROOT is not set" >&2
     return 1
@@ -108,7 +139,7 @@ fx_require_project_root() {
 
 _fx_paths_resolve
 _fx_paths_rc=$?
-unset -f _fx_paths_resolve
+unset -f _fx_paths_resolve _fx_paths_project
 if [ "$_fx_paths_rc" -ne 0 ]; then
   unset _fx_paths_rc
   return 1 2>/dev/null || exit 1

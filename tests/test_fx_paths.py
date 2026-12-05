@@ -19,17 +19,27 @@ sys.path.insert(0, str(ROOT / "backend"))
 import fx_paths  # noqa: E402
 
 PY_PROBE = (
-    "import sys; sys.path.insert(0, sys.argv[1]); import fx_paths\n"
+    "import sys, os; sys.path.insert(0, sys.argv[1]); import fx_paths\n"
     "try:\n"
-    "    lay, root = fx_paths.layout(), fx_paths.project_root()\n"
-    "    line = ' '.join([str(lay) if lay else '-', root or '-', fx_paths.engine_dir()])\n"
+    "    eng = fx_paths.engine_dir()\n"
     "except fx_paths.FxPathsError:\n"
-    "    line = 'ERR'\n"
-    "import os; sys.stdout.buffer.write(os.fsencode(line) + b'\\n')\n"
+    "    sys.stdout.buffer.write(b'ERR\\n'); sys.exit(0)\n"
+    "try:\n"
+    "    lay = fx_paths.layout()\n"
+    "except fx_paths.FxPathsError:\n"
+    "    lay = None\n"
+    "root = fx_paths.project_root()\n"
+    "try:\n"
+    "    fx_paths.require_project_root(); req = ''\n"
+    "except fx_paths.FxPathsError:\n"
+    "    req = ' REQ_ERR'\n"
+    "line = ' '.join([str(lay) if lay else '-', root or '-', eng]) + req\n"
+    "sys.stdout.buffer.write(os.fsencode(line) + b'\\n')\n"
 )
 SH_PROBE = (
     'source "$1" 2>/dev/null || { echo ERR; exit 0; }\n'
-    'echo "${FX_LAYOUT:--} ${FX_PROJECT_ROOT:--} $FX_ENGINE_DIR"\n'
+    'fx_require_project_root 2>/dev/null && req="" || req=" REQ_ERR"\n'
+    'echo "${FX_LAYOUT:--} ${FX_PROJECT_ROOT:--} $FX_ENGINE_DIR$req"\n'
 )
 
 
@@ -67,10 +77,10 @@ def _env(d, env_field):
 def _expected(d, expect):
     if expect == "ERR":
         return "ERR"
-    layout, root, engine = expect.split()
+    layout, root, engine, *q = expect.split()
     root = "-" if root == "-" else str(d / _sub(root))
     engine = str(ROOT) if engine == "@E" else str(d / _sub(engine))
-    return f"{layout} {root} {engine}"
+    return f"{layout} {root} {engine}" + (" " + q[0] if q else "")
 
 
 @pytest.mark.parametrize("name,cwd,env,lib,expect", _cases(), ids=[c[0] for c in _cases()])
@@ -95,8 +105,15 @@ def test_both_halves_match_table(fixtures, name, cwd, env, lib, expect):
     assert sh == want, f"shell half: {sh!r} != {want!r}"
 
 
-def test_shell_failure_exports_nothing_and_says_why(fixtures):
+def test_shell_source_failure_exports_nothing_and_says_why(fixtures):
     r = subprocess.run(["bash", "-c", 'source "$1"; echo "rc=$? [${FX_LAYOUT-}]"', "x", str(SH_LIB)],
+                       cwd=fixtures / "l1", env=_env(fixtures, "FX_ENGINE_DIR=@D/nope"), capture_output=True, text=True)
+    assert "rc=1 []" in r.stdout
+    assert "FX_ENGINE_DIR is not a directory" in r.stderr
+
+
+def test_shell_require_reports_the_recorded_error(fixtures):
+    r = subprocess.run(["bash", "-c", 'source "$1" && fx_require_project_root; echo "rc=$? [${FX_LAYOUT-}]"', "x", str(SH_LIB)],
                        cwd=fixtures / "l2miss", env=_env(fixtures, "-"), capture_output=True, text=True)
     assert "rc=1 []" in r.stdout
     assert "engine directory is missing" in r.stderr
@@ -149,9 +166,34 @@ def test_layout2_engine_is_the_library_tree(inproc, monkeypatch):
     assert fx_paths.engine_dir() == str(inproc / "l2" / ".fulcrumaxe" / "engine")
 
 
-def test_layout2_with_a_different_engine_is_refused(inproc, monkeypatch):
+def test_layout2_with_a_different_engine_is_a_project_side_error(inproc, monkeypatch):
     monkeypatch.chdir(inproc / "l2")  # the real library tree is not l2's engine dir
+    assert fx_paths.engine_dir() == str(ROOT)  # engine-only callers are unaffected
+    assert fx_paths.project_root() is None
     with pytest.raises(fx_paths.FxPathsError, match="not "):
+        fx_paths.require_project_root()
+    with pytest.raises(fx_paths.FxPathsError, match="not "):
+        fx_paths.layout()
+
+
+def test_bad_json_does_not_stop_engine_only_use(inproc, monkeypatch):
+    monkeypatch.chdir(inproc / "malformed")
+    assert fx_paths.engine_dir() == str(ROOT)
+    with pytest.raises(fx_paths.FxPathsError):
+        fx_paths.require_project_root()
+
+
+def test_broken_layout2_does_not_stop_engine_only_use(inproc, monkeypatch):
+    monkeypatch.chdir(inproc / "l2miss")
+    assert fx_paths.engine_dir() == str(ROOT)
+    with pytest.raises(fx_paths.FxPathsError, match="missing"):
+        fx_paths.require_project_root()
+
+
+def test_bad_engine_dir_env_is_fatal(inproc, monkeypatch):
+    monkeypatch.setenv("FX_ENGINE_DIR", str(inproc / "nope"))
+    monkeypatch.chdir(inproc / "l1")
+    with pytest.raises(fx_paths.FxPathsError, match="FX_ENGINE_DIR"):
         fx_paths.engine_dir()
 
 
@@ -194,4 +236,4 @@ def test_undecodable_git_output_is_fx_paths_error(inproc, monkeypatch):
 
     monkeypatch.setattr(fx_paths.os, "fsdecode", boom)
     with pytest.raises(fx_paths.FxPathsError):
-        fx_paths.project_root()
+        fx_paths.require_project_root()

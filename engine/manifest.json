@@ -204,7 +204,7 @@
     "scripts/lib/dashboard-ports.sh": "9b19cdbcfa87c57c16aaac2edfdcc85678c5c08b56836b586b4e6a5bd920d472",
     "scripts/lib/discussion-close-guard.sh": "3c859c586de683ff448638f0d0775921fd27b54a659b0327e90ae82e12382567",
     "scripts/lib/discussion-merge-count.sh": "bb936d3c435f62e97db27df8e975fc964a2f69263c6187c6d61dd90b3de6afd4",
-    "scripts/lib/fx-paths.sh": "09258b78b628273c44e8e5485e2ca90d54fd26d3b82240430a062ba244589d58",
+    "scripts/lib/fx-paths.sh": "2ca511fe38daf8559032d293a2c4af675ed9a80a73220504e413e45a2aaf6510",
     "scripts/lib/gate1-receipt-check.sh": "d5572a46cf3601e9c064bf945d0d4ed84d7e53abbd6052e6ddb79be44c4b6b4d",
     "scripts/lib/gate1-receipt.sh": "c3053d3c342c38a94091f2c88d2bab4bb53fa61660e45e34228f7f8f945ef930",
     "scripts/lib/gh-label.sh": "21437cb2ee7e25bcfd3dc96a393fc94c2c092570dcea3110ebc5082e492b6bf8",

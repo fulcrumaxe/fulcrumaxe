@@ -18,7 +18,13 @@ Resolution (the shell twin scripts/lib/fx-paths.sh must agree, case for case):
   engine_dir    $FX_ENGINE_DIR, else the tree holding this library (the parent
                 of backend/), whatever the current directory is. When a root
                 resolves, layout 2 requires <root>/.fulcrumaxe/engine to exist
-                and to be that engine dir; a mismatch is an error.
+                and to be that engine dir; a mismatch is a project-side error.
+
+Import time never fails on a project-side problem (bad FX_PROJECT_ROOT or
+FX_LAYOUT, malformed engine-install.json, a missing or different layout-2
+engine dir): the error is recorded, project_root() is None, and layout() and
+require_project_root() raise it. Only an FX_ENGINE_DIR that is not a directory,
+or an unresolvable library tree, raises from engine_dir().
 
 Empty environment variables count as unset. Results are cached per process;
 tests call _reset_for_tests().
@@ -86,63 +92,89 @@ def _read_layout(root: str) -> int:
     return value
 
 
+def _project_side(engine: str) -> tuple:
+    """(layout, root, error). Problems are returned, never raised."""
+    try:
+        root = None
+        root_env = _env("FX_PROJECT_ROOT")
+        if root_env is not None:
+            if not os.path.isdir(root_env):
+                raise FxPathsError(f"fx_paths: FX_PROJECT_ROOT is not a directory: {root_env}")
+            root = os.path.realpath(root_env)
+        else:
+            top = _git_toplevel()
+            if top is not None:
+                root = os.path.realpath(top)
+
+        layout = None
+        layout_env = _env("FX_LAYOUT")
+        if layout_env is not None:
+            if layout_env not in ("1", "2"):
+                raise FxPathsError(f"fx_paths: FX_LAYOUT must be 1 or 2, got {layout_env!r}")
+            layout = int(layout_env)
+        elif root is not None:
+            layout = _read_layout(root)
+
+        if layout == 2 and root is not None:
+            expected = os.path.realpath(os.path.join(root, _ENGINE_SUBDIR))
+            if not os.path.isdir(expected):
+                raise FxPathsError(f"fx_paths: layout 2 but the engine directory is missing: {expected}")
+            if engine != expected:
+                raise FxPathsError(
+                    f"fx_paths: layout 2 but the engine directory is {engine}, not {expected}")
+        return layout, root, None
+    except FxPathsError as exc:
+        return None, None, exc
+
+
 def _resolve() -> tuple:
-    root = None
-    root_env = _env("FX_PROJECT_ROOT")
-    if root_env is not None:
-        if not os.path.isdir(root_env):
-            raise FxPathsError(f"fx_paths: FX_PROJECT_ROOT is not a directory: {root_env}")
-        root = os.path.realpath(root_env)
-    else:
-        top = _git_toplevel()
-        if top is not None:
-            root = os.path.realpath(top)
-
-    layout = None
-    layout_env = _env("FX_LAYOUT")
-    if layout_env is not None:
-        if layout_env not in ("1", "2"):
-            raise FxPathsError(f"fx_paths: FX_LAYOUT must be 1 or 2, got {layout_env!r}")
-        layout = int(layout_env)
-    elif root is not None:
-        layout = _read_layout(root)
-
+    # Fatal: the engine itself cannot be located.
     engine_env = _env("FX_ENGINE_DIR")
     if engine_env is not None:
+        if not os.path.isdir(engine_env):
+            raise FxPathsError(f"fx_paths: FX_ENGINE_DIR is not a directory: {engine_env}")
         engine = os.path.realpath(engine_env)
     else:
         engine = _LIB_ENGINE
-    if layout == 2 and root is not None:
-        expected = os.path.realpath(os.path.join(root, _ENGINE_SUBDIR))
-        if not os.path.isdir(expected):
-            raise FxPathsError(f"fx_paths: layout 2 but the engine directory is missing: {expected}")
-        if engine != expected:
-            raise FxPathsError(
-                f"fx_paths: layout 2 but the engine directory is {engine}, not {expected}")
-    return layout, root, engine
+        if not os.path.isdir(engine):
+            raise FxPathsError(f"fx_paths: cannot resolve the engine directory: {engine}")
+    layout, root, err = _project_side(engine)
+    return layout, root, engine, err
 
 
 def _get() -> tuple:
     global _cache
-    if _cache is None:
-        _cache = _resolve()
-    return _cache
+    if _cache is not None:
+        return _cache
+    got = _resolve()
+    if got[3] is None:  # a recorded project-side error is not cached
+        _cache = got
+    return got
 
 
 def layout() -> Optional[int]:
-    return _get()[0]
+    """1 or 2; None when there is no project. Raises the recorded project-side
+    error (bad JSON, missing or different layout-2 engine dir, ...)."""
+    got = _get()
+    if got[3] is not None:
+        raise got[3]
+    return got[0]
 
 
 def project_root() -> Optional[str]:
+    """The project root, or None (no project, or a project-side problem; the
+    latter is reported by require_project_root() and layout())."""
     return _get()[1]
 
 
 def require_project_root() -> str:
-    root = _get()[1]
-    if root is None:
+    got = _get()
+    if got[3] is not None:
+        raise got[3]
+    if got[1] is None:
         raise FxPathsError(
             "fx_paths: not inside a git repository and FX_PROJECT_ROOT is not set")
-    return root
+    return got[1]
 
 
 def engine_dir() -> str:

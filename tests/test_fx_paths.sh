@@ -13,23 +13,32 @@ bash "$HERE/fixtures/fx_paths_fixtures.sh" "$T" || { echo "fixture build failed"
 
 PY_PROBE='import os, sys; sys.path.insert(0, sys.argv[1]); import fx_paths
 try:
-    lay, root = fx_paths.layout(), fx_paths.project_root()
-    line = " ".join([str(lay) if lay else "-", root or "-", fx_paths.engine_dir()])
+    eng = fx_paths.engine_dir()
 except fx_paths.FxPathsError:
-    line = "ERR"
+    sys.stdout.buffer.write(b"ERR\n"); sys.exit(0)
+try:
+    lay = fx_paths.layout()
+except fx_paths.FxPathsError:
+    lay = None
+root = fx_paths.project_root()
+try:
+    fx_paths.require_project_root(); req = ""
+except fx_paths.FxPathsError:
+    req = " REQ_ERR"
+line = " ".join([str(lay) if lay else "-", root or "-", eng]) + req
 sys.stdout.buffer.write(os.fsencode(line) + b"\n")'
-SH_PROBE='source "$1" 2>/dev/null || { echo ERR; exit 0; }; echo "${FX_LAYOUT:--} ${FX_PROJECT_ROOT:--} $FX_ENGINE_DIR"'
+SH_PROBE='source "$1" 2>/dev/null || { echo ERR; exit 0; }; fx_require_project_root 2>/dev/null && req="" || req=" REQ_ERR"; echo "${FX_LAYOUT:--} ${FX_PROJECT_ROOT:--} $FX_ENGINE_DIR$req"'
 
 pass=0; fail=0
 while IFS=$'\t' read -r name cwd envf lib expect; do
   [ -n "$name" ] || continue
   want="ERR"
   if [ "$expect" != "ERR" ]; then
-    read -r l r e <<<"$expect"
+    read -r l r e q <<<"$expect"
     r="${r//@SP/ }"; r="${r//@FF/$'\xff'}"; e="${e//@SP/ }"; e="${e//@FF/$'\xff'}"
     if [ "$r" = "-" ]; then r="-"; else r="$T/$r"; fi
     if [ "$e" = "@E" ]; then e="$ROOT"; else e="$T/$e"; fi
-    want="$l $r $e"
+    want="$l $r $e${q:+ $q}"
   fi
   envargs=(-u FX_LAYOUT -u FX_PROJECT_ROOT -u FX_ENGINE_DIR "GIT_CEILING_DIRECTORIES=$T")
   if [ "$envf" != "-" ]; then
@@ -57,7 +66,7 @@ got="$(cd "$T/l2/sub/deep" && env -u FX_LAYOUT "GIT_CEILING_DIRECTORIES=$T" bash
 if [ "$got" = "$T/l2/.fulcrumaxe/engine/scripts/lib" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL lib dir via symlink: [$got]"; fi
 
 # Failure leaves the caller's shell options alone and exports nothing.
-got="$(cd "$T/l2miss" && env -u FX_LAYOUT "GIT_CEILING_DIRECTORIES=$T" bash -c 'b=$-; source "$1" 2>/dev/null; rc=$?; [ "$b" = "$-" ] && echo "same rc=$rc [${FX_LAYOUT-}]"' x "$LIB")"
+got="$(cd "$T/l1" && env -u FX_LAYOUT "FX_ENGINE_DIR=$T/nope" "GIT_CEILING_DIRECTORIES=$T" bash -c 'b=$-; source "$1" 2>/dev/null; rc=$?; [ "$b" = "$-" ] && echo "same rc=$rc [${FX_LAYOUT-}]"' x "$LIB")"
 if [ "$got" = "same rc=1 []" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL failure hygiene: [$got]"; fi
 
 # fx_require_project_root: fails with the old message outside git, passes inside.
