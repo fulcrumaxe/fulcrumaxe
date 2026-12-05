@@ -146,6 +146,7 @@ HARNESS_DIR=$(mktemp -d)
 mkdir -p "$HARNESS_DIR/scripts"
 ln -s "$REPO_ROOT/scripts/lib" "$HARNESS_DIR/scripts/lib"
 cp "$REAL_PSC" "$HARNESS_DIR/scripts/pre-spawn-check.sh"
+mkdir -p "$HARNESS_DIR/scripts/lib" && cp "$(dirname "$REAL_PSC")/lib/fx-paths.sh" "$(dirname "$REAL_PSC")/lib/project-root.sh" "$HARNESS_DIR/scripts/lib/"
 HARNESS_PSC="$HARNESS_DIR/scripts/pre-spawn-check.sh"
 
 PROBE_ROLE="${ROLES[0]}"

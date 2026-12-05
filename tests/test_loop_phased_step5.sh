@@ -1530,6 +1530,7 @@ echo "=== Test 29: no Discussion plane — guarded before any URL is built ==="
 T29_ROOT="$RUN_TMP/t29"
 mkdir -p "$T29_ROOT/scripts/lib" "$T29_ROOT/.autonomous-team"
 cp "$REAL_REPO_ROOT/scripts/loop-phased-step5.sh" "$T29_ROOT/scripts/"
+mkdir -p "$T29_ROOT/scripts/lib" && cp "$REAL_REPO_ROOT/scripts/lib/fx-paths.sh" "$REAL_REPO_ROOT/scripts/lib/project-root.sh" "$T29_ROOT/scripts/lib/"
 cp "$REAL_REPO_ROOT/scripts/lib/repo-resolve.sh" "$T29_ROOT/scripts/lib/"
 # D#2455: the merge-gate label set is the one library the loop refuses to run
 # without — it degrades to a gate with no labels in it rather than to a no-op,

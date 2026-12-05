@@ -129,6 +129,7 @@ rm -f "$SENTINEL"
 WS=$(make_workspace)
 # Copy pre-spawn-check.sh to WS/scripts so SCRIPT_DIR resolution works
 cp "$SCRIPTS_DIR/pre-spawn-check.sh" "$WS/scripts/pre-spawn-check.sh"
+mkdir -p "$WS/scripts/lib" && cp "$SCRIPTS_DIR/lib/fx-paths.sh" "$SCRIPTS_DIR/lib/project-root.sh" "$WS/scripts/lib/"
 cp -r "$SCRIPTS_DIR/lib" "$WS/scripts/lib" 2>/dev/null || true
 
 # Run from inside the linked worktree with WORKTREE_ID set
@@ -153,6 +154,7 @@ fi
 rm -f "$SENTINEL"
 WS=$(make_workspace)
 cp "$SCRIPTS_DIR/pre-spawn-check.sh" "$WS/scripts/pre-spawn-check.sh"
+mkdir -p "$WS/scripts/lib" && cp "$SCRIPTS_DIR/lib/fx-paths.sh" "$SCRIPTS_DIR/lib/project-root.sh" "$WS/scripts/lib/"
 cp -r "$SCRIPTS_DIR/lib" "$WS/scripts/lib" 2>/dev/null || true
 
 (
@@ -175,6 +177,7 @@ fi
 rm -f "$SENTINEL"
 WS=$(make_workspace)
 cp "$SCRIPTS_DIR/pre-spawn-check.sh" "$WS/scripts/pre-spawn-check.sh"
+mkdir -p "$WS/scripts/lib" && cp "$SCRIPTS_DIR/lib/fx-paths.sh" "$SCRIPTS_DIR/lib/project-root.sh" "$WS/scripts/lib/"
 cp -r "$SCRIPTS_DIR/lib" "$WS/scripts/lib" 2>/dev/null || true
 
 # Contaminate the parent repo branch
@@ -203,6 +206,7 @@ ok "pre-spawn-check: parent repo path executes without error (dry-run, recovery 
 rm -f "$SENTINEL"
 WS=$(make_workspace)
 cp "$SCRIPTS_DIR/post-agent-hook.sh" "$WS/scripts/post-agent-hook.sh"
+mkdir -p "$WS/scripts/lib" && cp "$SCRIPTS_DIR/lib/fx-paths.sh" "$SCRIPTS_DIR/lib/project-root.sh" "$WS/scripts/lib/"
 cp -r "$SCRIPTS_DIR/lib" "$WS/scripts/lib" 2>/dev/null || true
 # post-agent-hook.sh sources several scripts — stub the ones it needs
 for stub in pre-spawn-check.sh reap-worktrees.sh spawn-run-analyst-if-stale.sh \
@@ -232,6 +236,7 @@ fi
 rm -f "$SENTINEL"
 WS=$(make_workspace)
 cp "$SCRIPTS_DIR/post-agent-hook.sh" "$WS/scripts/post-agent-hook.sh"
+mkdir -p "$WS/scripts/lib" && cp "$SCRIPTS_DIR/lib/fx-paths.sh" "$SCRIPTS_DIR/lib/project-root.sh" "$WS/scripts/lib/"
 cp -r "$SCRIPTS_DIR/lib" "$WS/scripts/lib" 2>/dev/null || true
 for stub in pre-spawn-check.sh reap-worktrees.sh spawn-run-analyst-if-stale.sh \
             check-prompt-drift.sh append-loop-metrics.sh; do

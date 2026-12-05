@@ -362,6 +362,7 @@ run_script() {
   shift
   # Copy the real script into tmpdir/scripts/ so SCRIPT_DIR == tmpdir/scripts
   cp "$SCRIPT" "$tmpdir/scripts/merge-and-hook.sh"
+  mkdir -p "$tmpdir/scripts/lib" && cp "$(dirname "$SCRIPT")/lib/fx-paths.sh" "$(dirname "$SCRIPT")/lib/project-root.sh" "$tmpdir/scripts/lib/"
   # D#2020: pin the new pr-dependents.sh lookup to test mode with a "no
   # dependents" default, keyed off the --pr value being invoked, so every
   # pre-existing test here keeps its original "no open dependents" behavior

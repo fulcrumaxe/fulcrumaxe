@@ -242,6 +242,7 @@ STUB
 
 # Copy and patch spawn-agent.sh to use TEST_DIR as REPO_ROOT
 cp "$SPAWN_SCRIPT" "$SCRIPTS_DIR/spawn-agent.sh"
+mkdir -p "$SCRIPTS_DIR/lib" && cp "$(dirname "$SPAWN_SCRIPT")/lib/fx-paths.sh" "$(dirname "$SPAWN_SCRIPT")/lib/project-root.sh" "$SCRIPTS_DIR/lib/"
 SPAWN_COPY="$SCRIPTS_DIR/spawn-agent.sh"
 sed -i 's|REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"|REPO_ROOT="${REPO_ROOT:-$(cd "$SCRIPT_DIR/.." \&\& pwd)}"|' \
   "$SPAWN_COPY"
