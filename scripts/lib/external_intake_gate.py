@@ -97,10 +97,10 @@ def _project_root() -> Path:
 
 
 def _trust_root() -> Path:
-    """Where operator-owned trust config lives: the main checkout, never the
-    checkout a PR happens to ship (anchored independently of the cwd in
-    layout 1)."""
-    return Path(_project_paths().main_root())
+    """Where operator-owned trust config lives: the main checkout, derived
+    without environment variables or the cwd, so neither a PR checkout nor an
+    exported variable can supply it."""
+    return Path(_project_paths().trusted_main_root())
 
 def _default_config_path() -> Path:
     return _trust_root() / ".autonomous-team" / "config.json"
@@ -226,8 +226,8 @@ INTAKE_APPROVED_LABEL = "intake-approved"
 
 
 def _load_config(config_path: Optional[Path] = None) -> dict:
-    path = config_path or _default_config_path()
     try:
+        path = config_path or _default_config_path()
         return json.loads(path.read_text())
     except Exception:  # noqa: BLE001 — fail closed: empty config, no extra trust
         return {}

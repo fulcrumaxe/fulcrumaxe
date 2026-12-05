@@ -26,6 +26,7 @@ def moved(monkeypatch, tmp_path):
     """Point project_paths at a directory chosen after the modules imported."""
     monkeypatch.setattr(project_paths, "root", lambda: str(tmp_path))
     monkeypatch.setattr(project_paths, "main_root", lambda: str(tmp_path / "main"))
+    monkeypatch.setattr(project_paths, "trusted_main_root", lambda: str(tmp_path / "main"))
     return tmp_path
 
 
@@ -105,3 +106,72 @@ def test_dashboard_feed_follows_root_at_call_time(moved):
     mod = _load("dash_at_use", "dashboard/server.py")
     assert not hasattr(mod, "_AGENT_FEED")
     assert mod._agent_feed() == moved / ".autonomous-team" / "agent-feed.jsonl"
+
+
+# ---- real anchoring of the trust config (no main_root monkeypatch) ----------
+
+import json  # noqa: E402
+import shutil  # noqa: E402
+import subprocess  # noqa: E402
+
+
+def _decoy(tmp_path, who):
+    d = tmp_path / ("decoy-" + who)
+    (d / ".autonomous-team").mkdir(parents=True)
+    (d / ".autonomous-team" / "config.json").write_text(json.dumps({"maintainer_allowlist": [who]}))
+    return d
+
+
+@pytest.fixture
+def fresh_paths(monkeypatch):
+    from backend import fx_paths, repo_root
+
+    def reset():
+        fx_paths._reset_for_tests()
+        repo_root._clear_caches()
+
+    reset()
+    yield
+    reset()
+
+
+def test_trust_config_ignores_env_steering(monkeypatch, tmp_path, fresh_paths):
+    decoy = _decoy(tmp_path, "env-attacker")
+    monkeypatch.setenv("AUTONOMOUS_TEAM_REPO_ROOT", str(decoy))
+    monkeypatch.setenv("FX_PROJECT_ROOT", str(decoy))
+    monkeypatch.setenv("FX_LAYOUT", "1")
+    from backend import fx_paths, repo_root
+
+    fx_paths._reset_for_tests()
+    repo_root._clear_caches()
+    for path in (eig._default_config_path(), tir._default_config_path(), rdw._default_config_path()):
+        assert decoy not in path.parents, path
+    assert "env-attacker" not in (eig._load_config().get("maintainer_allowlist") or [])
+
+
+def test_trust_config_from_linked_worktree_reads_main_checkout(monkeypatch, tmp_path, fresh_paths):
+    """An engine tree that is a linked worktree still answers the main checkout."""
+    if shutil.which("git") is None:
+        pytest.skip("git missing")
+    main = tmp_path / "main"
+    main.mkdir()
+    g = lambda *a, cwd=main: subprocess.run(  # noqa: E731
+        ["git", "-c", "user.email=t@t", "-c", "user.name=t", *a], cwd=cwd, check=True,
+        capture_output=True)
+    g("init", "-q")
+    (main / ".autonomous-team").mkdir()
+    (main / ".autonomous-team" / "config.json").write_text(json.dumps({"maintainer_allowlist": ["main-op"]}))
+    (main / "backend").mkdir()
+    (main / "backend" / "x.py").write_text("")
+    g("add", ".")
+    g("commit", "-q", "-m", "x")
+    wt = tmp_path / "linked"
+    g("worktree", "add", "-q", str(wt), "-b", "wtb")
+    from backend import repo_root
+
+    monkeypatch.setattr(repo_root, "_MODULE_ANCHOR", wt)  # this engine copy lives in the linked tree
+    monkeypatch.setattr(project_paths.fx_paths, "_LIB_ENGINE", str(wt))
+    repo_root._clear_caches()
+    assert Path(project_paths.trusted_main_root()).resolve() == main.resolve()
+    assert eig._default_config_path().resolve() == (main / ".autonomous-team" / "config.json").resolve()
+    assert eig._load_config()["maintainer_allowlist"] == ["main-op"]

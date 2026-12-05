@@ -14,8 +14,8 @@ or mixes both). Rules are in the script. `--list` prints every use.
 |---|---|
 | engine | 1863 |
 | project | 552 |
-| unclear | 1219 |
-| files | 664 |
+| unclear | 1222 |
+| files | 665 |
 
 | File | engine | project | unclear |
 |---|---|---|---|
@@ -34,7 +34,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | backend/orchestrator/cost_verification.py | 1 | 0 | 2 |
 | backend/orchestrator/parity_experiment.py | 1 | 0 | 2 |
 | backend/orchestrator/sdk_status.py | 1 | 0 | 2 |
-| backend/project_paths.py | 0 | 0 | 1 |
+| backend/project_paths.py | 0 | 0 | 2 |
 | backend/prompt_builder.py | 2 | 0 | 5 |
 | backend/prompt_drift.py | 1 | 0 | 2 |
 | backend/repo_root.py | 0 | 0 | 12 |
@@ -607,6 +607,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_sandbox_payload_shape.sh | 2 | 0 | 1 |
 | tests/test_sandbox_state_dir_audit.sh | 2 | 0 | 2 |
 | tests/test_scheduler_dispatcher.sh | 6 | 1 | 0 |
+| tests/test_scripts_lib_paths_at_use.py | 0 | 0 | 2 |
 | tests/test_security_trigger_diagnostic.sh | 2 | 0 | 0 |
 | tests/test_self_observe_transcript_discovery.sh | 9 | 0 | 20 |
 | tests/test_set_ci_kill_switch.sh | 2 | 0 | 0 |
