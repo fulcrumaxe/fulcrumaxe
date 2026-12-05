@@ -39,6 +39,7 @@ git init -q "$SANDBOX"
 
 cp "$REPO_ROOT/scripts/merge-and-hook.sh"            "$SANDBOX/scripts/merge-and-hook.sh"
 cp "$REPO_ROOT/scripts/check-pr-dashboard-touched.sh" "$SANDBOX/scripts/check-pr-dashboard-touched.sh"
+cp "$REPO_ROOT/scripts/lib/fx-paths.sh" "$REPO_ROOT/scripts/lib/project-root.sh" "$SANDBOX/scripts/lib/"
 for lib in two-gate-check repo-resolve pr-plane resolve-pr-discussion ci-status-check \
            pr-dependents merge-gate-labels gate1-receipt-check gate1-receipt; do
   cp "$REPO_ROOT/scripts/lib/$lib.sh" "$SANDBOX/scripts/lib/$lib.sh"

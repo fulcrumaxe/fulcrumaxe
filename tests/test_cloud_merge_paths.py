@@ -154,9 +154,9 @@ def _drive_team_lead(w):
     a = src.index("else\n  for pr_entry in")
     b = src.index("# ─────", a)
     body = src[a:b]
-    prelude = ('set -uo pipefail\nSCRIPT_DIR="%s/scripts"\nREPO_ROOT="%s"\nCODE_REPO="o/r"\nDRY_RUN=false\n'
+    prelude = ('set -uo pipefail\nSCRIPT_DIR="%s/scripts"\nREPO_ROOT="%s"\nTRUSTED_ROOT="%s"\nPROJECT_ROOT="%s"\nCODE_REPO="o/r"\nDRY_RUN=false\n'
                'log() { echo "LOG: $*"; }\ndry() { if [ "$DRY_RUN" = "true" ]; then echo "[DRY-RUN] $*"; else eval "$*"; fi; }\n'
-               'NEEDS_MERGE=("77:Some PR")\n' % (w.root, w.root))
+               'NEEDS_MERGE=("77:Some PR")\n' % (w.root, w.root, w.root, w.root))
     script = prelude + "if true; then\n" + body.replace("else\n  for", "  for", 1)
     # post-merge-hook is stubbed: only the merge decision is under test
     script = script.replace('bash "$SCRIPT_DIR/post-merge-hook.sh"', "true")

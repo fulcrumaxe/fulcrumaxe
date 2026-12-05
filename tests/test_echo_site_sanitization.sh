@@ -231,6 +231,7 @@ else
 set -uo pipefail
 log() { :; }
 source "$SANITIZE_ECHO_LIB"
+PROJECT_ROOT="$WORK_3"
 source "$WORK_3/fragment.sh"
 RUNEOF
 

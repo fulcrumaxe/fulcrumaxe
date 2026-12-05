@@ -19,7 +19,7 @@ from backend import discussion_outbox as ob  # noqa: E402
 
 PAYLOAD = os.path.join(ROOT, "tests", "fixtures", "engine_agent_hooks", "pretooluse-agent.synthetic.json")
 LIBS = ("cloud_decide.py", "cloud_engine_gate.py", "cloud-spawn-gate.sh", "engine_agent_events.py", "engine_emit.py",
-        "subagent_payload.py", "state-dir.sh", "hook-event.sh", "worktree-disk-guard.sh")
+        "subagent_payload.py", "state-dir.sh", "hook-event.sh", "worktree-disk-guard.sh", "fx-paths.sh", "project-root.sh")
 EVENT_ID = "executor-842-1763300000"
 UNREACHABLE = "cloud unreachable; spawn refused (fail-closed)"
 # mode -> (exit code, spawn_blocked reason | None)

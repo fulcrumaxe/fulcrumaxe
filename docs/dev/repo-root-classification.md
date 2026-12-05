@@ -12,10 +12,10 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1864 |
+| engine | 1869 |
 | project | 442 |
-| unclear | 1220 |
-| files | 666 |
+| unclear | 1224 |
+| files | 667 |
 
 | File | engine | project | unclear |
 |---|---|---|---|
@@ -496,7 +496,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_loop_snapshot_interpreter.py | 2 | 0 | 0 |
 | tests/test_memory_triage.sh | 3 | 0 | 0 |
 | tests/test_merge_and_hook.sh | 21 | 0 | 0 |
-| tests/test_merge_and_hook_product_pr.sh | 4 | 0 | 0 |
+| tests/test_merge_and_hook_product_pr.sh | 5 | 0 | 0 |
 | tests/test_merge_gate.sh | 4 | 0 | 17 |
 | tests/test_merge_gate_label_lane.sh | 2 | 0 | 0 |
 | tests/test_metrics.py | 1 | 2 | 0 |
@@ -561,6 +561,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_preflight_summary.sh | 4 | 0 | 0 |
 | tests/test_process_watchdog_patterns.py | 5 | 2 | 3 |
 | tests/test_product_item_skip.sh | 2 | 0 | 0 |
+| tests/test_project_paths_spawn_merge_sh.sh | 0 | 0 | 4 |
 | tests/test_project_root_sh.sh | 0 | 0 | 2 |
 | tests/test_protocol.py | 4 | 0 | 0 |
 | tests/test_provision_dial_allowlist.sh | 7 | 1 | 0 |
@@ -615,14 +616,14 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_shipped_dir_inventory.sh | 2 | 0 | 0 |
 | tests/test_shipped_extensions.sh | 2 | 0 | 0 |
 | tests/test_shipped_to_listed.sh | 2 | 0 | 0 |
-| tests/test_spawn_agent_dry_run_worktree_path.sh | 6 | 0 | 0 |
+| tests/test_spawn_agent_dry_run_worktree_path.sh | 7 | 0 | 0 |
 | tests/test_spawn_agent_file_scope.sh | 2 | 0 | 3 |
 | tests/test_spawn_agent_hook_event_id.sh | 2 | 0 | 2 |
-| tests/test_spawn_agent_includes_template_body.sh | 3 | 0 | 3 |
+| tests/test_spawn_agent_includes_template_body.sh | 4 | 0 | 3 |
 | tests/test_spawn_agent_pr_amend_e2e.sh | 4 | 0 | 0 |
 | tests/test_spawn_agent_pr_branch_validation.sh | 2 | 0 | 4 |
 | tests/test_spawn_agent_readonly_claims.sh | 9 | 1 | 2 |
-| tests/test_spawn_agent_start_run.sh | 4 | 0 | 6 |
+| tests/test_spawn_agent_start_run.sh | 5 | 0 | 6 |
 | tests/test_spawn_browser_tester_drain.sh | 2 | 0 | 4 |
 | tests/test_spawn_enforcement_gates.sh | 4 | 0 | 4 |
 | tests/test_spawn_fragment_loader.py | 9 | 0 | 4 |
@@ -660,7 +661,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_subshell_mutation_guard.sh | 2 | 0 | 2 |
 | tests/test_sweep_hook_events.sh | 2 | 0 | 0 |
 | tests/test_sweep_label_lane.sh | 3 | 0 | 2 |
-| tests/test_sweep_stale_worktrees.sh | 5 | 0 | 0 |
+| tests/test_sweep_stale_worktrees.sh | 6 | 0 | 0 |
 | tests/test_sweep_stuck_prs.sh | 9 | 0 | 1 |
 | tests/test_sync_wiki_guards.sh | 2 | 0 | 0 |
 | tests/test_team_lead_stats_rpc.py | 2 | 0 | 0 |

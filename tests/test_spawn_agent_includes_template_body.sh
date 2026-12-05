@@ -200,6 +200,7 @@ SPAWN_COPY="$SCRIPTS_DIR/spawn-agent.sh"
 # noise from that inner source is harmless.
 mkdir -p "$SCRIPTS_DIR/lib"
 cp "$REPO_ROOT/scripts/lib/pr-plane.sh" "$SCRIPTS_DIR/lib/pr-plane.sh"
+cp "$REPO_ROOT/scripts/lib/fx-paths.sh" "$REPO_ROOT/scripts/lib/project-root.sh" "$SCRIPTS_DIR/lib/"
 
 # Patch copy to accept REPO_ROOT override via env var. Best-effort, and the
 # stderr this discards carries nothing this suite needs: verified directly
