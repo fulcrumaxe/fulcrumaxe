@@ -12,10 +12,10 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1868 |
-| project | 567 |
-| unclear | 1212 |
-| files | 666 |
+| engine | 1863 |
+| project | 552 |
+| unclear | 1222 |
+| files | 665 |
 
 | File | engine | project | unclear |
 |---|---|---|---|
@@ -34,7 +34,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | backend/orchestrator/cost_verification.py | 1 | 0 | 2 |
 | backend/orchestrator/parity_experiment.py | 1 | 0 | 2 |
 | backend/orchestrator/sdk_status.py | 1 | 0 | 2 |
-| backend/project_paths.py | 0 | 0 | 1 |
+| backend/project_paths.py | 0 | 0 | 2 |
 | backend/prompt_builder.py | 2 | 0 | 5 |
 | backend/prompt_drift.py | 1 | 0 | 2 |
 | backend/repo_root.py | 0 | 0 | 12 |
@@ -89,7 +89,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | backend/tests/test_health_monitor.py | 1 | 0 | 1 |
 | backend/tests/test_health_report.py | 1 | 0 | 1 |
 | backend/tests/test_import_epic_tasks.py | 2 | 0 | 1 |
-| backend/tests/test_instruction_paths.py | 3 | 2 | 3 |
+| backend/tests/test_instruction_paths.py | 3 | 2 | 1 |
 | backend/tests/test_intake_baseline.py | 5 | 0 | 1 |
 | backend/tests/test_kpi_days_window.py | 1 | 0 | 1 |
 | backend/tests/test_kpi_engine.py | 1 | 0 | 1 |
@@ -146,7 +146,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | backend/tests/test_verdict_overturn.py | 1 | 0 | 1 |
 | backend/tests/test_working_principles_background.py | 2 | 1 | 2 |
 | backend/transcript_reader.py | 1 | 0 | 1 |
-| dashboard/server.py | 1 | 1 | 0 |
+| dashboard/server.py | 1 | 0 | 2 |
 | hooks/bash_retry_warn.py | 1 | 1 | 1 |
 | hooks/claude_execve_fence.py | 1 | 1 | 0 |
 | hooks/cosmetic_retry_breaker.py | 2 | 1 | 1 |
@@ -279,9 +279,9 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/lib/coldstart-noninteractive.sh | 4 | 0 | 0 |
 | scripts/lib/discussion-merge-count.sh | 2 | 0 | 0 |
 | scripts/lib/engine_emit.py | 0 | 0 | 1 |
-| scripts/lib/external_intake_gate.py | 2 | 2 | 2 |
+| scripts/lib/external_intake_gate.py | 2 | 1 | 4 |
 | scripts/lib/gh-token.sh | 2 | 0 | 1 |
-| scripts/lib/instruction_paths.py | 1 | 1 | 0 |
+| scripts/lib/instruction_paths.py | 1 | 0 | 2 |
 | scripts/lib/intake_baseline.py | 1 | 1 | 2 |
 | scripts/lib/muse-spawn-prompt.sh | 2 | 1 | 1 |
 | scripts/lib/orphan-triage.sh | 0 | 0 | 4 |
@@ -296,23 +296,21 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/lib/repo-root-resolve.sh | 1 | 0 | 4 |
 | scripts/lib/resolve-spec-text.sh | 0 | 1 | 0 |
 | scripts/lib/role-capabilities.sh | 1 | 1 | 0 |
-| scripts/lib/route_discussion_wiring.py | 2 | 2 | 0 |
+| scripts/lib/route_discussion_wiring.py | 1 | 0 | 2 |
 | scripts/lib/self-observe-gate.sh | 7 | 2 | 4 |
 | scripts/lib/spec-ready-gate.sh | 2 | 1 | 0 |
 | scripts/lib/state-dir.sh | 1 | 1 | 1 |
 | scripts/lib/telemetry.sh | 3 | 0 | 0 |
-| scripts/lib/trust_id_resolver.py | 1 | 2 | 1 |
+| scripts/lib/trust_id_resolver.py | 1 | 1 | 3 |
 | scripts/lib/worktree-claims.sh | 4 | 1 | 0 |
 | scripts/lib/worktree-registry.sh | 2 | 17 | 13 |
 | scripts/lint-spawn-prompt.sh | 2 | 0 | 1 |
 | scripts/loop-health-watchdog.sh | 1 | 2 | 1 |
 | scripts/loop-phased-step5.sh | 19 | 6 | 8 |
-| scripts/loop-subsystem-snapshot.py | 1 | 2 | 0 |
 | scripts/loop-watchdog.sh | 4 | 3 | 0 |
 | scripts/measure-cache-hit.sh | 0 | 0 | 1 |
 | scripts/measure-pytest-baseline.sh | 1 | 2 | 0 |
 | scripts/merge-and-hook.sh | 2 | 2 | 1 |
-| scripts/migrate-loop-metrics.py | 1 | 1 | 0 |
 | scripts/migrate-orphan-worktree-rate-unit.sh | 1 | 0 | 1 |
 | scripts/migrate-status-new-discussions.py | 1 | 0 | 1 |
 | scripts/post-agent-hook.sh | 13 | 10 | 6 |
@@ -344,7 +342,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/spawn-hourly-stats.sh | 5 | 3 | 0 |
 | scripts/spawn-run-analyst-if-stale.sh | 3 | 1 | 0 |
 | scripts/spec-acceptance-lint.py | 2 | 1 | 2 |
-| scripts/spec-context-oracle.py | 3 | 6 | 2 |
+| scripts/spec-context-oracle.py | 1 | 0 | 1 |
 | scripts/start-dashboard.sh | 6 | 7 | 3 |
 | scripts/start-live-analyst.sh | 3 | 2 | 0 |
 | scripts/start-the-day.sh | 14 | 2 | 5 |
@@ -609,6 +607,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_sandbox_payload_shape.sh | 2 | 0 | 1 |
 | tests/test_sandbox_state_dir_audit.sh | 2 | 0 | 2 |
 | tests/test_scheduler_dispatcher.sh | 6 | 1 | 0 |
+| tests/test_scripts_lib_paths_at_use.py | 0 | 0 | 2 |
 | tests/test_security_trigger_diagnostic.sh | 2 | 0 | 0 |
 | tests/test_self_observe_transcript_discovery.sh | 9 | 0 | 20 |
 | tests/test_set_ci_kill_switch.sh | 2 | 0 | 0 |

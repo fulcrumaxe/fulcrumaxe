@@ -80,7 +80,30 @@ import trust_id_resolver  # noqa: E402  (D#1840 — ID-based trust; see its modu
 # ---------------------------------------------------------------------------
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent.parent
-_DEFAULT_CONFIG_PATH = _REPO_ROOT / ".autonomous-team" / "config.json"
+
+# Project-side paths resolve at call time (Ruling 150): importing this module
+# never needs a healthy project. _REPO_ROOT is the engine tree and is kept only
+# to find the backend package.
+def _project_paths():
+    if str(_REPO_ROOT) not in sys.path:
+        sys.path.insert(0, str(_REPO_ROOT))
+    from backend import project_paths  # noqa: PLC0415
+
+    return project_paths
+
+
+def _project_root() -> Path:
+    return Path(_project_paths().root())
+
+
+def _trust_root() -> Path:
+    """Where operator-owned trust config lives: the main checkout, derived
+    without environment variables or the cwd, so neither a PR checkout nor an
+    exported variable can supply it."""
+    return Path(_project_paths().trusted_main_root())
+
+def _default_config_path() -> Path:
+    return _trust_root() / ".autonomous-team" / "config.json"
 
 
 def _resolve_bot_account(config: Optional[dict] = None) -> str:
@@ -203,8 +226,8 @@ INTAKE_APPROVED_LABEL = "intake-approved"
 
 
 def _load_config(config_path: Optional[Path] = None) -> dict:
-    path = config_path or _DEFAULT_CONFIG_PATH
     try:
+        path = config_path or _default_config_path()
         return json.loads(path.read_text())
     except Exception:  # noqa: BLE001 — fail closed: empty config, no extra trust
         return {}

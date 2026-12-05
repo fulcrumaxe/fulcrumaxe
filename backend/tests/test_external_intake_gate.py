@@ -230,7 +230,7 @@ class TestFailClosedUnconfigured:
         # Points config resolution at a file that doesn't exist — _load_config()'s
         # own try/except returns {} for it, same as a clean checkout with no
         # .autonomous-team/ directory at all.
-        monkeypatch.setattr(gate, "_DEFAULT_CONFIG_PATH", tmp_path / "config.json")
+        monkeypatch.setattr(gate, "_default_config_path", lambda: tmp_path / "config.json")
 
         calls = (
             (gate.resolve_allowlist, dict(cache_path=tmp_path / "a.json", collaborators_fetcher=_empty_fetcher)),

@@ -29,11 +29,32 @@ _STATUS_RE = re.compile(r"STATUS:\s*([A-Z_]+)")
 # Repo-relative helpers
 # ────────────────────────────────────────────────────────────────
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
-AT = REPO_ROOT / ".autonomous-team"
-CURSOR_FILE = AT / "loop-snapshot-cursor.json"
-EVENT_FEED = AT / "agent-feed.jsonl"
-SPAWN_QUEUE = AT / "spawn-queue.json"
+# Project paths resolve at call time (Ruling 150); _ENGINE_ROOT only locates backend.
+_ENGINE_ROOT = Path(__file__).resolve().parent.parent
+
+
+def _project_root() -> Path:
+    if str(_ENGINE_ROOT) not in sys.path:
+        sys.path.insert(0, str(_ENGINE_ROOT))
+    from backend import project_paths
+
+    return Path(project_paths.root())
+
+
+def _at() -> Path:
+    return _project_root() / ".autonomous-team"
+
+
+def _cursor_file() -> Path:
+    return _at() / "loop-snapshot-cursor.json"
+
+
+def _event_feed() -> Path:
+    return _at() / "agent-feed.jsonl"
+
+
+def _spawn_queue() -> Path:
+    return _at() / "spawn-queue.json"
 
 
 def _run(cmd: list[str], **kw) -> tuple[int, str]:
@@ -44,7 +65,7 @@ def _run(cmd: list[str], **kw) -> tuple[int, str]:
             capture_output=True,
             text=True,
             timeout=30,
-            cwd=str(REPO_ROOT),
+            cwd=str(_project_root()),
             **kw,
         )
         return r.returncode, (r.stdout or "") + (r.stderr or "")
@@ -82,14 +103,14 @@ def _truncate_keep_tail(out: str, budget: int = 200) -> str:
 
 def _load_cursor() -> dict:
     try:
-        return json.loads(CURSOR_FILE.read_text())
+        return json.loads(_cursor_file().read_text())
     except Exception:  # noqa: BLE001
         return {"event_offset": 0, "seen_discussion_numbers": []}
 
 
 def _save_cursor(cursor: dict) -> None:
     try:
-        CURSOR_FILE.write_text(json.dumps(cursor, indent=2))
+        _cursor_file().write_text(json.dumps(cursor, indent=2))
     except Exception:  # noqa: BLE001
         pass
 
@@ -132,12 +153,12 @@ def _blackboard_section(warnings: list[str]) -> dict:
     # fallback: read from the JSONL file on disk
     if result["queue_pending"] is None:
         try:
-            raw = json.loads(SPAWN_QUEUE.read_text())
+            raw = json.loads(_spawn_queue().read_text())
             result["queue_pending"] = raw.get("pending", [])
             result["queue_active"] = raw.get("active", [])
         except Exception:  # noqa: BLE001
             # also try spawn_queue.json (underscore variant)
-            alt = AT / "spawn_queue.json"
+            alt = _at() / "spawn_queue.json"
             try:
                 raw = json.loads(alt.read_text())
                 result["queue_pending"] = raw.get("pending", [])
@@ -177,11 +198,11 @@ def _drain_events(cursor: dict, warnings: list[str], advance: bool = True) -> li
     offset = cursor.get("event_offset", 0)
     events: list[dict] = []
 
-    if not EVENT_FEED.exists():
+    if not _event_feed().exists():
         return events
 
     try:
-        lines = EVENT_FEED.read_text(encoding="utf-8", errors="replace").splitlines()
+        lines = _event_feed().read_text(encoding="utf-8", errors="replace").splitlines()
         new_lines = lines[offset:]
         for line in new_lines[-50:]:  # cap at 50 most recent new events
             v = _json_or_none(line.strip())
@@ -279,7 +300,7 @@ def _resolve_repo_owner_name(warnings: list[str]) -> tuple[str, str] | tuple[Non
     """
     repo = None
     try:
-        data = json.loads((AT / "config.json").read_text())
+        data = json.loads((_at() / "config.json").read_text())
         repo = data.get("repo") or None
     except Exception:  # noqa: BLE001
         repo = None

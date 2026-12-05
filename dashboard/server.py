@@ -32,7 +32,17 @@ from aiohttp import web
 _DASHBOARD_DIR = Path(__file__).resolve().parent
 _REPO_ROOT = _DASHBOARD_DIR.parent
 _STATIC_DIR = _DASHBOARD_DIR / "static"
-_AGENT_FEED = _REPO_ROOT / ".autonomous-team" / "agent-feed.jsonl"
+
+
+def _agent_feed() -> Path:
+    """Resolved at use (Ruling 150): importing the dashboard needs no project."""
+    import sys
+
+    if str(_REPO_ROOT) not in sys.path:
+        sys.path.insert(0, str(_REPO_ROOT))
+    from backend import project_paths
+
+    return Path(project_paths.root()) / ".autonomous-team" / "agent-feed.jsonl"
 
 # ---------------------------------------------------------------------------
 # Global server state
@@ -77,7 +87,7 @@ async def _tail_feed() -> None:
     Runs forever as a background task. If the file doesn't exist yet it waits
     for it to appear. On rotation (file shrinks) it resets to position 0.
     """
-    feed_path = _AGENT_FEED
+    feed_path = _agent_feed()
     file_pos: int = 0
 
     while True:
@@ -146,8 +156,8 @@ async def handle_status(request: web.Request) -> web.Response:
         "uptime_s": round(STATE.uptime_s(), 1),
         "connected_clients": STATE.connected_clients(),
         "last_event_at": STATE.last_event_at,
-        "feed_path": str(_AGENT_FEED),
-        "feed_exists": _AGENT_FEED.exists(),
+        "feed_path": str(_agent_feed()),
+        "feed_exists": _agent_feed().exists(),
     }
     return web.json_response(data)
 
@@ -229,7 +239,7 @@ async def handle_spawn_blocks(request: web.Request) -> web.Response:
         limit = 10
     limit = max(1, min(limit, 50))
 
-    feed_path = _AGENT_FEED
+    feed_path = _agent_feed()
     results: list[dict[str, Any]] = []
 
     if feed_path.exists():
@@ -303,7 +313,7 @@ def main() -> None:
 
         url = f"http://{args.host}:{args.port}"
         print(f"[dashboard] listening on {url}", flush=True)
-        print(f"[dashboard] tailing feed: {_AGENT_FEED}", flush=True)
+        print(f"[dashboard] tailing feed: {_agent_feed()}", flush=True)
 
         # Start tail-follower background task.
         asyncio.create_task(_tail_feed(), name="feed-tail")

@@ -121,7 +121,7 @@ def test_maintainer_allowlist_config_path_is_anchored_to_repo_root():
     import external_intake_gate as eig  # noqa: PLC0415
 
     assert eig._REPO_ROOT == _REPO_ROOT
-    assert eig._DEFAULT_CONFIG_PATH == _REPO_ROOT / ".autonomous-team" / "config.json"
+    assert eig._default_config_path() == _REPO_ROOT / ".autonomous-team" / "config.json"
 
 
 def test_resolve_allowlist_ignores_a_config_dropped_at_the_process_cwd(monkeypatch, tmp_path):
@@ -129,8 +129,8 @@ def test_resolve_allowlist_ignores_a_config_dropped_at_the_process_cwd(monkeypat
     .autonomous-team/config.json naming an attacker as a maintainer. The real
     config lookup must not be swayed by cwd — it always reads the operator
     checkout's own config, because _load_config()'s default path is the
-    module-level _DEFAULT_CONFIG_PATH constant, computed once from
-    Path(__file__).resolve() at import time, not from cwd at call time."""
+    _default_config_path() accessor, anchored at the main checkout
+    (project_paths.main_root()), not at the cwd."""
     import external_intake_gate as eig  # noqa: PLC0415
 
     fake_pr_tree = tmp_path / "pr-tree"
