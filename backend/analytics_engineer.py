@@ -32,8 +32,10 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(REPO_ROOT))
+_BOOT_ROOT = str(Path(__file__).resolve().parent.parent)
+sys.path.insert(0, _BOOT_ROOT)
+
+from backend import project_paths  # noqa: E402
 
 # Reuse release_manager for deploy-freq + lead-time (no independent computation)
 from backend.release_manager import compute_dora_snapshot  # noqa: E402
@@ -45,7 +47,15 @@ from backend.kpi_engine import (  # noqa: E402
     compute_pr_cycle_time,
 )
 
-_ANALYTICS_DIR = REPO_ROOT / "wiki" / "analytics"
+
+def _repo_root() -> Path:
+    # Resolved at use (Ruling 150): importing never needs a healthy project.
+    return Path(project_paths.root())
+
+
+def _analytics_dir() -> Path:
+    return _repo_root() / "wiki" / "analytics"
+
 
 _7D_SECONDS = 7 * 24 * 3600
 
@@ -54,13 +64,13 @@ def _releases_dir() -> Path:
     """Return the serving checkout's own releases directory.
 
     Computed on every call rather than cached as a module constant (D#2518):
-    a pre-joined ``_RELEASES_DIR = REPO_ROOT / ...`` bound at import time is
+    a pre-joined ``_RELEASES_DIR = <root> / ...`` bound at import time is
     exactly what made ``stats.dora`` UNSCOPABLE — a per-request override had
     nothing to replace. ``_load_recent_releases(releases_dir=...)`` is how a
     caller reaches a different project's releases; this is only the
     no-project default.
     """
-    return REPO_ROOT / ".autonomous-team" / "releases"
+    return _repo_root() / ".autonomous-team" / "releases"
 
 
 # ---------------------------------------------------------------------------
@@ -270,8 +280,8 @@ def emit_snapshot(snap: dict) -> Path:
 
     Returns the path that was written.
     """
-    _ANALYTICS_DIR.mkdir(parents=True, exist_ok=True)
-    out = _ANALYTICS_DIR / f"{snap['date']}.md"
+    _analytics_dir().mkdir(parents=True, exist_ok=True)
+    out = _analytics_dir() / f"{snap['date']}.md"
 
     def _fmt(v: object) -> str:
         if v is None:

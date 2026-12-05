@@ -24,6 +24,7 @@ from pathlib import Path
 # Allow running as a script from repo root: `python3 backend/team_status.py`
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from backend import fx_paths, project_paths
 from backend._repo import CODE_REPO
 from backend.snapshot_path import SNAPSHOT_PATH
 from backend.gate_streak import current_streak, render_line as _gate_streak_render_line
@@ -32,7 +33,18 @@ from backend.gate_streak import current_streak, render_line as _gate_streak_rend
 # Path constants
 # ---------------------------------------------------------------------------
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+# Resolved at use (Ruling 150): importing never needs a healthy project.
+# The scripts this module shells out to are engine files; the stats files it
+# reads are the project's.
+
+
+def _engine_root() -> Path:
+    return Path(fx_paths.engine_dir())
+
+
+def _project_root() -> Path:
+    return Path(project_paths.root())
+
 # SNAPSHOT_PATH is imported from backend.snapshot_path — the one definition.
 
 # Lazy import of subscription_usage — only when gate is on
@@ -93,7 +105,7 @@ def _run(cmd: list[str], timeout: int = 15) -> tuple[int, str]:
             capture_output=True,
             text=True,
             timeout=timeout,
-            cwd=str(REPO_ROOT),
+            cwd=str(_engine_root()),
         )
         return r.returncode, (r.stdout or "") + (r.stderr or "")
     except Exception as exc:  # noqa: BLE001
@@ -129,7 +141,7 @@ def _load_snapshot() -> tuple[dict | None, str | None]:
     """Return (snapshot_dict, stale_message). stale_message is set if snapshot unusable."""
     try:
         # Import from backend (same package)
-        sys.path.insert(0, str(REPO_ROOT / "backend"))
+        sys.path.insert(0, str(_engine_root() / "backend"))
         from loop_snapshot import load, SnapshotStale
         snapshot = load(path=str(SNAPSHOT_PATH), max_age_seconds=900)
         return snapshot, None
@@ -182,7 +194,7 @@ def _count_stuck_prs() -> int:
     the detection logic is defined once and shared with sweep-stuck-prs.sh.
     Returns 0 on any error (non-fatal).
     """
-    detect_script = REPO_ROOT / "scripts" / "lib" / "stuck-pr-detect.sh"
+    detect_script = _engine_root() / "scripts" / "lib" / "stuck-pr-detect.sh"
     if not detect_script.exists():
         return 0
     try:
@@ -249,7 +261,7 @@ def _team_tasks_summary() -> list[dict]:
     Falls back to [] on any error — callers use agent-feed.jsonl as fallback.
     """
     try:
-        sys.path.insert(0, str(REPO_ROOT / "backend"))
+        sys.path.insert(0, str(_engine_root() / "backend"))
         from agent_teams_substrate import read_team_status  # noqa: PLC0415
         return read_team_status()
     except Exception:  # noqa: BLE001
@@ -263,7 +275,7 @@ def _read_spawn_guard_live_count() -> int | None:
     maintained by SpawnGuard.acquire()/release() in api.py.  Returns None when
     the file is absent or unreadable (e.g. api.py is not running).
     """
-    stats_file = REPO_ROOT / ".autonomous-team" / "spawn-guard-stats.json"
+    stats_file = _project_root() / ".autonomous-team" / "spawn-guard-stats.json"
     try:
         data = json.loads(stats_file.read_text(encoding="utf-8"))
         val = data.get("global_in_flight")
@@ -359,7 +371,7 @@ def _budget_summary(project: str | None = None) -> dict:
     records, so the UI can distinguish "genuinely zero spend" from a data error.
     """
     try:
-        sys.path.insert(0, str(REPO_ROOT / "backend"))
+        sys.path.insert(0, str(_engine_root() / "backend"))
         from budget import BudgetTracker  # noqa: PLC0415
         from blackboard import Blackboard  # noqa: PLC0415
 
@@ -392,7 +404,7 @@ def _cost_summary() -> dict:
     Never raises — on any failure returns an error-annotated dict with safe defaults.
     """
     try:
-        sys.path.insert(0, str(REPO_ROOT / "backend"))
+        sys.path.insert(0, str(_engine_root() / "backend"))
         from cost_tracker import CostTracker  # noqa: PLC0415
         ct = CostTracker()
         full = ct.get_session_cost()
@@ -418,7 +430,7 @@ def _top_cost_role_line() -> str:
 
     Returns a display string — never raises.
     """
-    role_json = REPO_ROOT / ".autonomous-team" / "role-efficiency.json"
+    role_json = _project_root() / ".autonomous-team" / "role-efficiency.json"
     try:
         if not role_json.exists():
             return "top-cost role: n/a"
@@ -910,7 +922,7 @@ def main() -> None:
         # Best-effort maintenance: prune stale terminal substrate task files.
         # This keeps ~/.claude/tasks/autonomous-forever/ from accumulating indefinitely.
         try:
-            sys.path.insert(0, str(REPO_ROOT / "backend"))
+            sys.path.insert(0, str(_engine_root() / "backend"))
             from agent_teams_substrate import prune_terminal_substrate_tasks  # noqa: PLC0415
             prune_terminal_substrate_tasks()
         except Exception:  # noqa: BLE001

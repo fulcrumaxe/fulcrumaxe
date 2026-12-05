@@ -109,7 +109,7 @@ def _write_feed(tmp_path: Path, events: list[dict]) -> Path:
 def test_ac1_pr_filter_prints_and_exits_0(tmp_path, monkeypatch):
     """AC1: --pr 353 prints at least one run header and exits 0."""
     feed_path = _write_feed(tmp_path, SAMPLE_EVENTS)
-    monkeypatch.setattr(agent_feed, "_FEED_PATH", feed_path)
+    monkeypatch.setattr(agent_feed, "_feed_path", lambda: feed_path)
 
     captured = []
 
@@ -135,7 +135,7 @@ def test_ac1_pr_filter_prints_and_exits_0(tmp_path, monkeypatch):
 def test_ac2_json_output_executor(tmp_path, monkeypatch, capsys):
     """AC2: --pr 353 --role executor --json emits valid JSON with correct fields."""
     feed_path = _write_feed(tmp_path, SAMPLE_EVENTS)
-    monkeypatch.setattr(agent_feed, "_FEED_PATH", feed_path)
+    monkeypatch.setattr(agent_feed, "_feed_path", lambda: feed_path)
 
     rc = agent_run.main(["--pr", "353", "--role", "executor", "--json"])
     assert rc == 0
@@ -157,7 +157,7 @@ def test_ac2_json_output_executor(tmp_path, monkeypatch, capsys):
 def test_ac3_no_match_exits_1(tmp_path, monkeypatch, capsys):
     """AC3: --discussion 99999 --role nobody exits 1 with message on stderr."""
     feed_path = _write_feed(tmp_path, SAMPLE_EVENTS)
-    monkeypatch.setattr(agent_feed, "_FEED_PATH", feed_path)
+    monkeypatch.setattr(agent_feed, "_feed_path", lambda: feed_path)
 
     rc = agent_run.main(["--discussion", "99999", "--role", "nobody"])
     assert rc == 1
@@ -174,7 +174,7 @@ def test_ac3_no_match_exits_1(tmp_path, monkeypatch, capsys):
 def test_ac4_show_prompt_never_raises(tmp_path, monkeypatch, capsys):
     """AC4: --show-prompt prints transcript contents OR fallback string; no exception."""
     feed_path = _write_feed(tmp_path, SAMPLE_EVENTS)
-    monkeypatch.setattr(agent_feed, "_FEED_PATH", feed_path)
+    monkeypatch.setattr(agent_feed, "_feed_path", lambda: feed_path)
 
     # Patch glob to return no files (simulates /tmp not available)
     monkeypatch.setattr("glob.glob", lambda *a, **kw: [])
@@ -216,7 +216,7 @@ def test_ac5_no_tool_events_message(tmp_path, monkeypatch, capsys):
         },
     ]
     feed_path = _write_feed(tmp_path, events)
-    monkeypatch.setattr(agent_feed, "_FEED_PATH", feed_path)
+    monkeypatch.setattr(agent_feed, "_feed_path", lambda: feed_path)
 
     rc = agent_run.main(["--pr", "353", "--role", "executor"])
     assert rc == 0
@@ -259,7 +259,7 @@ def test_ac6_corrupt_jsonl_tolerated(tmp_path, monkeypatch, capsys):
         for ev in valid_events:
             fh.write(json.dumps(ev) + "\n")
 
-    monkeypatch.setattr(agent_feed, "_FEED_PATH", feed_path)
+    monkeypatch.setattr(agent_feed, "_feed_path", lambda: feed_path)
 
     rc = agent_run.main(["--pr", "99"])
     assert rc == 0

@@ -100,7 +100,7 @@ class TestStateDbWritable:
 
 class TestOrphanWorktrees:
     def test_no_worktrees_dir(self, tmp_path, monkeypatch):
-        monkeypatch.setattr(hr_mod, "_WORKTREES_DIR", tmp_path / "nonexistent")
+        monkeypatch.setattr(hr_mod, "_worktrees_dir", lambda: tmp_path / "nonexistent")
         r = check_orphan_worktrees()
         _assert_check(r, "orphan_worktrees", True)
 
@@ -108,7 +108,7 @@ class TestOrphanWorktrees:
         wt_dir = tmp_path / "worktrees"
         wt_dir.mkdir()
         (wt_dir / "agent-abc").mkdir()  # mtime = now → not orphan
-        monkeypatch.setattr(hr_mod, "_WORKTREES_DIR", wt_dir)
+        monkeypatch.setattr(hr_mod, "_worktrees_dir", lambda: wt_dir)
         r = check_orphan_worktrees()
         _assert_check(r, "orphan_worktrees", True)
 
@@ -121,7 +121,7 @@ class TestOrphanWorktrees:
         old_time = time.time() - 5 * 3600
         import os
         os.utime(str(old), (old_time, old_time))
-        monkeypatch.setattr(hr_mod, "_WORKTREES_DIR", wt_dir)
+        monkeypatch.setattr(hr_mod, "_worktrees_dir", lambda: wt_dir)
         r = check_orphan_worktrees()
         # Non-git dir → git status fails → classified as has-content → ok=False
         _assert_check(r, "orphan_worktrees", False)
@@ -138,7 +138,7 @@ class TestOrphanWorktrees:
         old.mkdir()
         old_time = time.time() - 5 * 3600
         os.utime(str(old), (old_time, old_time))
-        monkeypatch.setattr(hr_mod, "_WORKTREES_DIR", wt_dir)
+        monkeypatch.setattr(hr_mod, "_worktrees_dir", lambda: wt_dir)
 
         mock_result = MagicMock()
         mock_result.returncode = 0
@@ -159,7 +159,7 @@ class TestOrphanWorktrees:
         old.mkdir()
         old_time = time.time() - 5 * 3600
         os.utime(str(old), (old_time, old_time))
-        monkeypatch.setattr(hr_mod, "_WORKTREES_DIR", wt_dir)
+        monkeypatch.setattr(hr_mod, "_worktrees_dir", lambda: wt_dir)
 
         mock_result = MagicMock()
         mock_result.returncode = 0
@@ -180,7 +180,7 @@ class TestOrphanWorktrees:
         old.mkdir()
         old_time = time.time() - 5 * 3600
         os.utime(str(old), (old_time, old_time))
-        monkeypatch.setattr(hr_mod, "_WORKTREES_DIR", wt_dir)
+        monkeypatch.setattr(hr_mod, "_worktrees_dir", lambda: wt_dir)
 
         mock_result = MagicMock()
         mock_result.returncode = 0
@@ -201,7 +201,7 @@ class TestOrphanWorktrees:
         old.mkdir()
         old_time = time.time() - 5 * 3600
         os.utime(str(old), (old_time, old_time))
-        monkeypatch.setattr(hr_mod, "_WORKTREES_DIR", wt_dir)
+        monkeypatch.setattr(hr_mod, "_worktrees_dir", lambda: wt_dir)
 
         mock_result = MagicMock()
         mock_result.returncode = 0
@@ -222,7 +222,7 @@ class TestOrphanWorktrees:
         old.mkdir()
         old_time = time.time() - 5 * 3600
         os.utime(str(old), (old_time, old_time))
-        monkeypatch.setattr(hr_mod, "_WORKTREES_DIR", wt_dir)
+        monkeypatch.setattr(hr_mod, "_worktrees_dir", lambda: wt_dir)
 
         mock_result = MagicMock()
         mock_result.returncode = 0
@@ -243,7 +243,7 @@ class TestOrphanWorktrees:
         old.mkdir()
         old_time = time.time() - 5 * 3600
         os.utime(str(old), (old_time, old_time))
-        monkeypatch.setattr(hr_mod, "_WORKTREES_DIR", wt_dir)
+        monkeypatch.setattr(hr_mod, "_worktrees_dir", lambda: wt_dir)
 
         mock_result = MagicMock()
         mock_result.returncode = 0
@@ -269,7 +269,7 @@ class TestOrphanWorktrees:
         old.mkdir()
         old_time = time.time() - 5 * 3600
         os.utime(str(old), (old_time, old_time))
-        monkeypatch.setattr(hr_mod, "_WORKTREES_DIR", wt_dir)
+        monkeypatch.setattr(hr_mod, "_worktrees_dir", lambda: wt_dir)
 
         # First subprocess.run call is worktree list (returns empty, git available)
         # Second call is git status for classification (simulate failure)
@@ -301,7 +301,7 @@ class TestOrphanWorktrees:
 
 class TestJsonlSizes:
     def test_no_team_dir(self, tmp_path, monkeypatch):
-        monkeypatch.setattr(hr_mod, "_TEAM_DIR", tmp_path / "absent")
+        monkeypatch.setattr(hr_mod, "_team_dir", lambda: tmp_path / "absent")
         r = check_jsonl_sizes()
         _assert_check(r, "jsonl_sizes", True)
 
@@ -309,7 +309,7 @@ class TestJsonlSizes:
         team_dir = tmp_path / "team"
         team_dir.mkdir()
         (team_dir / "loop.jsonl").write_text("x" * 100, encoding="utf-8")
-        monkeypatch.setattr(hr_mod, "_TEAM_DIR", team_dir)
+        monkeypatch.setattr(hr_mod, "_team_dir", lambda: team_dir)
         r = check_jsonl_sizes()
         _assert_check(r, "jsonl_sizes", True)
 
@@ -319,7 +319,7 @@ class TestJsonlSizes:
         big = team_dir / "audit.jsonl"
         # Write exactly 51 MB
         big.write_bytes(b"x" * (51 * 1024 * 1024))
-        monkeypatch.setattr(hr_mod, "_TEAM_DIR", team_dir)
+        monkeypatch.setattr(hr_mod, "_team_dir", lambda: team_dir)
         monkeypatch.setattr(hr_mod, "_JSONL_MAX_BYTES", 50 * 1024 * 1024)
         r = check_jsonl_sizes()
         _assert_check(r, "jsonl_sizes", False)
@@ -379,8 +379,8 @@ class TestHookDirsPresent:
         hooks_dir = tmp_path / "hooks"
         post_d = hooks_dir / "post-agent.d"
         post_d.mkdir(parents=True)
-        monkeypatch.setattr(hr_mod, "_HOOKS_DIR", hooks_dir)
-        monkeypatch.setattr(hr_mod, "_POST_AGENT_D", post_d)
+        monkeypatch.setattr(hr_mod, "_hooks_dir", lambda: hooks_dir)
+        monkeypatch.setattr(hr_mod, "_post_agent_d", lambda: post_d)
         r = check_hook_dirs_present()
         _assert_check(r, "hook_dirs_present", True)
 
@@ -388,8 +388,8 @@ class TestHookDirsPresent:
         hooks_dir = tmp_path / "hooks"
         hooks_dir.mkdir()
         post_d = hooks_dir / "post-agent.d"  # not created
-        monkeypatch.setattr(hr_mod, "_HOOKS_DIR", hooks_dir)
-        monkeypatch.setattr(hr_mod, "_POST_AGENT_D", post_d)
+        monkeypatch.setattr(hr_mod, "_hooks_dir", lambda: hooks_dir)
+        monkeypatch.setattr(hr_mod, "_post_agent_d", lambda: post_d)
         r = check_hook_dirs_present()
         _assert_check(r, "hook_dirs_present", False)
         assert "post-agent.d" in r["detail"]
@@ -397,8 +397,8 @@ class TestHookDirsPresent:
     def test_both_missing(self, tmp_path, monkeypatch):
         hooks_dir = tmp_path / "missing-hooks"
         post_d = hooks_dir / "post-agent.d"
-        monkeypatch.setattr(hr_mod, "_HOOKS_DIR", hooks_dir)
-        monkeypatch.setattr(hr_mod, "_POST_AGENT_D", post_d)
+        monkeypatch.setattr(hr_mod, "_hooks_dir", lambda: hooks_dir)
+        monkeypatch.setattr(hr_mod, "_post_agent_d", lambda: post_d)
         r = check_hook_dirs_present()
         _assert_check(r, "hook_dirs_present", False)
 
@@ -591,7 +591,7 @@ class TestDialChainIntegrity:
         scripts_dir.mkdir()
         script = scripts_dir / "audit-replay.sh"
         script.write_text("#!/bin/bash\necho 'chain intact'\nexit 0\n")
-        monkeypatch.setattr(hr_mod, "_REPO_ROOT", tmp_path)
+        monkeypatch.setattr(hr_mod, "_engine_root", lambda: tmp_path)
 
         mock_proc = MagicMock()
         mock_proc.returncode = 0
@@ -604,8 +604,8 @@ class TestDialChainIntegrity:
 
     def test_fail_script_missing(self, tmp_path, monkeypatch):
         """When audit-replay.sh does not exist the check fails immediately."""
-        # Point _REPO_ROOT at a directory that has no scripts/audit-replay.sh.
-        monkeypatch.setattr(hr_mod, "_REPO_ROOT", tmp_path)
+        # Point _engine_root at a directory that has no scripts/audit-replay.sh.
+        monkeypatch.setattr(hr_mod, "_engine_root", lambda: tmp_path)
         r = check_dial_chain_integrity()
         _assert_check(r, "dial_chain_integrity", False)
         assert "not found" in r["detail"]
@@ -615,7 +615,7 @@ class TestDialChainIntegrity:
         scripts_dir = tmp_path / "scripts"
         scripts_dir.mkdir()
         (scripts_dir / "audit-replay.sh").write_text("#!/bin/bash\nexit 1\n")
-        monkeypatch.setattr(hr_mod, "_REPO_ROOT", tmp_path)
+        monkeypatch.setattr(hr_mod, "_engine_root", lambda: tmp_path)
 
         mock_proc = MagicMock()
         mock_proc.returncode = 1

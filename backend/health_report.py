@@ -25,11 +25,11 @@ from pathlib import Path
 from typing import Any
 
 # Ensure repo root is importable regardless of invocation cwd
-_REPO_ROOT = Path(__file__).resolve().parent.parent
-if str(_REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(_REPO_ROOT))
+_BOOT_ROOT = str(Path(__file__).resolve().parent.parent)
+if _BOOT_ROOT not in sys.path:
+    sys.path.insert(0, _BOOT_ROOT)
 
-from backend import repo_divergence
+from backend import fx_paths, project_paths, repo_divergence
 from backend import state_paths as _state_paths
 
 # ---------------------------------------------------------------------------
@@ -68,10 +68,32 @@ def _attr(name: str):
 # Path constants
 # ---------------------------------------------------------------------------
 
-_TEAM_DIR = _REPO_ROOT / ".autonomous-team"
-_WORKTREES_DIR = _REPO_ROOT / ".claude" / "worktrees"
-_HOOKS_DIR = _REPO_ROOT / "scripts" / "hooks"
-_POST_AGENT_D = _HOOKS_DIR / "post-agent.d"
+# Resolved at use (Ruling 150): importing never needs a healthy project.
+# Project files hang from _repo_root(); scripts/hooks are engine files.
+
+
+def _repo_root() -> Path:
+    return Path(project_paths.root())
+
+
+def _engine_root() -> Path:
+    return Path(fx_paths.engine_dir())
+
+
+def _team_dir() -> Path:
+    return _repo_root() / ".autonomous-team"
+
+
+def _worktrees_dir() -> Path:
+    return _repo_root() / ".claude" / "worktrees"
+
+
+def _hooks_dir() -> Path:
+    return _engine_root() / "scripts" / "hooks"
+
+
+def _post_agent_d() -> Path:
+    return _hooks_dir() / "post-agent.d"
 
 # Max age (seconds) before a check is considered stale
 _LOOP_STALE_SECS = 30 * 60      # 30 minutes
@@ -115,7 +137,7 @@ def _git_worktree_paths() -> set[Path] | None:
     """
     try:
         result = subprocess.run(
-            ["git", "-C", str(_REPO_ROOT), "worktree", "list", "--porcelain"],
+            ["git", "-C", str(_repo_root()), "worktree", "list", "--porcelain"],
             capture_output=True,
             text=True,
             timeout=10,
@@ -311,14 +333,14 @@ def check_orphan_worktrees() -> dict[str, Any]:
     """
     name = "orphan_worktrees"
     try:
-        if not _WORKTREES_DIR.exists():
+        if not _worktrees_dir().exists():
             return {"name": name, "ok": True, "detail": "worktrees dir absent (clean)"}
         live = _git_worktree_paths()
         git_unavailable = live is None
         now = time.time()
         disposable: list[str] = []
         has_content: list[str] = []
-        for entry in _WORKTREES_DIR.iterdir():
+        for entry in _worktrees_dir().iterdir():
             if not entry.is_dir():
                 continue
             # If git is available and the dir is a registered worktree, skip it.
@@ -368,10 +390,10 @@ def check_jsonl_sizes() -> dict[str, Any]:
     """Scan .autonomous-team/*.jsonl for any file > 50 MB; ok if none."""
     name = "jsonl_sizes"
     try:
-        if not _TEAM_DIR.exists():
+        if not _team_dir().exists():
             return {"name": name, "ok": True, "detail": ".autonomous-team dir absent"}
         oversized: list[str] = []
-        for p in _TEAM_DIR.glob("*.jsonl"):
+        for p in _team_dir().glob("*.jsonl"):
             try:
                 size = p.stat().st_size
             except OSError:
@@ -434,9 +456,9 @@ def check_hook_dirs_present() -> dict[str, Any]:
     name = "hook_dirs_present"
     try:
         missing: list[str] = []
-        for d in (_HOOKS_DIR, _POST_AGENT_D):
+        for d in (_hooks_dir(), _post_agent_d()):
             if not d.exists():
-                missing.append(str(d.relative_to(_REPO_ROOT)))
+                missing.append(str(d.relative_to(_engine_root())))
         if missing:
             return {"name": name, "ok": False, "detail": f"missing dirs: {', '.join(missing)}"}
         return {"name": name, "ok": True, "detail": "scripts/hooks/ and post-agent.d/ present"}
@@ -550,7 +572,7 @@ def check_dial_chain_integrity() -> dict[str, Any]:
 
     name = "dial_chain_integrity"
     try:
-        script = _REPO_ROOT / "scripts" / "audit-replay.sh"
+        script = _engine_root() / "scripts" / "audit-replay.sh"
         if not script.exists():
             return {"name": name, "ok": False, "detail": f"audit-replay.sh not found: {script}"}
         result = subprocess.run(
@@ -591,7 +613,7 @@ def check_worktree_matches_origin() -> dict[str, Any]:
     """
     name = "worktree_matches_origin"
     try:
-        report = repo_divergence.build_report(_REPO_ROOT)
+        report = repo_divergence.build_report(_repo_root())
     except Exception as exc:  # noqa: BLE001
         return {"name": name, "ok": False, "detail": f"divergence check errored: {exc}"}
 

@@ -111,7 +111,6 @@ backend/rpc/a2a_tail.py	F401	1	`pathlib.Path` imported but unused
 backend/rpc/sdk_status.py	F401	1	`pathlib.Path` imported but unused
 backend/run_analyst.py	E401	1	Multiple imports on one line
 backend/run_analyst.py	E741	2	Ambiguous variable name: `l`
-backend/run_analyst.py	F401	1	`os` imported but unused
 backend/run_analyst.py	F401	1	`transcript_reader.agent_id_from_path` imported but unused; consider using `importlib.util.find_spec` to test for availability
 backend/run_analyst.py	F401	1	`transcript_reader.iter_turns` imported but unused; consider using `importlib.util.find_spec` to test for availability
 backend/run_analyst.py	F401	1	`typing.Any` imported but unused

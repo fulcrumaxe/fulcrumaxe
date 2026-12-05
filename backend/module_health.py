@@ -22,12 +22,22 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-_REPO_ROOT = Path(__file__).resolve().parent.parent
-_BACKEND_DIR = _REPO_ROOT / "backend"
+_BOOT_ROOT = str(Path(__file__).resolve().parent.parent)
 
 # Ensure repo root is in sys.path so `import backend.X` works regardless of cwd
-if str(_REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(_REPO_ROOT))
+if _BOOT_ROOT not in sys.path:
+    sys.path.insert(0, _BOOT_ROOT)
+
+from backend import fx_paths  # noqa: E402
+
+
+# Everything this module inspects is engine code, resolved at use (Ruling 150).
+def _engine_root() -> Path:
+    return Path(fx_paths.engine_dir())
+
+
+def _backend_dir() -> Path:
+    return _engine_root() / "backend"
 
 # Known modules with their CLI subcommands (empty list = no CLI).
 # Modules prefixed with "test_" are excluded from health checks.
@@ -82,7 +92,7 @@ class ModuleHealthChecker:
     """Discovers and checks backend Python modules."""
 
     def __init__(self, backend_dir: Path | None = None) -> None:
-        self._backend_dir = backend_dir or _BACKEND_DIR
+        self._backend_dir = backend_dir or _backend_dir()
 
     # ------------------------------------------------------------------
     # Discovery
@@ -135,7 +145,7 @@ class ModuleHealthChecker:
                 capture_output=True,
                 text=True,
                 timeout=5,
-                cwd=str(_REPO_ROOT),
+                cwd=str(_engine_root()),
             )
             if result.returncode == 0:
                 return True, []

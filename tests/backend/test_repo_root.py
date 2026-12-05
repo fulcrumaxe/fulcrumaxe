@@ -7,7 +7,7 @@ AC1: From the main checkout, returns a path that contains a .git directory.
 AC2: With git rev-parse returning a linked tree's shared common-dir, returns
      the parent of that common-dir (the main checkout), not the linked tree.
 AC3: When git rev-parse fails (non-git context), falls back to __file__-derived path.
-AC4: status_page._DEFAULT_OUTPUT points at main repo wiki/, not a linked tree's wiki/.
+AC4: status_page._default_output() points at main repo wiki/, not a linked tree's wiki/.
 AC5: corpus-drift-audit wiki_dir resolves to main repo wiki/ from any cwd.
 
 These ACs predate D#1997 and still hold; what changed underneath them is the
@@ -174,29 +174,29 @@ def test_git_helper_treats_nonzero_exit_as_no_answer():
 
 
 # ---------------------------------------------------------------------------
-# AC4: status_page._DEFAULT_OUTPUT must NOT be inside a linked tree's wiki/.
+# AC4: status_page._default_output() must NOT be inside a linked tree's wiki/.
 #      It must point at the MAIN repo wiki/.
 # ---------------------------------------------------------------------------
 
 
 def test_status_page_default_output_not_in_worktree():
-    """status_page._DEFAULT_OUTPUT must not live inside a linked tree path."""
+    """status_page._default_output() must not live inside a linked tree path."""
     # Reload to pick up any module-level mutations
     import importlib
     import backend.status_page as sp
     importlib.reload(sp)
 
-    out = sp._DEFAULT_OUTPUT
+    out = sp._default_output()
     out_str = str(out)
 
     # Must not contain a linked-tree marker
     assert ".claude/worktrees" not in out_str, (
-        f"_DEFAULT_OUTPUT is inside a linked tree: {out_str}"
+        f"_default_output() is inside a linked tree: {out_str}"
     )
 
     # Must end with wiki/Project-Status.md
     assert out_str.endswith("wiki/Project-Status.md"), (
-        f"Unexpected _DEFAULT_OUTPUT path: {out_str}"
+        f"Unexpected _default_output() path: {out_str}"
     )
 
 

@@ -22,10 +22,10 @@ def tmp_feed(tmp_path, monkeypatch):
     archive_dir.mkdir(parents=True)
 
     import backend.agent_feed as af
-    monkeypatch.setattr(af, "_TEAM_DIR", team_dir)
-    monkeypatch.setattr(af, "_FEED_PATH", team_dir / "agent-feed.jsonl")
-    monkeypatch.setattr(af, "_ARCHIVE_DIR", archive_dir)
-    monkeypatch.setattr(af, "_REPO_ROOT", tmp_path)
+    monkeypatch.setattr(af, "_team_dir", lambda: team_dir)
+    monkeypatch.setattr(af, "_feed_path", lambda: team_dir / "agent-feed.jsonl")
+    monkeypatch.setattr(af, "_archive_dir", lambda: archive_dir)
+    monkeypatch.setattr(af, "_repo_root", lambda: tmp_path)
     return af
 
 
@@ -216,7 +216,7 @@ class TestRotate:
 
         import backend.agent_feed as af
         # Write directly to feed file to bypass validation path injection
-        feed = af._FEED_PATH
+        feed = af._feed_path()
         feed.write_text(
             json.dumps({"ts": yesterday, "event_type": "log", "role": "test", "message": "old"}) + "\n" +
             json.dumps({"ts": today_ts, "event_type": "log", "role": "test", "message": "new"}) + "\n",
@@ -234,7 +234,7 @@ class TestRotate:
 
         # Gz file should contain yesterday's event
         import gzip
-        gz_files = list(af._TEAM_DIR.glob("agent-feed-*.jsonl.gz"))
+        gz_files = list(af._team_dir().glob("agent-feed-*.jsonl.gz"))
         assert len(gz_files) == 1
         lines = gzip.open(gz_files[0], "rt", encoding="utf-8").read().strip().splitlines()
         assert len(lines) == 1

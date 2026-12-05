@@ -33,30 +33,71 @@ from typing import Any, Iterable, NamedTuple
 # Discussion plane, which is what the discussion GraphQL queries below want.
 from backend._repo import CODE_REPO, REPO_OWNER, REPO_NAME
 from backend.loop_metrics_ts import parse_loop_metrics_ts as _parse_ts
-from backend.repo_root import main_repo_root, repo_root
+from backend import fx_paths, project_paths
 from backend.snapshot_path import SNAPSHOT_PATH
 
-REPO_ROOT = repo_root()
+def _engine_root() -> Path:
+    # backend/audit_trail.py and the like are engine files (Ruling 145).
+    return Path(fx_paths.engine_dir())
 
-# Corpus paths below must resolve against the MAIN checkout, not REPO_ROOT
-# (this process's own checkout). Spawned agents run in worktrees, so a path
-# built from REPO_ROOT points at a location where none of the real run
+
+def main_repo_root() -> Path:
+    """The project's main checkout, resolved at use (Ruling 150): importing
+    never needs a healthy project. Layout 1 answers what
+    backend.repo_root.main_repo_root() always did."""
+    return Path(project_paths.main_root())
+
+
+# Corpus paths below must resolve against the MAIN checkout, not this
+# process's own checkout. Spawned agents run in worktrees, so a path built
+# from the process's own root points at a location where none of the real run
 # history lives -- that's why the corpus read empty from a worktree while
 # the main checkout's copy had thousands of lines. Same class of bug
-# _MAIN_REPO_ROOT_PATH already fixes lower in this file for the
-# worktree-isolation classifier (D#1997); these sites just hadn't been
-# routed through main_repo_root() yet (D#2482).
-_CORPUS_ROOT = main_repo_root()
-RUN_REPORTS_DIR = _CORPUS_ROOT / ".autonomous-team" / "run-reports"
-AGENT_FEED = _CORPUS_ROOT / ".autonomous-team" / "agent-feed.jsonl"
-LOOP_RUNS_DIR = _CORPUS_ROOT / ".autonomous-team" / "loop-runs"
-COST_TRACKER = _CORPUS_ROOT / ".autonomous-team" / "cost-tracker.json"
-ROLE_EFFICIENCY = _CORPUS_ROOT / ".autonomous-team" / "role-efficiency.json"
-LOOP_METRICS = _CORPUS_ROOT / ".autonomous-team" / "loop-metrics.jsonl"
-BLACKBOARD_BUDGET_DIR = _CORPUS_ROOT / ".autonomous-team" / "blackboard" / "budget"
-SPAWN_QUEUE = _CORPUS_ROOT / ".autonomous-team" / "spawn-queue.json"
-WORKTREES_JSON = _CORPUS_ROOT / ".autonomous-team" / "worktrees.json"
-HOOK_EVENTS_DIR = _CORPUS_ROOT / ".autonomous-team" / "hook-events"
+# _main_repo_root_path() already fixes lower in this file for the
+# worktree-isolation classifier (D#1997); these sites were routed through
+# main_repo_root() in D#2482.
+def _corpus_dir() -> Path:
+    return main_repo_root() / ".autonomous-team"
+
+
+def _run_reports_dir() -> Path:
+    return _corpus_dir() / "run-reports"
+
+
+def _agent_feed() -> Path:
+    return _corpus_dir() / "agent-feed.jsonl"
+
+
+def _loop_runs_dir() -> Path:
+    return _corpus_dir() / "loop-runs"
+
+
+def _cost_tracker() -> Path:
+    return _corpus_dir() / "cost-tracker.json"
+
+
+def _role_efficiency() -> Path:
+    return _corpus_dir() / "role-efficiency.json"
+
+
+def _loop_metrics() -> Path:
+    return _corpus_dir() / "loop-metrics.jsonl"
+
+
+def _blackboard_budget_dir() -> Path:
+    return _corpus_dir() / "blackboard" / "budget"
+
+
+def _spawn_queue() -> Path:
+    return _corpus_dir() / "spawn-queue.json"
+
+
+def _worktrees_json() -> Path:
+    return _corpus_dir() / "worktrees.json"
+
+
+def _hook_events_dir() -> Path:
+    return _corpus_dir() / "hook-events"
 
 CHUNK_SIZE = 30  # max runs per classification pass
 MAX_FEED_EVENTS = 1000
@@ -123,7 +164,7 @@ def load_feed_events(since: datetime, max_events: int = MAX_FEED_EVENTS) -> list
     events: list[dict] = []
 
     # Rotated gzip files first (oldest to newest)
-    gzip_files = sorted(AGENT_FEED.parent.glob("agent-feed-*.jsonl.gz"))
+    gzip_files = sorted(_agent_feed().parent.glob("agent-feed-*.jsonl.gz"))
     for gz_path in gzip_files:
         try:
             with gzip.open(gz_path, "rt") as f:
@@ -142,9 +183,9 @@ def load_feed_events(since: datetime, max_events: int = MAX_FEED_EVENTS) -> list
             pass
 
     # Live feed
-    if AGENT_FEED.exists():
+    if _agent_feed().exists():
         try:
-            with open(AGENT_FEED) as f:
+            with open(_agent_feed()) as f:
                 for line in f:
                     line = line.strip()
                     if not line:
@@ -167,9 +208,9 @@ def load_feed_events(since: datetime, max_events: int = MAX_FEED_EVENTS) -> list
 def load_loop_logs(since: datetime) -> list[dict]:
     """Load loop-run log entries from .autonomous-team/loop-runs/ since cutoff."""
     entries: list[dict] = []
-    if not LOOP_RUNS_DIR.exists():
+    if not _loop_runs_dir().exists():
         return entries
-    for log_file in LOOP_RUNS_DIR.rglob("*.log"):
+    for log_file in _loop_runs_dir().rglob("*.log"):
         try:
             mtime = datetime.fromtimestamp(log_file.stat().st_mtime, tz=timezone.utc)
             if mtime < since:
@@ -211,10 +252,13 @@ def load_audit_trail(since: datetime) -> list[dict]:
     """
     try:
         result = subprocess.run(
-            [sys.executable, str(REPO_ROOT / "backend" / "audit_trail.py"),
+            [sys.executable, str(_engine_root() / "backend" / "audit_trail.py"),
              "search", "--since=7d", "--format=json"],
             capture_output=True, text=True, timeout=30,
-            cwd=str(REPO_ROOT),
+            cwd=str(_engine_root()),
+            # Name the project explicitly: from the engine dir the child could
+            # otherwise resolve a symlinked engine tree as the project.
+            env={**os.environ, "FX_PROJECT_ROOT": str(project_paths.root())},
         )
         if result.returncode == 0 and result.stdout.strip():
             entries: list[dict] = []
@@ -231,9 +275,9 @@ def load_audit_trail(since: datetime) -> list[dict]:
 
 def load_role_efficiency() -> dict:
     """Load role-efficiency.json if present."""
-    if ROLE_EFFICIENCY.exists():
+    if _role_efficiency().exists():
         try:
-            with open(ROLE_EFFICIENCY) as f:
+            with open(_role_efficiency()) as f:
                 return json.load(f)
         except (json.JSONDecodeError, OSError):
             pass
@@ -242,9 +286,9 @@ def load_role_efficiency() -> dict:
 
 def load_cost_tracker() -> dict:
     """Load cost-tracker.json if present."""
-    if COST_TRACKER.exists():
+    if _cost_tracker().exists():
         try:
-            with open(COST_TRACKER) as f:
+            with open(_cost_tracker()) as f:
                 return json.load(f)
         except (json.JSONDecodeError, OSError):
             pass
@@ -270,10 +314,10 @@ def load_needs_fix_prs() -> list[dict]:
 def load_loop_metrics(since: datetime) -> list[dict]:
     """Load loop-metrics.jsonl entries since cutoff."""
     entries: list[dict] = []
-    if not LOOP_METRICS.exists():
+    if not _loop_metrics().exists():
         return entries
     try:
-        with open(LOOP_METRICS) as f:
+        with open(_loop_metrics()) as f:
             for lineno, line in enumerate(f, start=1):
                 line = line.strip()
                 if not line:
@@ -290,12 +334,12 @@ def load_loop_metrics(since: datetime) -> list[dict]:
                         # skip the row but say so, don't swallow it.
                         print(
                             f"run_analyst: skipping malformed row at "
-                            f"{LOOP_METRICS.name}:{lineno} (unparseable timestamp: {raw_ts!r})",
+                            f"{_loop_metrics().name}:{lineno} (unparseable timestamp: {raw_ts!r})",
                             file=sys.stderr,
                         )
                 except (json.JSONDecodeError, TypeError, ValueError) as exc:
                     print(
-                        f"run_analyst: skipping malformed row at {LOOP_METRICS.name}:{lineno} "
+                        f"run_analyst: skipping malformed row at {_loop_metrics().name}:{lineno} "
                         f"({type(exc).__name__})",
                         file=sys.stderr,
                     )
@@ -307,13 +351,13 @@ def load_loop_metrics(since: datetime) -> list[dict]:
 def load_budget_data() -> dict:
     """Load budget data from blackboard budget/ keys."""
     result: dict = {}
-    if not BLACKBOARD_BUDGET_DIR.exists():
+    if not _blackboard_budget_dir().exists():
         return result
-    for key_file in BLACKBOARD_BUDGET_DIR.rglob("*.json"):
+    for key_file in _blackboard_budget_dir().rglob("*.json"):
         try:
             with open(key_file) as f:
                 data = json.load(f)
-            rel = key_file.relative_to(BLACKBOARD_BUDGET_DIR)
+            rel = key_file.relative_to(_blackboard_budget_dir())
             result[str(rel)] = data
         except (json.JSONDecodeError, OSError):
             pass
@@ -322,10 +366,10 @@ def load_budget_data() -> dict:
 
 def load_spawn_queue() -> list[dict]:
     """Load spawn-queue.json items."""
-    if not SPAWN_QUEUE.exists():
+    if not _spawn_queue().exists():
         return []
     try:
-        with open(SPAWN_QUEUE) as f:
+        with open(_spawn_queue()) as f:
             data = json.load(f)
         if isinstance(data, list):
             return data
@@ -338,10 +382,10 @@ def load_spawn_queue() -> list[dict]:
 
 def load_worktrees_registry() -> list[dict]:
     """Load worktrees.json registry."""
-    if not WORKTREES_JSON.exists():
+    if not _worktrees_json().exists():
         return []
     try:
-        with open(WORKTREES_JSON) as f:
+        with open(_worktrees_json()) as f:
             data = json.load(f)
         if isinstance(data, list):
             return data
@@ -355,9 +399,9 @@ def load_worktrees_registry() -> list[dict]:
 def load_hook_events(since: datetime) -> list[dict]:
     """Load hook event files from .autonomous-team/hook-events/."""
     events: list[dict] = []
-    if not HOOK_EVENTS_DIR.exists():
+    if not _hook_events_dir().exists():
         return events
-    for ev_file in HOOK_EVENTS_DIR.rglob("*.json"):
+    for ev_file in _hook_events_dir().rglob("*.json"):
         try:
             mtime = datetime.fromtimestamp(ev_file.stat().st_mtime, tz=timezone.utc)
             if mtime < since:
@@ -401,7 +445,7 @@ def get_current_branch() -> str:
     this process happens to be running, which is a worktree whenever the
     analyst is spawned like any other agent -- and the finding this feeds is
     a claim about the parent repo, not about the analyst's own execution
-    context. Same class of bug as D#1997's _MAIN_REPO_ROOT_PATH fix, applied
+    context. Same class of bug as D#1997's _main_repo_root_path() fix, applied
     here to this classifier.
     """
     try:
@@ -1426,11 +1470,11 @@ def classify_team_lead_self_edit(transcript_states: list[dict]) -> list[dict]:
         # Team Lead, not the filter. Nothing pinned it until D#1997; see
         # backend/tests/test_team_lead_self_edit_root.py.
         #
-        # _MAIN_REPO_ROOT_PATH is defined lower in this module; that is fine
+        # _main_repo_root_path() is defined lower in this module; that is fine
         # here because the name resolves when the function runs, not when it is
         # defined, and it keeps one resolved value shared with the
         # worktree-contamination classifier rather than a second derivation.
-        _tl_state_prefix = str(_MAIN_REPO_ROOT_PATH / ".autonomous-team") + "/"
+        _tl_state_prefix = str(_main_repo_root_path() / ".autonomous-team") + "/"
         project_writes = [
             p for p in state.get("write_paths", set())
             if not p.startswith(".autonomous-team/")
@@ -2808,16 +2852,25 @@ _PHASE_A5_CLASSIFIERS = [
 # question — inside a worktree it names the worktree, and then every path the
 # classifier is supposed to flag fails the startswith() and nothing ever
 # fires. It had been doing exactly that (D#1997).
-_MAIN_REPO_ROOT_PATH = main_repo_root()
-_MAIN_REPO_ROOT = str(_MAIN_REPO_ROOT_PATH)
-_WORKTREE_BASE = str(_MAIN_REPO_ROOT_PATH / ".claude" / "worktrees")
+def _main_repo_root_path() -> Path:
+    return main_repo_root()
+
+
+def _main_repo_root() -> str:
+    return str(_main_repo_root_path())
+
+
+def _worktree_base() -> str:
+    return str(_main_repo_root_path() / ".claude" / "worktrees")
+
 
 # Paths under the main repo that are legitimately shared across all agents
 # (not worktree-isolated) — writes here are not contamination.
-_SHARED_PATH_PREFIXES = (
-    str(_MAIN_REPO_ROOT_PATH / ".autonomous-team") + "/",
-    str(_MAIN_REPO_ROOT_PATH / ".claude") + "/",
-)
+def _shared_path_prefixes() -> tuple[str, ...]:
+    return (
+        str(_main_repo_root_path() / ".autonomous-team") + "/",
+        str(_main_repo_root_path() / ".claude") + "/",
+    )
 
 # Regex to extract agent-id from a worktree transcript path or cwd
 _AGENT_ID_IN_PATH_PAT = re.compile(
@@ -2833,12 +2886,12 @@ def _worktree_prefix_from_agent_id(agent_id: str) -> str | None:
     """Return the expected absolute worktree root for a given agent-id, if it exists."""
     if not agent_id:
         return None
-    candidate = f"{_WORKTREE_BASE}/agent-{agent_id}"
+    candidate = f"{_worktree_base()}/agent-{agent_id}"
     if Path(candidate).exists():
         return candidate
     # The transcript dir name may include more of the id; try prefix match
     try:
-        wt_dir = Path(_WORKTREE_BASE)
+        wt_dir = Path(_worktree_base())
         if wt_dir.exists():
             for d in wt_dir.iterdir():
                 if d.name.startswith(f"agent-{agent_id}") or agent_id.startswith(
@@ -2866,9 +2919,9 @@ def _is_worktree_transcript(path: Path) -> tuple[bool, str]:
 
 def _is_main_repo_write(file_path: str) -> bool:
     """Return True if file_path is rooted in the main repo (not a shared path)."""
-    if not file_path.startswith(_MAIN_REPO_ROOT):
+    if not file_path.startswith(_main_repo_root()):
         return False
-    for prefix in _SHARED_PATH_PREFIXES:
+    for prefix in _shared_path_prefixes():
         if file_path.startswith(prefix):
             return False
     return True
@@ -3728,11 +3781,11 @@ def build_report(since: datetime, findings: list[dict], runs_analyzed: int) -> d
 
 
 def write_report(report: dict) -> tuple[Path, Path]:
-    RUN_REPORTS_DIR.mkdir(parents=True, exist_ok=True)
+    _run_reports_dir().mkdir(parents=True, exist_ok=True)
     date_str = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H-%M-%SZ")
 
-    json_path = RUN_REPORTS_DIR / f"{date_str}.json"
-    md_path = RUN_REPORTS_DIR / f"{date_str}.md"
+    json_path = _run_reports_dir() / f"{date_str}.json"
+    md_path = _run_reports_dir() / f"{date_str}.md"
 
     with open(json_path, "w") as f:
         json.dump(report, f, indent=2)

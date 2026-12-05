@@ -247,7 +247,7 @@ def test_record_release_idempotent(tmp_path, monkeypatch):
     """Calling record_release() twice with the same PR writes exactly one record."""
     import backend.release_manager as rm
 
-    monkeypatch.setattr(rm, "_RELEASES_DIR", tmp_path)
+    monkeypatch.setattr(rm, "_releases_dir", lambda: tmp_path)
 
     # Stub out gh subprocess calls so the test is hermetic
     import unittest.mock as mock
@@ -410,7 +410,7 @@ def test_gh_failure_leaves_merged_at_null(tmp_path, monkeypatch):
     import unittest.mock as mock
     import backend.release_manager as rm
 
-    monkeypatch.setattr(rm, "_RELEASES_DIR", tmp_path)
+    monkeypatch.setattr(rm, "_releases_dir", lambda: tmp_path)
 
     # Simulate gh pr view returning a non-zero exit code
     with mock.patch("subprocess.run") as mock_run:
@@ -432,7 +432,7 @@ def test_caller_supplied_merged_at_still_works(tmp_path, monkeypatch):
     import unittest.mock as mock
     import backend.release_manager as rm
 
-    monkeypatch.setattr(rm, "_RELEASES_DIR", tmp_path)
+    monkeypatch.setattr(rm, "_releases_dir", lambda: tmp_path)
 
     explicit_ts = "2026-01-15T12:00:00Z"
 
@@ -456,7 +456,7 @@ def test_dora_reader_skips_null_merged_at(tmp_path, monkeypatch):
     import backend.release_manager as rm
     from datetime import datetime, timezone
 
-    monkeypatch.setattr(rm, "_RELEASES_DIR", tmp_path)
+    monkeypatch.setattr(rm, "_releases_dir", lambda: tmp_path)
 
     # Write a record with no merged_at
     null_record = {

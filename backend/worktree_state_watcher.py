@@ -26,27 +26,23 @@ from pathlib import Path
 from typing import Any
 
 from backend._repo import REPO as _GH_REPO, REPO_OWNER, REPO_NAME
+from backend import fx_paths, project_paths
 from backend import state_paths as _state_paths_module
 
 # ── Path resolution ───────────────────────────────────────────────────────────
+# Resolved at use (Ruling 150): importing never needs a healthy project.
 
 def _repo_root() -> Path:
-    """Return the repository root (parent of .autonomous-team/)."""
-    here = Path(__file__).resolve().parent.parent
-    if (here / ".autonomous-team").is_dir():
-        return here
-    # Fallback: walk up from cwd
-    cwd = Path.cwd()
-    while cwd != cwd.parent:
-        if (cwd / ".autonomous-team").is_dir():
-            return cwd
-        cwd = cwd.parent
-    return Path(__file__).resolve().parent.parent
+    """Return the project root (parent of .autonomous-team/)."""
+    return Path(project_paths.root())
 
 
-REPO_ROOT = _repo_root()
-MANIFEST_PATH = REPO_ROOT / ".autonomous-team" / "state-symlinks.json"
-REGISTRY_PATH = REPO_ROOT / ".autonomous-team" / "worktrees.json"
+def _manifest_path() -> Path:
+    return _repo_root() / ".autonomous-team" / "state-symlinks.json"
+
+
+def _registry_path() -> Path:
+    return _repo_root() / ".autonomous-team" / "worktrees.json"
 
 # Active statuses in the worktree registry
 ACTIVE_STATUSES = {"active", "committed", "pushed"}
@@ -56,10 +52,10 @@ ACTIVE_STATUSES = {"active", "committed", "pushed"}
 
 def load_manifest() -> list[dict[str, str]]:
     """Read state-symlinks.json. Returns [] if absent (D#630 not yet deployed)."""
-    if not MANIFEST_PATH.exists():
+    if not _manifest_path().exists():
         return []
     try:
-        data = json.loads(MANIFEST_PATH.read_text())
+        data = json.loads(_manifest_path().read_text())
         return data.get("entries", [])
     except Exception as exc:
         print(f"[worktree_state_watcher] WARNING: could not read manifest: {exc}", file=sys.stderr)
@@ -68,10 +64,10 @@ def load_manifest() -> list[dict[str, str]]:
 
 def load_worktrees() -> list[dict[str, Any]]:
     """Read worktrees.json registry; return only active entries."""
-    if not REGISTRY_PATH.exists():
+    if not _registry_path().exists():
         return []
     try:
-        data = json.loads(REGISTRY_PATH.read_text())
+        data = json.loads(_registry_path().read_text())
     except Exception as exc:
         print(f"[worktree_state_watcher] WARNING: could not read worktrees registry: {exc}", file=sys.stderr)
         return []
@@ -357,7 +353,7 @@ copy. Review the contents of `.autonomous-team/{in_repo_path}` before running, o
 def _increment_divergence_counter(count: int) -> None:
     """Record worktree_state_divergence_total via stats_writer (best-effort)."""
     try:
-        sys.path.insert(0, str(REPO_ROOT))
+        sys.path.insert(0, str(fx_paths.engine_dir()))
         from backend.stats_writer import record  # type: ignore[import]
         record(
             "worktree_state_divergence_total",

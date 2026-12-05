@@ -69,8 +69,8 @@ def test_real_file_detected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     _write_registry(repo_root, [_worktree_entry("wt-001", str(wt_root))])
 
     import backend.worktree_state_watcher as ww
-    monkeypatch.setattr(ww, "MANIFEST_PATH", repo_root / ".autonomous-team" / "state-symlinks.json")
-    monkeypatch.setattr(ww, "REGISTRY_PATH", repo_root / ".autonomous-team" / "worktrees.json")
+    monkeypatch.setattr(ww, "_manifest_path", lambda: repo_root / ".autonomous-team" / "state-symlinks.json")
+    monkeypatch.setattr(ww, "_registry_path", lambda: repo_root / ".autonomous-team" / "worktrees.json")
 
     # Patch file_bug so we don't hit the API
     bug_calls: list[dict] = []
@@ -119,8 +119,8 @@ def test_correct_symlinks_no_findings(tmp_path: Path, monkeypatch: pytest.Monkey
     _write_registry(repo_root, [_worktree_entry("wt-002", str(wt_root))])
 
     import backend.worktree_state_watcher as ww
-    monkeypatch.setattr(ww, "MANIFEST_PATH", repo_root / ".autonomous-team" / "state-symlinks.json")
-    monkeypatch.setattr(ww, "REGISTRY_PATH", repo_root / ".autonomous-team" / "worktrees.json")
+    monkeypatch.setattr(ww, "_manifest_path", lambda: repo_root / ".autonomous-team" / "state-symlinks.json")
+    monkeypatch.setattr(ww, "_registry_path", lambda: repo_root / ".autonomous-team" / "worktrees.json")
     monkeypatch.setattr(ww, "_increment_divergence_counter", lambda _: None)
 
     findings = ww.scan(dry_run=True)
@@ -154,8 +154,8 @@ def test_wrong_symlink_detected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
     _write_registry(repo_root, [_worktree_entry("wt-003", str(wt_root))])
 
     import backend.worktree_state_watcher as ww
-    monkeypatch.setattr(ww, "MANIFEST_PATH", repo_root / ".autonomous-team" / "state-symlinks.json")
-    monkeypatch.setattr(ww, "REGISTRY_PATH", repo_root / ".autonomous-team" / "worktrees.json")
+    monkeypatch.setattr(ww, "_manifest_path", lambda: repo_root / ".autonomous-team" / "state-symlinks.json")
+    monkeypatch.setattr(ww, "_registry_path", lambda: repo_root / ".autonomous-team" / "worktrees.json")
 
     bug_calls: list[dict] = []
     def fake_file_bug(finding: dict, dry_run: bool = False) -> str | None:
@@ -194,8 +194,8 @@ def test_dedup_prevents_duplicate_filing(tmp_path: Path, monkeypatch: pytest.Mon
     _write_registry(repo_root, [_worktree_entry("wt-004", str(wt_root))])
 
     import backend.worktree_state_watcher as ww
-    monkeypatch.setattr(ww, "MANIFEST_PATH", repo_root / ".autonomous-team" / "state-symlinks.json")
-    monkeypatch.setattr(ww, "REGISTRY_PATH", repo_root / ".autonomous-team" / "worktrees.json")
+    monkeypatch.setattr(ww, "_manifest_path", lambda: repo_root / ".autonomous-team" / "state-symlinks.json")
+    monkeypatch.setattr(ww, "_registry_path", lambda: repo_root / ".autonomous-team" / "worktrees.json")
     monkeypatch.setattr(ww, "_increment_divergence_counter", lambda _: None)
 
     # Simulate: first scan → not yet filed; second scan → already filed
@@ -241,8 +241,8 @@ def test_manifest_absent_exits_clean(tmp_path: Path, monkeypatch: pytest.MonkeyP
 
     import backend.worktree_state_watcher as ww
     nonexistent = repo_root / ".autonomous-team" / "state-symlinks.json"
-    monkeypatch.setattr(ww, "MANIFEST_PATH", nonexistent)
-    monkeypatch.setattr(ww, "REGISTRY_PATH", repo_root / ".autonomous-team" / "worktrees.json")
+    monkeypatch.setattr(ww, "_manifest_path", lambda: nonexistent)
+    monkeypatch.setattr(ww, "_registry_path", lambda: repo_root / ".autonomous-team" / "worktrees.json")
 
     findings = ww.scan(dry_run=True)
     assert findings == [], f"Expected [] when manifest absent, got {findings}"

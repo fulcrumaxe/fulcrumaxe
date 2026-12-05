@@ -11,6 +11,8 @@ root(), so importing a module never fails on a broken project.
 """
 from __future__ import annotations
 
+from pathlib import Path
+
 from backend import fx_paths
 
 
@@ -19,3 +21,18 @@ def root() -> str:
         return fx_paths.require_project_root()
     found = fx_paths.project_root()
     return found if found is not None else fx_paths.engine_dir()
+
+
+def main_root() -> str:
+    """The main checkout of the project: the one a linked worktree was made from.
+
+    Layout 1 keeps answering what backend.repo_root.main_repo_root() always
+    answered (anchored at the engine file, honouring AUTONOMOUS_TEAM_REPO_ROOT).
+    Layout 2 raises like root(), and otherwise walks the project root's shared
+    git dir.
+    """
+    from backend import repo_root as _rr  # local: repo_root has no fx_paths dependency
+
+    if fx_paths.layout() == 2:
+        return str(_rr._main_repo_root_from(Path(fx_paths.require_project_root())))
+    return str(_rr.main_repo_root())

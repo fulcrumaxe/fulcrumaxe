@@ -264,7 +264,7 @@ class TestPlanLoading:
 
     def test_builtin_fallback_when_plans_file_missing(self, tmp_path):
         """If subscription-plans.json is absent, built-in defaults are used."""
-        with patch.object(su, "PLANS_FILE", tmp_path / "nonexistent.json"):
+        with patch.object(su, "_plans_file", lambda: tmp_path / "nonexistent.json"):
             plans = su._load_plans()
 
         assert "max-20x" in plans
@@ -280,7 +280,7 @@ class TestPlanLoading:
         plans_file = tmp_path / "subscription-plans.json"
         plans_file.write_text(json.dumps(custom_plans))
 
-        with patch.object(su, "PLANS_FILE", plans_file):
+        with patch.object(su, "_plans_file", lambda: plans_file):
             plans = su._load_plans()
 
         assert "custom-plan" in plans
@@ -291,7 +291,7 @@ class TestPlanLoading:
         plans_file = tmp_path / "subscription-plans.json"
         plans_file.write_text("{not valid json")
 
-        with patch.object(su, "PLANS_FILE", plans_file):
+        with patch.object(su, "_plans_file", lambda: plans_file):
             plans = su._load_plans()
 
         assert "max-20x" in plans
