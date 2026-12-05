@@ -197,7 +197,7 @@
     "scripts/lib/cloud-spawn-gate.sh": "28d33319c395f961748e0693ea0ba79f13c6f4f3cb3983fb1198385380fcedc2",
     "scripts/lib/code-plane-pr.sh": "d52d7927268bd5c58b74a42adee8d5674044569342614031d5518a64543bef8d",
     "scripts/lib/coldstart-backlog.sh": "f93dfe79bb2b0e6cf92c48ab2765d4066f6794ccded56530831ab5e4ac8318c9",
-    "scripts/lib/coldstart-code-plane.sh": "03fe9c95cb734f5575593a32c29d99427ef9da5207c227917b198dfb9ed5dc2e",
+    "scripts/lib/coldstart-code-plane.sh": "2a2fd3933f3e99076143b9daf3dd997a2a84d56366893d43e84f78f853b6f1cd",
     "scripts/lib/coldstart-halt-flow.sh": "442f441cf7bd990ed8faced3beceaa7f23a6290a73c76071fdf18bd12534de08",
     "scripts/lib/coldstart-noninteractive.sh": "85157cd1b0697e89cd4c4ae5913e9237d2b71d2823b101f0e7510d0ae12b9861",
     "scripts/lib/coldstart-preflight.sh": "7883752af29bb1f34104fa21b2e1aaae7ae269a8b8a27c16d4c0c38395d220b4",

@@ -74,6 +74,7 @@ for f in config.json project.json; do
   [[ "$(key "$P" discussion_repo)" == "acme/private-twin" ]] && ok "$f discussion_repo" || bad "$f discussion_repo=$(key "$P" discussion_repo)"
   [[ "$(key "$P" pr_plane_default)" == "code" ]] && ok "$f pr_plane_default" || bad "$f pr_plane_default=$(key "$P" pr_plane_default)"
   [[ "$(key "$P" code_default_branch)" == "trunk" ]] && ok "$f code_default_branch" || bad "$f code_default_branch=$(key "$P" code_default_branch)"
+  [[ "$(key "$P" code_branch_prefix)" == "fx/" ]] && ok "$f code_branch_prefix" || bad "$f code_branch_prefix=$(key "$P" code_branch_prefix)"
   [[ "$(key "$P" repo)" == "acme/private-twin" ]] && ok "$f repo unchanged" || bad "$f repo=$(key "$P" repo)"
 done
 grep -qx 'step=code_plane state=ok' "$SB/status.txt" && ok "status event emitted" || bad "no code_plane status line: $(cat "$SB/status.txt")"
@@ -91,7 +92,7 @@ new_sb
 run_cs
 [[ $RC -eq 0 ]] && ok "run exits 0" || bad "rc=$RC: $(tail -3 "$SB/err.log")"
 for f in config.json project.json; do
-  for k in code_repo discussion_repo pr_plane_default code_default_branch; do
+  for k in code_repo discussion_repo pr_plane_default code_default_branch code_branch_prefix; do
     [[ "$(key "$(TEAM)/$f" $k)" == "<unset>" ]] || bad "$f has $k without flags"
   done
 done
