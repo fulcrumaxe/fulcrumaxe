@@ -133,7 +133,7 @@ def test_status_json_valid(tmp_path):
         patch("backend.cli.BudgetTracker", return_value=mock_bt),
         patch("backend.cli.DiscussionRegistry", return_value=mock_reg),
         patch("backend.cli.check_loop_health", return_value=mock_health),
-        patch("backend.cli.KPI_OUT", kpi_path),
+        patch("backend.cli.kpi_out", lambda: kpi_path),
         redirect_stdout(out),
     ):
         code = main(["status", "--json"])
@@ -208,7 +208,7 @@ def test_status_human_readable(tmp_path):
         patch("backend.cli.BudgetTracker", return_value=mock_bt),
         patch("backend.cli.DiscussionRegistry", return_value=mock_reg),
         patch("backend.cli.check_loop_health", return_value=mock_health),
-        patch("backend.cli.KPI_OUT", kpi_path),
+        patch("backend.cli.kpi_out", lambda: kpi_path),
         redirect_stdout(out),
     ):
         code = main(["status"])

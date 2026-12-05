@@ -89,9 +89,9 @@ def isolated_env(tmp_path, monkeypatch):
 
     # Patch HOOK_EVENTS_DIR at module level
     import backend.stats.dial_rejections as m
-    monkeypatch.setattr(m, "HOOK_EVENTS_DIR", hooks_dir)
+    monkeypatch.setattr(m, "hook_events_dir", lambda: hooks_dir)
     importlib.reload(m)  # picks up the patched constant
-    monkeypatch.setattr(m, "HOOK_EVENTS_DIR", hooks_dir)  # patch again after reload
+    monkeypatch.setattr(m, "hook_events_dir", lambda: hooks_dir)  # patch again after reload
 
     yield state_dir, hooks_dir, m
 

@@ -30,23 +30,26 @@ from typing import Callable
 
 from fastapi import Depends, HTTPException, Request
 
-from backend.rbac import RBACManager
+from backend import project_paths
+from backend.rbac import LazyRBACManager, RBACManager
 
 # ---------------------------------------------------------------------------
 # Shared RBAC manager — loaded once, same config file as legacy api.py.
 # ---------------------------------------------------------------------------
 
-_REPO_ROOT = Path(__file__).resolve().parent.parent.parent
-_CONFIG_FILE = _REPO_ROOT / ".autonomous-team" / "config.json"
+def _config_file() -> Path:
+    return Path(project_paths.root()) / ".autonomous-team" / "config.json"
 
-# Module-level singleton so the config is read once at import time.
-# Tests can monkeypatch this reference or rebuild via _make_rbac_manager().
-_rbac_manager: RBACManager = RBACManager(_CONFIG_FILE)
+
+# Module-level singleton; the config is read once, on first use (importing
+# never touches the project). Tests can monkeypatch this reference or rebuild
+# via _make_rbac_manager().
+_rbac_manager: RBACManager = LazyRBACManager(_config_file)  # type: ignore[assignment]
 
 
 def _make_rbac_manager(config_path: Path | str | None = None) -> RBACManager:
     """Create a fresh RBACManager from *config_path* (or the default)."""
-    return RBACManager(config_path or _CONFIG_FILE)
+    return RBACManager(config_path or _config_file())
 
 
 def _get_bearer(request: Request) -> str | None:

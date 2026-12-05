@@ -468,7 +468,7 @@ class TestGetDashboardConfig:
         # monkeypatch teardown will restore it to the original module object.
 
         monkeypatch.setattr(api_mod, "_STATE_DIR", tmp_state_dir)
-        monkeypatch.setattr(api_mod, "_REPO_ROOT", tmp_repo_dir)
+        monkeypatch.setattr(api_mod, "_project_root", lambda: tmp_repo_dir)
         return api_mod
 
     def test_state_dir_runtime_preferred_over_repo_level(self, tmp_path, monkeypatch):

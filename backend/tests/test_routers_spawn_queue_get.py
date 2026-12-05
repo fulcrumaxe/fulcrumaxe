@@ -234,7 +234,7 @@ class TestSpawnBlocks:
     def test_returns_list_when_feed_missing(self, authed_client, auth_headers, tmp_path, monkeypatch):
         """If agent-feed.jsonl doesn't exist, returns empty list (no error)."""
         # Redirect _REPO_ROOT to a tmp dir without the feed file
-        monkeypatch.setattr("backend.routers.spawn_queue_get._REPO_ROOT", tmp_path)
+        monkeypatch.setattr("backend.routers.spawn_queue_get._project_root", lambda: tmp_path)
         resp = authed_client.get("/spawn-blocks", headers=auth_headers)
         assert resp.status_code == 200
         assert resp.json() == []
@@ -247,7 +247,7 @@ class TestSpawnBlocks:
             {"event_type": "spawn_attempt", "role": "reviewer", "ts": "t2"},  # ignored
             {"event_type": "spawn_blocked", "role": "pm", "reason": "cap", "ts": "t3", "discussion": None},
         ])
-        monkeypatch.setattr("backend.routers.spawn_queue_get._REPO_ROOT", tmp_path)
+        monkeypatch.setattr("backend.routers.spawn_queue_get._project_root", lambda: tmp_path)
 
         resp = authed_client.get("/spawn-blocks", headers=auth_headers)
         assert resp.status_code == 200
@@ -266,7 +266,7 @@ class TestSpawnBlocks:
             for i in range(5)
         ]
         self._write_feed(feed, events)
-        monkeypatch.setattr("backend.routers.spawn_queue_get._REPO_ROOT", tmp_path)
+        monkeypatch.setattr("backend.routers.spawn_queue_get._project_root", lambda: tmp_path)
 
         resp = authed_client.get("/spawn-blocks?limit=1", headers=auth_headers)
         assert resp.status_code == 200
@@ -280,7 +280,7 @@ class TestSpawnBlocks:
             for i in range(15)
         ]
         self._write_feed(feed, events)
-        monkeypatch.setattr("backend.routers.spawn_queue_get._REPO_ROOT", tmp_path)
+        monkeypatch.setattr("backend.routers.spawn_queue_get._project_root", lambda: tmp_path)
 
         resp = authed_client.get("/spawn-blocks", headers=auth_headers)
         assert resp.status_code == 200
@@ -292,7 +292,7 @@ class TestSpawnBlocks:
         self._write_feed(feed, [
             {"event_type": "spawn_blocked", "role": "executor", "reason": "budget", "ts": "2026-05-22T10:00:00Z", "discussion": 42},
         ])
-        monkeypatch.setattr("backend.routers.spawn_queue_get._REPO_ROOT", tmp_path)
+        monkeypatch.setattr("backend.routers.spawn_queue_get._project_root", lambda: tmp_path)
 
         resp = authed_client.get("/spawn-blocks", headers=auth_headers)
         data = resp.json()

@@ -66,14 +66,14 @@ def rpc_token(tmp_path):
     """Patch the RPC token file path to a temp file with a known token."""
     token_file = tmp_path / "dashboard-token"
     token_file.write_text("test-rpc-token", encoding="utf-8")
-    with patch("backend.routers.rpc._TOKEN_PATH", token_file):
+    with patch("backend.routers.rpc._token_path", lambda: token_file):
         yield "test-rpc-token"
 
 
 @pytest.fixture()
 def no_token_file():
     """Patch the RPC token file path to a nonexistent file."""
-    with patch("backend.routers.rpc._TOKEN_PATH", Path("/nonexistent/dashboard-token")):
+    with patch("backend.routers.rpc._token_path", lambda: Path("/nonexistent/dashboard-token")):
         yield
 
 

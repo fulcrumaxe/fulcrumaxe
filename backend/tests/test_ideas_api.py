@@ -53,7 +53,7 @@ class TestLoadIdeas:
         api_mod = _get_api_mod()
         ideas_dir = tmp_path / "ideas"
         ideas_dir.mkdir()
-        monkeypatch.setattr(api_mod, "_REPO_ROOT", tmp_path)
+        monkeypatch.setattr(api_mod, "_project_root", lambda: tmp_path)
 
         ideas_list, is_empty = api_mod._load_ideas()
 
@@ -74,7 +74,7 @@ class TestLoadIdeas:
             "created_at": "2026-05-10T10:00:00Z",
         }
         (ideas_dir / "test-idea.json").write_text(json.dumps(idea))
-        monkeypatch.setattr(api_mod, "_REPO_ROOT", tmp_path)
+        monkeypatch.setattr(api_mod, "_project_root", lambda: tmp_path)
 
         ideas_list, is_empty = api_mod._load_ideas()
 
@@ -97,7 +97,7 @@ class TestLoadIdeas:
                 "created_at": "2026-05-10T10:00:00Z",
             }
             (ideas_dir / f"idea-{i}.json").write_text(json.dumps(idea))
-        monkeypatch.setattr(api_mod, "_REPO_ROOT", tmp_path)
+        monkeypatch.setattr(api_mod, "_project_root", lambda: tmp_path)
 
         ideas_list, _ = api_mod._load_ideas()
 
@@ -110,7 +110,7 @@ class TestLoadIdeas:
         api_mod = _get_api_mod()
         ideas_dir = tmp_path / ".autonomous-team" / "blackboard" / "ideas"
         ideas_dir.mkdir(parents=True)
-        monkeypatch.setattr(api_mod, "_REPO_ROOT", tmp_path)
+        monkeypatch.setattr(api_mod, "_project_root", lambda: tmp_path)
 
         ideas_list, is_empty = api_mod._load_ideas()
 

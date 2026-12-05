@@ -58,7 +58,7 @@ def scratch_kpi_out(tmp_path, monkeypatch):
     """
     import backend.kpi_engine as kpi_engine
 
-    monkeypatch.setattr(kpi_engine, "KPI_OUT", tmp_path / "kpi.json")
+    monkeypatch.setattr(kpi_engine, "kpi_out", lambda: tmp_path / "kpi.json")
 
 
 # ---------------------------------------------------------------------------

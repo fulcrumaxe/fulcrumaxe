@@ -29,13 +29,14 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-_REPO_ROOT = Path(__file__).resolve().parent.parent.parent
-_DEFAULT_FEED = Path(
-    os.environ.get(
-        "AF_AGENT_FEED",
-        str(_REPO_ROOT / ".autonomous-team" / "agent-feed.jsonl"),
-    )
-)
+from backend import fx_paths, project_paths
+
+
+
+def _default_feed() -> Path:
+    # Resolved at use (Ruling 150): importing never needs a healthy project.
+    env = os.environ.get("AF_AGENT_FEED")
+    return Path(env) if env else Path(project_paths.root()) / ".autonomous-team" / "agent-feed.jsonl"
 
 
 def _iter_debater_entries(feed: Path) -> list[dict[str, Any]]:
@@ -83,7 +84,7 @@ def precision_30d(
           "window_days": 30,
         }
     """
-    feed = feed or _DEFAULT_FEED
+    feed = feed or _default_feed()
     now = now or datetime.now(timezone.utc)
     cutoff = now - timedelta(days=30)
 
@@ -114,7 +115,7 @@ def precision_30d(
     if debate_routes:
         prs_of_interest = {p for p, _, _ in debate_routes}
         try:
-            with (feed or _DEFAULT_FEED).open(encoding="utf-8") as fh:
+            with (feed or _default_feed()).open(encoding="utf-8") as fh:
                 for line in fh:
                     try:
                         row = json.loads(line.strip() or "{}")
@@ -163,7 +164,7 @@ def maybe_disable_gate(
     # Lazy import — keep this module dependency-light for tests.
     import sys
 
-    sys.path.insert(0, str(_REPO_ROOT))
+    sys.path.insert(0, fx_paths.engine_dir())
     from backend.control_plane import ControlPlane  # type: ignore
 
     cp = ControlPlane()

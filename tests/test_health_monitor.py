@@ -64,7 +64,7 @@ class TestCheckLoopHealth:
         _make_loop_run_log(tmp_path, age_seconds=5 * 60)
 
         with pytest.MonkeyPatch.context() as mp:
-            mp.setattr(health_monitor, "_LOOP_RUNS_DIR", tmp_path / "loop-runs")
+            mp.setattr(health_monitor, "_loop_runs_dir", lambda: tmp_path / "loop-runs")
             result = check_loop_health(threshold_minutes=30)
 
         assert result["healthy"] is True
@@ -77,7 +77,7 @@ class TestCheckLoopHealth:
         _make_loop_run_log(tmp_path, age_seconds=90 * 60)
 
         with pytest.MonkeyPatch.context() as mp:
-            mp.setattr(health_monitor, "_LOOP_RUNS_DIR", tmp_path / "loop-runs")
+            mp.setattr(health_monitor, "_loop_runs_dir", lambda: tmp_path / "loop-runs")
             result = check_loop_health(threshold_minutes=30)
 
         assert result["healthy"] is False
@@ -91,7 +91,7 @@ class TestCheckLoopHealth:
         empty_dir.mkdir(parents=True, exist_ok=True)
 
         with pytest.MonkeyPatch.context() as mp:
-            mp.setattr(health_monitor, "_LOOP_RUNS_DIR", empty_dir)
+            mp.setattr(health_monitor, "_loop_runs_dir", lambda: empty_dir)
             result = check_loop_health(threshold_minutes=30)
 
         assert result["healthy"] is False
@@ -106,7 +106,7 @@ class TestCheckLoopHealth:
         empty_dir.mkdir(parents=True, exist_ok=True)
 
         with pytest.MonkeyPatch.context() as mp:
-            mp.setattr(health_monitor, "_LOOP_RUNS_DIR", empty_dir)
+            mp.setattr(health_monitor, "_loop_runs_dir", lambda: empty_dir)
             result = check_loop_health(threshold_minutes=30)
 
         assert result["healthy"] is False
@@ -117,7 +117,7 @@ class TestCheckLoopHealth:
         _make_loop_run_log(tmp_path, age_seconds=10 * 60)
 
         with pytest.MonkeyPatch.context() as mp:
-            mp.setattr(health_monitor, "_LOOP_RUNS_DIR", tmp_path / "loop-runs")
+            mp.setattr(health_monitor, "_loop_runs_dir", lambda: tmp_path / "loop-runs")
 
             # With threshold=5 → stale
             result_stale = check_loop_health(threshold_minutes=5)
@@ -142,7 +142,7 @@ class TestCheckLoopHealth:
         os.utime(str(fresh_log), (fresh_mtime, fresh_mtime))
 
         with pytest.MonkeyPatch.context() as mp:
-            mp.setattr(health_monitor, "_LOOP_RUNS_DIR", tmp_path / "loop-runs")
+            mp.setattr(health_monitor, "_loop_runs_dir", lambda: tmp_path / "loop-runs")
             result = check_loop_health(threshold_minutes=30)
 
         assert result["healthy"] is True
@@ -150,7 +150,7 @@ class TestCheckLoopHealth:
     def test_env_var_threshold(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """AF_LOOP_STALE_MINUTES env var sets the default threshold."""
         _make_loop_run_log(tmp_path, age_seconds=10 * 60)
-        monkeypatch.setattr(health_monitor, "_LOOP_RUNS_DIR", tmp_path / "loop-runs")
+        monkeypatch.setattr(health_monitor, "_loop_runs_dir", lambda: tmp_path / "loop-runs")
 
         monkeypatch.setenv("AF_LOOP_STALE_MINUTES", "5")
         result = check_loop_health()
@@ -234,7 +234,7 @@ class TestGetLoopHealthDashboard:
         ])
 
         with pytest.MonkeyPatch.context() as mp:
-            mp.setattr(health_monitor, "_LOOP_RUNS_DIR", tmp_path / "loop-runs")
+            mp.setattr(health_monitor, "_loop_runs_dir", lambda: tmp_path / "loop-runs")
             result = get_loop_health_dashboard(metrics_path=metrics)
 
         assert "lastRun" in result
@@ -249,7 +249,7 @@ class TestGetLoopHealthDashboard:
         metrics = tmp_path / "missing.jsonl"
 
         with pytest.MonkeyPatch.context() as mp:
-            mp.setattr(health_monitor, "_LOOP_RUNS_DIR", empty_dir)
+            mp.setattr(health_monitor, "_loop_runs_dir", lambda: empty_dir)
             result = get_loop_health_dashboard(metrics_path=metrics)
 
         assert result["status"] == "error"
@@ -267,7 +267,7 @@ class TestGetLoopHealthDashboard:
         ])
 
         with pytest.MonkeyPatch.context() as mp:
-            mp.setattr(health_monitor, "_LOOP_RUNS_DIR", tmp_path / "loop-runs")
+            mp.setattr(health_monitor, "_loop_runs_dir", lambda: tmp_path / "loop-runs")
             result = get_loop_health_dashboard(metrics_path=metrics)
 
         assert result["status"] == "error"
@@ -281,7 +281,7 @@ class TestGetLoopHealthDashboard:
         _write_metrics_multi(metrics, entries)
 
         with pytest.MonkeyPatch.context() as mp:
-            mp.setattr(health_monitor, "_LOOP_RUNS_DIR", tmp_path / "loop-runs")
+            mp.setattr(health_monitor, "_loop_runs_dir", lambda: tmp_path / "loop-runs")
             result = get_loop_health_dashboard(metrics_path=metrics)
 
         assert result["status"] == "idle"

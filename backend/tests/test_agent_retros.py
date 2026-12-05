@@ -191,7 +191,7 @@ def test_load_retros_merges_legacy_and_current_locations(tmp_path, monkeypatch):
         )
         + "\n"
     )
-    monkeypatch.setattr(ar, "LEGACY_RETROS_FILE", legacy)
+    monkeypatch.setattr(ar, "legacy_retros_file", lambda: legacy)
     monkeypatch.setattr(ar, "RETROS_FILE", current)
 
     entries = ar.load_retros()
@@ -204,7 +204,7 @@ def test_load_retros_does_not_double_read_when_paths_are_equal(tmp_path, monkeyp
         json.dumps({"ts": "2026-01-01T00:00:00Z", "agent_id": "x", "classifier": "c"})
         + "\n"
     )
-    monkeypatch.setattr(ar, "LEGACY_RETROS_FILE", same)
+    monkeypatch.setattr(ar, "legacy_retros_file", lambda: same)
     monkeypatch.setattr(ar, "RETROS_FILE", same)
 
     entries = ar.load_retros()
@@ -212,6 +212,6 @@ def test_load_retros_does_not_double_read_when_paths_are_equal(tmp_path, monkeyp
 
 
 def test_load_retros_missing_files_returns_empty(tmp_path, monkeypatch):
-    monkeypatch.setattr(ar, "LEGACY_RETROS_FILE", tmp_path / "nope-1.jsonl")
+    monkeypatch.setattr(ar, "legacy_retros_file", lambda: tmp_path / "nope-1.jsonl")
     monkeypatch.setattr(ar, "RETROS_FILE", tmp_path / "nope-2.jsonl")
     assert ar.load_retros() == []

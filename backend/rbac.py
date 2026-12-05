@@ -190,3 +190,20 @@ class RBACManager:
             if _match_rule(rule, method, path):
                 return True
         return False
+
+
+class LazyRBACManager:
+    """An RBACManager that reads its config on first use, not at import.
+
+    ``path_fn`` returns the config path; it may raise (a broken project), and
+    then the error surfaces at the first RBAC question, not at import.
+    """
+
+    def __init__(self, path_fn) -> None:
+        self._path_fn = path_fn
+        self._manager: RBACManager | None = None
+
+    def __getattr__(self, name: str):
+        if self._manager is None:
+            self._manager = RBACManager(self._path_fn())
+        return getattr(self._manager, name)

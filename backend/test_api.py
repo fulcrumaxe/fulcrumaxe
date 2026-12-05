@@ -304,7 +304,7 @@ def test_dashboard_config_reads_state_dir_first(tmp_path):
     }))
 
     with patch.object(api_mod, "_STATE_DIR", tmp_path), \
-         patch.object(api_mod, "_REPO_ROOT", tmp_path):
+         patch.object(api_mod, "_project_root", lambda: tmp_path):
         result = _get_dashboard_config()
 
     assert result["rpcBaseUrl"] == "http://localhost:9999"
@@ -320,7 +320,7 @@ def test_dashboard_config_fallback_to_repo_side(tmp_path):
     repo_runtime.write_text(json.dumps({"rpcBaseUrl": "http://repo-side:8765"}))
 
     with patch.object(api_mod, "_STATE_DIR", tmp_path / "empty-state"), \
-         patch.object(api_mod, "_REPO_ROOT", tmp_path):
+         patch.object(api_mod, "_project_root", lambda: tmp_path):
         result = _get_dashboard_config()
 
     assert result["rpcBaseUrl"] == "http://repo-side:8765"
@@ -332,7 +332,7 @@ def test_dashboard_config_defaults_when_no_files(tmp_path):
     from backend.api import _get_dashboard_config
 
     with patch.object(api_mod, "_STATE_DIR", tmp_path / "no-state"), \
-         patch.object(api_mod, "_REPO_ROOT", tmp_path):
+         patch.object(api_mod, "_project_root", lambda: tmp_path):
         result = _get_dashboard_config()
 
     assert result["rpcBaseUrl"] == "http://localhost:8765"

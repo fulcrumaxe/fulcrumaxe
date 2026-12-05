@@ -13,8 +13,13 @@ import time
 from pathlib import Path
 from typing import Any
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
-ACTIVE_LOOPS_PATH = REPO_ROOT / ".autonomous-team" / "active-loops.json"
+from backend import project_paths
+
+
+
+def active_loops_path() -> Path:
+    # Resolved at use (Ruling 150): importing never needs a healthy project.
+    return Path(project_paths.root()) / ".autonomous-team" / "active-loops.json"
 
 
 def _loop_id() -> str:
@@ -34,7 +39,7 @@ def _pid_alive(pid: int) -> bool:
 def _load_raw() -> dict[str, Any]:
     """Load the raw JSON from disk; return empty structure on any error."""
     try:
-        data = json.loads(ACTIVE_LOOPS_PATH.read_text())
+        data = json.loads(active_loops_path().read_text())
         if isinstance(data, dict) and "loops" in data:
             return data
     except Exception:
@@ -44,16 +49,17 @@ def _load_raw() -> dict[str, Any]:
 
 def _save_atomic(data: dict[str, Any]) -> None:
     """Write data atomically via a unique tempfile + rename."""
-    ACTIVE_LOOPS_PATH.parent.mkdir(parents=True, exist_ok=True)
+    path = active_loops_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_path = tempfile.mkstemp(
-        dir=ACTIVE_LOOPS_PATH.parent,
+        dir=path.parent,
         prefix=".active-loops-",
         suffix=".tmp",
     )
     try:
         with os.fdopen(fd, "w") as fh:
             fh.write(json.dumps(data, indent=2))
-        Path(tmp_path).replace(ACTIVE_LOOPS_PATH)
+        Path(tmp_path).replace(path)
     except Exception:
         try:
             os.unlink(tmp_path)
