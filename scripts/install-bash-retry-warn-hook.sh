@@ -13,7 +13,8 @@
 
 set -euo pipefail
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$(dirname "${BASH_SOURCE[0]}")/lib/fx-paths.sh" || exit 1
+REPO_ROOT="$FX_ENGINE_DIR"
 HOOK_SCRIPT="$REPO_ROOT/hooks/bash_retry_warn.py"
 SETTINGS_FILE="$HOME/.claude/settings.json"
 

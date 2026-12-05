@@ -28,7 +28,8 @@
 
 set -euo pipefail
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$(dirname "${BASH_SOURCE[0]}")/lib/fx-paths.sh" || exit 1
+REPO_ROOT="$FX_ENGINE_DIR"
 
 # ---------------------------------------------------------------------------
 # Detect whether the call is a mutation

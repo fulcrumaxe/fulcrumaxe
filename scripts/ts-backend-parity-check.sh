@@ -22,7 +22,8 @@ set -euo pipefail
 
 # Resolve repo root — works whether called from repo root, scripts/, or anywhere
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+source "$SCRIPT_DIR/lib/fx-paths.sh" || exit 1
+REPO_ROOT="$FX_ENGINE_DIR"
 TS_BACKEND_DIR="$REPO_ROOT/ts-backend"
 
 if [ ! -f "$TS_BACKEND_DIR/package.json" ]; then

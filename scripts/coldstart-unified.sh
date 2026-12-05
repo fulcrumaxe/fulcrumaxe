@@ -35,7 +35,8 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+source "$SCRIPT_DIR/lib/fx-paths.sh" || exit 1
+REPO_ROOT="$FX_ENGINE_DIR"
 BOOTSTRAP_SH="$REPO_ROOT/loop-bootstrap/bootstrap.sh"
 COLDSTART_SH="$REPO_ROOT/scripts/coldstart.sh"
 

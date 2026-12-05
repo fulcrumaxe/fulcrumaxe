@@ -80,7 +80,8 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+source "$SCRIPT_DIR/lib/fx-paths.sh" || exit 1
+REPO_ROOT="$FX_ENGINE_DIR"
 
 # shellcheck source=scripts/lib/coldstart-state-root.sh
 source "$SCRIPT_DIR/lib/coldstart-state-root.sh"
