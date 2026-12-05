@@ -175,3 +175,29 @@ def test_trust_config_from_linked_worktree_reads_main_checkout(monkeypatch, tmp_
     assert Path(project_paths.trusted_main_root()).resolve() == main.resolve()
     assert eig._default_config_path().resolve() == (main / ".autonomous-team" / "config.json").resolve()
     assert eig._load_config()["maintainer_allowlist"] == ["main-op"]
+
+
+def test_trusted_main_root_ignores_git_env_vars(monkeypatch, tmp_path, fresh_paths):
+    """GIT_DIR / GIT_WORK_TREE pointing at a decoy repo must not move the answer."""
+    if shutil.which("git") is None:
+        pytest.skip("git missing")
+    g = lambda *a, cwd: subprocess.run(  # noqa: E731
+        ["git", "-c", "user.email=t@t", "-c", "user.name=t", *a], cwd=cwd, check=True,
+        capture_output=True)
+    real = tmp_path / "real"
+    decoy = tmp_path / "decoy"
+    for d in (real, decoy):
+        d.mkdir()
+        g("init", "-q", cwd=d)
+        (d / "f").write_text("x")
+        g("add", ".", cwd=d)
+        g("commit", "-q", "-m", "x", cwd=d)
+    from backend import repo_root
+
+    monkeypatch.setattr(repo_root, "_MODULE_ANCHOR", real)
+    monkeypatch.setattr(project_paths.fx_paths, "_LIB_ENGINE", str(real))
+    monkeypatch.setenv("GIT_DIR", str(decoy / ".git"))
+    monkeypatch.setenv("GIT_WORK_TREE", str(decoy))
+    monkeypatch.setenv("GIT_COMMON_DIR", str(decoy / ".git"))
+    repo_root._clear_caches()
+    assert Path(project_paths.trusted_main_root()).resolve() == real.resolve()

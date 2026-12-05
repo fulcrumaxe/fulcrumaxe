@@ -1613,6 +1613,30 @@ else
 fi
 
 echo ""
+echo "=== Case: chained single * in one segment is refused fast (FU-566) ==="
+STAR_ENTRY="$(printf '*a%.0s' {1..40})b"
+STAR_PATH="$(printf 'a%.0s' {1..60})"
+printf '%s\n' "$STAR_ENTRY" > "$DEEP_OVERLAY"
+T0=$(date +%s%N)
+(cd "$FX4" && timeout 20 bash "$HELPER" build --base-ref "$COMMIT_BASE_4" --target-ref "$COMMIT_TARGET_4" --overlay-file "$DEEP_OVERLAY" \
+  --branch fx/ovl --message "m" "$STAR_PATH=$TEST_SCRATCH/ovl-local.txt" >/dev/null 2>"$TEST_SCRATCH/deep.err")
+RC_S=$?
+MS=$(( ($(date +%s%N) - T0) / 1000000 ))
+if [[ "$RC_S" -eq 5 && "$MS" -lt 1000 ]] && grep -q "too many '\*' wildcards in one path segment" "$TEST_SCRATCH/deep.err"; then
+  _pass "40 chained * in one segment refused in ${MS}ms"
+else
+  _fail "star chain: rc=$RC_S after ${MS}ms: $(cat "$TEST_SCRATCH/deep.err")"
+fi
+printf '*a*b*c*d\n' > "$DEEP_OVERLAY"
+(cd "$FX4" && timeout 20 bash "$HELPER" build --base-ref "$COMMIT_BASE_4" --target-ref "$COMMIT_TARGET_4" --overlay-file "$DEEP_OVERLAY" \
+  --branch fx/ovl --message "m" "1a2b3c4d=$TEST_SCRATCH/ovl-local.txt" >/dev/null 2>"$TEST_SCRATCH/deep.err")
+if [[ $? -eq 5 ]] && ! grep -q "too many" "$TEST_SCRATCH/deep.err"; then
+  _pass "an entry at the * cap still matches"
+else
+  _fail "entry at the * cap no longer matches: $(cat "$TEST_SCRATCH/deep.err")"
+fi
+
+echo ""
 echo "=== Case: default-ref follows code_default_branch ==="
 printf '{"code_default_branch": "trunk"}\n' > "$TEST_SCRATCH/cfg-trunk.json"
 printf '{}\n' > "$TEST_SCRATCH/cfg-empty.json"
