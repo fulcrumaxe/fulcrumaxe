@@ -45,11 +45,14 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+# shellcheck disable=SC1091  # scripts/lib/project-root.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/project-root.sh" || exit 1
+PROJECT_ROOT="$(fx_project_root)" || exit 1
 # Allow callers (and tests) to override the output file via environment variable.
 # Engine-bridge events are only written for the real metrics file, never for an override.
 _ENGINE_EMIT_LIVE=true
 [[ -n "${METRICS_FILE:-}" ]] && _ENGINE_EMIT_LIVE=false
-METRICS_FILE="${METRICS_FILE:-$REPO_ROOT/.autonomous-team/loop-metrics.jsonl}"
+METRICS_FILE="${METRICS_FILE:-$PROJECT_ROOT/.autonomous-team/loop-metrics.jsonl}"
 
 # ── Defaults ──────────────────────────────────────────────────────────────
 

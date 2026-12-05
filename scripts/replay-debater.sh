@@ -17,13 +17,16 @@ set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+# shellcheck disable=SC1091  # scripts/lib/project-root.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/project-root.sh" || exit 1
+PROJECT_ROOT="$(fx_project_root)" || exit 1
 source "$SCRIPT_DIR/lib/repo-resolve.sh"
 # Everything this script reads — the PR list, reviewer comments, diffs — is
 # code plane. _require_code_repo prints nothing and returns 1 on an empty
 # slug, so `gh` never runs against the checkout's origin remote by accident.
 REPO="$(_require_code_repo "replay-debater")" || exit 1
 TODAY=$(date +%Y-%m-%d)
-OUT="$REPO_ROOT/.autonomous-team/debater-replay-${TODAY}.json"
+OUT="$PROJECT_ROOT/.autonomous-team/debater-replay-${TODAY}.json"
 
 PR_LIST=""
 PR_LIST_FILE=""

@@ -10,6 +10,9 @@
 set -uo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck disable=SC1091  # scripts/lib/project-root.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/project-root.sh" || exit 1
+PROJECT_ROOT="$(fx_project_root)" || exit 1
 # 30 minutes. Overridable via env for testability (there is no other way to
 # exercise the "older than MAX_AGE_SEC" branch without actually waiting);
 # production runs always get the 1800s default.
@@ -62,10 +65,10 @@ declare -a PROTECTED_PIDS=()
 
 declare -a PIDFILES=()
 shopt -s nullglob
-PIDFILES+=("$REPO_DIR/.autonomous-team"/*.pid)
+PIDFILES+=("$PROJECT_ROOT/.autonomous-team"/*.pid)
 shopt -u nullglob
-if [ -f "$REPO_DIR/.autonomous-team/loop.lock" ]; then
-  PIDFILES+=("$REPO_DIR/.autonomous-team/loop.lock")
+if [ -f "$PROJECT_ROOT/.autonomous-team/loop.lock" ]; then
+  PIDFILES+=("$PROJECT_ROOT/.autonomous-team/loop.lock")
 fi
 
 for pidfile in "${PIDFILES[@]}"; do

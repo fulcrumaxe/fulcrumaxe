@@ -25,14 +25,17 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck disable=SC1091  # scripts/lib/project-root.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/project-root.sh" || exit 1
+PROJECT_ROOT="$(fx_project_root)" || exit 1
 # PID_DIR has its own dedicated override (AF_DASHBOARD_PID_DIR), independent
 # of AUTONOMOUS_TEAM_STATE_DIR/delegated mode used below for
 # dashboard-runtime.json -- delegated mode changes state-dir/project-identity
 # resolution some suites test directly (D#1635), so PID-file isolation for
 # tests (D#2267) uses its own narrow lever instead of overloading that one.
 # Unset in production -- default unchanged.
-PID_DIR="${AF_DASHBOARD_PID_DIR:-$REPO_ROOT/.autonomous-team}"
-LOG_DIR="$REPO_ROOT/.autonomous-team/dashboard-logs"
+PID_DIR="${AF_DASHBOARD_PID_DIR:-$PROJECT_ROOT/.autonomous-team}"
+LOG_DIR="$PROJECT_ROOT/.autonomous-team/dashboard-logs"
 
 BIND_TIMEOUT=30
 
@@ -44,7 +47,7 @@ log() { echo "[start-dashboard] $*" >&2; }
 
 # ---- Resolve project identity -----------------------------------------------
 
-PROJECT_JSON="$REPO_ROOT/.autonomous-team/project.json"
+PROJECT_JSON="$PROJECT_ROOT/.autonomous-team/project.json"
 
 # Read project name (used for state-dir derivation and the runtime JSON)
 THIS_PROJECT=""
@@ -107,7 +110,7 @@ fi
 log "state-dir source: $_STATE_DIR_SOURCE"
 
 # Repo-side runtime file (for backward compatibility — /api/config reads this)
-RUNTIME_FILE="$REPO_ROOT/.autonomous-team/dashboard-runtime.json"
+RUNTIME_FILE="$PROJECT_ROOT/.autonomous-team/dashboard-runtime.json"
 # State-dir runtime file (for fleet discovery — scanned by backend/fleet/runtime.py).
 # AF_DASHBOARD_STATE_RUNTIME_FILE is a dedicated override for WHERE this copy
 # lands, independent of STATE_DIR's own value (D#2267). STATE_DIR itself must
@@ -257,7 +260,7 @@ log "dashboard/server.py ready (PID $SSE_PID)"
 # ---- Write runtime JSON (source of truth for /api/config) ------------------
 
 # Read the RPC token that server.py wrote to disk
-TOKEN_PATH="$REPO_ROOT/.autonomous-team/dashboard-token"
+TOKEN_PATH="$PROJECT_ROOT/.autonomous-team/dashboard-token"
 RPC_TOKEN=""
 if [[ -f "$TOKEN_PATH" ]]; then
   RPC_TOKEN=$(cat "$TOKEN_PATH")
@@ -320,7 +323,7 @@ else
   log "Runtime config written to $RUNTIME_FILE"
 
   # Also write to state dir so fleet discovery finds it
-  if [[ "$STATE_DIR" != "$REPO_ROOT/.autonomous-team" ]]; then
+  if [[ "$STATE_DIR" != "$PROJECT_ROOT/.autonomous-team" ]]; then
     _write_runtime "$STATE_RUNTIME_FILE"
     log "Runtime config written to $STATE_RUNTIME_FILE"
   fi
@@ -358,7 +361,7 @@ if delegated:
     update_vite_pid("$STATE_RUNTIME_FILE")
 else:
     update_vite_pid("$RUNTIME_FILE")
-    if "$STATE_DIR" != "$REPO_ROOT/.autonomous-team":
+    if "$STATE_DIR" != "$PROJECT_ROOT/.autonomous-team":
         update_vite_pid("$STATE_RUNTIME_FILE")
 PYEOF
 

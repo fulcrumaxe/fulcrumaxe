@@ -27,15 +27,19 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # Allow tests to override REPO_ROOT via env var; default to parent of script dir.
 # When REPO_ROOT is overridden, also re-point SCRIPT_DIR so helper scripts
 # (pre-spawn-check.sh, rotate-team-log.sh) are found under the test root.
+PROJECT_ROOT="${REPO_ROOT:-}"
 if [[ -n "${REPO_ROOT:-}" ]]; then
   SCRIPT_DIR="${REPO_ROOT}/scripts"
 else
   REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 fi
+# shellcheck disable=SC1091  # scripts/lib/project-root.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/project-root.sh" || exit 1
+[ -n "$PROJECT_ROOT" ] || PROJECT_ROOT="$(fx_project_root)" || exit 1
 
-QUEUE_FILE="${REPO_ROOT}/.autonomous-team/browser-tour-queue.jsonl"
-DONE_FILE="${REPO_ROOT}/.autonomous-team/browser-tour-queue.done.jsonl"
-TOURS_DIR="${REPO_ROOT}/.autonomous-team/browser-tours"
+QUEUE_FILE="${PROJECT_ROOT}/.autonomous-team/browser-tour-queue.jsonl"
+DONE_FILE="${PROJECT_ROOT}/.autonomous-team/browser-tour-queue.done.jsonl"
+TOURS_DIR="${PROJECT_ROOT}/.autonomous-team/browser-tours"
 MAX_SPAWNS_PER_ITER=2
 MIN_AGE_SECONDS=1800  # 30 minutes
 

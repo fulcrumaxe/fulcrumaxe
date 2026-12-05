@@ -16,6 +16,9 @@
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck disable=SC1091  # scripts/lib/project-root.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/project-root.sh" || exit 1
+PROJECT_ROOT="$(fx_project_root)" || exit 1
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/lib/repo-resolve.sh"
 # shellcheck source=lib/platform-compat.sh
@@ -38,7 +41,7 @@ for arg in "$@"; do
   esac
 done
 
-OUTPUT_FILE="$REPO_ROOT/.autonomous-team/PLAN-${DATE}.md"
+OUTPUT_FILE="$PROJECT_ROOT/.autonomous-team/PLAN-${DATE}.md"
 
 # Idempotency check
 if [[ -f "$OUTPUT_FILE" ]] && [[ "$FORCE" != "true" ]]; then
@@ -123,7 +126,7 @@ for n in nodes:
 }
 
 latest_run_analyst_findings() {
-  local report_dir="$REPO_ROOT/.autonomous-team/run-reports"
+  local report_dir="$PROJECT_ROOT/.autonomous-team/run-reports"
   local newest
   newest=$(ls -t "$report_dir"/*.md 2>/dev/null | head -1)
   if [[ -z "$newest" ]]; then

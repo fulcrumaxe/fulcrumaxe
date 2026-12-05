@@ -39,17 +39,21 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_ROOT="${REPO_ROOT:-}"
 REPO_ROOT="${REPO_ROOT:-$(cd "$SCRIPT_DIR/.." && pwd)}"
+# shellcheck disable=SC1091  # scripts/lib/project-root.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/project-root.sh" || exit 1
+[ -n "$PROJECT_ROOT" ] || PROJECT_ROOT="$(fx_project_root)" || exit 1
 
 # ── Config ────────────────────────────────────────────────────────────────
 
 STATE_DIR="${AUTONOMOUS_TEAM_STATE_DIR:-$HOME/.autonomous-forever-state}"
 METRICS_FILE="${LOOP_METRICS_FILE:-$STATE_DIR/loop-metrics.jsonl}"
-LOG_FILE="$REPO_ROOT/.autonomous-team/loop-watchdog.log"
+LOG_FILE="$PROJECT_ROOT/.autonomous-team/loop-watchdog.log"
 STALE_MINUTES="${STALE_MINUTES:-30}"
 COOLDOWN_MINUTES="${WATCHDOG_COOLDOWN_MINUTES:-15}"
-LAST_FIRE_FILE="$REPO_ROOT/.autonomous-team/loop-watchdog.last-fire"
-FIRE_COUNT_FILE="$REPO_ROOT/.autonomous-team/loop-watchdog.fire-count"
+LAST_FIRE_FILE="$PROJECT_ROOT/.autonomous-team/loop-watchdog.last-fire"
+FIRE_COUNT_FILE="$PROJECT_ROOT/.autonomous-team/loop-watchdog.fire-count"
 LOCK_FILE="${WATCHDOG_LOCK_FILE:-/tmp/loop-watchdog.lock}"
 DRY_RUN=false
 

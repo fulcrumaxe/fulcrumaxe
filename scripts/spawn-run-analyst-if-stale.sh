@@ -5,7 +5,10 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-REPORTS_DIR="${REPO_ROOT}/.autonomous-team/run-reports"
+# shellcheck disable=SC1091  # scripts/lib/project-root.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/project-root.sh" || exit 1
+PROJECT_ROOT="$(fx_project_root)" || exit 1
+REPORTS_DIR="${PROJECT_ROOT}/.autonomous-team/run-reports"
 GATE_KEY="gates.run_analyst_periodic"
 MAX_AGE_SECONDS=86400  # 24 hours
 

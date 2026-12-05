@@ -20,6 +20,9 @@
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck disable=SC1091  # scripts/lib/project-root.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/project-root.sh" || exit 1
+PROJECT_ROOT="$(fx_project_root)" || exit 1
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$REPO_ROOT"
 source "$SCRIPT_DIR/lib/repo-resolve.sh"
@@ -84,7 +87,7 @@ echo ""
 echo "## 0. Loop run-readiness"
 echo ""
 
-LOOP_METRICS_PATH="$REPO_ROOT/.autonomous-team/loop-metrics.jsonl"
+LOOP_METRICS_PATH="$PROJECT_ROOT/.autonomous-team/loop-metrics.jsonl"
 # Create placeholder if missing so the check always has a file to inspect.
 # The file is empty on a fresh install; the first /loop run writes the first row.
 if [[ ! -f "$LOOP_METRICS_PATH" ]]; then

@@ -18,6 +18,9 @@ set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+# shellcheck disable=SC1091  # scripts/lib/project-root.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/project-root.sh" || exit 1
+PROJECT_ROOT="$(fx_project_root)" || exit 1
 
 if [[ $# -lt 1 ]]; then
   echo "Usage: $0 <event_id>" >&2
@@ -31,7 +34,7 @@ EVENT_ID="$1"
 # markers that library writes, so a caller that redirected one must be able
 # to redirect the other, or a test pointed at an isolated fixture would
 # still replay against the live tree (D#2267).
-HOOK_EVENTS_DIR="${HOOK_EVENT_DIR:-$REPO_ROOT/.autonomous-team/hook-events}"
+HOOK_EVENTS_DIR="${HOOK_EVENT_DIR:-$PROJECT_ROOT/.autonomous-team/hook-events}"
 MARKER="$HOOK_EVENTS_DIR/${EVENT_ID}.json"
 DONE_MARKER="$HOOK_EVENTS_DIR/done/${EVENT_ID}.json"
 

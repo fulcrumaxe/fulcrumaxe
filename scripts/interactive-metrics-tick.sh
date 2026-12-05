@@ -29,6 +29,9 @@ set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+# shellcheck disable=SC1091  # scripts/lib/project-root.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/project-root.sh" || exit 1
+PROJECT_ROOT="$(fx_project_root)" || exit 1
 
 WINDOW_SECONDS=300
 DRY_RUN=false
@@ -61,7 +64,7 @@ PRS_MERGED="${PRS_MERGED:-0}"
 # agent-feed.jsonl is append-only JSONL; we tail the last 500 lines (fast)
 # and count spawn_attempt events within the time window.
 AGENTS_SPAWNED=0
-FEED_FILE="${REPO_ROOT}/.autonomous-team/agent-feed.jsonl"
+FEED_FILE="${PROJECT_ROOT}/.autonomous-team/agent-feed.jsonl"
 if [[ -f "$FEED_FILE" ]]; then
   CUTOFF_TS=$(date -u -d "@$(($(date +%s) - WINDOW_SECONDS))" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null \
     || python3 -c "

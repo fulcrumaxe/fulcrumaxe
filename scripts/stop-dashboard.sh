@@ -10,19 +10,22 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck disable=SC1091  # scripts/lib/project-root.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/project-root.sh" || exit 1
+PROJECT_ROOT="$(fx_project_root)" || exit 1
 # PID_DIR has its own dedicated override (AF_DASHBOARD_PID_DIR), independent
 # of AUTONOMOUS_TEAM_STATE_DIR/delegated mode -- delegated mode changes
 # state-dir/project-identity resolution some suites test directly (D#1635),
 # so PID-file isolation for tests (D#2267) uses its own narrow lever instead
 # of overloading that one. Unset in production -- default unchanged.
-PID_DIR="${AF_DASHBOARD_PID_DIR:-$REPO_ROOT/.autonomous-team}"
+PID_DIR="${AF_DASHBOARD_PID_DIR:-$PROJECT_ROOT/.autonomous-team}"
 # Prefer the state-dir runtime file when delegated -- matches
 # start-dashboard.sh's own priority, which skips the repo-side file
 # entirely in that mode -- falling back to the repo-level file otherwise.
 if [[ -n "${AUTONOMOUS_TEAM_STATE_DIR:-}" ]]; then
   RUNTIME_FILE="$AUTONOMOUS_TEAM_STATE_DIR/dashboard-runtime.json"
 else
-  RUNTIME_FILE="$REPO_ROOT/.autonomous-team/dashboard-runtime.json"
+  RUNTIME_FILE="$PROJECT_ROOT/.autonomous-team/dashboard-runtime.json"
 fi
 
 log() { echo "[stop-dashboard] $*"; }

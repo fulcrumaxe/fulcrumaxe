@@ -47,6 +47,9 @@ set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+# shellcheck disable=SC1091  # scripts/lib/project-root.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/project-root.sh" || exit 1
+PROJECT_ROOT="$(fx_project_root)" || exit 1
 
 # shellcheck source=scripts/lib/pr-browser-tree.sh
 source "$SCRIPT_DIR/lib/pr-browser-tree.sh"
@@ -153,7 +156,7 @@ fi
 # script never starts, stops, or touches them. Read-only. $RUNTIME_FILE is
 # passed via argv, not interpolated into the program text, so its contents
 # can never be read as part of the python source.
-RUNTIME_FILE="$REPO_ROOT/.autonomous-team/dashboard-runtime.json"
+RUNTIME_FILE="$PROJECT_ROOT/.autonomous-team/dashboard-runtime.json"
 API_PORT=18099
 RPC_PORT=8765
 if [[ -f "$RUNTIME_FILE" ]]; then

@@ -14,6 +14,9 @@ set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+# shellcheck disable=SC1091  # scripts/lib/project-root.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/project-root.sh" || exit 1
+PROJECT_ROOT="$(fx_project_root)" || exit 1
 
 DRY_RUN=""
 CONFIG_OVERRIDE=""
@@ -30,8 +33,8 @@ done
 CONFIG_FILE=""
 if [[ -n "$CONFIG_OVERRIDE" ]]; then
   CONFIG_FILE="$CONFIG_OVERRIDE"
-elif [[ -f "$REPO_ROOT/.autonomous-team/jsonl-rotation.json" ]]; then
-  CONFIG_FILE="$REPO_ROOT/.autonomous-team/jsonl-rotation.json"
+elif [[ -f "$PROJECT_ROOT/.autonomous-team/jsonl-rotation.json" ]]; then
+  CONFIG_FILE="$PROJECT_ROOT/.autonomous-team/jsonl-rotation.json"
 elif [[ -f "$REPO_ROOT/templates/jsonl-rotation.json" ]]; then
   CONFIG_FILE="$REPO_ROOT/templates/jsonl-rotation.json"
 fi
@@ -124,7 +127,7 @@ if [[ $ROTATE_EXIT -ne 0 ]]; then
 fi
 
 # ── hook-events/ cleanup ───────────────────────────────────────────────────
-HOOK_DIR="$REPO_ROOT/.autonomous-team/hook-events"
+HOOK_DIR="$PROJECT_ROOT/.autonomous-team/hook-events"
 
 if [[ -d "$HOOK_DIR" ]]; then
   DONE_DIR="$HOOK_DIR/done"

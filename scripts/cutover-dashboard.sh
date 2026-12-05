@@ -33,12 +33,15 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LOG_DIR="$REPO_ROOT/.autonomous-team/dashboard-logs"
-PID_DIR="$REPO_ROOT/.autonomous-team"
+# shellcheck disable=SC1091  # scripts/lib/project-root.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/project-root.sh" || exit 1
+PROJECT_ROOT="$(fx_project_root)" || exit 1
+LOG_DIR="$PROJECT_ROOT/.autonomous-team/dashboard-logs"
+PID_DIR="$PROJECT_ROOT/.autonomous-team"
 
 ASGI_PORT="${AF_ASGI_PORT:-18100}"
 BIND_TIMEOUT="${AF_CUTOVER_TIMEOUT:-30}"
-RUNTIME_FILE="${AF_RUNTIME_FILE:-$REPO_ROOT/.autonomous-team/dashboard-runtime.json}"
+RUNTIME_FILE="${AF_RUNTIME_FILE:-$PROJECT_ROOT/.autonomous-team/dashboard-runtime.json}"
 ASGI_PID_FILE="$PID_DIR/dashboard-asgi.pid"
 ASGI_BACKUP_FILE="${RUNTIME_FILE}.pre-cutover-backup"
 

@@ -9,9 +9,12 @@
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck disable=SC1091  # scripts/lib/project-root.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/project-root.sh" || exit 1
+PROJECT_ROOT="$(fx_project_root)" || exit 1
 FIXTURE_DATE="2026-05-14"
 FIXTURE_YESTERDAY="2026-05-13"
-OUTPUT_FILE="$REPO_ROOT/.autonomous-team/PLAN-${FIXTURE_DATE}.md"
+OUTPUT_FILE="$PROJECT_ROOT/.autonomous-team/PLAN-${FIXTURE_DATE}.md"
 PASS=true
 
 cleanup() {

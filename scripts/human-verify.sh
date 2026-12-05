@@ -16,9 +16,12 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck disable=SC1091  # scripts/lib/project-root.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/project-root.sh" || exit 1
+PROJECT_ROOT="$(fx_project_root)" || exit 1
 CHECKLIST="${REPO_ROOT}/verification-report/human-checklist.json"
 API_PORT=18099
-API_PID_FILE="${REPO_ROOT}/.autonomous-team/api.pid"
+API_PID_FILE="${PROJECT_ROOT}/.autonomous-team/api.pid"
 API_STARTED=false
 
 SKIP_SERVICE_CHECK=false

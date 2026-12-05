@@ -8,7 +8,10 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-PID_FILE="$REPO_ROOT/.autonomous-team/live-analyst.pid"
+# shellcheck disable=SC1091  # scripts/lib/project-root.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/project-root.sh" || exit 1
+PROJECT_ROOT="$(fx_project_root)" || exit 1
+PID_FILE="$PROJECT_ROOT/.autonomous-team/live-analyst.pid"
 
 if [ ! -f "$PID_FILE" ]; then
   echo "live-analyst is not running (no PID file found)"
