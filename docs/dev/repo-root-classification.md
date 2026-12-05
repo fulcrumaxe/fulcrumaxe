@@ -12,10 +12,10 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1870 |
-| project | 442 |
-| unclear | 1224 |
-| files | 667 |
+| engine | 1863 |
+| project | 438 |
+| unclear | 1217 |
+| files | 662 |
 
 | File | engine | project | unclear |
 |---|---|---|---|
@@ -256,13 +256,9 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/gh-api-dial.sh | 1 | 0 | 1 |
 | scripts/hooks/post-agent.d/cost-summary.sh | 1 | 0 | 0 |
 | scripts/hooks/post-agent.d/envelope-check.sh | 1 | 1 | 1 |
-| scripts/hooks/post-agent.d/pr-artifacts.sh | 0 | 1 | 0 |
 | scripts/hooks/post-agent.d/scope-drift-check.sh | 2 | 0 | 0 |
-| scripts/hooks/post-agent.d/verdict-overturn.sh | 0 | 1 | 2 |
-| scripts/hooks/post-merge.d/cross-file-pattern-check.sh | 4 | 0 | 1 |
-| scripts/hooks/post-merge.d/red-main-check.sh | 2 | 0 | 0 |
+| scripts/hooks/post-agent.d/verdict-overturn.sh | 0 | 0 | 2 |
 | scripts/hooks/post-merge.d/tui-tester-sweep.sh | 2 | 0 | 0 |
-| scripts/hooks/pre-merge.d/cloud-decide.sh | 0 | 1 | 1 |
 | scripts/hooks/pre-merge.d/tui-tester-sweep.sh | 3 | 0 | 0 |
 | scripts/human-verify.sh | 1 | 2 | 2 |
 | scripts/import-epic-tasks.py | 1 | 0 | 1 |
@@ -288,7 +284,6 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/lib/panel-helpers.sh | 2 | 0 | 2 |
 | scripts/lib/panel-quorum.sh | 2 | 0 | 1 |
 | scripts/lib/planned-prs-gate.sh | 0 | 1 | 0 |
-| scripts/lib/pr-artifacts.sh | 1 | 1 | 0 |
 | scripts/lib/pr_comment_trust.py | 2 | 0 | 1 |
 | scripts/lib/pr_head_baseline.py | 1 | 1 | 1 |
 | scripts/lib/pr_intake_gate.py | 2 | 0 | 2 |
@@ -299,7 +294,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/lib/route_discussion_wiring.py | 1 | 0 | 2 |
 | scripts/lib/self-observe-gate.sh | 7 | 2 | 4 |
 | scripts/lib/spec-ready-gate.sh | 2 | 1 | 0 |
-| scripts/lib/state-dir.sh | 1 | 1 | 1 |
+| scripts/lib/state-dir.sh | 2 | 1 | 1 |
 | scripts/lib/telemetry.sh | 3 | 0 | 0 |
 | scripts/lib/trust_id_resolver.py | 1 | 1 | 3 |
 | scripts/lib/worktree-claims.sh | 4 | 1 | 0 |
@@ -439,7 +434,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_commands_twin_divergence.sh | 3 | 0 | 0 |
 | tests/test_completion_block.py | 1 | 0 | 1 |
 | tests/test_cross_file_detector.py | 7 | 0 | 3 |
-| tests/test_cross_file_hook_integration.py | 4 | 2 | 0 |
+| tests/test_cross_file_hook_integration.py | 3 | 2 | 0 |
 | tests/test_dangling_doc_commands.sh | 4 | 0 | 0 |
 | tests/test_dashboard_lifecycle.sh | 3 | 0 | 0 |
 | tests/test_dashboard_server_no_llm.sh | 4 | 0 | 1 |
@@ -536,7 +531,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_post_merge_hook_stats_batch_attempt.sh | 2 | 0 | 7 |
 | tests/test_post_merge_hook_unmerged_paths.sh | 2 | 0 | 0 |
 | tests/test_post_merge_hook_wiring.sh | 3 | 0 | 1 |
-| tests/test_pr_artifacts.py | 8 | 0 | 6 |
+| tests/test_pr_artifacts.py | 8 | 0 | 1 |
 | tests/test_pr_browser_tree.sh | 2 | 0 | 0 |
 | tests/test_pr_dependents.sh | 5 | 0 | 5 |
 | tests/test_pr_instruction_path_notice.sh | 8 | 0 | 0 |

@@ -12,7 +12,14 @@
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENGINE_SCRIPTS="$(cd "$SCRIPT_DIR/../.." && pwd)"
-REPO_ROOT="$(cd "$ENGINE_SCRIPTS/.." && pwd)"
+ENGINE_ROOT="$(cd "$ENGINE_SCRIPTS/.." && pwd)"
+# The operate switch is an authorisation input: read it from the trusted main checkout of the
+# project, never from the engine dir (layout 2 has no config there) or a linked worktree's copy.
+TRUSTED_ROOT="$ENGINE_ROOT"
+# shellcheck source=../../lib/project-root.sh
+if source "$ENGINE_SCRIPTS/lib/project-root.sh" 2>/dev/null; then
+  TRUSTED_ROOT="$(fx_trusted_main_root 2>/dev/null)" || TRUSTED_ROOT="$ENGINE_ROOT"
+fi
 # shellcheck source=../../lib/state-dir.sh
 source "$ENGINE_SCRIPTS/lib/state-dir.sh" 2>/dev/null || true
 
@@ -30,7 +37,7 @@ _unreachable() { echo "cloud unreachable; merge refused (fail-closed)" >&2; exit
 # The arguments are validated inside cloud_decide.py, after the operate check, so that an
 # engine with operate off is never affected by them.
 
-ARGS=(decide --type engine_merge --key "merge:${PR}:${SHA}" --pr "$PR" --head-sha "$SHA" --repo-root "$REPO_ROOT")
+ARGS=(decide --type engine_merge --key "merge:${PR}:${SHA}" --pr "$PR" --head-sha "$SHA" --repo-root "$TRUSTED_ROOT")
 [[ "$DISC" =~ ^[1-9][0-9]{0,15}$ ]] && ARGS+=(--discussion "$DISC")
 
 OUT="$(timeout 15 python3 "$ENGINE_SCRIPTS/lib/cloud_decide.py" "${ARGS[@]}" 2>/dev/null)"

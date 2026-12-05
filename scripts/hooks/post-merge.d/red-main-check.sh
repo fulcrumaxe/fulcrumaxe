@@ -12,7 +12,14 @@
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
+ENGINE_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
+# The merged PR's files and the tests they map to live in the project's main checkout, which is
+# only the engine dir in layout 1 from the main checkout.
+PROJECT_MAIN="$ENGINE_ROOT"
+# shellcheck source=../../lib/project-root.sh
+if source "$ENGINE_ROOT/scripts/lib/project-root.sh" 2>/dev/null; then
+  PROJECT_MAIN="$(fx_main_root 2>/dev/null)" || PROJECT_MAIN="$ENGINE_ROOT"
+fi
 
 PR=""
 while [[ $# -gt 0 ]]; do
@@ -27,6 +34,6 @@ if [[ -z "${PR:-}" ]]; then
   exit 0
 fi
 
-python3 "$REPO_ROOT/backend/red_main_check.py" --pr "$PR" || true
+python3 "$ENGINE_ROOT/backend/red_main_check.py" --pr "$PR" --repo-root "$PROJECT_MAIN" || true
 
 exit 0

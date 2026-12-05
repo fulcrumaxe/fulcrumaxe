@@ -15,8 +15,15 @@
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
-source "$REPO_ROOT/scripts/lib/repo-resolve.sh"
+ENGINE_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
+source "$ENGINE_ROOT/scripts/lib/repo-resolve.sh"
+# The detector scans the project's merged main checkout and keeps its dismissed-pair cache there;
+# that is the engine dir only in layout 1 from the main checkout.
+PROJECT_MAIN="$ENGINE_ROOT"
+# shellcheck source=../../lib/project-root.sh
+if source "$ENGINE_ROOT/scripts/lib/project-root.sh" 2>/dev/null; then
+  PROJECT_MAIN="$(fx_main_root 2>/dev/null)" || PROJECT_MAIN="$ENGINE_ROOT"
+fi
 REPO="$(_resolve_repo)"
 REPO_OWNER="${REPO%%/*}"
 REPO_NAME="${REPO##*/}"
@@ -35,7 +42,7 @@ if [[ -z "$PR" ]]; then
 fi
 
 # ── 1. Control plane gate ─────────────────────────────────────────────────────
-GATE=$(python3 "$REPO_ROOT/backend/control_plane.py" get gates.cross_file_pattern_check 2>/dev/null || echo "false")
+GATE=$(python3 "$ENGINE_ROOT/backend/control_plane.py" get gates.cross_file_pattern_check 2>/dev/null || echo "false")
 if [[ "$GATE" != "true" ]]; then
   echo "[cross-file-pattern-check] gate=off — skipping (set gates.cross_file_pattern_check=true to enable)"
   exit 0
@@ -44,11 +51,11 @@ fi
 echo "[cross-file-pattern-check] gate=on — running detector for PR #$PR"
 
 # ── 2. Run detector with 60s timeout ─────────────────────────────────────────
-DETECTOR="$REPO_ROOT/scripts/lib/cross-file-detector.py"
+DETECTOR="$ENGINE_ROOT/scripts/lib/cross-file-detector.py"
 
 FINDINGS_JSON=$(timeout --kill-after=5s --signal=TERM 60 python3 "$DETECTOR" \
   --pr "$PR" \
-  --repo-root "$REPO_ROOT" \
+  --repo-root "$PROJECT_MAIN" \
   --repo "$REPO" \
   2>/dev/null)
 DETECTOR_RC=$?

@@ -32,7 +32,7 @@ class TestPrArtifactsConsumer:
         """When artifact file is missing, inject_for_pr prints nothing."""
         script = f"""
 SCRIPT_DIR="{REPO_ROOT}/scripts/lib"
-REPO_ROOT="{tmp_path}"
+export FX_PROJECT_ROOT="{tmp_path}"
 source "{LIB_SCRIPT}"
 inject_for_pr 999 abc1234
 """
@@ -56,7 +56,7 @@ inject_for_pr 999 abc1234
 
         script = f"""
 SCRIPT_DIR="{REPO_ROOT}/scripts/lib"
-REPO_ROOT="{tmp_path}"
+export FX_PROJECT_ROOT="{tmp_path}"
 source "{LIB_SCRIPT}"
 inject_for_pr 999 abc1234
 """
@@ -84,7 +84,7 @@ inject_for_pr 999 abc1234
 
         script = f"""
 SCRIPT_DIR="{REPO_ROOT}/scripts/lib"
-REPO_ROOT="{tmp_path}"
+export FX_PROJECT_ROOT="{tmp_path}"
 source "{LIB_SCRIPT}"
 inject_for_pr 42 deadbeef
 """
@@ -100,7 +100,7 @@ inject_for_pr 42 deadbeef
         """inject_for_pr with empty pr prints nothing."""
         script = f"""
 SCRIPT_DIR="{REPO_ROOT}/scripts/lib"
-REPO_ROOT="{tmp_path}"
+export FX_PROJECT_ROOT="{tmp_path}"
 source "{LIB_SCRIPT}"
 inject_for_pr "" abc1234
 """
@@ -112,7 +112,7 @@ inject_for_pr "" abc1234
         """inject_for_pr with empty sha prints nothing."""
         script = f"""
 SCRIPT_DIR="{REPO_ROOT}/scripts/lib"
-REPO_ROOT="{tmp_path}"
+export FX_PROJECT_ROOT="{tmp_path}"
 source "{LIB_SCRIPT}"
 inject_for_pr 999 ""
 """
