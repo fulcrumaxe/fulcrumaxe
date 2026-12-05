@@ -28,12 +28,17 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, Query
 
+from backend import project_paths
 from backend.spawn_queue import get_spawn_queue
 from backend.deps.auth import require_auth
 from backend.deps.rbac import make_require_rbac
 
-# Repo root: backend/routers/ → backend/ → repo root
-_REPO_ROOT = Path(__file__).resolve().parent.parent.parent
+
+
+def _project_root() -> Path:
+    # Resolved at use (Ruling 150): importing never needs a healthy project.
+    return Path(project_paths.root())
+
 
 router = APIRouter(
     tags=["spawn-queue"],
@@ -115,7 +120,7 @@ def _spawn_blocks_response(limit_val: int) -> Any:
     _spawn_blocks_list (used by /api/spawn-blocks).
     """
     blocks: list[dict] = []
-    feed_path = _REPO_ROOT / ".autonomous-team" / "agent-feed.jsonl"
+    feed_path = _project_root() / ".autonomous-team" / "agent-feed.jsonl"
     if feed_path.exists():
         try:
             lines = feed_path.read_text(encoding="utf-8").splitlines()

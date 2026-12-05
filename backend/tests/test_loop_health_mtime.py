@@ -39,7 +39,7 @@ class TestCheckLoopHealthMtime:
         _make_loop_run_log(tmp_path, age_seconds=5 * 60)
 
         loop_runs_dir = tmp_path / "loop-runs"
-        with patch.object(health_monitor, "_LOOP_RUNS_DIR", loop_runs_dir):
+        with patch.object(health_monitor, "_loop_runs_dir", lambda: loop_runs_dir):
             result = health_monitor.check_loop_health(threshold_minutes=30)
 
         assert result["healthy"] is True
@@ -52,7 +52,7 @@ class TestCheckLoopHealthMtime:
         _make_loop_run_log(tmp_path, age_seconds=45 * 60)
 
         loop_runs_dir = tmp_path / "loop-runs"
-        with patch.object(health_monitor, "_LOOP_RUNS_DIR", loop_runs_dir):
+        with patch.object(health_monitor, "_loop_runs_dir", lambda: loop_runs_dir):
             result = health_monitor.check_loop_health(threshold_minutes=30)
 
         assert result["healthy"] is False
@@ -63,7 +63,7 @@ class TestCheckLoopHealthMtime:
         _make_loop_run_log(tmp_path, age_seconds=90 * 60)
 
         loop_runs_dir = tmp_path / "loop-runs"
-        with patch.object(health_monitor, "_LOOP_RUNS_DIR", loop_runs_dir):
+        with patch.object(health_monitor, "_loop_runs_dir", lambda: loop_runs_dir):
             result = health_monitor.check_loop_health(threshold_minutes=30)
 
         assert result["healthy"] is False
@@ -74,7 +74,7 @@ class TestCheckLoopHealthMtime:
         loop_runs_dir = tmp_path / "loop-runs"
         loop_runs_dir.mkdir(parents=True, exist_ok=True)
 
-        with patch.object(health_monitor, "_LOOP_RUNS_DIR", loop_runs_dir):
+        with patch.object(health_monitor, "_loop_runs_dir", lambda: loop_runs_dir):
             result = health_monitor.check_loop_health(threshold_minutes=30)
 
         assert result["healthy"] is False
@@ -95,7 +95,7 @@ class TestCheckLoopHealthMtime:
         os.utime(str(fresh_log), (fresh_mtime, fresh_mtime))
 
         loop_runs_dir = tmp_path / "loop-runs"
-        with patch.object(health_monitor, "_LOOP_RUNS_DIR", loop_runs_dir):
+        with patch.object(health_monitor, "_loop_runs_dir", lambda: loop_runs_dir):
             result = health_monitor.check_loop_health(threshold_minutes=30)
 
         # Should be healthy because the freshest file is only 5 min old
@@ -108,7 +108,7 @@ class TestCheckLoopHealthMtime:
         _make_loop_run_log(tmp_path, age_seconds=2 * 60)
 
         loop_runs_dir = tmp_path / "loop-runs"
-        with patch.object(health_monitor, "_LOOP_RUNS_DIR", loop_runs_dir):
+        with patch.object(health_monitor, "_loop_runs_dir", lambda: loop_runs_dir):
             result = health_monitor.check_loop_health(threshold_minutes=30)
 
         assert result["lastRunAt"] is not None
@@ -124,7 +124,7 @@ class TestGetLoopHealthDashboard:
         _make_loop_run_log(tmp_path, age_seconds=5 * 60)
 
         loop_runs_dir = tmp_path / "loop-runs"
-        with patch.object(health_monitor, "_LOOP_RUNS_DIR", loop_runs_dir):
+        with patch.object(health_monitor, "_loop_runs_dir", lambda: loop_runs_dir):
             result = health_monitor.get_loop_health_dashboard()
 
         assert result["status"] == "ok"
@@ -138,7 +138,7 @@ class TestGetLoopHealthDashboard:
         # otherwise the real .autonomous-team/loop-metrics.jsonl data would be read,
         # causing get_loop_health_dashboard() to pick up a fresh metrics timestamp
         # and return "ok" instead of "error".
-        with patch.object(health_monitor, "_LOOP_RUNS_DIR", loop_runs_dir):
+        with patch.object(health_monitor, "_loop_runs_dir", lambda: loop_runs_dir):
             result = health_monitor.get_loop_health_dashboard(
                 metrics_path=tmp_path / "nonexistent-metrics.jsonl"
             )

@@ -44,6 +44,7 @@ import anyio.to_thread
 from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import StreamingResponse
 
+from backend import project_paths
 from backend.budget import BudgetTracker
 from backend.deps.auth import require_auth
 from backend.deps.shared_limiter import get_shared_limiter
@@ -63,8 +64,9 @@ from backend.registry import DiscussionRegistry
 # ---------------------------------------------------------------------------
 
 #: Metrics file path — same definition as api.py:142
-_REPO_ROOT = Path(__file__).resolve().parent.parent.parent
-_METRICS_FILE = _REPO_ROOT / ".autonomous-team" / "loop-metrics.jsonl"
+def _metrics_file() -> Path:
+    return Path(project_paths.root()) / ".autonomous-team" / "loop-metrics.jsonl"
+
 
 #: CWE-22 project name guard — same regex as api.py:157
 _VALID_PROJECT_NAME_RE = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
@@ -309,10 +311,10 @@ async def stream_status(request: Request) -> Response:
                 # Loop-ago — last line of loop-metrics.jsonl.
                 def _loop_ago() -> object:
                     try:
-                        if not _METRICS_FILE.exists():
+                        if not _metrics_file().exists():
                             return None
                         last_line = ""
-                        with _METRICS_FILE.open("r") as fh:
+                        with _metrics_file().open("r") as fh:
                             for line in fh:
                                 stripped = line.strip()
                                 if stripped:

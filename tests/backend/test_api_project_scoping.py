@@ -152,7 +152,6 @@ def api_server() -> Generator[int, None, None]:
 
     # Patch heavy dependencies so the server starts without real state
     with (
-        patch("backend.api.RBACManager"),
         patch("backend.api.ConfigWatcher"),
         patch("backend.api._plugin_loader"),
         patch("backend.registry.DiscussionRegistry") as mock_reg_cls,

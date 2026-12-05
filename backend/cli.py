@@ -38,7 +38,7 @@ if str(_REPO_ROOT) not in sys.path:
 from backend.budget import BudgetTracker  # noqa: E402
 from backend.health_monitor import check_loop_health  # noqa: E402
 from backend.registry import DiscussionRegistry  # noqa: E402
-from backend.kpi_engine import KPI_OUT  # noqa: E402
+from backend.kpi_engine import kpi_out  # noqa: E402
 
 
 # ---------------------------------------------------------------------------
@@ -83,8 +83,8 @@ def _cmd_status(args: argparse.Namespace) -> int:
     # KPI
     kpi: dict = {}
     try:
-        if KPI_OUT.exists():
-            kpi = json.loads(KPI_OUT.read_text())
+        if kpi_out().exists():
+            kpi = json.loads(kpi_out().read_text())
         else:
             from backend.kpi_engine import compute_all
             kpi = compute_all()

@@ -14,7 +14,7 @@ Sandbox-block category mapping (from blocks JSONL `reason` field):
   sandbox_block_untrusted_cwd    — reason == "agent_spawn_in_untrusted_cwd"
 
 Note: blocks-*.jsonl lives in <repo_root>/.autonomous-team/hook-events/, not
-inside the state dir.  The absolute path is derived from HOOK_EVENTS_DIR below.
+inside the state dir.  The absolute path is derived from hook_events_dir() below.
 """
 
 from __future__ import annotations
@@ -23,15 +23,17 @@ import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from backend import project_paths
+
 # ---------------------------------------------------------------------------
 # Paths
 # ---------------------------------------------------------------------------
 
-# Hook-events directory — always at a fixed location relative to the repo root.
-# We resolve it relative to THIS file: backend/stats/dial_rejections.py lives
-# two levels below the repo root (backend/stats/), so we go up three levels.
-_REPO_ROOT = Path(__file__).resolve().parent.parent.parent
-HOOK_EVENTS_DIR: Path = _REPO_ROOT / ".autonomous-team" / "hook-events"
+
+def hook_events_dir() -> Path:
+    """The project's hook-events dir, resolved at use (Ruling 150)."""
+    return Path(project_paths.root()) / ".autonomous-team" / "hook-events"
+
 
 # ---------------------------------------------------------------------------
 # Category classifier for sandbox blocks
@@ -176,7 +178,7 @@ def read_dial_rejections(state_dir: "Path | str | None" = None) -> dict:
     yesterday = today - timedelta(days=1)
 
     for date_str in (yesterday.isoformat(), today.isoformat()):
-        blocks_file = HOOK_EVENTS_DIR / f"blocks-{date_str}.jsonl"
+        blocks_file = hook_events_dir() / f"blocks-{date_str}.jsonl"
         if not blocks_file.exists():
             continue
         try:
@@ -263,7 +265,7 @@ def read_dial_rejections(state_dir: "Path | str | None" = None) -> dict:
     # From sandbox blocks
     if blk_last_ts is not None:
         for date_str in (yesterday.isoformat(), today.isoformat()):
-            blocks_file = HOOK_EVENTS_DIR / f"blocks-{date_str}.jsonl"
+            blocks_file = hook_events_dir() / f"blocks-{date_str}.jsonl"
             if not blocks_file.exists():
                 continue
             try:

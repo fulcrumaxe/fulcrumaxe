@@ -151,16 +151,18 @@ AGENT_PROFILES_SCHEMA: dict = {
 # Schema registry — maps schema_name -> (schema_dict, relative_file_path)
 # ---------------------------------------------------------------------------
 
-_REPO_ROOT = Path(__file__).resolve().parent.parent
-
+# The file paths are relative to the project root; _project_file() joins them at
+# use so importing this module never needs a healthy project (Ruling 150).
 _SCHEMA_REGISTRY: dict[str, tuple[dict, Path]] = {
-    "config": (CONFIG_SCHEMA, _REPO_ROOT / ".autonomous-team" / "config.json"),
-    "registry": (REGISTRY_SCHEMA, _REPO_ROOT / ".autonomous-team" / "registry.json"),
-    "agent-profiles": (
-        AGENT_PROFILES_SCHEMA,
-        _REPO_ROOT / ".autonomous-team" / "agent-profiles.json",
-    ),
+    "config": (CONFIG_SCHEMA, Path(".autonomous-team") / "config.json"),
+    "registry": (REGISTRY_SCHEMA, Path(".autonomous-team") / "registry.json"),
+    "agent-profiles": (AGENT_PROFILES_SCHEMA, Path(".autonomous-team") / "agent-profiles.json"),
 }
+
+
+def _project_file(rel: Path) -> Path:
+    from backend import project_paths  # noqa: PLC0415
+    return Path(project_paths.root()) / rel
 
 # Python type name -> set of accepted Python types
 _TYPE_MAP: dict[str, type] = {
@@ -327,7 +329,8 @@ class SchemaValidator:
         Returns {filename: [errors]}. Files with no errors have an empty list.
         """
         results: dict[str, list[str]] = {}
-        for schema_name, (_, file_path) in _SCHEMA_REGISTRY.items():
+        for schema_name, (_, rel) in _SCHEMA_REGISTRY.items():
+            file_path = _project_file(rel)
             errors = self.validate_file(file_path, schema_name)
             results[file_path.name] = errors
         return results
@@ -379,8 +382,8 @@ def _cmd_schemas(_args: argparse.Namespace) -> int:
     sv = SchemaValidator()
     print("Known schemas:")
     for name in sv.list_schemas():
-        _, file_path = _SCHEMA_REGISTRY[name]
-        print(f"  {name:<20} -> {file_path}")
+        _, rel = _SCHEMA_REGISTRY[name]
+        print(f"  {name:<20} -> {_project_file(rel)}")
     return 0
 
 

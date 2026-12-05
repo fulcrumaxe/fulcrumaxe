@@ -28,7 +28,7 @@ def isolated_dirs(tmp_path):
 
     with (
         patch("backend.api._STATE_DIR", state_dir),
-        patch("backend.api._REPO_ROOT", repo_root),
+        patch("backend.api._project_root", lambda: repo_root),
     ):
         yield state_dir, repo_root
 

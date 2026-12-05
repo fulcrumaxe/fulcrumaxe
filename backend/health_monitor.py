@@ -21,13 +21,23 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-_REPO_ROOT = Path(__file__).resolve().parent.parent
-_DEFAULT_METRICS_PATH = _REPO_ROOT / ".autonomous-team" / "loop-metrics.jsonl"
+
+
+def _project_root() -> Path:
+    # Resolved at use (Ruling 150): importing never needs a healthy project.
+    return Path(project_paths.root())
+
+
+def _default_metrics_path() -> Path:
+    return _project_root() / ".autonomous-team" / "loop-metrics.jsonl"
+
+
 _DEFAULT_THRESHOLD_MINUTES = 30
 
 _ALERT_TITLE_PREFIX = "[Alert] Loop stale"
 _NEEDS_BOSS_LABEL = "needs-boss"
 
+from backend import project_paths  # noqa: E402
 from backend._repo import REPO as _REPO  # noqa: E402 (after path constants)
 from backend.loop_metrics_ts import parse_loop_metrics_ts, report_skipped_row  # noqa: E402
 
@@ -49,7 +59,7 @@ def get_loop_metrics(
     loop_last_run / loop_duration_s be None.
     """
     if metrics_path is None:
-        metrics_path = _DEFAULT_METRICS_PATH
+        metrics_path = _default_metrics_path()
 
     if not metrics_path.exists() or metrics_path.stat().st_size == 0:
         return {"loop_last_run": None, "loop_duration_s": None, "loop_idle_rate": None, "malformed_lines": 0}
@@ -95,7 +105,7 @@ def get_loop_metrics(
         # drop it either: report the skip, same as every other reader of
         # this file.
         report_skipped_row(
-            (metrics_path or _DEFAULT_METRICS_PATH).name, None, _raw_last_run, prefix="health_monitor"
+            (metrics_path or _default_metrics_path()).name, None, _raw_last_run, prefix="health_monitor"
         )
         loop_last_run: str | None = None
     else:
@@ -121,7 +131,10 @@ def get_loop_metrics(
     }
 
 
-_LOOP_RUNS_DIR = _REPO_ROOT / ".autonomous-team" / "loop-runs"
+def _loop_runs_dir() -> Path:
+    return _project_root() / ".autonomous-team" / "loop-runs"
+
+
 _STALE_WARNING_MINUTES = 60  # >30 min → warning, >60 min → error
 
 
@@ -131,7 +144,7 @@ def _get_latest_loop_run_mtime() -> float | None:
     Returns None when no log files exist.
     """
     import glob  # noqa: PLC0415
-    pattern = str(_LOOP_RUNS_DIR / "*" / "*.log")
+    pattern = str(_loop_runs_dir() / "*" / "*.log")
     files = glob.glob(pattern)
     if not files:
         return None
@@ -177,7 +190,7 @@ def get_loop_health_dashboard(
             # loop_runs_at (a non-loop-metrics source) against the same
             # class of bad input.
             report_skipped_row(
-                (metrics_path or _DEFAULT_METRICS_PATH).name, None, ts, prefix="health_monitor"
+                (metrics_path or _default_metrics_path()).name, None, ts, prefix="health_monitor"
             )
             return 0.0
         return parsed.timestamp()

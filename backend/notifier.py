@@ -75,6 +75,7 @@ from typing import Any
 # Allow `python backend/notifier.py` from repo root
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from backend import project_paths  # noqa: E402
 from backend.event_bus import (  # noqa: E402
     AgentOutputEvent,
     BudgetSpendEvent,
@@ -86,9 +87,15 @@ from backend.event_bus import (  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
-_REPO_ROOT = Path(__file__).resolve().parent.parent
-_CONFIG_FILE = _REPO_ROOT / ".autonomous-team" / "config.json"
-_NOTIF_LOG = _REPO_ROOT / ".autonomous-team" / "notification-log.jsonl"
+
+
+def _config_file() -> Path:
+    # Resolved at use (Ruling 150): importing never needs a healthy project.
+    return Path(project_paths.root()) / ".autonomous-team" / "config.json"
+
+
+def _notif_log() -> Path:
+    return Path(project_paths.root()) / ".autonomous-team" / "notification-log.jsonl"
 
 _SEVERITY_EMOJI = {
     "info": "ℹ️",
@@ -201,9 +208,9 @@ def _http_post(url: str, payload: dict, timeout: int = 10, retries: int = 2) -> 
 class Notifier:
     """Subscribe to the event bus and dispatch notifications per channel config."""
 
-    def __init__(self, config_file: Path = _CONFIG_FILE, log_file: Path = _NOTIF_LOG) -> None:
-        self._config_file = config_file
-        self._log_file = log_file
+    def __init__(self, config_file: Path | None = None, log_file: Path | None = None) -> None:
+        self._config_file = config_file if config_file is not None else _config_file()
+        self._log_file = log_file if log_file is not None else _notif_log()
         self._lock = threading.Lock()
 
         # channel_id → last_sent_timestamp (monotonic)

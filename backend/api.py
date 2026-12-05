@@ -113,7 +113,8 @@ import backend.module_health as _module_health  # noqa: E402
 from backend.dep_graph import get_cached_dep_graph  # noqa: E402
 from backend.metrics import generate_prometheus_metrics  # noqa: E402
 from backend.rate_limiter import RateLimiter, SSEConnectionTracker  # noqa: E402
-from backend.rbac import RBACManager  # noqa: E402
+from backend import project_paths  # noqa: E402
+from backend.rbac import LazyRBACManager  # noqa: E402
 from backend.registry import DiscussionRegistry  # noqa: E402
 from backend.loop_metrics_counters import compute_counters as _compute_loop_counters  # noqa: E402
 from backend.replay import get_recorder, start_replay, get_active_replay, stop_active_replay  # noqa: E402
@@ -179,13 +180,18 @@ def _json(obj: object) -> bytes:
     return json.dumps(obj, default=str).encode("utf-8")
 
 
-_REPO_ROOT = Path(__file__).resolve().parent.parent
-_FEED_FILE = _REPO_ROOT / ".autonomous-team" / "agent-feed.jsonl"
-_METRICS_FILE = _REPO_ROOT / ".autonomous-team" / "loop-metrics.jsonl"
-_CONFIG_FILE = _REPO_ROOT / ".autonomous-team" / "config.json"
+def _project_root() -> Path:
+    """Where project paths (.autonomous-team/...) live; resolved at use, so
+    importing this module never needs a healthy project (Ruling 150)."""
+    return Path(project_paths.root())
 
-# Shared RBAC manager — loaded once at startup; no rbac section → allow-all.
-_rbac_manager = RBACManager(_CONFIG_FILE)
+
+def _metrics_file() -> Path:
+    return _project_root() / ".autonomous-team" / "loop-metrics.jsonl"
+
+
+# Shared RBAC manager — loaded on first use; no rbac section → allow-all.
+_rbac_manager = LazyRBACManager(lambda: _project_root() / ".autonomous-team" / "config.json")
 
 # ---------------------------------------------------------------------------
 # Project name validation (CWE-22 path traversal guard)
@@ -260,7 +266,7 @@ def _validate_idea_id(idea_id: str) -> bool:
 
 def _ideas_dir() -> Path:
     """Return the ideas directory, creating it if needed (no auto-seeding)."""
-    d = _REPO_ROOT / ".autonomous-team" / "blackboard" / "ideas"
+    d = _project_root() / ".autonomous-team" / "blackboard" / "ideas"
     d.mkdir(parents=True, exist_ok=True)
     return d
 
@@ -294,7 +300,7 @@ def _load_ideas() -> tuple[list, bool]:
 
     # Source 2: proposed-ideas-*.json batch files from idea-generation runs
     # Each file: {"generated_at": ..., "ideas": [{"title", "rationale", ...}, ...]}
-    team_dir = _REPO_ROOT / ".autonomous-team"
+    team_dir = _project_root() / ".autonomous-team"
     import glob as _glob_ideas  # noqa: PLC0415
     for batch_path in sorted(_glob_ideas.glob(str(team_dir / "proposed-ideas-*.json")), reverse=True):
         try:
@@ -393,7 +399,7 @@ def promote_idea(idea_id: str) -> dict:
     idea["status"] = "promoted"
     _save_idea(idea)
     # Append a stub item to spawn-queue.json so project-manager picks this up.
-    sq_path = _REPO_ROOT / ".autonomous-team" / "spawn-queue.json"
+    sq_path = _project_root() / ".autonomous-team" / "spawn-queue.json"
     try:
         sq_data = json.loads(sq_path.read_text()) if sq_path.exists() else {}
         pending = sq_data.get("pending", [])
@@ -614,8 +620,8 @@ def _get_dashboard_config() -> dict:
     # State-dir file is authoritative — it's project-scoped and never shared.
     state_runtime_path = _attr("_STATE_DIR") / "dashboard-runtime.json"
     # Repo-level file kept as fallback for manually-started servers.
-    repo_runtime_path = _REPO_ROOT / ".autonomous-team" / "dashboard-runtime.json"
-    token_path = _REPO_ROOT / ".autonomous-team" / "dashboard-token"
+    repo_runtime_path = _project_root() / ".autonomous-team" / "dashboard-runtime.json"
+    token_path = _project_root() / ".autonomous-team" / "dashboard-token"
 
     rpc_base_url = "http://localhost:8765"
     rpc_token = ""
@@ -1136,7 +1142,7 @@ def _spawn_blocks_list(limit: int = 10) -> list[dict]:
     blocks: list[dict] = []
 
     # Source 1: agent-feed.jsonl — spawn_attempt events with blocked=true
-    feed = _REPO_ROOT / ".autonomous-team" / "agent-feed.jsonl"
+    feed = _project_root() / ".autonomous-team" / "agent-feed.jsonl"
     if feed.exists():
         try:
             with feed.open() as fh:
@@ -1170,7 +1176,7 @@ def _spawn_blocks_list(limit: int = 10) -> list[dict]:
             pass
 
     # Source 2: circuit-breaker-history.jsonl
-    cb_hist = _REPO_ROOT / ".autonomous-team" / "circuit-breaker-history.jsonl"
+    cb_hist = _project_root() / ".autonomous-team" / "circuit-breaker-history.jsonl"
     if cb_hist.exists():
         try:
             with cb_hist.open() as fh:
@@ -1524,8 +1530,8 @@ def _start_loop_run(instruction: str, project_id: str = "autonomous-forever", so
                     "trigger": "dashboard",
                     "run_id": run["run_id"],
                 }
-                _METRICS_FILE.parent.mkdir(parents=True, exist_ok=True)
-                with _METRICS_FILE.open("a") as mf:
+                _metrics_file().parent.mkdir(parents=True, exist_ok=True)
+                with _metrics_file().open("a") as mf:
                     mf.write(json.dumps(metric) + "\n")
             except Exception:
                 pass
@@ -2178,9 +2184,9 @@ class _Handler(BaseHTTPRequestHandler):
                 # Loop-ago (last line of loop-metrics.jsonl)
                 try:
                     loop_ago = None
-                    if _METRICS_FILE.exists():
+                    if _metrics_file().exists():
                         last_line = ""
-                        with _METRICS_FILE.open("r") as fh:
+                        with _metrics_file().open("r") as fh:
                             for line in fh:
                                 stripped = line.strip()
                                 if stripped:
@@ -4160,20 +4166,20 @@ def main(argv: list[str] | None = None) -> None:
         args.host, args.port, auth_status, sse_status, dash_status, docs_status, rl_status,
     )
     # Register FileAppender so agent output events are persisted to disk.
-    _feed_path = _REPO_ROOT / ".autonomous-team" / "agent-feed.jsonl"
+    _feed_path = _project_root() / ".autonomous-team" / "agent-feed.jsonl"
     _appender = FileAppender(_feed_path)
     get_bus().subscribe(AgentOutputEvent, _appender.handle)
 
     # Register BusEventFileAppender — ADDITIVE subscriber for all 4 event types.
     # Writes events-bus.jsonl with _event_type field so the TS /events handler
     # can tail it and emit full parity without being in-process.
-    _bus_events_path = _REPO_ROOT / ".autonomous-team" / "events-bus.jsonl"
+    _bus_events_path = _project_root() / ".autonomous-team" / "events-bus.jsonl"
     _bus_appender = BusEventFileAppender(_bus_events_path)
     for _et in (AgentOutputEvent, BudgetSpendEvent, GateChangeEvent, LoopIterationEvent):
         get_bus().subscribe(_et, _bus_appender.handle)
 
     # Start config watcher — logs gate changes and other diffs at runtime.
-    _config_path = _REPO_ROOT / ".autonomous-team" / "config.json"
+    _config_path = _project_root() / ".autonomous-team" / "config.json"
     _config_watcher = ConfigWatcher(_config_path)
 
     def _on_config_change(old: dict, new: dict) -> None:

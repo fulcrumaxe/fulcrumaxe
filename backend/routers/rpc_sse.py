@@ -161,8 +161,8 @@ async def legacy_feed(
 
     # Resolve feed file (always the default AF feed, same as server.py).
     from pathlib import Path  # noqa: PLC0415
-    _REPO_ROOT = Path(__file__).resolve().parent.parent.parent
-    feed_file = _REPO_ROOT / ".autonomous-team" / "agent-feed.jsonl"
+    from backend import project_paths  # noqa: PLC0415
+    feed_file = Path(project_paths.root()) / ".autonomous-team" / "agent-feed.jsonl"
 
     async def _generate() -> AsyncIterator[bytes]:
         try:

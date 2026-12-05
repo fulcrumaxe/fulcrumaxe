@@ -662,7 +662,7 @@ class TestGetLatestLoopRunMtime:
     """Test _get_latest_loop_run_mtime by monkeypatching _LOOP_RUNS_DIR."""
 
     def test_returns_none_when_dir_missing(self, monkeypatch, tmp_path):
-        monkeypatch.setattr(hm_mod, "_LOOP_RUNS_DIR", tmp_path / "nonexistent")
+        monkeypatch.setattr(hm_mod, "_loop_runs_dir", lambda: tmp_path / "nonexistent")
         result = hm_mod._get_latest_loop_run_mtime()
         assert result is None
 
@@ -670,7 +670,7 @@ class TestGetLatestLoopRunMtime:
         runs_dir = tmp_path / "loop-runs"
         runs_dir.mkdir()
         (runs_dir / "run-001").mkdir()  # dir but no .log files
-        monkeypatch.setattr(hm_mod, "_LOOP_RUNS_DIR", runs_dir)
+        monkeypatch.setattr(hm_mod, "_loop_runs_dir", lambda: runs_dir)
         result = hm_mod._get_latest_loop_run_mtime()
         assert result is None
 
@@ -680,7 +680,7 @@ class TestGetLatestLoopRunMtime:
         run_dir.mkdir(parents=True)
         log_file = run_dir / "main.log"
         log_file.write_text("output", encoding="utf-8")
-        monkeypatch.setattr(hm_mod, "_LOOP_RUNS_DIR", runs_dir)
+        monkeypatch.setattr(hm_mod, "_loop_runs_dir", lambda: runs_dir)
         result = hm_mod._get_latest_loop_run_mtime()
         assert result is not None
         # Should be within the last few seconds
@@ -702,7 +702,7 @@ class TestGetLatestLoopRunMtime:
         old_mtime = time.time() - 3600
         os.utime(str(old_log), (old_mtime, old_mtime))
 
-        monkeypatch.setattr(hm_mod, "_LOOP_RUNS_DIR", runs_dir)
+        monkeypatch.setattr(hm_mod, "_loop_runs_dir", lambda: runs_dir)
         result = hm_mod._get_latest_loop_run_mtime()
         assert result is not None
         # Should be the mtime of new_log, not old_log

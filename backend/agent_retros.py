@@ -52,7 +52,10 @@ if str(_REPO_ROOT) not in sys.path:
 # agent's own worktree — see D#2532), which is the bug this file now fixes.
 # Kept as a READ fallback in load_retros() so rows written here before the
 # fix — production state with no cleanup path — are not silently dropped.
-LEGACY_RETROS_FILE = _REPO_ROOT / ".autonomous-team" / "agent-retros.jsonl"
+def legacy_retros_file() -> Path:
+    from backend import project_paths  # noqa: PLC0415
+
+    return Path(project_paths.root()) / ".autonomous-team" / "agent-retros.jsonl"
 
 
 def _default_retros_file() -> Path:
@@ -138,15 +141,15 @@ def load_retros(since: datetime | None = None, role: str | None = None) -> list[
     """Load retro entries, optionally filtered by *since* / *role*.
 
     Reads RETROS_FILE (the current write target) and, if it's a different
-    path, LEGACY_RETROS_FILE too — rows written there before D#2532 moved the
+    path, legacy_retros_file() too — rows written there before D#2532 moved the
     default are production state with no cleanup path, so a reader that
     ignores it silently loses history rather than merging it. Every row the
     legacy file can hold predates every row the new file holds (the cutover
     is a single point in time), so concatenating legacy-then-current keeps
     the merged list in chronological order without a full sort.
     """
-    raw: list[dict] = list(_read_retro_lines(LEGACY_RETROS_FILE))
-    if RETROS_FILE.resolve() != LEGACY_RETROS_FILE.resolve():
+    raw: list[dict] = list(_read_retro_lines(legacy_retros_file()))
+    if RETROS_FILE.resolve() != legacy_retros_file().resolve():
         raw.extend(_read_retro_lines(RETROS_FILE))
 
     entries: list[dict] = []

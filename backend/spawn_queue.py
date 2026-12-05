@@ -52,6 +52,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 # _GH_REPO stays undifferentiated-following-Discussions for the discussion
 # existence check and the team-log Issue; _GH_CODE_REPO is for the PR check.
+from backend import project_paths  # noqa: E402
 from backend._repo import CODE_REPO as _GH_CODE_REPO  # noqa: E402
 from backend._repo import REPO as _GH_REPO  # noqa: E402
 
@@ -101,10 +102,11 @@ _PR_ROLES = {"code-reviewer", "security-reviewer"}
 # Roles that validate against a Discussion target when a `discussion` field is set.
 _DISCUSSION_ROLES = {"project-manager", "executor"}
 
-_REPO_ROOT = Path(__file__).resolve().parent.parent
-_QUEUE_FILE = _REPO_ROOT / ".autonomous-team" / "spawn-queue.json"
-_CONFIG_FILE = _REPO_ROOT / ".autonomous-team" / "config.json"
-_LOCK_FILE = _REPO_ROOT / ".autonomous-team" / "spawn-queue.lock"
+
+
+def _state_file(name: str) -> Path:
+    # Resolved at use (Ruling 150): importing never needs a healthy project.
+    return Path(project_paths.root()) / ".autonomous-team" / name
 
 
 def _now_iso() -> str:
@@ -118,7 +120,7 @@ def _new_id() -> str:
 def _load_config() -> dict:
     """Load config.json, returning empty dict on any failure."""
     try:
-        with _CONFIG_FILE.open("r", encoding="utf-8") as fh:
+        with _state_file("config.json").open("r", encoding="utf-8") as fh:
             return json.load(fh)
     except (OSError, json.JSONDecodeError):
         return {}
@@ -137,8 +139,8 @@ class SpawnQueue:
         queue_file: Path | None = None,
         config_file: Path | None = None,
     ) -> None:
-        self._queue_file = Path(queue_file) if queue_file else _QUEUE_FILE
-        self._config_file = Path(config_file) if config_file else _CONFIG_FILE
+        self._queue_file = Path(queue_file) if queue_file else _state_file("spawn-queue.json")
+        self._config_file = Path(config_file) if config_file else _state_file("config.json")
         self._lock_file = self._queue_file.with_suffix(".lock")
         self._thread_lock = threading.Lock()
 

@@ -43,14 +43,15 @@ import anyio
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import JSONResponse
 
-from backend import rpc_project_scope as _rpc_project_scope
+from backend import project_paths, rpc_project_scope as _rpc_project_scope
 
 # ---------------------------------------------------------------------------
 # RPC token — loaded from the same file server.py uses.
 # ---------------------------------------------------------------------------
 
-_REPO_ROOT = Path(__file__).resolve().parent.parent.parent
-_TOKEN_PATH = _REPO_ROOT / ".autonomous-team" / "dashboard-token"
+def _token_path() -> Path:
+    # Resolved at use (Ruling 150): importing never needs a healthy project.
+    return Path(project_paths.root()) / ".autonomous-team" / "dashboard-token"
 
 
 def _load_rpc_token() -> str:
@@ -62,7 +63,7 @@ def _load_rpc_token() -> str:
     the spawn-guard and dispatch logic still apply independently.
     """
     try:
-        return _TOKEN_PATH.read_text(encoding="utf-8").strip()
+        return _token_path().read_text(encoding="utf-8").strip()
     except OSError:
         return ""
 

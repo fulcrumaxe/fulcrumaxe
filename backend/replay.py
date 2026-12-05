@@ -31,12 +31,18 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from backend import project_paths
+
 # ---------------------------------------------------------------------------
 # Paths and defaults
 # ---------------------------------------------------------------------------
 
-_REPO_ROOT = Path(__file__).resolve().parent.parent
-_REPLAYS_DIR = _REPO_ROOT / ".autonomous-team" / "replays"
+
+
+def _state_dir() -> Path:
+    # Resolved at use (Ruling 150): importing never needs a healthy project.
+    return Path(project_paths.root()) / ".autonomous-team"
+
 
 _DEFAULT_RETENTION_DAYS = 7
 _DEFAULT_MAX_STORAGE_MB = 50
@@ -48,8 +54,8 @@ def _now_iso() -> str:
 
 def _load_replay_config() -> dict:
     """Read replay config from config.json. Returns defaults on any failure."""
-    config_path = _REPO_ROOT / ".autonomous-team" / "config.json"
     try:
+        config_path = _state_dir() / "config.json"
         with config_path.open("r", encoding="utf-8") as fh:
             data = json.load(fh)
         return data.get("replay", {})
@@ -72,8 +78,8 @@ class ReplayRecorder:
     non-blocking.
     """
 
-    def __init__(self, replays_dir: Path = _REPLAYS_DIR) -> None:
-        self._dir = Path(replays_dir)
+    def __init__(self, replays_dir: Path | None = None) -> None:
+        self._dir = Path(replays_dir) if replays_dir is not None else _state_dir() / "replays"
         # agent_id -> {"lock": Lock, "seq": int, "started_at": float, "role": str,
         #               "discussion": int|None, "event_count": int,
         #               "input_tokens": int, "output_tokens": int}
@@ -351,7 +357,7 @@ _recorder_lock = threading.Lock()
 _global_recorder: ReplayRecorder | None = None
 
 
-def get_recorder(replays_dir: Path = _REPLAYS_DIR) -> ReplayRecorder:
+def get_recorder(replays_dir: Path | None = None) -> ReplayRecorder:
     """Return the process-global ReplayRecorder, creating it on first call."""
     global _global_recorder
     if _global_recorder is None:
@@ -389,7 +395,7 @@ class ReplayEngine:
         agent_id: str,
         events: list[dict],
         speed: str = "1x",
-        replays_dir: Path = _REPLAYS_DIR,
+        replays_dir: Path | None = None,
     ) -> None:
         if speed not in _SPEED_FACTORS:
             raise ValueError(f"speed must be one of {list(_SPEED_FACTORS)}; got {repr(speed)}")
@@ -558,7 +564,7 @@ _active_replay: ReplayEngine | None = None
 def start_replay(
     agent_id: str,
     speed: str = "1x",
-    replays_dir: Path = _REPLAYS_DIR,
+    replays_dir: Path | None = None,
 ) -> ReplayEngine:
     """Start a new replay session.
 
@@ -569,7 +575,8 @@ def start_replay(
     global _active_replay  # noqa: PLW0603
 
     # Load events before acquiring the lock so I/O doesn't block other calls.
-    path = Path(replays_dir) / f"{agent_id}.jsonl"
+    replays_dir = Path(replays_dir) if replays_dir is not None else _state_dir() / "replays"
+    path = replays_dir / f"{agent_id}.jsonl"
     if not path.exists():
         raise FileNotFoundError(f"no replay found for agent_id '{agent_id}'")
 

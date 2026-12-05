@@ -21,6 +21,7 @@ from statistics import mean, median
 if __name__ == "__main__" and __package__ is None:
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from backend import project_paths  # noqa: E402
 from backend.loop_metrics_ts import (  # noqa: E402 (after the sys.path shim)
     parse_loop_metrics_ts,
     report_skipped_row,
@@ -35,9 +36,20 @@ _COMPLETION_BLOCK_RE = re.compile(
 )
 _KV_PLAIN_RE = re.compile(r"^(\w+):\s*(.+)")
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
-METRICS = REPO_ROOT / ".autonomous-team" / "loop-metrics.jsonl"
-KPI_OUT = REPO_ROOT / ".autonomous-team" / "kpi.json"
+
+
+def _project_root() -> Path:
+    """The project the metrics belong to, resolved at use (Ruling 150), so
+    importing this module never needs a healthy project."""
+    return Path(project_paths.root())
+
+
+def metrics_path() -> Path:
+    return _project_root() / ".autonomous-team" / "loop-metrics.jsonl"
+
+
+def kpi_out() -> Path:
+    return _project_root() / ".autonomous-team" / "kpi.json"
 
 logger = logging.getLogger(__name__)
 
@@ -46,12 +58,12 @@ def _registry_path() -> Path:
     """Return the serving checkout's own registry.json path.
 
     Computed on every call rather than cached as a module constant (D#2518):
-    a pre-joined ``REGISTRY = REPO_ROOT / ...`` bound at import time is what
+    a pre-joined ``REGISTRY = <root> / ...`` bound at import time is what
     made ``stats.dora`` UNSCOPABLE — a per-request override had nothing to
     replace. ``load_registry(repo_root=...)`` is how a caller reaches a
     different project's registry; this is only the no-project default.
     """
-    return REPO_ROOT / ".autonomous-team" / "registry.json"
+    return _project_root() / ".autonomous-team" / "registry.json"
 
 
 def load_registry(repo_root: "Path | None" = None) -> list[dict]:
@@ -84,11 +96,11 @@ def load_registry(repo_root: "Path | None" = None) -> list[dict]:
 
 
 def load_loop_metrics() -> list[dict]:
-    if not METRICS.exists():
+    if not metrics_path().exists():
         logger.warning("loop-metrics.jsonl not found — idle rate will show no data")
         return []
     records: list[dict] = []
-    for lineno, line in enumerate(METRICS.read_text().splitlines(), 1):
+    for lineno, line in enumerate(metrics_path().read_text().splitlines(), 1):
         line = line.strip()
         if not line:
             continue
@@ -244,7 +256,7 @@ def compute_idle_rate(metrics: list[dict]) -> dict:
             # lineno is None deliberately: load_loop_metrics() drops blank and
             # unparseable lines, so this list index is not the file line number
             # and claiming otherwise would point a reader at the wrong row.
-            report_skipped_row(METRICS.name, None, raw_ts, prefix="kpi_engine")
+            report_skipped_row(metrics_path().name, None, raw_ts, prefix="kpi_engine")
             malformed_lines += 1
             continue
         if ts >= cutoff:
@@ -381,8 +393,9 @@ def compute_all() -> dict:
         "idle_rate": compute_idle_rate(metrics),
         "pr_cycle_time": compute_pr_cycle_time(discussions),
     }
-    KPI_OUT.write_text(json.dumps(kpis, indent=2))
-    logger.info("KPI snapshot written to %s", KPI_OUT)
+    out = kpi_out()
+    out.write_text(json.dumps(kpis, indent=2))
+    logger.info("KPI snapshot written to %s", out)
     return kpis
 
 
@@ -391,7 +404,7 @@ def _fmt(value: float | int | None, suffix: str = "") -> str:
 
 
 def show() -> None:
-    kpis = compute_all() if not KPI_OUT.exists() else json.loads(KPI_OUT.read_text())
+    kpis = compute_all() if not kpi_out().exists() else json.loads(kpi_out().read_text())
     computed_at = kpis.get("computed_at", "unknown")
     v = kpis.get("velocity", {})
     e = kpis.get("estimation_accuracy", {})
@@ -470,7 +483,7 @@ def history(days: int = 30, repo_root: "Path | None" = None) -> list[dict]:
     Args:
         days: Number of days to look back.
         repo_root: Override the repo root for git log (used for per-project
-            scoping).  Defaults to REPO_ROOT (the AF repo).
+            scoping).  Defaults to the project root.
     """
     if days < 1:
         raise ValueError("days must be >= 1")
@@ -478,7 +491,7 @@ def history(days: int = 30, repo_root: "Path | None" = None) -> list[dict]:
     import re
     import subprocess
 
-    effective_root = repo_root if repo_root is not None else REPO_ROOT
+    effective_root = repo_root if repo_root is not None else _project_root()
 
     # Squash-merge pattern: subject starts with "#N:" (our standard title format)
     # or ends with "(#N)" (GitHub's squash format).  Both indicate a PR merge.
@@ -531,14 +544,14 @@ def cycle_time_histogram(days: int = 90, repo_root: "Path | None" = None) -> lis
     Args:
         days: Number of days to look back (default 90).  Must be >= 1.
         repo_root: Override the repo root for registry / blackboard lookups
-            (used for per-project scoping).  Defaults to REPO_ROOT (AF).
+            (used for per-project scoping).  Defaults to the project root.
     """
     if days < 1:
         raise ValueError("days must be >= 1")
     _BUCKETS = ["0-2h", "2-6h", "6-24h", "24h+"]
     counts: dict[str, int] = {b: 0 for b in _BUCKETS}
 
-    effective_root = repo_root if repo_root is not None else REPO_ROOT
+    effective_root = repo_root if repo_root is not None else _project_root()
     # When using the default repo root, delegate to load_registry() so that
     # callers (and tests) can patch a single well-known symbol.  For an
     # explicit repo_root override (per-project scoping) we read directly from

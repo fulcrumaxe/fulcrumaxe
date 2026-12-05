@@ -313,12 +313,12 @@ def _prefix_idle_rate(kpi_engine, metrics: list) -> dict:
 def _load_and_compute(kpi_engine, fixture_path: Path):
     """Drive the real loader and the real compute_idle_rate over a real file.
 
-    Not a stub returning what we expect: kpi_engine.METRICS is pointed at the
+    Not a stub returning what we expect: kpi_engine.metrics_path is pointed at the
     fixture and load_loop_metrics() reads it off disk, exactly as
     compute_all() does.
     """
-    orig = kpi_engine.METRICS
-    kpi_engine.METRICS = fixture_path
+    orig = kpi_engine.metrics_path
+    kpi_engine.metrics_path = lambda: fixture_path
     try:
         rows = kpi_engine.load_loop_metrics()
         stderr_buf = io.StringIO()
@@ -326,7 +326,7 @@ def _load_and_compute(kpi_engine, fixture_path: Path):
             result = kpi_engine.compute_idle_rate(rows)
         return rows, result, stderr_buf.getvalue()
     finally:
-        kpi_engine.METRICS = orig
+        kpi_engine.metrics_path = orig
 
 
 def check_kpi_idle_rate(tmp_dir: Path, kpi_engine) -> list[str]:

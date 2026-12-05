@@ -37,13 +37,16 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from backend import project_paths
+
 logger = logging.getLogger(__name__)
 
-# Mirror run_analyst.py: RUN_REPORTS_DIR = REPO_ROOT / ".autonomous-team" / "run-reports"
-# We derive REPO_ROOT as the parent of the backend package.
-_BACKEND_DIR = Path(__file__).parent.parent
-_REPO_ROOT = _BACKEND_DIR.parent
-RUN_REPORTS_DIR: Path = _REPO_ROOT / ".autonomous-team" / "run-reports"
+
+
+def run_reports_dir() -> Path:
+    """Mirror run_analyst.py's run-reports dir, resolved at use (Ruling 150)."""
+    return Path(project_paths.root()) / ".autonomous-team" / "run-reports"
+
 
 SEVERITY_ORDER = ("high", "medium", "low")
 
@@ -90,7 +93,7 @@ def load(reports_dir: Path | None = None) -> dict[str, Any]:
         .replace("+00:00", "Z")
     )
 
-    dir_path = reports_dir if reports_dir is not None else RUN_REPORTS_DIR
+    dir_path = reports_dir if reports_dir is not None else run_reports_dir()
 
     empty: dict[str, Any] = {
         "report_at": None,
