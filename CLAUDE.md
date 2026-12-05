@@ -255,6 +255,22 @@ origin/main code-plane/main -- <path>`, and `git archive code-plane/main | tar -
 work today, from any worktree, with zero fetches and no cross-repo tooling. The seam
 needs correct ref selection, not new plumbing.
 
+### Two-repo mode: `fx/` branches and a configurable code-plane ref
+
+In two-repo mode (`coldstart.sh --code-repo ... --code-default-branch ...`, which also
+writes `code_branch_prefix: "fx/"`) every branch the engine creates on the code plane is
+named `fx/<name>`: `scripts/lib/code-plane-pr.sh build` and `push` refuse any other
+branch (exit 5), because the relay the engine pushes through accepts nothing else. The
+check runs only when `code_branch_prefix` is set; without it branch naming is
+unchanged. The code plane's default branch is not always `main`:
+`code-plane/<code_default_branch>` is the ref to extract from or build on, and
+`bash scripts/lib/code-plane-pr.sh default-ref` prints it (`code-plane/main` when
+`code_default_branch` is unset in `.autonomous-team/config.json`). `build` also refuses
+(exit 5) any path listed in `.autonomous-team/plane-overlay.txt`, the install's private
+paths (format in the script header). In two-repo mode the engine does not delete a
+code-plane branch after a merge; the code repo's "automatically delete head branches"
+setting does.
+
 ### The one defect class behind every incident here
 
 > A plane-sensitive input resolved from an implicit default that is correct on one

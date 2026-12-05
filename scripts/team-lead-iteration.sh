@@ -654,10 +654,16 @@ else
           continue
         fi
       fi
+      # Two-repo mode: the code repo's own auto-delete removes merged branches.
+      _del_flag="--delete-branch"
+      if [ -f "$SCRIPT_DIR/lib/two-repo-mode.sh" ]; then
+        source "$SCRIPT_DIR/lib/two-repo-mode.sh"
+        declare -F two_repo_mode_active >/dev/null 2>&1 && two_repo_mode_active && _del_flag=""
+      fi
       if [ -n "${_cloud_sha:-}" ]; then
-        dry "gh pr merge $pr_num --squash --delete-branch --match-head-commit $_cloud_sha --repo $CODE_REPO"
+        dry "gh pr merge $pr_num --squash $_del_flag --match-head-commit $_cloud_sha --repo $CODE_REPO"
       else
-        dry "gh pr merge $pr_num --squash --delete-branch --repo $CODE_REPO"
+        dry "gh pr merge $pr_num --squash $_del_flag --repo $CODE_REPO"
       fi
       if [ "$DRY_RUN" = "false" ]; then
         PR_BODY=$(gh pr view "$pr_num" --repo "$CODE_REPO" --json body --jq '.body' 2>/dev/null || echo "")

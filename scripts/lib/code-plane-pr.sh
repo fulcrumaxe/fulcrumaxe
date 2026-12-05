@@ -12,8 +12,9 @@
 #
 # Usage (source, then call the dispatcher):
 #   source scripts/lib/code-plane-pr.sh
-#   DIR=$(code_plane_pr extract --ref code-plane/main)   # resolved sha printed on stderr
-#   SHA=$(code_plane_pr build --target-ref code-plane/main --base-ref <sha extract printed> \
+#   REF=$(code_plane_pr default-ref)                      # code-plane/<code_default_branch>
+#   DIR=$(code_plane_pr extract --ref "$REF")            # resolved sha printed on stderr
+#   SHA=$(code_plane_pr build --target-ref "$REF" --base-ref <sha extract printed> \
 #           --branch my-fix --message "fix the thing" \
 #           path/to/file.txt=/private/scratch/file.txt)
 #
@@ -200,6 +201,11 @@ local ref, branch, index, or working tree.
 
   build   --target-ref <ref> --base-ref <ref> --branch <name>
           --message <msg> [--skip-guards <reason>] [--code-repo <owner/name>]
+          [--overlay-file <path>]
+          When config has code_branch_prefix (two-repo mode writes "fx/"), --branch
+          must start with it and anything else is refused (exit 5); unset = unchecked.
+          A PATH on the overlay list (.autonomous-team/plane-overlay.txt of the
+          caller's checkout, or --overlay-file) is refused (exit 5).
           [--mode <repo-path>=<100644|100755>] ...
           <repo-path>=<local-file> [<repo-path>=<local-file> ...]
           --base-ref is required (pass the sha `extract` printed on stderr,
@@ -231,6 +237,11 @@ local ref, branch, index, or working tree.
           is a usage error (exit 2).
           Prints the built commit sha on stdout on success.
 
+  default-ref
+          Prints code-plane/<code_default_branch> from .autonomous-team/config.json
+          (code-plane/main when unset). Use it wherever a ref is needed instead
+          of writing code-plane/main.
+
   extract --ref <ref>
           Extracts <ref>'s tree into a fresh, private scratch directory
           (mktemp -d) and prints that directory's path.
@@ -241,7 +252,8 @@ local ref, branch, index, or working tree.
           before pushing, and refuses (exit 5, "push: REFUSED") if one
           fails — before any network call. --skip-guards "<reason>" skips
           the re-verification (loud WARN) and proceeds to the transport.
-          Pushes <sha> to refs/heads/<branch> on <remote>. Network call —
+          Pushes <sha> to refs/heads/<branch> on <remote>; <branch> must carry
+          code_branch_prefix when config sets it (else exit 5). Network call —
           never exercised by the hermetic test suite.
 
 See the header comment in this file for the disciplines `build` enforces.
@@ -249,6 +261,161 @@ EOF
 }
 
 # ── internal helpers ─────────────────────────────────────────────────────────
+
+# Config lookups, from the caller's checkout (.autonomous-team/config.json;
+# AUTONOMOUS_TEAM_CONFIG overrides the path). Self-contained on purpose: this
+# file must not source a sibling. Prints the string value of KEY, or nothing.
+_cpp_config_get() {
+  local key="$1" cfg="${AUTONOMOUS_TEAM_CONFIG:-}" top
+  if [[ -z "$cfg" ]]; then
+    top="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+    [[ -n "$top" ]] && cfg="$top/.autonomous-team/config.json"
+  fi
+  [[ -n "$cfg" && -f "$cfg" ]] || return 0
+  python3 -I -c '
+import json, sys
+try:
+    v = json.load(open(sys.argv[1])).get(sys.argv[2], "")
+except Exception:
+    v = ""
+print(v if isinstance(v, str) else "")
+' "$cfg" "$key" 2>/dev/null || true
+}
+
+# code-plane/<code_default_branch>; code-plane/main when the key is unset.
+_cpp_default_ref() {
+  local branch
+  branch="$(_cpp_config_get code_default_branch)"
+  printf 'code-plane/%s\n' "${branch:-main}"
+}
+
+# Branch naming. Only when `code_branch_prefix` is set in config (two-repo
+# mode: `coldstart.sh --code-repo` writes "fx/") must every branch this script
+# builds or pushes on the code plane start with that prefix; anything else is
+# refused (exit 5). The relay the engine pushes through accepts nothing else,
+# and the prefix keeps the engine's branches apart from the person's own.
+# With the key unset nothing is checked, as before. Never a ref, an option or
+# a traversal.
+_cpp_check_branch() {
+  # _cpp_check_branch <verb> <branch>
+  local verb="$1" branch="$2" prefix rest
+  prefix="$(_cpp_config_get code_branch_prefix)"
+  [[ -n "$prefix" ]] || return 0
+  if [[ ! "$prefix" =~ ^[A-Za-z0-9._-]+/$ ]]; then
+    _cpp_err "$verb: REFUSED — code_branch_prefix '$prefix' in config is not a single path segment ending in '/'"
+    return 5
+  fi
+  rest="${branch#"$prefix"}"
+  if [[ "$branch" != "$prefix"* ]] \
+     || [[ ! "$rest" =~ ^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$ ]] \
+     || [[ "$branch" == *..* || "$branch" == *.lock || "$branch" == *. || "$branch" == */.* ]] \
+     || [[ ${#branch} -gt 200 ]] \
+     || ! git check-ref-format --branch "$branch" >/dev/null 2>&1; then
+    _cpp_err "$verb: REFUSED — branch '$branch' is not a ${prefix}<name> branch; code_branch_prefix is set, so every code-plane branch the engine creates is ${prefix}<name> (letters, digits, . _ - and /)"
+    return 5
+  fi
+  return 0
+}
+
+# Refuses (exit 5) any PATH being written that is on the overlay list: the
+# private paths of the install (.autonomous-team/plane-overlay.txt, written by
+# the cloud at install). File format (what the cloud's FINALIZE must write):
+#   - UTF-8 text, one entry per line; blank lines and lines starting with `#`
+#     are ignored; surrounding whitespace and leading/trailing `/` are dropped.
+#   - An entry is a repo-relative path or a glob. `*` and `?` match within one
+#     path segment, `**` matches across segments, everything else is literal.
+#   - An entry also covers everything beneath it, as a directory: `docs/private`
+#     and `docs/private/` and `docs/private/**` all cover `docs/private/a/b.md`.
+#   - `**/` also matches zero directories (`**/*.pem` covers a root-level `a.pem`),
+#     and a trailing `/**` also matches the directory itself (`**/secret/**` covers
+#     `secret/k`; `src/**/gen` covers `src/gen`).
+#   - Matching ignores case and Unicode normal form (NFC), and the path being
+#     written is normalised first (`./x`, `a/../x`); an absolute, backslashed or `..`-escaping path is refused.
+#   - Absent file = no overlay, nothing refused; present but unreadable = refused.
+# --overlay-file overrides the default location.
+_cpp_check_overlay() {
+  # _cpp_check_overlay <overlay-file-or-empty> <PATH=LOCALFILE>...
+  local overlay="$1"; shift
+  if [[ -z "$overlay" ]]; then
+    local top
+    top="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+    [[ -n "$top" ]] && overlay="$top/.autonomous-team/plane-overlay.txt"
+  fi
+  [[ -n "$overlay" && -e "$overlay" ]] || return 0
+  if [[ ! -f "$overlay" || ! -r "$overlay" ]]; then
+    _cpp_err "build: REFUSED — overlay list '$overlay' exists but cannot be read"
+    return 5
+  fi
+  local pair out rc=0
+  local -a paths=()
+  for pair in "$@"; do paths+=("${pair%%=*}"); done
+  out="$(python3 -I - "$overlay" "${paths[@]}" <<'PYEOF'
+import posixpath, re, sys, unicodedata
+
+overlay, paths = sys.argv[1], sys.argv[2:]
+
+
+def fold(x):
+    return unicodedata.normalize("NFC", x).casefold()
+
+
+def rx(pat):
+    out, i = [], 0
+    while i < len(pat):
+        c = pat[i]
+        if pat.startswith("/**", i) and i + 3 == len(pat):
+            out.append("(?:/.*)?")      # `a/**` also matches `a` itself
+            i += 3
+            continue
+        if pat.startswith("**/", i):
+            out.append("(?:.*/)?")      # `**/x` matches `x` at the root too
+            i += 3
+            continue
+        if pat.startswith("**", i):
+            out.append(".*")
+            i += 2
+            continue
+        out.append("[^/]*" if c == "*" else "[^/]" if c == "?" else re.escape(c))
+        i += 1
+    return "".join(out)
+
+
+pats = []
+for line in open(overlay, encoding="utf-8"):
+    line = line.strip()
+    if not line or line.startswith("#"):
+        continue
+    line = line.lstrip("/").rstrip("/")
+    if line:
+        pats.append(re.compile(rx(fold(line)) + "(/.*)?", re.S))
+
+bad = []
+for raw in paths:
+    norm = posixpath.normpath(raw) if raw else ""
+    if not raw or raw.startswith("/") or "\\" in raw or norm.startswith("..") or norm == ".":
+        print(f"BADPATH:{raw}")
+        continue
+    key = fold(norm)
+    if any(p.fullmatch(key) for p in pats):
+        bad.append(raw)
+for b in bad:
+    print(f"OVERLAY:{b}")
+PYEOF
+  )" || rc=$?
+  if [[ "$rc" -ne 0 ]]; then
+    _cpp_err "build: REFUSED — could not evaluate the overlay list '$overlay'"
+    return 5
+  fi
+  local line hit=0
+  while IFS= read -r line; do
+    case "$line" in
+      OVERLAY:*) _cpp_err "build: REFUSED — '${line#OVERLAY:}' is on the overlay list (private to this install; it never goes to the code plane)"; hit=1 ;;
+      BADPATH:*) _cpp_err "build: REFUSED — '${line#BADPATH:}' is not a clean repo-relative path"; hit=1 ;;
+    esac
+  done <<<"$out"
+  [[ "$hit" -eq 0 ]] || return 5
+  return 0
+}
 
 _cpp_err() {
   echo "code-plane-pr.sh: $1" >&2
@@ -649,7 +816,7 @@ PYEOF
 # ── build ─────────────────────────────────────────────────────────────────────
 
 code_plane_pr_build() {
-  local base_ref="" target_ref="" branch="" message="" code_repo=""
+  local base_ref="" target_ref="" branch="" message="" code_repo="" overlay_file=""
   local skip_guards_given=false skip_guards_reason=""
   local -a pairs=()
   local -a mode_specs=()
@@ -661,6 +828,7 @@ code_plane_pr_build() {
       --branch)       branch="$2";       shift 2 ;;
       --message)      message="$2";      shift 2 ;;
       --code-repo)    code_repo="$2";    shift 2 ;;
+      --overlay-file) overlay_file="$2"; shift 2 ;;
       --mode)         mode_specs+=("$2"); shift 2 ;;
       --skip-guards)  skip_guards_given=true; skip_guards_reason="$2"; shift 2 ;;
       --) shift; pairs+=("$@"); break ;;
@@ -673,6 +841,8 @@ code_plane_pr_build() {
     _cpp_err "build: --target-ref, --branch, --message and at least one PATH=LOCALFILE are required"
     return 2
   fi
+  _cpp_check_branch build "$branch" || return $?
+  _cpp_check_overlay "$overlay_file" "${pairs[@]}" || return $?
   if [[ -z "$base_ref" ]]; then
     _cpp_err "build: --base-ref is required — pass the sha 'extract' printed on stderr for the tree you started from, or --target-ref's own value again if you genuinely have no prior base"
     return 2
@@ -958,6 +1128,7 @@ code_plane_pr_push() {
     _cpp_err "push: --remote, --branch and --commit are required"
     return 2
   fi
+  _cpp_check_branch push "$branch" || return $?
   if [[ "$skip_guards_given" == true && -z "$skip_guards_reason" ]]; then
     _cpp_err "push: --skip-guards requires a non-empty reason"
     return 2
@@ -1011,6 +1182,7 @@ code_plane_pr() {
   case "$cmd" in
     build)   code_plane_pr_build "$@" ;;
     extract) code_plane_pr_extract "$@" ;;
+    default-ref) _cpp_default_ref ;;
     push)    code_plane_pr_push "$@" ;;
     ""|help|-h|--help) code_plane_pr_usage ;;
     *) _cpp_err "unknown command '$cmd'"; code_plane_pr_usage; return 2 ;;

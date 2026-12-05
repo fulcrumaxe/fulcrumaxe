@@ -62,12 +62,15 @@ Steps:
    it requires the bare `D#NNNN` form and rejects a private-repo URL.
 
    Your worktree's branch shares no history with the code plane — check
-   `git merge-base HEAD code-plane/main` (empty means unrelated histories,
+   `git merge-base HEAD code-plane/<code_default_branch>` (`bash scripts/lib/code-plane-pr.sh default-ref` prints it; empty means unrelated histories,
    the common case). When it is empty, do NOT try to push the worktree's own
    branch; build the commit with `scripts/lib/code-plane-pr.sh` instead (its
    header documents the full build/push interface and the three disciplines
    it enforces — byte-identity by hash, mode read from `git ls-tree`, a
-   private per-invocation scratch path). Resolve the code plane before
+   private per-invocation scratch path). When `code_branch_prefix` is
+   set in config (two-repo mode: `fx/`), name the code-plane branch
+   `<prefix><name>` (build and push refuse anything else, exit 5) and never
+   delete it after the merge. Resolve the code plane before
    either building or opening the PR:
      CODE_REPO="$(source scripts/lib/repo-resolve.sh && _resolve_code_repo)"; gh pr create --repo "${CODE_REPO:?code plane unresolved}" --base main --title "..." --body "..."
    See `.claude/agents/executor.md` for the full repo-scope card.

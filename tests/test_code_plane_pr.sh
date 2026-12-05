@@ -1444,6 +1444,181 @@ else
   _fail "item7: the header synopsis does not list --mode"
 fi
 
+# ── Two-repo mode (E3): fx/ branches, overlay refusal, default ref ───────────
+echo ""
+echo "=== Case: with code_branch_prefix set, only fx/<name> branches are built or pushed (exit 5) ==="
+printf '{"code_branch_prefix": "fx/"}\n' > "$TEST_SCRATCH/cfg-prefix.json"
+printf '{}\n' > "$TEST_SCRATCH/cfg-noprefix.json"
+LOCAL_FX="$TEST_SCRATCH/fx-local.txt"
+printf 'fx case\n' > "$LOCAL_FX"
+export AUTONOMOUS_TEAM_CONFIG="$TEST_SCRATCH/cfg-prefix.json"
+for BAD_BRANCH in main my-fix refs/heads/fx/a fx/ fx/a..b fx/a.lock "fx/a b" FX/a fx//a fx/.hid console-tab-timeline; do
+  (cd "$FX4" && code_plane_pr build --base-ref "$COMMIT_BASE_4" --target-ref "$COMMIT_TARGET_4" \
+    --branch "$BAD_BRANCH" --message "m" "fx-new.txt=$LOCAL_FX" >/dev/null 2>"$TEST_SCRATCH/fxb.err")
+  RC_B=$?
+  if [[ "$RC_B" -eq 5 ]] && grep -q "fx/<name>" "$TEST_SCRATCH/fxb.err"; then
+    _pass "prefix set: build refuses branch '$BAD_BRANCH' with exit 5"
+  else
+    _fail "prefix set: build with branch '$BAD_BRANCH': rc=$RC_B $(cat "$TEST_SCRATCH/fxb.err")"
+  fi
+done
+(cd "$FX4" && code_plane_pr push --remote /nonexistent/path/does-not-exist --branch main --commit "$COMMIT_TARGET_4" --skip-guards "test" \
+  >/dev/null 2>"$TEST_SCRATCH/fxp.err")
+RC_P=$?
+if [[ "$RC_P" -eq 5 ]]; then
+  _pass "prefix set: push refuses a non-fx branch with exit 5 before any network call"
+else
+  _fail "prefix set: push with branch main: rc=$RC_P $(cat "$TEST_SCRATCH/fxp.err")"
+fi
+OUT_FX="$(cd "$FX4" && code_plane_pr build --base-ref "$COMMIT_BASE_4" --target-ref "$COMMIT_TARGET_4" \
+  --branch fx/ok/nested-1.x --message "m" "fx-new.txt=$LOCAL_FX" 2>/dev/null)"
+if [[ "$OUT_FX" =~ ^[0-9a-f]{40}$ ]]; then
+  _pass "prefix set: build accepts fx/ok/nested-1.x"
+else
+  _fail "prefix set: build refused a valid fx branch"
+fi
+printf '{"code_branch_prefix": "../"}\n' > "$TEST_SCRATCH/cfg-badprefix.json"
+(cd "$FX4" && AUTONOMOUS_TEAM_CONFIG="$TEST_SCRATCH/cfg-badprefix.json" code_plane_pr build --base-ref "$COMMIT_BASE_4" --target-ref "$COMMIT_TARGET_4" \
+  --branch ../x --message "m" "fx-new.txt=$LOCAL_FX" >/dev/null 2>&1)
+if [[ $? -eq 5 ]]; then
+  _pass "a malformed code_branch_prefix in config is refused (exit 5)"
+else
+  _fail "a malformed code_branch_prefix was accepted"
+fi
+
+echo ""
+echo "=== Case: with code_branch_prefix unset, branch names are unchecked (unchanged) ==="
+for ANY_BRANCH in main my-fix console-tab-timeline forge-apps-fa01 fx/a; do
+  OUT_NP="$(cd "$FX4" && AUTONOMOUS_TEAM_CONFIG="$TEST_SCRATCH/cfg-noprefix.json" code_plane_pr build --base-ref "$COMMIT_BASE_4" --target-ref "$COMMIT_TARGET_4" \
+    --branch "$ANY_BRANCH" --message "m" "fx-new.txt=$LOCAL_FX" 2>/dev/null)"
+  if [[ "$OUT_NP" =~ ^[0-9a-f]{40}$ ]]; then
+    _pass "prefix unset: build accepts branch '$ANY_BRANCH'"
+  else
+    _fail "prefix unset: build refused branch '$ANY_BRANCH'"
+  fi
+done
+(cd "$FX4" && AUTONOMOUS_TEAM_CONFIG="$TEST_SCRATCH/cfg-noprefix.json" code_plane_pr push --remote /nonexistent/path/does-not-exist --branch my-fix --commit "$COMMIT_TARGET_4" --skip-guards "test" \
+  >/dev/null 2>"$TEST_SCRATCH/npp.err")
+if ! grep -q "REFUSED" "$TEST_SCRATCH/npp.err"; then
+  _pass "prefix unset: push does not refuse a plain branch name (fails later, at the missing remote)"
+else
+  _fail "prefix unset: push refused a plain branch: $(cat "$TEST_SCRATCH/npp.err")"
+fi
+unset AUTONOMOUS_TEAM_CONFIG
+
+echo ""
+echo "=== Case: paths on the overlay list are refused (exit 5) ==="
+OVERLAY="$TEST_SCRATCH/plane-overlay.txt"
+cat > "$OVERLAY" <<'OVL'
+# private to this install
+.autonomous-team/
+docs/private/**
+secrets.env
+notes/*.md
+OVL
+printf 'x\n' > "$TEST_SCRATCH/ovl-local.txt"
+GLOB_OVERLAY="$TEST_SCRATCH/glob-overlay.txt"
+printf '**/*.pem\n**/secret/**\nsrc/**/gen\ncaf\xc3\xa9/**\n' > "$GLOB_OVERLAY"
+for GL_PATH in "a.pem" "x/y/a.pem" "secret/k" "a/secret/k" "a/b/secret/c/d" "src/gen" "src/a/gen" "src/a/b/gen/f" "cafe\xcc\x81/x.txt"; do
+  GL_PATH="$(printf "$GL_PATH")"
+  (cd "$FX4" && code_plane_pr build --base-ref "$COMMIT_BASE_4" --target-ref "$COMMIT_TARGET_4" --overlay-file "$GLOB_OVERLAY" \
+    --branch fx/ovl --message "m" "$GL_PATH=$TEST_SCRATCH/ovl-local.txt" >/dev/null 2>"$TEST_SCRATCH/gl.err")
+  RC_G=$?
+  if [[ "$RC_G" -eq 5 ]]; then
+    _pass "glob overlay refuses '$GL_PATH' (root-level and nested)"
+  else
+    _fail "glob overlay let '$GL_PATH' through: rc=$RC_G"
+  fi
+done
+for GL_OK in "a.pem.txt" "secrets/k" "src/generated" "other/gen"; do
+  OUT_GL="$(cd "$FX4" && code_plane_pr build --base-ref "$COMMIT_BASE_4" --target-ref "$COMMIT_TARGET_4" --overlay-file "$GLOB_OVERLAY" \
+    --branch fx/ovl --message "m" "$GL_OK=$TEST_SCRATCH/ovl-local.txt" 2>/dev/null)"
+  if [[ "$OUT_GL" =~ ^[0-9a-f]{40}$ ]]; then
+    _pass "glob overlay allows '$GL_OK'"
+  else
+    _fail "glob overlay wrongly refused '$GL_OK'"
+  fi
+done
+for OV_PATH in ".autonomous-team/config.json" "docs/private/a/b.md" "secrets.env" "notes/todo.md" "SECRETS.ENV" "./secrets.env" "docs/../secrets.env"; do
+  (cd "$FX4" && code_plane_pr build --base-ref "$COMMIT_BASE_4" --target-ref "$COMMIT_TARGET_4" --overlay-file "$OVERLAY" \
+    --branch fx/ovl --message "m" "$OV_PATH=$TEST_SCRATCH/ovl-local.txt" >/dev/null 2>"$TEST_SCRATCH/ovl.err")
+  RC_O=$?
+  if [[ "$RC_O" -eq 5 ]] && grep -q "overlay list" "$TEST_SCRATCH/ovl.err"; then
+    _pass "overlay refuses '$OV_PATH' with exit 5"
+  else
+    _fail "overlay '$OV_PATH': rc=$RC_O $(cat "$TEST_SCRATCH/ovl.err")"
+  fi
+done
+for OK_PATH in "src/app.txt" "notes/sub/todo.md" "docs/public.md" "secrets.env.example"; do
+  OUT_OV="$(cd "$FX4" && code_plane_pr build --base-ref "$COMMIT_BASE_4" --target-ref "$COMMIT_TARGET_4" --overlay-file "$OVERLAY" \
+    --branch fx/ovl --message "m" "$OK_PATH=$TEST_SCRATCH/ovl-local.txt" 2>/dev/null)"
+  if [[ "$OUT_OV" =~ ^[0-9a-f]{40}$ ]]; then
+    _pass "overlay allows '$OK_PATH'"
+  else
+    _fail "overlay wrongly refused '$OK_PATH'"
+  fi
+done
+(cd "$FX4" && code_plane_pr build --base-ref "$COMMIT_BASE_4" --target-ref "$COMMIT_TARGET_4" --overlay-file "$TEST_SCRATCH/no-such-overlay.txt" \
+  --branch fx/ovl --message "m" "src/app.txt=$TEST_SCRATCH/ovl-local.txt" >/dev/null 2>&1)
+if [[ $? -eq 0 ]]; then
+  _pass "an absent overlay file refuses nothing"
+else
+  _fail "an absent overlay file blocked a build"
+fi
+# The default location is the caller's checkout: <toplevel>/.autonomous-team/plane-overlay.txt
+mkdir -p "$FX4/.autonomous-team"
+printf 'blocked/**\n' > "$FX4/.autonomous-team/plane-overlay.txt"
+(cd "$FX4" && code_plane_pr build --base-ref "$COMMIT_BASE_4" --target-ref "$COMMIT_TARGET_4" \
+  --branch fx/ovl --message "m" "blocked/x.txt=$TEST_SCRATCH/ovl-local.txt" >/dev/null 2>"$TEST_SCRATCH/ovl-def.err")
+if [[ $? -eq 5 ]]; then
+  _pass "the checkout's own .autonomous-team/plane-overlay.txt is read by default"
+else
+  _fail "default overlay location not honoured: $(cat "$TEST_SCRATCH/ovl-def.err")"
+fi
+rm -rf "$FX4/.autonomous-team"
+
+echo ""
+echo "=== Case: default-ref follows code_default_branch ==="
+printf '{"code_default_branch": "trunk"}\n' > "$TEST_SCRATCH/cfg-trunk.json"
+printf '{}\n' > "$TEST_SCRATCH/cfg-empty.json"
+if [[ "$(AUTONOMOUS_TEAM_CONFIG="$TEST_SCRATCH/cfg-trunk.json" bash "$HELPER" default-ref)" == "code-plane/trunk" ]]; then
+  _pass "default-ref prints code-plane/trunk when code_default_branch is trunk"
+else
+  _fail "default-ref did not follow code_default_branch"
+fi
+if [[ "$(AUTONOMOUS_TEAM_CONFIG="$TEST_SCRATCH/cfg-empty.json" bash "$HELPER" default-ref)" == "code-plane/main" ]]; then
+  _pass "default-ref falls back to code-plane/main when unset"
+else
+  _fail "default-ref fallback is not code-plane/main"
+fi
+if grep -q 'code-plane/main' <(sed -n '/^code_plane_pr_build()/,$p' "$HELPER" | grep -v '^[[:space:]]*#' | grep -v 'falls back\|when unset\|code-plane/main when'); then
+  _fail "a hard-coded code-plane/main remains in the helper's code"
+else
+  _pass "no hard-coded code-plane/main in the helper's code paths"
+fi
+
+echo ""
+echo "=== Case: two-repo mode never deletes a merged branch ==="
+TRM="$REPO_ROOT/scripts/lib/two-repo-mode.sh"
+printf '{"repo": "o/private", "code_repo": "o/public", "code_default_branch": "main"}\n' > "$TEST_SCRATCH/cfg-two.json"
+printf '{"repo": "o/private"}\n' > "$TEST_SCRATCH/cfg-one.json"
+printf '{"repo": "o/same", "code_repo": "o/same", "code_default_branch": "main"}\n' > "$TEST_SCRATCH/cfg-same.json"
+if AUTONOMOUS_TEAM_CONFIG="$TEST_SCRATCH/cfg-two.json" bash -c 'source "$1"; two_repo_mode_active' _ "$TRM" \
+   && ! AUTONOMOUS_TEAM_CONFIG="$TEST_SCRATCH/cfg-one.json" bash -c 'source "$1"; two_repo_mode_active' _ "$TRM" \
+   && ! AUTONOMOUS_TEAM_CONFIG="$TEST_SCRATCH/cfg-same.json" bash -c 'source "$1"; two_repo_mode_active' _ "$TRM"; then
+  _pass "two_repo_mode_active: true for two repos, false for one repo or the same repo"
+else
+  _fail "two_repo_mode_active gave a wrong answer"
+fi
+CI_LIB="$REPO_ROOT/scripts/lib/ci-status-check.sh"
+ARGS_TWO="$(AUTONOMOUS_TEAM_CONFIG="$TEST_SCRATCH/cfg-two.json" CI_MERGE_MODE=echo bash -c 'source "$1"; ci_merge_sha_pinned 5 o/public abc123 delete' _ "$CI_LIB" 2>/dev/null)"
+ARGS_ONE="$(AUTONOMOUS_TEAM_CONFIG="$TEST_SCRATCH/cfg-one.json" CI_MERGE_MODE=echo bash -c 'source "$1"; ci_merge_sha_pinned 5 o/public abc123 delete' _ "$CI_LIB" 2>/dev/null)"
+if [[ "$ARGS_TWO" == *CI_MERGE_ARGS* && "$ARGS_TWO" != *--delete-branch* && "$ARGS_ONE" == *--delete-branch* ]]; then
+  _pass "ci_merge_sha_pinned drops --delete-branch in two-repo mode and keeps it otherwise"
+else
+  _fail "ci_merge_sha_pinned branch deletion: two='$ARGS_TWO' one='$ARGS_ONE'"
+fi
+
 # ── Summary ───────────────────────────────────────────────────────────────────
 rm -rf "$FX4" "$FX6" "$FX8"
 
