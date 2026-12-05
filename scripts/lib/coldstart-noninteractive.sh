@@ -141,6 +141,13 @@ _ni_wiring() {
   bash "$REPO_ROOT/scripts/coldstart-project.sh" "$REPO_PATH" "$PROJECT_NAME" --language "$LANGUAGE" --mode "$MODE"
 }
 
+# Two-repo mode (--code-repo/--code-default-branch, validated by coldstart.sh).
+# Not journalled: it is idempotent and cheap, and the flags are not part of the
+# journal key, so a changed value must take effect on a resumed run.
+_ni_code_plane() {
+  coldstart_code_plane_apply "$REPO_PATH" "$CODE_REPO_ARG" "$CODE_BRANCH_ARG"
+}
+
 _ni_deps() { bash "$REPO_ROOT/scripts/bootstrap-deps.sh"; }
 
 _ni_sandbox_hook() { bash "$REPO_ROOT/scripts/install-sandbox-hook.sh"; }
@@ -207,6 +214,15 @@ coldstart_noninteractive_run() {
   fi
   _ni_step interview preflight_failed _ni_record_answers || return 1
   _ni_step wiring wiring_failed _ni_wiring || return 1
+  if [[ -n "${CODE_REPO_ARG:-}" ]]; then
+    _NI_CURRENT_STEP="code_plane"
+    if _ni_code_plane; then
+      coldstart_status_emit code_plane ok
+    else
+      coldstart_status_emit code_plane failed wiring_failed
+      return 1
+    fi
+  fi
   _ni_step deps deps_failed _ni_deps || return 1
   _NI_CURRENT_STEP="labels"
   coldstart_status_emit labels skipped cloud_owned

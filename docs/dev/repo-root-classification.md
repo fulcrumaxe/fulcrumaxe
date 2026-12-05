@@ -12,10 +12,10 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1892 |
+| engine | 1893 |
 | project | 600 |
-| unclear | 1251 |
-| files | 680 |
+| unclear | 1252 |
+| files | 681 |
 
 | File | engine | project | unclear |
 |---|---|---|---|
@@ -446,6 +446,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_code_plane_pr.sh | 23 | 3 | 5 |
 | tests/test_codebase_index.py | 2 | 1 | 0 |
 | tests/test_coldstart_backlog_template.sh | 6 | 0 | 0 |
+| tests/test_coldstart_code_plane.sh | 1 | 0 | 1 |
 | tests/test_coldstart_noninteractive.sh | 5 | 0 | 0 |
 | tests/test_coldstart_preflight.sh | 2 | 0 | 0 |
 | tests/test_coldstart_repo_visibility.sh | 5 | 1 | 0 |

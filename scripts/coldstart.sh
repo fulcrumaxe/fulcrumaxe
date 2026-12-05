@@ -5,7 +5,8 @@
 # Usage:
 #   bash scripts/coldstart.sh --path <repo-path> --name <project-name> \
 #       [--language rust|python|typescript|polyglot] [--backlog <epics-dir>] \
-#       [--mode existing|new] [--dry-run] [--phase provision|seed] [--resume]
+#       [--mode existing|new] [--dry-run] [--phase provision|seed] [--resume] \
+#       [--code-repo OWNER/NAME --code-default-branch BRANCH]
 #   bash scripts/coldstart.sh --self-test
 #   bash scripts/coldstart.sh --help
 #
@@ -154,6 +155,15 @@ Options:
                             new: scaffold a brand-new project from an empty dir —
                             reframes the interview questions and skips
                             code-analysis in the orient/interview beats.
+  --code-repo <owner/name> Two-repo mode: the repo that holds product code, PRs
+                            and CI. Needs --code-default-branch. Writes
+                            code_repo, discussion_repo, code_default_branch and
+                            pr_plane_default="code" into BOTH
+                            .autonomous-team/config.json and project.json.
+                            Must differ from the repo the engine is installed in.
+  --code-default-branch <b> The code repo's default branch (a plain name, not
+                            refs/...). Only valid with --code-repo. Without
+                            both flags nothing changes.
   --dry-run                Print the ordered plan and exit 0. No mutations —
                             no files written, no state dir created, no
                             GitHub API calls.
@@ -206,6 +216,8 @@ NI_ANSWERS_FILE=""
 NI_REPO_VISIBILITY="unknown"
 STATUS_FD=""
 PRINT_STATUS_SCHEMA=0
+CODE_REPO_ARG=""
+CODE_BRANCH_ARG=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -241,6 +253,10 @@ while [[ $# -gt 0 ]]; do
       NI_REPO_VISIBILITY="${2:-}"; shift 2 || { echo "ERROR: --repo-visibility requires a value" >&2; exit 1; } ;;
     --print-status-schema)
       PRINT_STATUS_SCHEMA=1; shift ;;
+    --code-repo)
+      CODE_REPO_ARG="${2:-}"; shift 2 || { echo "ERROR: --code-repo requires a value" >&2; exit 1; } ;;
+    --code-default-branch)
+      CODE_BRANCH_ARG="${2:-}"; shift 2 || { echo "ERROR: --code-default-branch requires a value" >&2; exit 1; } ;;
     *)
       echo "Unknown flag: $1" >&2
       usage >&2
@@ -266,6 +282,16 @@ if [[ "$PRINT_STATUS_SCHEMA" -eq 1 ]]; then
   source "$SCRIPT_DIR/lib/coldstart-status.sh"
   coldstart_status_hash
   exit $?
+fi
+
+# Two-repo flags: both or neither, validated before anything is written.
+if [[ -n "$CODE_REPO_ARG" || -n "$CODE_BRANCH_ARG" ]]; then
+  if [[ -z "$CODE_REPO_ARG" || -z "$CODE_BRANCH_ARG" ]]; then
+    echo "ERROR: --code-repo and --code-default-branch must be given together" >&2
+    exit 1
+  fi
+  source "$SCRIPT_DIR/lib/coldstart-code-plane.sh"
+  coldstart_code_plane_validate "$CODE_REPO_ARG" "$CODE_BRANCH_ARG" || exit 1
 fi
 
 if [[ -n "$STATUS_FD" && "$NON_INTERACTIVE" -ne 1 ]]; then
@@ -364,6 +390,9 @@ if [[ "$DRY_RUN" -eq 1 ]]; then
   echo "  mode:               $MODE"
   echo "  would-be state dir: $STATE_DIR"
   echo "  epics/backlog dir: $EPICS_DIR"
+  if [[ -n "$CODE_REPO_ARG" ]]; then
+    echo "  code plane:        $CODE_REPO_ARG (default branch $CODE_BRANCH_ARG)"
+  fi
   echo ""
   echo "Nothing was written. Re-run without --dry-run to execute."
   exit 0
@@ -451,6 +480,12 @@ fi
 echo "=== coldstart.sh: mechanical wiring ==="
 bash "$REPO_ROOT/scripts/coldstart-project.sh" "$REPO_PATH" "$PROJECT_NAME" --language "$LANGUAGE" --mode "$MODE"
 echo ""
+
+if [[ -n "$CODE_REPO_ARG" ]]; then
+  echo "=== coldstart.sh: code plane ==="
+  coldstart_code_plane_apply "$REPO_PATH" "$CODE_REPO_ARG" "$CODE_BRANCH_ARG" || exit 1
+  echo ""
+fi
 
 # ---------------------------------------------------------------------------
 # 2b. Repo-identity guard (D#2226) — project.json's "repo", config.json's

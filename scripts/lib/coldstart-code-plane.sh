@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# scripts/lib/coldstart-code-plane.sh — `coldstart.sh --code-repo --code-default-branch`.
+#
+# Two-repo mode: the Discussions, the team log and the overlay stay in the
+# repo the engine is installed in, while product code, PRs and CI live in a
+# second (code) repo. This module writes the keys that switch the engine onto
+# that plane layout, into BOTH .autonomous-team/config.json (read by bash and
+# TypeScript) and .autonomous-team/project.json (read by Python). Writing only
+# one leaves two thirds of the engine on the old layout without an error.
+#
+#   repo                  unchanged (the repo the engine is installed in)
+#   discussion_repo       = repo
+#   code_repo             = --code-repo
+#   code_default_branch   = --code-default-branch
+#   pr_plane_default      = "code"
+#
+# Idempotent: when every key already holds the wanted value the files are not
+# touched at all, so a re-run is byte-identical. A first write keeps the
+# existing key order and appends the new keys, and never rewrites other keys.
+#
+# Sourced by scripts/coldstart.sh. Functions:
+#   coldstart_code_plane_validate REPO BRANCH  -> 0 valid, 1 (message on stderr)
+#   coldstart_code_plane_apply REPO_PATH REPO BRANCH
+#       -> 0 written or already current, 1 refused/failed (message on stderr)
+
+coldstart_code_plane_validate() {
+  local repo="$1" branch="$2" owner name
+  if [[ ! "$repo" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]]; then
+    echo "ERROR: --code-repo must be OWNER/NAME (letters, digits, . _ -), got: ${repo:-<empty>}" >&2
+    return 1
+  fi
+  owner="${repo%%/*}"; name="${repo#*/}"
+  if [[ "$owner" == "." || "$owner" == ".." || "$name" == "." || "$name" == ".." ]]; then
+    echo "ERROR: --code-repo must be OWNER/NAME, got: $repo" >&2
+    return 1
+  fi
+  if [[ -z "$branch" ]]; then
+    echo "ERROR: --code-default-branch must not be empty" >&2
+    return 1
+  fi
+  if [[ "$branch" == refs/* || "$branch" == /* || "$branch" == -* || "$branch" == "HEAD" ]]; then
+    echo "ERROR: --code-default-branch must be a plain branch name, not a ref or option: $branch" >&2
+    return 1
+  fi
+  if [[ ! "$branch" =~ ^[A-Za-z0-9._/-]+$ ]] || ! git check-ref-format --branch "$branch" >/dev/null 2>&1; then
+    echo "ERROR: --code-default-branch is not a valid branch name: $branch" >&2
+    return 1
+  fi
+  return 0
+}
+
+coldstart_code_plane_apply() {
+  local repo_path="$1" code_repo="$2" code_branch="$3"
+  python3 -I - "$repo_path/.autonomous-team" "$code_repo" "$code_branch" <<'PYEOF'
+import json, os, sys
+
+team_dir, code_repo, branch = sys.argv[1:4]
+paths = [os.path.join(team_dir, "config.json"), os.path.join(team_dir, "project.json")]
+
+
+def load(path):
+    if not os.path.exists(path):
+        return {}
+    try:
+        doc = json.load(open(path))
+    except Exception as exc:
+        sys.exit(f"ERROR: {path} is not valid JSON: {exc}")
+    if not isinstance(doc, dict):
+        sys.exit(f"ERROR: {path} is not a JSON object")
+    return doc
+
+
+docs = {p: load(p) for p in paths}
+# The repo the engine is installed in: the one both files already agree on.
+repos = {str(d.get("repo") or "").strip() for d in docs.values()} - {""}
+if len(repos) != 1:
+    sys.exit(
+        "ERROR: cannot tell which repo holds the Discussions: config.json and project.json "
+        f"must carry one agreed \"repo\" first (found: {sorted(repos) or 'none'})"
+    )
+repo = repos.pop()
+if repo.lower() == code_repo.lower():
+    sys.exit(f"ERROR: --code-repo must differ from the repo the engine is installed in ({repo})")
+
+want = {
+    "repo": repo,
+    "discussion_repo": repo,
+    "code_repo": code_repo,
+    "code_default_branch": branch,
+    "pr_plane_default": "code",
+}
+os.makedirs(team_dir, exist_ok=True)
+changed = []
+for path, doc in docs.items():
+    if all(doc.get(k) == v for k, v in want.items()):
+        continue
+    doc.update(want)
+    tmp = path + ".tmp"
+    with open(tmp, "w") as fh:
+        json.dump(doc, fh, indent=2)
+        fh.write("\n")
+    os.replace(tmp, path)
+    changed.append(os.path.basename(path))
+print(f"[coldstart] code plane {code_repo} (default branch {branch}): "
+      + ("wrote " + ", ".join(changed) if changed else "already configured"))
+PYEOF
+}

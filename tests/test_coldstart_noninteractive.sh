@@ -21,7 +21,7 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 # Pinned hash of scripts/coldstart-status-schema.json. Changing the status
 # vocabulary changes this on purpose: the cloud pins the same value.
-PINNED_SCHEMA_SHA="5d80fd0932de256dc131ea6526f243a4a5d169618070233420be81607f01482a"
+PINNED_SCHEMA_SHA="1ac13eaa5cb9384f3f1f218cd638a95e7e429f310e91b72eb57355437c3a828c"
 
 PASS=0
 FAIL=0
