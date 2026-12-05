@@ -37,6 +37,7 @@ setup() {
   # Copy real helper scripts into test area
   cp "$REPO_ROOT/scripts/lib/stuck-pr-detect.sh" "$TEST_DIR/scripts/lib/"
   cp "$REPO_ROOT/scripts/lib/gh-label.sh"        "$TEST_DIR/scripts/lib/"
+  cp "$REPO_ROOT/scripts/lib/fx-paths.sh" "$REPO_ROOT/scripts/lib/project-root.sh" "$TEST_DIR/scripts/lib/"
   cp "$REPO_ROOT/scripts/sweep-stuck-prs.sh"     "$TEST_DIR/scripts/"
   cp "$REPO_ROOT/backend/spawn_queue.py"          "$TEST_DIR/backend/"
 
@@ -173,7 +174,7 @@ test_no_stuck_prs() {
   setup
   install_gh_mock "[]" "{}"
 
-  output=$(DRY_RUN=1 bash "$TEST_DIR/scripts/sweep-stuck-prs.sh" 2>/dev/null)
+  output=$(DRY_RUN=1 FX_PROJECT_ROOT="$TEST_DIR" bash "$TEST_DIR/scripts/sweep-stuck-prs.sh" 2>/dev/null)
   rc=$?
 
   if [ $rc -eq 0 ] && echo "$output" | grep -q "0 stuck PRs found"; then
@@ -215,7 +216,7 @@ if args and args[0] == "enqueue":
 sys.exit(0)
 PY
 
-  output=$(DRY_RUN="" bash "$TEST_DIR/scripts/sweep-stuck-prs.sh" 2>/dev/null)
+  output=$(DRY_RUN="" FX_PROJECT_ROOT="$TEST_DIR" bash "$TEST_DIR/scripts/sweep-stuck-prs.sh" 2>/dev/null)
   rc=$?
 
   # Check exit 0
@@ -272,7 +273,7 @@ if sys.argv[1:] and sys.argv[1] == "enqueue":
 sys.exit(0)
 PY
 
-  DRY_RUN="" bash "$TEST_DIR/scripts/sweep-stuck-prs.sh" 2>/dev/null
+  DRY_RUN="" FX_PROJECT_ROOT="$TEST_DIR" bash "$TEST_DIR/scripts/sweep-stuck-prs.sh" 2>/dev/null
 
   count=$(python3 -c "import json; d=json.load(open('$RESPAWNS_FILE')); print(d.get('99',{}).get('count',0))" 2>/dev/null || echo "?")
   if [ "$count" = "2" ]; then
@@ -319,7 +320,7 @@ sys.exit(0)
 PY
   rm -f "$ENQUEUE_MARKER"
 
-  output=$(DRY_RUN="" bash "$TEST_DIR/scripts/sweep-stuck-prs.sh" 2>/dev/null)
+  output=$(DRY_RUN="" FX_PROJECT_ROOT="$TEST_DIR" bash "$TEST_DIR/scripts/sweep-stuck-prs.sh" 2>/dev/null)
 
   # Should NOT have called enqueue
   if [ -f "$ENQUEUE_MARKER" ]; then
@@ -400,7 +401,7 @@ if sys.argv[1:] and sys.argv[1] == "enqueue":
 sys.exit(0)
 PY
 
-  output=$(DRY_RUN="" bash "$TEST_DIR/scripts/sweep-stuck-prs.sh" 2>/dev/null)
+  output=$(DRY_RUN="" FX_PROJECT_ROOT="$TEST_DIR" bash "$TEST_DIR/scripts/sweep-stuck-prs.sh" 2>/dev/null)
 
   if [ -f "$ENQUEUE_MARKER" ]; then
     fail "untrusted_author: executor respawn was enqueued for a PR from outside the trust set"
@@ -484,7 +485,7 @@ test_gated_unrecorded_head_names_rebaseline() {
   export MOCK_PR_LABELS='[{"name":"intake-approved"}]'
   export MOCK_LABEL_EVENTS='[{"event":"labeled","id":1,"created_at":"'"$labeled_at"'","label":{"name":"intake-approved"},"actor":{"login":"fixture-bot"}}]'
 
-  output=$(DRY_RUN=1 bash "$TEST_DIR/scripts/sweep-stuck-prs.sh" 2>/dev/null)
+  output=$(DRY_RUN=1 FX_PROJECT_ROOT="$TEST_DIR" bash "$TEST_DIR/scripts/sweep-stuck-prs.sh" 2>/dev/null)
 
   if echo "$output" | grep -q "external_pr_head_unrecorded"; then
     pass "gated_unrecorded_head: reason is external_pr_head_unrecorded"
@@ -545,7 +546,7 @@ _hint_via_sweeper() {
   local pr="$1" pr_list="$2"
   install_gh_mock "$pr_list" '{"body":"stuck PR","headRefName":"x","comments":[]}'
   local output
-  output=$(DRY_RUN=1 bash "$TEST_DIR/scripts/sweep-stuck-prs.sh" 2>/dev/null)
+  output=$(DRY_RUN=1 FX_PROJECT_ROOT="$TEST_DIR" bash "$TEST_DIR/scripts/sweep-stuck-prs.sh" 2>/dev/null)
   echo "$output" | grep -E "^    -> gated: " | sed 's/^.*no respawn, //'
 }
 
@@ -713,7 +714,7 @@ exec "$REAL_PYTHON3" "\$@"
 SHIMEOF
   chmod +x "$TEST_DIR/bin/python3"
 
-  DRY_RUN="" bash "$TEST_DIR/scripts/sweep-stuck-prs.sh" >/dev/null 2>&1
+  DRY_RUN="" FX_PROJECT_ROOT="$TEST_DIR" bash "$TEST_DIR/scripts/sweep-stuck-prs.sh" >/dev/null 2>&1
 
   local check_pr_call
   check_pr_call=$(grep "check-pr" "$CALL_LOG" | head -1)

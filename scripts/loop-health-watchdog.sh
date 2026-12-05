@@ -23,8 +23,11 @@
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LOOP_LOG="${LOOP_LOG_PATH:-$REPO_ROOT/.autonomous-team/loop.log}"
-BB_DIR="${BLACKBOARD_DIR:-$REPO_ROOT/.autonomous-team/blackboard}"
+# shellcheck disable=SC1091  # scripts/lib/project-root.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/project-root.sh" || exit 1
+PROJECT_ROOT="$(fx_project_root)" || exit 1
+LOOP_LOG="${LOOP_LOG_PATH:-$PROJECT_ROOT/.autonomous-team/loop.log}"
+BB_DIR="${BLACKBOARD_DIR:-$PROJECT_ROOT/.autonomous-team/blackboard}"
 BANNER_KEY="dashboard/banner/loop-health"
 LAST_ALERTED_KEY="loop_health/last_alerted_count"
 

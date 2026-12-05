@@ -90,13 +90,13 @@ mk_tree() {
   mkdir -p "$d/scripts/lib" "$d/schemas" "$d/.autonomous-team"
   cp "$REPO_ROOT/scripts/append-loop-metrics.sh" "$REPO_ROOT/scripts/engine-emit.sh" \
      "$REPO_ROOT/scripts/engine-team-log-poll.py" "$REPO_ROOT/scripts/engine-plan-snapshot.py" "$d/scripts/"
-  cp "$REPO_ROOT/scripts/lib/engine_emit.py" "$REPO_ROOT/scripts/lib/state-dir.sh" "$d/scripts/lib/"
+  cp "$REPO_ROOT/scripts/lib/engine_emit.py" "$REPO_ROOT/scripts/lib/state-dir.sh" "$REPO_ROOT/scripts/lib/fx-paths.sh" "$REPO_ROOT/scripts/lib/project-root.sh" "$d/scripts/lib/"
   cp "$REPO_ROOT/schemas/engine-events.v1.json" "$d/schemas/"
   printf '#!/usr/bin/env bash\nexit 0\n' > "$d/scripts/rotate-team-log.sh"
 }
 run_metrics() { # <tree> <state> [extra env...]
   local d="$1" s="$2"; shift 2
-  env -u METRICS_FILE -u AF_MCP_TEST_ORIGIN PATH="$T/bin:$PATH" AUTONOMOUS_TEAM_STATE_DIR="$s" "$@" \
+  env -u METRICS_FILE -u AF_MCP_TEST_ORIGIN PATH="$T/bin:$PATH" FX_PROJECT_ROOT="$d" AUTONOMOUS_TEAM_STATE_DIR="$s" "$@" \
     bash "$d/scripts/append-loop-metrics.sh" --duration-seconds 33 --agents-spawned 0 --prs-merged 0 \
       --discussions-scanned 0 --prs-scanned 0 </dev/null >/dev/null 2>&1
 }

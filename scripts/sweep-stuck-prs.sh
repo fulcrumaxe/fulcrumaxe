@@ -22,6 +22,9 @@ set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+# shellcheck disable=SC1091  # scripts/lib/project-root.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/project-root.sh" || exit 1
+PROJECT_ROOT="$(fx_project_root)" || exit 1
 source "$SCRIPT_DIR/lib/repo-resolve.sh"
 # The CODE plane: every use of $REPO in this file is `gh pr list`.
 #
@@ -33,7 +36,7 @@ source "$SCRIPT_DIR/lib/repo-resolve.sh"
 # this assignment is the one that survives and it is the right plane.
 REPO="$(_require_code_repo "sweep-stuck-prs")" || exit 1
 
-RESPAWNS_FILE="$REPO_ROOT/.autonomous-team/stuck-pr-respawns.json"
+RESPAWNS_FILE="$PROJECT_ROOT/.autonomous-team/stuck-pr-respawns.json"
 DRY_RUN="${DRY_RUN:-}"
 
 # Source helpers

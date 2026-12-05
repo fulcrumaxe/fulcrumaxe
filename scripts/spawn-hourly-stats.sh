@@ -16,9 +16,12 @@ set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-FEED="$REPO_ROOT/.autonomous-team/agent-feed.jsonl"
-RETROS="$REPO_ROOT/.autonomous-team/agent-retros.jsonl"
-RUN_REPORTS_DIR="$REPO_ROOT/.autonomous-team/run-reports"
+# shellcheck disable=SC1091  # scripts/lib/project-root.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/project-root.sh" || exit 1
+PROJECT_ROOT="$(fx_project_root)" || exit 1
+FEED="$PROJECT_ROOT/.autonomous-team/agent-feed.jsonl"
+RETROS="$PROJECT_ROOT/.autonomous-team/agent-retros.jsonl"
+RUN_REPORTS_DIR="$PROJECT_ROOT/.autonomous-team/run-reports"
 
 # ── Helper: emit one metric row ───────────────────────────────────────────────
 emit_metric() {

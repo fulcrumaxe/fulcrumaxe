@@ -20,7 +20,11 @@ set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # Allow REPO_ROOT override for testing; default to canonical path from script location
+PROJECT_ROOT="${REPO_ROOT:-}"
 REPO_ROOT="${REPO_ROOT:-$(cd "$SCRIPT_DIR/.." && pwd)}"
+# shellcheck disable=SC1091  # scripts/lib/project-root.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/project-root.sh" || exit 1
+[ -n "$PROJECT_ROOT" ] || PROJECT_ROOT="$(fx_project_root)" || exit 1
 # shellcheck source=scripts/lib/repo-resolve.sh
 source "$SCRIPT_DIR/lib/repo-resolve.sh"
 # The CODE plane. _REPO's consumer is the `repos/$_REPO/pulls` POST below —
@@ -34,7 +38,7 @@ source "$SCRIPT_DIR/lib/repo-resolve.sh"
 # either, because the argv is a list of quoted literals.
 _REPO="$(_require_code_repo "drain-pending-prs")" || exit 1
 
-PENDING_FILE="${REPO_ROOT}/.autonomous-team/pending-prs.json"
+PENDING_FILE="${PROJECT_ROOT}/.autonomous-team/pending-prs.json"
 DRY_RUN=false
 
 while [[ $# -gt 0 ]]; do

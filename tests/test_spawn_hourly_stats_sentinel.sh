@@ -44,6 +44,8 @@ build_fixture() {
   local root="$1"
   mkdir -p "$root/scripts" "$root/.autonomous-team/run-reports"
   cp "$REAL_REPO_ROOT/scripts/spawn-hourly-stats.sh" "$root/scripts/spawn-hourly-stats.sh"
+  mkdir -p "$root/scripts/lib"
+  cp "$REAL_REPO_ROOT/scripts/lib/fx-paths.sh" "$REAL_REPO_ROOT/scripts/lib/project-root.sh" "$root/scripts/lib/"
   ln -s "$REAL_REPO_ROOT/backend" "$root/backend"
 }
 
@@ -84,7 +86,7 @@ test_empty_window_skips_all_three() {
   : > "$root/.autonomous-team/agent-feed.jsonl"
 
   local out
-  out=$(AUTONOMOUS_TEAM_STATE_DIR="$state_dir" STATS_DB_PATH="" bash "$root/scripts/spawn-hourly-stats.sh" 2>&1)
+  out=$(FX_PROJECT_ROOT="$root" AUTONOMOUS_TEAM_STATE_DIR="$state_dir" STATS_DB_PATH="" bash "$root/scripts/spawn-hourly-stats.sh" 2>&1)
   local rc=$?
 
   if [[ $rc -ne 0 ]]; then
@@ -127,7 +129,7 @@ EOF
 EOF
 
   local out
-  out=$(AUTONOMOUS_TEAM_STATE_DIR="$state_dir" STATS_DB_PATH="" bash "$root/scripts/spawn-hourly-stats.sh" 2>&1)
+  out=$(FX_PROJECT_ROOT="$root" AUTONOMOUS_TEAM_STATE_DIR="$state_dir" STATS_DB_PATH="" bash "$root/scripts/spawn-hourly-stats.sh" 2>&1)
   local rc=$?
 
   if [[ $rc -ne 0 ]]; then

@@ -60,6 +60,8 @@ build_fixture() {
   local root="$1"
   mkdir -p "$root/scripts" "$root/.autonomous-team/run-reports"
   cp "$REAL_REPO_ROOT/scripts/spawn-hourly-stats.sh" "$root/scripts/spawn-hourly-stats.sh"
+  mkdir -p "$root/scripts/lib"
+  cp "$REAL_REPO_ROOT/scripts/lib/fx-paths.sh" "$REAL_REPO_ROOT/scripts/lib/project-root.sh" "$root/scripts/lib/"
   ln -s "$REAL_REPO_ROOT/backend" "$root/backend"
 }
 
@@ -126,7 +128,7 @@ EOF
 EOF
 
   local out
-  out=$(AUTONOMOUS_TEAM_STATE_DIR="$state_dir" STATS_DB_PATH="" bash "$root/scripts/spawn-hourly-stats.sh" 2>&1)
+  out=$(FX_PROJECT_ROOT="$root" AUTONOMOUS_TEAM_STATE_DIR="$state_dir" STATS_DB_PATH="" bash "$root/scripts/spawn-hourly-stats.sh" 2>&1)
   local rc=$?
 
   if [[ $rc -ne 0 ]]; then
@@ -170,7 +172,7 @@ test_heartbeat_written_when_all_metrics_skip() {
   # for any of the three metrics to measure.
 
   local out rc
-  out=$(AUTONOMOUS_TEAM_STATE_DIR="$state_dir" STATS_DB_PATH="" bash "$root/scripts/spawn-hourly-stats.sh" 2>&1)
+  out=$(FX_PROJECT_ROOT="$root" AUTONOMOUS_TEAM_STATE_DIR="$state_dir" STATS_DB_PATH="" bash "$root/scripts/spawn-hourly-stats.sh" 2>&1)
   rc=$?
 
   if [[ $rc -ne 0 ]]; then
@@ -219,7 +221,7 @@ test_heartbeat_three_states() {
   cat > "$root_a/.autonomous-team/agent-feed.jsonl" <<EOF
 {"ts": "${now}", "role": "executor", "event_type": "agent_end", "verdict": "done", "tokens": {"input": 10, "output": 5}}
 EOF
-  AUTONOMOUS_TEAM_STATE_DIR="$state_a" STATS_DB_PATH="" bash "$root_a/scripts/spawn-hourly-stats.sh" >/dev/null 2>&1
+  FX_PROJECT_ROOT="$root_a" AUTONOMOUS_TEAM_STATE_DIR="$state_a" STATS_DB_PATH="" bash "$root_a/scripts/spawn-hourly-stats.sh" >/dev/null 2>&1
   local hb_a wt_a
   hb_a=$(metric_row_count "$state_a" "spawn_hourly_stats_heartbeat")
   wt_a=$(metric_row_count "$state_a" "wasted_tokens_ratio")
@@ -234,7 +236,7 @@ EOF
   root_b=$(mktemp -d)
   state_b=$(mktemp -d)
   build_fixture "$root_b"
-  AUTONOMOUS_TEAM_STATE_DIR="$state_b" STATS_DB_PATH="" bash "$root_b/scripts/spawn-hourly-stats.sh" >/dev/null 2>&1
+  FX_PROJECT_ROOT="$root_b" AUTONOMOUS_TEAM_STATE_DIR="$state_b" STATS_DB_PATH="" bash "$root_b/scripts/spawn-hourly-stats.sh" >/dev/null 2>&1
   local hb_b wt_b
   hb_b=$(metric_row_count "$state_b" "spawn_hourly_stats_heartbeat")
   wt_b=$(metric_row_count "$state_b" "wasted_tokens_ratio")

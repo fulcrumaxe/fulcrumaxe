@@ -23,6 +23,9 @@ set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+# shellcheck disable=SC1091  # scripts/lib/project-root.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/project-root.sh" || exit 1
+PROJECT_ROOT="$(fx_project_root)" || exit 1
 
 DAYS=7
 DRY_RUN=false
@@ -38,8 +41,8 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-METRICS_FILE="${METRICS_FILE:-$REPO_ROOT/.autonomous-team/loop-metrics.jsonl}"
-FEED_FILE="${REPO_ROOT}/.autonomous-team/agent-feed.jsonl"
+METRICS_FILE="${METRICS_FILE:-$PROJECT_ROOT/.autonomous-team/loop-metrics.jsonl}"
+FEED_FILE="${PROJECT_ROOT}/.autonomous-team/agent-feed.jsonl"
 
 echo "[backfill] Reconstructing $DAYS days of metrics from git log + agent-feed.jsonl"
 echo "[backfill] Output: $METRICS_FILE"

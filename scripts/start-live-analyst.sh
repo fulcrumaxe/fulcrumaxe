@@ -11,8 +11,11 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-PID_FILE="$REPO_ROOT/.autonomous-team/live-analyst.pid"
-LOG_FILE="$REPO_ROOT/.autonomous-team/live-analyst.log"
+# shellcheck disable=SC1091  # scripts/lib/project-root.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/project-root.sh" || exit 1
+PROJECT_ROOT="$(fx_project_root)" || exit 1
+PID_FILE="$PROJECT_ROOT/.autonomous-team/live-analyst.pid"
+LOG_FILE="$PROJECT_ROOT/.autonomous-team/live-analyst.log"
 
 # --- Gate check ---------------------------------------------------------------
 GATE=$(python3 "$REPO_ROOT/backend/control_plane.py" get gates.live_run_analyst 2>/dev/null | tr -d '"' || echo "false")

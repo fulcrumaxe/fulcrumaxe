@@ -21,8 +21,11 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+# shellcheck disable=SC1091  # scripts/lib/project-root.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/project-root.sh" || exit 1
+PROJECT_ROOT="$(fx_project_root)" || exit 1
 
-METRICS_FILE="${METRICS_FILE:-$REPO_ROOT/.autonomous-team/loop-metrics.jsonl}"
+METRICS_FILE="${METRICS_FILE:-$PROJECT_ROOT/.autonomous-team/loop-metrics.jsonl}"
 ARCHIVE_DIR="$REPO_ROOT/archive/loop-metrics-test-spawned-2026-05-11"
 ARCHIVE_FILE="$ARCHIVE_DIR/loop-metrics-test-spawned-2026-05-11.jsonl"
 README_FILE="$ARCHIVE_DIR/README.md"

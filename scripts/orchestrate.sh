@@ -16,6 +16,9 @@ set -euo pipefail
 
 SESSION="af"
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck disable=SC1091  # scripts/lib/project-root.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/project-root.sh" || exit 1
+PROJECT_ROOT="$(fx_project_root)" || exit 1
 LOG_FILE="/tmp/af-stderr.log"
 
 # Check tmux is available
@@ -57,7 +60,7 @@ tmux send-keys -t "$SESSION:0.1" "tail -f $LOG_FILE" Enter
 
 # Task pane (bottom, pane 2): watch now.md every 5 seconds
 tmux send-keys -t "$SESSION:0.2" \
-  "watch -n 5 'cat $REPO_DIR/.autonomous-team/now.md 2>/dev/null || echo \"(no now.md yet)\"'" Enter
+  "watch -n 5 'cat $PROJECT_ROOT/.autonomous-team/now.md 2>/dev/null || echo \"(no now.md yet)\"'" Enter
 
 # Main pane (top-left, pane 0): run TUI, redirect stderr to log file
 tmux send-keys -t "$SESSION:0.0" \

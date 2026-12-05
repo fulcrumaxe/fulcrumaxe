@@ -22,7 +22,10 @@ set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-FEED_PATH="$REPO_ROOT/.autonomous-team/agent-feed.jsonl"
+# shellcheck disable=SC1091  # scripts/lib/project-root.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/project-root.sh" || exit 1
+PROJECT_ROOT="$(fx_project_root)" || exit 1
+FEED_PATH="$PROJECT_ROOT/.autonomous-team/agent-feed.jsonl"
 
 # ── Defaults ──────────────────────────────────────────────────────────────────
 N=50
