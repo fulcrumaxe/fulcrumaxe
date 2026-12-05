@@ -56,7 +56,8 @@ export STATS_DB_PATH="$STATS_DB"
 # The tracker binary is still sourced from $REPO_ROOT.
 
 SCRIPTS_DIR="$TEST_DIR/scripts"
-mkdir -p "$SCRIPTS_DIR"
+mkdir -p "$SCRIPTS_DIR/lib"
+cp "$REPO_ROOT/scripts/lib/fx-paths.sh" "$REPO_ROOT/scripts/lib/project-root.sh" "$SCRIPTS_DIR/lib/"
 
 # Stub rotate-team-log.sh (non-fatal warn path).
 cat > "$SCRIPTS_DIR/rotate-team-log.sh" <<'STUB'

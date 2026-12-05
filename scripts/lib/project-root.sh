@@ -5,6 +5,7 @@
 #
 #   source "$(dirname "${BASH_SOURCE[0]}")/lib/project-root.sh" || exit 1
 #   PROJECT_ROOT="$(fx_project_root)" || exit 1      # project data
+#   SHARED="$(fx_main_root)"                         # state shared by all worktrees
 #   TRUSTED="$(fx_trusted_main_root)"                # authorisation inputs
 #
 # Three classes of path, three answers:
@@ -15,6 +16,10 @@
 #                             project is an error here, not at source time);
 #                   layout 1  that root, else the engine dir (in layout 1 the
 #                             engine checkout is the project).
+#   shared state  fx_main_root: the main checkout of the project root. State that
+#                 every linked worktree of the project must see as one copy (the
+#                 worktree registry, the orphan archive, the worktrees dir)
+#                 lives here; a worktree's own toplevel would split it.
 #   trust root    fx_trusted_main_root: the main checkout that authorisation
 #                 inputs (maintainer allowlist, operate switch) are read from.
 #                 Reads no environment variable and not the cwd:
@@ -76,6 +81,12 @@ _fx_main_checkout_of() {
   (cd "$common/.." 2>/dev/null && pwd -P) || printf '%s\n' "$root"
 }
 
+fx_main_root() {
+  local root
+  root="$(fx_project_root)" || return 1
+  _fx_main_checkout_of "$(readlink -f "$root")"
+}
+
 fx_trusted_main_root() {
   local engine="$_FX_PROJECT_ROOT_LIB_ENGINE" top
   if [ "$(basename "$engine")" = engine ] && [ "$(basename "$(dirname "$engine")")" = .fulcrumaxe ]; then
@@ -85,4 +96,14 @@ fx_trusted_main_root() {
   top="$(_fx_git -C "$engine" rev-parse --show-toplevel 2>/dev/null)" || top=""
   [ -n "$top" ] || top="$engine"
   _fx_main_checkout_of "$(readlink -f "$top")"
+}
+
+# True when the project root is the trusted main checkout itself. Gate for
+# anything destructive aimed at "the parent checkout" (reset --hard): a cwd
+# inside some other git work tree must never be mistaken for the project.
+fx_project_is_trusted_main() {
+  local root trusted
+  root="$(fx_project_root)" || return 1
+  trusted="$(fx_trusted_main_root)" || return 1
+  [ "$(readlink -f "$root")" = "$(readlink -f "$trusted")" ]
 }

@@ -44,7 +44,12 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # wrote a subagent's own transcript -- a worktree replaying a real captured
 # payload for D#2238 acceptance item 6 has a different $SCRIPT_DIR/.. than
 # the main checkout the payload was originally captured under.
+# The override is the test seam for the project data too (the stats dir below).
+PROJECT_ROOT="${SUBAGENT_STOP_REPO_ROOT_OVERRIDE:-}"
 REPO_ROOT="${SUBAGENT_STOP_REPO_ROOT_OVERRIDE:-$(cd "$SCRIPT_DIR/.." && pwd)}"
+# shellcheck disable=SC1091  # scripts/lib/project-root.sh
+source "$SCRIPT_DIR/lib/project-root.sh" || exit 1
+[ -n "$PROJECT_ROOT" ] || PROJECT_ROOT="$(fx_project_root)" || exit 1
 
 # ── 1. Parse stdin JSON ────────────────────────────────────────────────────────
 STDIN_JSON=$(cat)
@@ -251,7 +256,7 @@ fi
 # entirely and append a lightweight counter row to the stats file instead so
 # the volume is observable without polluting the feed.
 if [[ "$ROLE" == "unknown" && "$VERDICT" == "unknown" && -z "$SPAWN_EVENT_ID" && "$PARSE_OK" != "true" ]]; then
-  _STATS_DIR="$REPO_ROOT/.autonomous-team/stats"
+  _STATS_DIR="$PROJECT_ROOT/.autonomous-team/stats"
   _STATS_DATE=$(date -u +%Y-%m-%d 2>/dev/null || echo "unknown-date")
   _STATS_FILE="$_STATS_DIR/unknown_subagent_stops-${_STATS_DATE}.jsonl"
   mkdir -p "$_STATS_DIR" 2>/dev/null || true

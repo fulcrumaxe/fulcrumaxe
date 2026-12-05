@@ -85,6 +85,7 @@ _build_fixture() {
   cp "$REPO_ROOT/scripts/lib/worktree-registry.sh" "$repo/scripts/lib/"
   cp "$REPO_ROOT/scripts/lib/worktree-claims.sh" "$repo/scripts/lib/"
   cp "$REPO_ROOT/scripts/lib/repo-resolve.sh" "$repo/scripts/lib/"
+  cp "$REPO_ROOT/scripts/lib/fx-paths.sh" "$REPO_ROOT/scripts/lib/project-root.sh" "$repo/scripts/lib/"
 }
 
 # ── Test 1: bare invocation defaults to dry-run, zero changes ──────────────

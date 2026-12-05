@@ -69,6 +69,7 @@ install_sandbox() {
   cp "$SCRIPTS_DIR/pre-spawn-check.sh" "$ws/scripts/pre-spawn-check.sh"
   cp "$SCRIPTS_DIR/agent-feed-append.sh" "$ws/scripts/agent-feed-append.sh"
   cp "$SCRIPTS_DIR/lib/state-dir.sh" "$ws/scripts/lib/state-dir.sh"
+  cp "$SCRIPTS_DIR/lib/fx-paths.sh" "$SCRIPTS_DIR/lib/project-root.sh" "$ws/scripts/lib/"
   cp "$SCRIPTS_DIR/lib/hook-event.sh" "$ws/scripts/lib/hook-event.sh"
   cp "$SCRIPTS_DIR/lib/worktree-disk-guard.sh" "$ws/scripts/lib/worktree-disk-guard.sh"
   cp "$REPO_ROOT/backend/agent_feed.py" "$ws/backend/agent_feed.py"
@@ -104,7 +105,7 @@ run_psc_sandboxed() {
   # is *expected* to exit non-zero on every blocked path, and without this guard
   # that non-zero status would abort the caller right here instead of being
   # captured for its assertions.
-  ROTATE_LOG_CAPTURE="$ws/rotate-team-log.captured" \
+  FX_PROJECT_ROOT="$ws" ROTATE_LOG_CAPTURE="$ws/rotate-team-log.captured" \
     bash "$ws/scripts/pre-spawn-check.sh" --no-register --event-id "evt-$$-$RANDOM" "$@" \
     > "$ws/psc.stdout" 2> "$ws/psc.stderr" || rc=$?
   echo "$rc" > "$ws/psc.exit"

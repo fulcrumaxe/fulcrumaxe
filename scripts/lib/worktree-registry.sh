@@ -54,21 +54,19 @@ set -uo pipefail
 
 # ── Resolve paths ────────────────────────────────────────────────────────────
 
-_wtr_resolve_root() {
-  local dir
-  dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-  while [[ "$dir" != "/" ]]; do
-    if [[ -d "$dir/.autonomous-team" ]]; then
-      echo "$dir"
-      return 0
-    fi
-    dir="$(dirname "$dir")"
-  done
-  # Fallback: use current working directory
-  echo "$(pwd)"
-}
+# The engine tree this file is installed in: where scripts/ lives (engine code).
+_WTR_ENGINE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 
-_WTR_REPO_ROOT="${_WTR_REPO_ROOT:-$(_wtr_resolve_root)}"
+# The registry, the orphan archive and .claude/worktrees are state that every
+# linked worktree of the project shares, so they hang off the project's MAIN
+# checkout (fx_main_root), not the cwd's own toplevel and not the engine dir (in
+# a layout-2 install the engine dir holds no project data). A caller or test may
+# preset _WTR_REPO_ROOT.
+if [[ -z "${_WTR_REPO_ROOT:-}" ]]; then
+  # shellcheck source=scripts/lib/project-root.sh
+  source "$_WTR_ENGINE/scripts/lib/project-root.sh" || { return 1 2>/dev/null || exit 1; }
+  _WTR_REPO_ROOT="$(fx_main_root)" || { return 1 2>/dev/null || exit 1; }
+fi
 _WTR_REGISTRY="${_WTR_REPO_ROOT}/.autonomous-team/worktrees.json"
 _WTR_LOCK="${_WTR_REPO_ROOT}/.autonomous-team/worktrees.json.lock"
 _WTR_ARCHIVE_DIR="${_WTR_REPO_ROOT}/archive/orphan-diffs"
@@ -84,7 +82,7 @@ _WTR_AUDIT_FILE="${_WTR_AUDIT_DIR}/audit.jsonl"
 # guard to fail-closed (see _wtr_load_open_pr_branches), it never breaks
 # sourcing of this file.
 # shellcheck source=scripts/lib/repo-resolve.sh
-source "${_WTR_REPO_ROOT}/scripts/lib/repo-resolve.sh" 2>/dev/null || true
+source "${_WTR_ENGINE}/scripts/lib/repo-resolve.sh" 2>/dev/null || true
 
 # D#2097: the register()-time cap check that used to live here (gated by
 # WORKTREE_CAP) was removed -- nothing in production calls `worktree_registry
@@ -1172,7 +1170,7 @@ PYEOF
         if [[ "$is_clean" == "true" && "$is_pushed" == "true" ]]; then
           local log_msg="[$(date +%H:%M)] reap-worktrees: cleaned-generated-wiki: $on_disk_id (checked out 2 named reports)"
           echo "  cleaned-generated-wiki: $on_disk_id (checked out 2 named reports)"
-          bash "${_WTR_REPO_ROOT}/scripts/rotate-team-log.sh" comment "$log_msg" 2>/dev/null || true
+          bash "${_WTR_ENGINE}/scripts/rotate-team-log.sh" comment "$log_msg" 2>/dev/null || true
           # Fall through — is_clean and is_pushed are now true, so the safe-remove
           # path below will handle physical removal.
         else

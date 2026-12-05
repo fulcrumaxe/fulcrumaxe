@@ -66,6 +66,7 @@ SPAWN_COPY="$SCRIPTS_DIR/spawn-agent.sh"
 # plane resolution's own gh calls entirely.
 cp "$REPO_ROOT/scripts/lib/pr-plane.sh" "$LIB_DIR/pr-plane.sh"
 cp "$REPO_ROOT/scripts/lib/repo-resolve.sh" "$LIB_DIR/repo-resolve.sh"
+cp "$REPO_ROOT/scripts/lib/fx-paths.sh" "$REPO_ROOT/scripts/lib/project-root.sh" "$LIB_DIR/"
 # spawn-agent.sh sources these two unconditionally (with `|| true`) before
 # arg parsing even starts. They are irrelevant to the dry-run lane this
 # suite exercises, but copying them (unmodified) keeps stderr free of

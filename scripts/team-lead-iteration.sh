@@ -18,6 +18,12 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+# shellcheck disable=SC1091  # scripts/lib/project-root.sh
+source "$SCRIPT_DIR/lib/project-root.sh" || exit 1
+PROJECT_ROOT="$(fx_project_root)" || exit 1
+# Authorisation inputs (the cloud operate switch) come from the trusted main checkout,
+# never from the cwd, a preset REPO_ROOT or a PR checkout.
+TRUSTED_ROOT="$(fx_trusted_main_root)" || exit 1
 
 # Put the project venv first on PATH so every bare `python3` call below (and in
 # scripts this launches, e.g. loop-subsystem-snapshot.py) resolves to the
@@ -72,7 +78,7 @@ dry() {
 # Step 0.5 — Hook-event cleanup (remove done markers older than 7 days)
 # ─────────────────────────────────────────────────────────────────
 log "=== Step 0.5: Hook-event cleanup ==="
-HOOK_DONE_DIR="$REPO_ROOT/.autonomous-team/hook-events/done"
+HOOK_DONE_DIR="$PROJECT_ROOT/.autonomous-team/hook-events/done"
 if [[ -d "$HOOK_DONE_DIR" ]]; then
   REMOVED=$(find "$HOOK_DONE_DIR" -name "*.json" -mtime +7 -delete -print 2>/dev/null | wc -l || echo 0)
   log "Hook-event cleanup: removed $REMOVED stale done-markers (>7 days)"
@@ -436,7 +442,7 @@ for pr_entry in "${NEEDS_MERGE[@]+"${NEEDS_MERGE[@]}"}"; do
       # wiki/Team-Lead-Operations.md). REST is kept for reasons unrelated to
       # that claim (Projects classic deprecation).
       _qg_all_ok=true
-      _qg_errors_dir="${REPO_ROOT}/.autonomous-team/hook-events"
+      _qg_errors_dir="${PROJECT_ROOT}/.autonomous-team/hook-events"
       mkdir -p "$_qg_errors_dir"
 
       gh api -X DELETE "repos/${CODE_REPO}/issues/${pr_num}/labels/code-review-passed" >/dev/null 2>&1
@@ -642,11 +648,11 @@ else
         _cloud_sha=""
         if [ -f "$SCRIPT_DIR/lib/cloud-merge-gate.sh" ]; then
           source "$SCRIPT_DIR/lib/cloud-merge-gate.sh"
-          if CLOUD_MERGE_GATE_ROOT="$REPO_ROOT" cloud_merge_gate_operate_on; then
+          if CLOUD_MERGE_GATE_ROOT="$TRUSTED_ROOT" cloud_merge_gate_operate_on; then
             _cloud_sha=$(gh pr view "$pr_num" --repo "$CODE_REPO" --json headRefOid --jq .headRefOid 2>/dev/null || echo "")
           fi
-          CLOUD_MERGE_GATE_ROOT="$REPO_ROOT" cloud_merge_gate "$pr_num" "$_cloud_sha" || _cloud_rc=$?
-        elif grep -qE '"operate"[[:space:]]*:[[:space:]]*(true|"|[^f[:space:]])' "$REPO_ROOT/.autonomous-team/config.json" 2>/dev/null; then
+          CLOUD_MERGE_GATE_ROOT="$TRUSTED_ROOT" cloud_merge_gate "$pr_num" "$_cloud_sha" || _cloud_rc=$?
+        elif grep -qE '"operate"[[:space:]]*:[[:space:]]*(true|"|[^f[:space:]])' "$TRUSTED_ROOT/.autonomous-team/config.json" 2>/dev/null; then
           _cloud_rc=5
         fi
         if [ "$_cloud_rc" -ne 0 ]; then
@@ -795,7 +801,7 @@ python3 "$REPO_ROOT/backend/audit_trail.py" stats 2>/dev/null || log "WARNING: a
 
 # Event bus — read agent-feed.jsonl (event_bus has no standalone drain CLI;
 # the FileAppender writes to this file from within the server process)
-AGENT_FEED="$REPO_ROOT/.autonomous-team/agent-feed.jsonl"
+AGENT_FEED="$PROJECT_ROOT/.autonomous-team/agent-feed.jsonl"
 if [ -f "$AGENT_FEED" ]; then
   FEED_LINES=$(wc -l < "$AGENT_FEED" 2>/dev/null || echo 0)
   log "Event bus (agent-feed.jsonl): $FEED_LINES events on disk"
@@ -834,7 +840,7 @@ import json, sys
 from pathlib import Path
 from datetime import datetime, timezone, timedelta
 
-metrics_file = Path('$REPO_ROOT/.autonomous-team/loop-metrics.jsonl')
+metrics_file = Path('$PROJECT_ROOT/.autonomous-team/loop-metrics.jsonl')
 if not metrics_file.exists():
     print('null')
     sys.exit(0)
@@ -934,7 +940,7 @@ rm -f "/tmp/loop-snapshot-stub-$$.json"
 # Step 8 — Update now.md
 # ─────────────────────────────────────────────────────────────────
 log "=== Step 8: Update now.md ==="
-NOW_FILE="$REPO_ROOT/.autonomous-team/now.md"
+NOW_FILE="$PROJECT_ROOT/.autonomous-team/now.md"
 NOW_BLOCK="
 
 ---

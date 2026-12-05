@@ -52,6 +52,9 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 # Source registry helper
 # shellcheck source=scripts/lib/worktree-registry.sh
 source "$SCRIPT_DIR/lib/worktree-registry.sh"
+# Registry, orphan archive and worktrees are shared by every worktree of the project:
+# they live in its main checkout (the registry library resolved it, or the caller preset it).
+MAIN_ROOT="$_WTR_REPO_ROOT"
 
 TTL_MIN="${WORKTREE_TTL_MIN:-60}"
 DRY_RUN_FLAG=""
@@ -82,10 +85,10 @@ if [[ -n "${PYTEST_CURRENT_TEST:-}" && "${WORKTREE_REAP_ALLOW_UNDER_PYTEST:-}" !
 fi
 
 # Ensure the registry file exists (first run)
-mkdir -p "${REPO_ROOT}/.autonomous-team"
-mkdir -p "${REPO_ROOT}/archive/orphan-diffs"
-if [[ ! -f "${REPO_ROOT}/.autonomous-team/worktrees.json" ]]; then
-  printf '[\n]\n' > "${REPO_ROOT}/.autonomous-team/worktrees.json"
+mkdir -p "${MAIN_ROOT}/.autonomous-team"
+mkdir -p "${MAIN_ROOT}/archive/orphan-diffs"
+if [[ ! -f "${MAIN_ROOT}/.autonomous-team/worktrees.json" ]]; then
+  printf '[\n]\n' > "${MAIN_ROOT}/.autonomous-team/worktrees.json"
 fi
 
 # ---------------------------------------------------------------------------
@@ -95,7 +98,7 @@ fi
 # torn down so Team Lead can see what data would have been lost.
 # Non-fatal — scan errors must not break the reaper.
 # ---------------------------------------------------------------------------
-_MANIFEST="${REPO_ROOT}/.autonomous-team/state-symlinks.json"
+_MANIFEST="${MAIN_ROOT}/.autonomous-team/state-symlinks.json"
 if [[ -f "$_MANIFEST" ]] && command -v jq &>/dev/null; then
   # Read the list of managed in-repo paths from the manifest
   _MANIFEST_PATHS=$(jq -r '.entries[].in_repo' "$_MANIFEST" 2>/dev/null || true)
@@ -104,7 +107,7 @@ if [[ -f "$_MANIFEST" ]] && command -v jq &>/dev/null; then
   _ACTIVE_WTS=$(python3 -c "
 import json, sys, os
 try:
-    data = json.load(open('${REPO_ROOT}/.autonomous-team/worktrees.json'))
+    data = json.load(open('${MAIN_ROOT}/.autonomous-team/worktrees.json'))
 except Exception:
     sys.exit(0)
 for e in data:
@@ -112,7 +115,7 @@ for e in data:
         p = e.get('path', '')
         if not p:
             continue
-        abs_p = p if os.path.isabs(p) else os.path.join('${REPO_ROOT}', p.lstrip('./'))
+        abs_p = p if os.path.isabs(p) else os.path.join('${MAIN_ROOT}', p.lstrip('./'))
         if os.path.isdir(abs_p):
             print(abs_p)
 " 2>/dev/null || true)

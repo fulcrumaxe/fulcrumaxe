@@ -215,7 +215,7 @@ echo "Test 1: dashboard-touching PR queues browser-tour entry"
   # AUTONOMOUS_TEAM_REPO: repo-resolve.sh is now actually staged and runs
   # (D#2163) — it needs something to resolve, and tmpdir has no
   # .autonomous-team/config.json "repo" field, so the env var supplies one.
-  out=$(REPO_ROOT="$tmpdir" AUTONOMOUS_TEAM_REPO="test-org/test-repo" bash "${tmpdir}/scripts/post-merge-hook.sh" --pr 42 2>&1) && rc=0 || rc=$?
+  out=$(FX_PROJECT_ROOT="$tmpdir" REPO_ROOT="$tmpdir" AUTONOMOUS_TEAM_REPO="test-org/test-repo" bash "${tmpdir}/scripts/post-merge-hook.sh" --pr 42 2>&1) && rc=0 || rc=$?
 
   if [[ -f "$QUEUE_FILE" ]] && [[ -s "$QUEUE_FILE" ]]; then
     queue_content=$(cat "$QUEUE_FILE")
@@ -247,7 +247,7 @@ echo "Test 2: non-dashboard PR skips browser-tour queue"
   QUEUE_FILE="${tmpdir}/.autonomous-team/browser-tour-queue.jsonl"
   export PATH="$mockbin:$PATH"
 
-  out=$(REPO_ROOT="$tmpdir" AUTONOMOUS_TEAM_REPO="test-org/test-repo" bash "${tmpdir}/scripts/post-merge-hook.sh" --pr 99 2>&1) && rc=0 || rc=$?
+  out=$(FX_PROJECT_ROOT="$tmpdir" REPO_ROOT="$tmpdir" AUTONOMOUS_TEAM_REPO="test-org/test-repo" bash "${tmpdir}/scripts/post-merge-hook.sh" --pr 99 2>&1) && rc=0 || rc=$?
 
   if [[ -f "$QUEUE_FILE" ]] && [[ -s "$QUEUE_FILE" ]]; then
     fail "queue file should be empty for non-dashboard PR"
@@ -295,7 +295,7 @@ GH
 
   QUEUE_FILE="${tmpdir}/.autonomous-team/browser-tour-queue.jsonl"
 
-  out=$(REPO_ROOT="$tmpdir" AUTONOMOUS_TEAM_REPO="test-org/test-repo" bash "${tmpdir}/scripts/post-merge-hook.sh" --pr 77 2>&1) && rc=0 || rc=$?
+  out=$(FX_PROJECT_ROOT="$tmpdir" REPO_ROOT="$tmpdir" AUTONOMOUS_TEAM_REPO="test-org/test-repo" bash "${tmpdir}/scripts/post-merge-hook.sh" --pr 77 2>&1) && rc=0 || rc=$?
 
   if [[ -f "$QUEUE_FILE" ]] && [[ -s "$QUEUE_FILE" ]]; then
     queue_content3=$(cat "$QUEUE_FILE")

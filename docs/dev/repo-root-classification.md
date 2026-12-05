@@ -12,10 +12,10 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1866 |
-| project | 501 |
-| unclear | 1227 |
-| files | 666 |
+| engine | 1870 |
+| project | 442 |
+| unclear | 1224 |
+| files | 667 |
 
 | File | engine | project | unclear |
 |---|---|---|---|
@@ -303,23 +303,23 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/lib/telemetry.sh | 3 | 0 | 0 |
 | scripts/lib/trust_id_resolver.py | 1 | 1 | 3 |
 | scripts/lib/worktree-claims.sh | 4 | 1 | 0 |
-| scripts/lib/worktree-registry.sh | 2 | 17 | 13 |
+| scripts/lib/worktree-registry.sh | 0 | 17 | 14 |
 | scripts/lint-spawn-prompt.sh | 2 | 0 | 1 |
 | scripts/loop-health-watchdog.sh | 1 | 0 | 1 |
-| scripts/loop-phased-step5.sh | 19 | 6 | 8 |
+| scripts/loop-phased-step5.sh | 19 | 0 | 6 |
 | scripts/loop-watchdog.sh | 4 | 0 | 1 |
 | scripts/measure-cache-hit.sh | 0 | 0 | 1 |
 | scripts/measure-pytest-baseline.sh | 1 | 2 | 0 |
-| scripts/merge-and-hook.sh | 2 | 2 | 1 |
+| scripts/merge-and-hook.sh | 2 | 0 | 0 |
 | scripts/migrate-orphan-worktree-rate-unit.sh | 1 | 0 | 1 |
 | scripts/migrate-status-new-discussions.py | 1 | 0 | 1 |
-| scripts/post-agent-hook.sh | 13 | 10 | 6 |
-| scripts/post-merge-hook.sh | 12 | 4 | 4 |
+| scripts/post-agent-hook.sh | 13 | 0 | 6 |
+| scripts/post-merge-hook.sh | 12 | 0 | 3 |
 | scripts/pr-browser-preview.sh | 3 | 0 | 3 |
-| scripts/pre-spawn-check.sh | 17 | 16 | 14 |
+| scripts/pre-spawn-check.sh | 18 | 0 | 12 |
 | scripts/preflight-fast.sh | 6 | 2 | 1 |
 | scripts/preflight-full.sh | 16 | 1 | 0 |
-| scripts/reap-worktrees.sh | 1 | 5 | 3 |
+| scripts/reap-worktrees.sh | 1 | 0 | 2 |
 | scripts/record-agent-result.sh | 2 | 0 | 1 |
 | scripts/refresh-loop-snapshot.sh | 3 | 0 | 2 |
 | scripts/replay-debater.sh | 2 | 0 | 0 |
@@ -337,7 +337,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/setup-dev.sh | 1 | 1 | 0 |
 | scripts/setup-state-dir.sh | 1 | 1 | 3 |
 | scripts/smoke-test.sh | 1 | 3 | 0 |
-| scripts/spawn-agent.sh | 20 | 7 | 13 |
+| scripts/spawn-agent.sh | 20 | 0 | 13 |
 | scripts/spawn-browser-tester.sh | 4 | 0 | 3 |
 | scripts/spawn-hourly-stats.sh | 5 | 0 | 0 |
 | scripts/spawn-run-analyst-if-stale.sh | 3 | 0 | 0 |
@@ -348,26 +348,26 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/start-the-day.sh | 14 | 1 | 5 |
 | scripts/stop-dashboard.sh | 1 | 0 | 0 |
 | scripts/stop-live-analyst.sh | 1 | 0 | 0 |
-| scripts/subagent-stop-hook.sh | 1 | 1 | 2 |
+| scripts/subagent-stop-hook.sh | 1 | 0 | 3 |
 | scripts/sweep-bugs.sh | 7 | 1 | 5 |
 | scripts/sweep-hook-events.sh | 1 | 0 | 0 |
 | scripts/sweep-jsonl.sh | 3 | 0 | 1 |
 | scripts/sweep-label-lane.sh | 1 | 0 | 3 |
 | scripts/sweep-loop-runs.sh | 2 | 0 | 0 |
 | scripts/sweep-premature-closes.py | 1 | 0 | 9 |
-| scripts/sweep-stale-worktrees.sh | 6 | 2 | 3 |
+| scripts/sweep-stale-worktrees.sh | 6 | 0 | 2 |
 | scripts/sweep-stalled-discussions.sh | 1 | 0 | 1 |
 | scripts/sweep-stuck-prs.sh | 1 | 0 | 1 |
 | scripts/tail-agents.sh | 1 | 0 | 1 |
 | scripts/task-inventory.py | 1 | 0 | 1 |
-| scripts/team-lead-iteration.sh | 20 | 6 | 7 |
+| scripts/team-lead-iteration.sh | 20 | 0 | 5 |
 | scripts/telemetry-erase.sh | 1 | 0 | 1 |
 | scripts/test-auto-plan.sh | 3 | 0 | 0 |
 | scripts/test-spawn-agent-exit-trap.sh | 7 | 0 | 1 |
 | scripts/tests/test_event_id_containment.py | 3 | 0 | 0 |
 | scripts/tests/test_hook_event_init_failure_reporting.py | 2 | 0 | 0 |
 | scripts/tests/test_pre_spawn_card_check.py | 2 | 1 | 0 |
-| scripts/triage-orphan-diffs.sh | 1 | 15 | 4 |
+| scripts/triage-orphan-diffs.sh | 0 | 15 | 5 |
 | scripts/ts-backend-parity-check.sh | 1 | 0 | 1 |
 | scripts/tui-local.sh | 1 | 1 | 0 |
 | scripts/tui-tester/pilot-sweep.py | 1 | 0 | 2 |
@@ -491,12 +491,12 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_loop_iteration_duration_metric.py | 4 | 4 | 0 |
 | tests/test_loop_merge_sha_pin.sh | 3 | 0 | 4 |
 | tests/test_loop_metrics_path.sh | 7 | 2 | 3 |
-| tests/test_loop_phased_step5.sh | 9 | 0 | 33 |
+| tests/test_loop_phased_step5.sh | 10 | 0 | 33 |
 | tests/test_loop_preflight.sh | 2 | 0 | 0 |
 | tests/test_loop_snapshot_interpreter.py | 2 | 0 | 0 |
 | tests/test_memory_triage.sh | 3 | 0 | 0 |
 | tests/test_merge_and_hook.sh | 21 | 0 | 0 |
-| tests/test_merge_and_hook_product_pr.sh | 4 | 0 | 0 |
+| tests/test_merge_and_hook_product_pr.sh | 5 | 0 | 0 |
 | tests/test_merge_gate.sh | 4 | 0 | 17 |
 | tests/test_merge_gate_label_lane.sh | 2 | 0 | 0 |
 | tests/test_metrics.py | 1 | 2 | 0 |
@@ -561,6 +561,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_preflight_summary.sh | 4 | 0 | 0 |
 | tests/test_process_watchdog_patterns.py | 5 | 2 | 3 |
 | tests/test_product_item_skip.sh | 2 | 0 | 0 |
+| tests/test_project_paths_spawn_merge_sh.sh | 0 | 0 | 4 |
 | tests/test_project_root_sh.sh | 0 | 0 | 2 |
 | tests/test_protocol.py | 4 | 0 | 0 |
 | tests/test_provision_dial_allowlist.sh | 7 | 1 | 0 |
@@ -615,14 +616,14 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_shipped_dir_inventory.sh | 2 | 0 | 0 |
 | tests/test_shipped_extensions.sh | 2 | 0 | 0 |
 | tests/test_shipped_to_listed.sh | 2 | 0 | 0 |
-| tests/test_spawn_agent_dry_run_worktree_path.sh | 6 | 0 | 0 |
+| tests/test_spawn_agent_dry_run_worktree_path.sh | 7 | 0 | 0 |
 | tests/test_spawn_agent_file_scope.sh | 2 | 0 | 3 |
 | tests/test_spawn_agent_hook_event_id.sh | 2 | 0 | 2 |
-| tests/test_spawn_agent_includes_template_body.sh | 3 | 0 | 3 |
+| tests/test_spawn_agent_includes_template_body.sh | 4 | 0 | 3 |
 | tests/test_spawn_agent_pr_amend_e2e.sh | 4 | 0 | 0 |
 | tests/test_spawn_agent_pr_branch_validation.sh | 2 | 0 | 4 |
 | tests/test_spawn_agent_readonly_claims.sh | 9 | 1 | 2 |
-| tests/test_spawn_agent_start_run.sh | 4 | 0 | 6 |
+| tests/test_spawn_agent_start_run.sh | 5 | 0 | 6 |
 | tests/test_spawn_browser_tester_drain.sh | 2 | 0 | 4 |
 | tests/test_spawn_enforcement_gates.sh | 4 | 0 | 4 |
 | tests/test_spawn_fragment_loader.py | 9 | 0 | 4 |
@@ -660,7 +661,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_subshell_mutation_guard.sh | 2 | 0 | 2 |
 | tests/test_sweep_hook_events.sh | 2 | 0 | 0 |
 | tests/test_sweep_label_lane.sh | 3 | 0 | 2 |
-| tests/test_sweep_stale_worktrees.sh | 5 | 0 | 0 |
+| tests/test_sweep_stale_worktrees.sh | 6 | 0 | 0 |
 | tests/test_sweep_stuck_prs.sh | 9 | 0 | 1 |
 | tests/test_sync_wiki_guards.sh | 2 | 0 | 0 |
 | tests/test_team_lead_stats_rpc.py | 2 | 0 | 0 |

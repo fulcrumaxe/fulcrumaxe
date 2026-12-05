@@ -114,6 +114,10 @@ detect_umbrella() {
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+# shellcheck disable=SC1091  # scripts/lib/project-root.sh
+source "$SCRIPT_DIR/lib/project-root.sh" || exit 1
+PROJECT_ROOT="$(fx_project_root)" || exit 1
+MAIN_ROOT="$(fx_main_root)" || exit 1   # worktree registry: one copy for every worktree
 # shellcheck source=scripts/lib/repo-resolve.sh
 source "$SCRIPT_DIR/lib/repo-resolve.sh"
 # shellcheck source=scripts/lib/pr-plane.sh
@@ -626,7 +630,7 @@ if ! hook_event_has_step "worktree_merge_registry"; then
     source "$SCRIPT_DIR/lib/worktree-registry.sh" 2>/dev/null || true
     # Find any registry entry with this PR number and mark it merged
     if [[ -n "$PR" ]]; then
-      REGISTRY_FILE="${REPO_ROOT}/.autonomous-team/worktrees.json"
+      REGISTRY_FILE="${MAIN_ROOT}/.autonomous-team/worktrees.json"
       if [[ -f "$REGISTRY_FILE" ]]; then
         WORKTREE_WITH_PR=$(python3 -c "
 import json,sys
@@ -785,7 +789,7 @@ if ! hook_event_has_step "tmux_reload_flag"; then
     2>/dev/null || echo "0")
 
   if [[ "${CLAUDE_MD_TOUCHED:-0}" -gt 0 ]]; then
-    FLAG_FILE="${REPO_ROOT}/.autonomous-team/needs-tmux-reload"
+    FLAG_FILE="${PROJECT_ROOT}/.autonomous-team/needs-tmux-reload"
     TS=$(date -u +%Y-%m-%dT%H:%M:%SZ)
     printf 'pr=%s\nts=%s\n' "$PR" "$TS" > "$FLAG_FILE"
     echo "[post-merge-hook] CLAUDE.md changed in PR #$PR — wrote $FLAG_FILE"
@@ -801,7 +805,7 @@ fi
 
 # ── 4. Auto-pull main — keep local checkout current after merge ───────────────
 # Operates on the parent repo root, not on any worktree.
-# Uses git -C "$REPO_ROOT" so the pull targets main even when this script
+# Uses git -C "$MAIN_ROOT" (the project main checkout) so the pull targets main even when this script
 # is called from inside a .claude/worktrees/agent-XXX/ directory.
 #
 # Defensive branch reset: if the parent repo is not on main (common when an
@@ -813,7 +817,7 @@ if ! hook_event_has_step "auto_pull"; then
   # it against a throwaway repo instead of the operator's checkout (D#1948).
   # Step bookkeeping stays here: the return code is what separates "done" from
   # "leave it unmarked and let the next merge try again".
-  auto_pull_step "$REPO_ROOT" && AUTO_PULL_RC=0 || AUTO_PULL_RC=$?
+  auto_pull_step "$MAIN_ROOT" && AUTO_PULL_RC=0 || AUTO_PULL_RC=$?
   case "$AUTO_PULL_RC" in
     0)
       # Pulled, or already current. The step really is done.
@@ -892,7 +896,7 @@ PAGE_MAP
     QUEUED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)
     TOUR_GOAL="Regression tour after PR #${PR} — verify ${AFFECTED_PAGES} renders correctly and has no console errors"
 
-    QUEUE_FILE="${REPO_ROOT}/.autonomous-team/browser-tour-queue.jsonl"
+    QUEUE_FILE="${PROJECT_ROOT}/.autonomous-team/browser-tour-queue.jsonl"
     python3 -c "
 import json, sys
 entry = {
@@ -1224,7 +1228,7 @@ fi
 # .autonomous-team/pending-prs.json instead of spinning in a sleep loop.
 # We attempt to open them here, when the limit is likely cleared.
 if ! hook_event_has_step "drain_pending_prs"; then
-  if [[ -f "${REPO_ROOT}/.autonomous-team/pending-prs.json" ]]; then
+  if [[ -f "${PROJECT_ROOT}/.autonomous-team/pending-prs.json" ]]; then
     echo "[post-merge-hook] Draining pending-prs.json after merge of PR #$PR"
     bash "$SCRIPT_DIR/drain-pending-prs.sh" 2>/dev/null \
       || echo "[post-merge-hook] Warning: drain-pending-prs failed (non-fatal)" >&2
