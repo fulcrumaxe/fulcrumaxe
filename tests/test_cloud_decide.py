@@ -39,7 +39,7 @@ class World:
             os.makedirs(os.path.join(self.root, d))
         os.makedirs(self.state, mode=0o700)
         shutil.copy(os.path.join(ROOT, "scripts/hooks/pre-merge.d/cloud-decide.sh"), self.root + "/scripts/hooks/pre-merge.d/")
-        for f in ("cloud_decide.py", "state-dir.sh"):
+        for f in ("cloud_decide.py", "state-dir.sh", "fx-paths.sh", "project-root.sh"):
             shutil.copy(os.path.join(ROOT, "scripts/lib", f), self.root + "/scripts/lib/")
         stub = self.root + "/scripts/rotate-team-log.sh"
         with open(stub, "w") as f:

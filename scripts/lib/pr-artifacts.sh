@@ -11,12 +11,15 @@
 # Smoke-test:
 #   bash -c 'source scripts/lib/pr-artifacts.sh && inject_for_pr 999 abc1234'
 
-SCRIPT_DIR="${SCRIPT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"
-REPO_ROOT="${REPO_ROOT:-$(cd "$SCRIPT_DIR/../.." && pwd)}"
-PR_ARTIFACTS_DIR="${REPO_ROOT}/.autonomous-team/pr-artifacts"
+# Artifacts live in the main checkout of the project (the producer,
+# hooks/post-agent.d/pr-artifacts.sh, writes there), never under the engine dir
+# and never in a worktree that will be reaped.
+_PRA_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=project-root.sh
+source "$_PRA_HERE/project-root.sh" 2>/dev/null || true
 
 # inject_for_pr <pr_number> <sha>
-# Reads .autonomous-team/pr-artifacts/<pr>/<sha>.jsonl and prints a
+# Reads <main checkout>/.autonomous-team/pr-artifacts/<pr>/<sha>.jsonl and prints a
 # PRIOR_TEST_RUNS block. Prints nothing if the file is absent or empty.
 inject_for_pr() {
   local pr="${1:-}"
@@ -26,7 +29,9 @@ inject_for_pr() {
     return 0
   fi
 
-  local artifact_file="${PR_ARTIFACTS_DIR}/${pr}/${sha}.jsonl"
+  local main_root
+  main_root="$(fx_main_root 2>/dev/null)" || return 0
+  local artifact_file="${main_root}/.autonomous-team/pr-artifacts/${pr}/${sha}.jsonl"
   if [[ ! -f "$artifact_file" ]]; then
     return 0
   fi

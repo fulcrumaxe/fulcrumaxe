@@ -3,18 +3,26 @@
 #
 # Sourced by post-agent-hook.sh during the pr_artifacts step.
 # Expects the following variables to be set by the caller:
-#   REPO_ROOT   — absolute path to repo root
+#   REPO_ROOT   — the engine dir (not read for the output path)
 #   PR          — PR number (may be empty; script no-ops when absent)
 #   ROLE        — agent role (e.g. "code-reviewer", "acceptance-tester")
 #   CONTENT     — raw AGENT_OUTPUT envelope JSON (may be empty)
 #
 # Writes one JSONL line per tests_run entry to:
-#   .autonomous-team/pr-artifacts/<pr>/<sha>.jsonl
+#   <main checkout of the project>/.autonomous-team/pr-artifacts/<pr>/<sha>.jsonl
+# The main checkout, because a linked worktree is reaped and the next spawn (lib/pr-artifacts.sh)
+# reads the same place; in layout 2 it is the project, not the engine dir.
 #
 # The sha is the HEAD commit of the PR branch, obtained via gh api.
 # If PR is unset, sha lookup fails, or tests_run is absent/empty → no-op.
 
-_PA_ARTIFACTS_DIR="${REPO_ROOT}/.autonomous-team/pr-artifacts"
+_PA_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if ! declare -F fx_main_root >/dev/null 2>&1; then
+  # shellcheck source=../../lib/project-root.sh
+  source "$_PA_HERE/../../lib/project-root.sh" 2>/dev/null || return 0
+fi
+_PA_MAIN="$(fx_main_root 2>/dev/null)" || return 0
+_PA_ARTIFACTS_DIR="${_PA_MAIN}/.autonomous-team/pr-artifacts"
 
 # Only proceed when a PR number is known
 if [[ -z "${PR:-}" ]]; then

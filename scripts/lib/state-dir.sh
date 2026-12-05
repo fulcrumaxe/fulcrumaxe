@@ -24,6 +24,12 @@
 if [[ -z "${AUTONOMOUS_TEAM_STATE_DIR:-}" ]]; then
   _STATE_DIR_SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
   _STATE_DIR_REPO_ROOT="$(cd "$_STATE_DIR_SCRIPT_DIR/../.." && pwd)"
+  # Layout 2: the engine tree has no project.json; the project does. Layout 1 keeps reading the
+  # engine tree (it is the project, and a cwd in some other repo must not pick the state dir).
+  if [[ -f "$_STATE_DIR_SCRIPT_DIR/project-root.sh" ]] && source "$_STATE_DIR_SCRIPT_DIR/project-root.sh" 2>/dev/null \
+     && [[ "${FX_LAYOUT:-}" == 2 ]]; then
+    _STATE_DIR_REPO_ROOT="$(fx_project_root 2>/dev/null)" || _STATE_DIR_REPO_ROOT="$(cd "$_STATE_DIR_SCRIPT_DIR/../.." && pwd)"
+  fi
   _STATE_DIR_PROJECT_JSON="$_STATE_DIR_REPO_ROOT/.autonomous-team/project.json"
 
   if [[ -f "$_STATE_DIR_PROJECT_JSON" ]]; then

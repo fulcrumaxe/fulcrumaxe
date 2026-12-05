@@ -16,6 +16,17 @@
 #
 # Only the downstream_needs_fix kind is emitted in PR1.
 
+# The project's own remote, for the evidence ref. The project root, not REPO_ROOT: in layout 2
+# REPO_ROOT is the engine dir, a separate checkout with a different origin.
+_vo_head_sha() {
+  local root
+  declare -F fx_project_root >/dev/null 2>&1 \
+    || source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../lib/project-root.sh" 2>/dev/null \
+    || return 0
+  root="$(fx_project_root 2>/dev/null)" || return 0
+  git -C "$root" ls-remote origin "refs/heads/*" 2>/dev/null | head -1 | cut -c1-8 || true
+}
+
 # No-op if no PR number
 [[ -z "${PR:-}" ]] && return 0
 
@@ -97,7 +108,7 @@ if [[ -z "$_VO_PRIOR_ROLE" ]]; then
 fi
 
 # Build evidence_ref path: pr-artifacts/<pr>/<sha>.jsonl (best-effort; may not exist yet)
-_VO_SHA=$(git -C "$REPO_ROOT" ls-remote origin "refs/heads/*" 2>/dev/null | head -1 | cut -c1-8 || true)
+_VO_SHA="$(_vo_head_sha)"
 _VO_EVIDENCE_REF=".autonomous-team/pr-artifacts/${PR}/${_VO_SHA:-unknown}.jsonl"
 
 python3 - "$REPO_ROOT" "$PR" "$_VO_PRIOR_ROLE" "$_VO_PRIOR_VERDICT" "$ROLE" "$_VO_EVIDENCE_REF" <<'_PYEOF' 2>/dev/null || true

@@ -185,7 +185,7 @@ class TestTimeoutMechanism:
         # The hook uses REPO_ROOT-relative paths; patch GATE to "true" so
         # we reach the timeout path.  We patch the control_plane call too.
         patched = patched.replace(
-            'python3 "$REPO_ROOT/backend/control_plane.py" get gates.cross_file_pattern_check 2>/dev/null || echo "false"',
+            'python3 "$ENGINE_ROOT/backend/control_plane.py" get gates.cross_file_pattern_check 2>/dev/null || echo "false"',
             'echo "true"',
         )
         fast_hook.write_text(patched)
