@@ -27,7 +27,7 @@ from backend.changelog import (
     _extract_discussion_number,
     _parse_merge_date,
     _sort_prs,
-    _REPO_ROOT,
+    _ENGINE_DIR,
     generate_changelog,
     generate_pr_index,
     main,
@@ -356,14 +356,14 @@ class TestGeneratePrIndex:
 
 class TestMainOutputDir:
     """--output-dir must write only under the given dir, never under
-    _REPO_ROOT/wiki — derived artifacts belong in the GitHub Wiki clone,
+    _ENGINE_DIR/wiki — derived artifacts belong in the GitHub Wiki clone,
     not the source tree (D#1908)."""
 
     def test_output_dir_writes_only_under_given_dir(self, tmp_path):
         out_dir = tmp_path / "wiki-clone"
 
-        repo_wiki_changelog = _REPO_ROOT / "wiki" / "Changelog.md"
-        repo_wiki_pr_index = _REPO_ROOT / "wiki" / "PR-Index.md"
+        repo_wiki_changelog = _ENGINE_DIR / "wiki" / "Changelog.md"
+        repo_wiki_pr_index = _ENGINE_DIR / "wiki" / "PR-Index.md"
         before_changelog_mtime = repo_wiki_changelog.stat().st_mtime if repo_wiki_changelog.exists() else None
         before_pr_index_mtime = repo_wiki_pr_index.stat().st_mtime if repo_wiki_pr_index.exists() else None
 
@@ -394,4 +394,4 @@ class TestMainOutputDir:
         out, _ = capsys.readouterr()
         assert rc == 0
         assert str(out_dir) in out
-        assert str(_REPO_ROOT / "wiki") not in out
+        assert str(_ENGINE_DIR / "wiki") not in out

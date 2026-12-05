@@ -50,10 +50,14 @@ import sys
 import tempfile
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parent.parent.parent
-UPDATE_APPLY = REPO_ROOT / "scripts" / "update-apply.sh"
-UPDATE_CHECK = REPO_ROOT / "scripts" / "update-check.sh"
-REPO_RESOLVE = REPO_ROOT / "scripts" / "lib" / "repo-resolve.sh"
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
+
+from backend import fx_paths  # noqa: E402
+
+ENGINE_DIR = Path(fx_paths.engine_dir())
+UPDATE_APPLY = ENGINE_DIR / "scripts" / "update-apply.sh"
+UPDATE_CHECK = ENGINE_DIR / "scripts" / "update-check.sh"
+REPO_RESOLVE = ENGINE_DIR / "scripts" / "lib" / "repo-resolve.sh"
 
 # The stamp SHA the fixture engine's bootstrap records, and the SHA the
 # injected upstream command treats as "upstream HEAD". Anything else the
@@ -491,7 +495,7 @@ def main() -> int:
         # --- acceptance 21: the no-removal claim, asserted not assumed -------
         print()
         print("archive protocol (acceptance 21):")
-        real_bootstrap = REPO_ROOT / "loop-bootstrap" / "bootstrap.sh"
+        real_bootstrap = ENGINE_DIR / "loop-bootstrap" / "bootstrap.sh"
         if not real_bootstrap.is_file():
             print("  SKIP (loud, not silent): loop-bootstrap/bootstrap.sh is not present in "
                   "this tree (an adopter install, where it never ships) — the source "

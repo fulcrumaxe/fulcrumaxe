@@ -12,10 +12,10 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1927 |
+| engine | 1909 |
 | project | 656 |
-| unclear | 1309 |
-| files | 702 |
+| unclear | 1308 |
+| files | 697 |
 
 | File | engine | project | unclear |
 |---|---|---|---|
@@ -30,7 +30,6 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | backend/api.py | 1 | 13 | 0 |
 | backend/audit_trail.py | 1 | 0 | 2 |
 | backend/backup.py | 1 | 1 | 1 |
-| backend/changelog.py | 5 | 0 | 0 |
 | backend/cli.py | 1 | 0 | 2 |
 | backend/cloud_ceiling.py | 2 | 0 | 2 |
 | backend/codex_run_backfill.py | 1 | 0 | 2 |
@@ -67,7 +66,6 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | backend/spawn_inspect.py | 3 | 0 | 2 |
 | backend/spawn_queue.py | 1 | 3 | 0 |
 | backend/spec_external_docs.py | 1 | 0 | 3 |
-| backend/spec_verification_substance.py | 2 | 0 | 0 |
 | backend/stats/analyst_findings.py | 1 | 1 | 1 |
 | backend/stats/batch_attempt.py | 1 | 0 | 2 |
 | backend/stats/debater.py | 1 | 1 | 1 |
@@ -95,7 +93,6 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | backend/tests/test_auth_retry_counter.py | 1 | 0 | 1 |
 | backend/tests/test_blackboard.py | 1 | 0 | 1 |
 | backend/tests/test_blocked_by_planes.py | 1 | 1 | 0 |
-| backend/tests/test_changelog.py | 4 | 0 | 1 |
 | backend/tests/test_circuit_breaker.py | 1 | 0 | 1 |
 | backend/tests/test_consensus_panel.py | 1 | 0 | 2 |
 | backend/tests/test_context_manager.py | 1 | 0 | 1 |
@@ -257,8 +254,6 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/ci/task-files-guard.sh | 2 | 0 | 0 |
 | scripts/ci/triage-discard-unreadable-meta-guard.sh | 2 | 0 | 2 |
 | scripts/ci/ts-backend-test-integrity.sh | 3 | 2 | 1 |
-| scripts/ci/update-apply-guard.py | 5 | 0 | 0 |
-| scripts/ci/update-check-guard.py | 2 | 0 | 0 |
 | scripts/ci/verify-no-unreproducible-counts.py | 1 | 1 | 0 |
 | scripts/ci/verify-test-deps-declared.py | 1 | 1 | 4 |
 | scripts/ci/working-principles-size.py | 1 | 1 | 0 |
