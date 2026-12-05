@@ -61,6 +61,10 @@ set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+# shellcheck disable=SC1091  # scripts/lib/project-root.sh
+source "$SCRIPT_DIR/lib/project-root.sh" || exit 1
+PROJECT_ROOT="$(fx_project_root)" || exit 1
+MAIN_ROOT="$(fx_main_root)" || exit 1   # worktrees are shared by every worktree of the project
 source "$SCRIPT_DIR/lib/repo-resolve.sh"
 # Sole remaining consumer: the open-PR file-scope conflict scan, which is a
 # fleet-wide scan across every open PR on the code plane, not scoped to any
@@ -264,7 +268,7 @@ if [[ -n "$DRY_RUN_ENV_DUMP" ]]; then
       # shellcheck source=scripts/lib/pr-tree.sh
       source "$SCRIPT_DIR/lib/pr-tree.sh"
       _DRP_EVENT_ID="${ROLE:-agent}-${DISCUSSION:-nod}-$(date +%s)-dryrun"
-      _DRP_DEST="$REPO_ROOT/.claude/worktrees/pr-${PR_ARG}-${ROLE:-agent}-${_DRP_EVENT_ID}"
+      _DRP_DEST="$MAIN_ROOT/.claude/worktrees/pr-${PR_ARG}-${ROLE:-agent}-${_DRP_EVENT_ID}"
       _DRP_ERR="$(mktemp)"
       if worktree_path=$(pr_tree_provision "$PR_ARG" "$_DRP_SHA" "$_DRP_DEST" "$PR_PLANE_NAME" 2>"$_DRP_ERR"); then
         export worktree_path
@@ -324,7 +328,7 @@ print(' '.join(ids))
   if [[ -f "$REPO_ROOT/backend/agent_run_tracker.py" ]]; then
     if [[ -f "$REPO_ROOT/scripts/lib/reconcile-grace.sh" ]]; then
       source "$REPO_ROOT/scripts/lib/reconcile-grace.sh"
-      _GRACE=$(reconcile_grace_window "$REPO_ROOT/.claude/settings.local.json")
+      _GRACE=$(reconcile_grace_window "$PROJECT_ROOT/.claude/settings.local.json")
     else
       _GRACE=30
     fi
@@ -689,7 +693,7 @@ fi
 # Non-fatal: if the card is missing or has no model: field, ROLE_MODEL is empty
 # and start_run omits the --model flag (column stays NULL for this row).
 ROLE_MODEL=""
-_ROLE_CARD="${REPO_ROOT}/.claude/agents/${ROLE}.md"
+_ROLE_CARD="${PROJECT_ROOT}/.claude/agents/${ROLE}.md"
 if [[ -f "$_ROLE_CARD" ]]; then
   ROLE_MODEL=$(python3 -c "
 import re, sys
@@ -822,7 +826,7 @@ fi
 
 # Also append to agent-feed.jsonl for dashboard visibility
 if [[ -n "$_SPAWN_NOTIFY" ]]; then
-  _FEED_FILE="${REPO_ROOT}/.autonomous-team/agent-feed.jsonl"
+  _FEED_FILE="${PROJECT_ROOT}/.autonomous-team/agent-feed.jsonl"
   printf '{"ts":"%s","event":"spawn_notify","role":"%s","discussion":"%s","message":%s}\n' \
     "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$ROLE" "${DISCUSSION:-}" \
     "$(python3 -c "import json,sys; print(json.dumps(sys.argv[1]))" "$_SPAWN_NOTIFY" 2>/dev/null || echo '""')" \
@@ -890,7 +894,7 @@ if [[ -z "${SPAWN_AGENT_SKIP_EXIT_TRAP:-}" && -z "$NO_REGISTER" ]]; then
     source "$REPO_ROOT/scripts/lib/reconcile-grace.sh"
   fi
   if declare -f reconcile_grace_hook_registered >/dev/null 2>&1 && \
-     reconcile_grace_hook_registered "${REPO_ROOT}/.claude/settings.local.json"; then
+     reconcile_grace_hook_registered "${PROJECT_ROOT}/.claude/settings.local.json"; then
     echo "[spawn-agent] SubagentStop hook registered — EXIT trap suppressed (unknown verdict is not useful)" >&2
   else
     echo "[spawn-agent] SubagentStop hook not detected — EXIT trap suppressed (unknown verdict is not useful)" >&2
@@ -1132,7 +1136,7 @@ unset _BUILDER_ERR
 # Non-blocking: warn + log but do not abort the spawn.
 if ! echo "$ASSEMBLED" | grep -q "## Voice"; then
   echo "WARN: assembled prompt for role=${ROLE} discussion=${DISCUSSION:-} is missing ## Voice block — persona drift guard absent" >&2
-  _INJECT_LOG="${REPO_ROOT}/.autonomous-team/hook-events/spawn-injection-$(date +%Y-%m-%d).jsonl"
+  _INJECT_LOG="${PROJECT_ROOT}/.autonomous-team/hook-events/spawn-injection-$(date +%Y-%m-%d).jsonl"
   printf '{"ts":"%s","role":"%s","discussion":"%s","event_id":"%s","missing":"voice_block"}\n' \
     "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$ROLE" "${DISCUSSION:-}" "$EVENT_ID" \
     >> "$_INJECT_LOG" 2>/dev/null || true
@@ -1176,7 +1180,7 @@ fi
 #   "dispatcher crashed (fail-safe continue)".
 if [[ "${ROUTE_VIA_DISPATCHER:-0}" == "1" ]]; then
   # Build SpawnSpec JSON.  role_card_path is derived from the canonical agents dir.
-  _ROLE_CARD_PATH="${REPO_ROOT}/.claude/agents/${ROLE}.md"
+  _ROLE_CARD_PATH="${PROJECT_ROOT}/.claude/agents/${ROLE}.md"
   [[ -f "$_ROLE_CARD_PATH" ]] || _ROLE_CARD_PATH=""
 
   # tool_whitelist is intentionally omitted so _dict_to_spec() applies its default

@@ -12,9 +12,9 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1866 |
-| project | 501 |
-| unclear | 1227 |
+| engine | 1864 |
+| project | 442 |
+| unclear | 1220 |
 | files | 666 |
 
 | File | engine | project | unclear |
@@ -303,23 +303,23 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/lib/telemetry.sh | 3 | 0 | 0 |
 | scripts/lib/trust_id_resolver.py | 1 | 1 | 3 |
 | scripts/lib/worktree-claims.sh | 4 | 1 | 0 |
-| scripts/lib/worktree-registry.sh | 2 | 17 | 13 |
+| scripts/lib/worktree-registry.sh | 0 | 17 | 14 |
 | scripts/lint-spawn-prompt.sh | 2 | 0 | 1 |
 | scripts/loop-health-watchdog.sh | 1 | 0 | 1 |
-| scripts/loop-phased-step5.sh | 19 | 6 | 8 |
+| scripts/loop-phased-step5.sh | 19 | 0 | 6 |
 | scripts/loop-watchdog.sh | 4 | 0 | 1 |
 | scripts/measure-cache-hit.sh | 0 | 0 | 1 |
 | scripts/measure-pytest-baseline.sh | 1 | 2 | 0 |
-| scripts/merge-and-hook.sh | 2 | 2 | 1 |
+| scripts/merge-and-hook.sh | 2 | 0 | 0 |
 | scripts/migrate-orphan-worktree-rate-unit.sh | 1 | 0 | 1 |
 | scripts/migrate-status-new-discussions.py | 1 | 0 | 1 |
-| scripts/post-agent-hook.sh | 13 | 10 | 6 |
-| scripts/post-merge-hook.sh | 12 | 4 | 4 |
+| scripts/post-agent-hook.sh | 13 | 0 | 6 |
+| scripts/post-merge-hook.sh | 12 | 0 | 3 |
 | scripts/pr-browser-preview.sh | 3 | 0 | 3 |
-| scripts/pre-spawn-check.sh | 17 | 16 | 14 |
+| scripts/pre-spawn-check.sh | 18 | 0 | 12 |
 | scripts/preflight-fast.sh | 6 | 2 | 1 |
 | scripts/preflight-full.sh | 16 | 1 | 0 |
-| scripts/reap-worktrees.sh | 1 | 5 | 3 |
+| scripts/reap-worktrees.sh | 1 | 0 | 2 |
 | scripts/record-agent-result.sh | 2 | 0 | 1 |
 | scripts/refresh-loop-snapshot.sh | 3 | 0 | 2 |
 | scripts/replay-debater.sh | 2 | 0 | 0 |
@@ -337,7 +337,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/setup-dev.sh | 1 | 1 | 0 |
 | scripts/setup-state-dir.sh | 1 | 1 | 3 |
 | scripts/smoke-test.sh | 1 | 3 | 0 |
-| scripts/spawn-agent.sh | 20 | 7 | 13 |
+| scripts/spawn-agent.sh | 20 | 0 | 13 |
 | scripts/spawn-browser-tester.sh | 4 | 0 | 3 |
 | scripts/spawn-hourly-stats.sh | 5 | 0 | 0 |
 | scripts/spawn-run-analyst-if-stale.sh | 3 | 0 | 0 |
@@ -348,26 +348,26 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/start-the-day.sh | 14 | 1 | 5 |
 | scripts/stop-dashboard.sh | 1 | 0 | 0 |
 | scripts/stop-live-analyst.sh | 1 | 0 | 0 |
-| scripts/subagent-stop-hook.sh | 1 | 1 | 2 |
+| scripts/subagent-stop-hook.sh | 1 | 0 | 3 |
 | scripts/sweep-bugs.sh | 7 | 1 | 5 |
 | scripts/sweep-hook-events.sh | 1 | 0 | 0 |
 | scripts/sweep-jsonl.sh | 3 | 0 | 1 |
 | scripts/sweep-label-lane.sh | 1 | 0 | 3 |
 | scripts/sweep-loop-runs.sh | 2 | 0 | 0 |
 | scripts/sweep-premature-closes.py | 1 | 0 | 9 |
-| scripts/sweep-stale-worktrees.sh | 6 | 2 | 3 |
+| scripts/sweep-stale-worktrees.sh | 6 | 0 | 2 |
 | scripts/sweep-stalled-discussions.sh | 1 | 0 | 1 |
 | scripts/sweep-stuck-prs.sh | 1 | 0 | 1 |
 | scripts/tail-agents.sh | 1 | 0 | 1 |
 | scripts/task-inventory.py | 1 | 0 | 1 |
-| scripts/team-lead-iteration.sh | 20 | 6 | 7 |
+| scripts/team-lead-iteration.sh | 20 | 0 | 5 |
 | scripts/telemetry-erase.sh | 1 | 0 | 1 |
 | scripts/test-auto-plan.sh | 3 | 0 | 0 |
 | scripts/test-spawn-agent-exit-trap.sh | 7 | 0 | 1 |
 | scripts/tests/test_event_id_containment.py | 3 | 0 | 0 |
 | scripts/tests/test_hook_event_init_failure_reporting.py | 2 | 0 | 0 |
 | scripts/tests/test_pre_spawn_card_check.py | 2 | 1 | 0 |
-| scripts/triage-orphan-diffs.sh | 1 | 15 | 4 |
+| scripts/triage-orphan-diffs.sh | 0 | 15 | 5 |
 | scripts/ts-backend-parity-check.sh | 1 | 0 | 1 |
 | scripts/tui-local.sh | 1 | 1 | 0 |
 | scripts/tui-tester/pilot-sweep.py | 1 | 0 | 2 |

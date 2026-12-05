@@ -93,6 +93,12 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+# shellcheck disable=SC1091  # scripts/lib/project-root.sh
+source "$SCRIPT_DIR/lib/project-root.sh" || exit 1
+PROJECT_ROOT="$(fx_project_root)" || exit 1
+# Authorisation inputs (the cloud operate switch) come from the trusted main checkout,
+# never from the cwd or a PR checkout.
+TRUSTED_ROOT="$(fx_trusted_main_root)" || exit 1
 # shellcheck source=scripts/lib/repo-resolve.sh
 source "$SCRIPT_DIR/lib/repo-resolve.sh"
 # shellcheck source=scripts/lib/pr-plane.sh
@@ -207,7 +213,7 @@ if [[ "${PR_PLANE_NAME:-}" == "discussion" || ( -n "$_DISCUSSION_REPO" && "$_PR_
   fi
 fi
 
-LOG_DIR="${MERGE_AND_HOOK_LOG_DIR:-$REPO_ROOT/.autonomous-team/dashboard-logs}"
+LOG_DIR="${MERGE_AND_HOOK_LOG_DIR:-$PROJECT_ROOT/.autonomous-team/dashboard-logs}"
 mkdir -p "$LOG_DIR"
 LOG_FILE="$LOG_DIR/manual-merge-${PR}.log"
 
@@ -652,8 +658,8 @@ _cloud_decide_gate() {
   if [[ -f "$SCRIPT_DIR/lib/cloud-merge-gate.sh" ]]; then
     # shellcheck source=lib/cloud-merge-gate.sh
     source "$SCRIPT_DIR/lib/cloud-merge-gate.sh"
-    CLOUD_MERGE_GATE_ROOT="$REPO_ROOT" cloud_merge_gate "$PR" "$_MERGE_SHA" "${_RESOLVED_DISC:-}" || rc=$?
-  elif grep -qE '"operate"[[:space:]]*:[[:space:]]*(true|"|[^f[:space:]])' "$REPO_ROOT/.autonomous-team/config.json" 2>/dev/null; then
+    CLOUD_MERGE_GATE_ROOT="$TRUSTED_ROOT" cloud_merge_gate "$PR" "$_MERGE_SHA" "${_RESOLVED_DISC:-}" || rc=$?
+  elif grep -qE '"operate"[[:space:]]*:[[:space:]]*(true|"|[^f[:space:]])' "$TRUSTED_ROOT/.autonomous-team/config.json" 2>/dev/null; then
     # The shared helper is missing but the config asks for the cloud gate: refuse rather than skip it.
     echo "cloud unreachable; merge refused (fail-closed)" >&2
     rc=5

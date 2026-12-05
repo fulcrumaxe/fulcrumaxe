@@ -28,6 +28,11 @@ set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+# shellcheck disable=SC1091  # scripts/lib/project-root.sh
+source "$SCRIPT_DIR/lib/project-root.sh" || exit 1
+PROJECT_ROOT="$(fx_project_root)" || exit 1
+TRUSTED_ROOT="$(fx_trusted_main_root)" || exit 1   # authorisation inputs: never the cwd or a PR checkout
+MAIN_ROOT="$(fx_main_root)" || exit 1   # state shared by every worktree
 # shellcheck source=scripts/lib/state-dir.sh
 source "$SCRIPT_DIR/lib/state-dir.sh" || true
 
@@ -83,19 +88,21 @@ _engine_spawn_blocked() {
 #      outside tests (verified 2026-08-17: unset inside a live worktree agent)
 #   2. git-dir != git-common-dir — canonical linked-worktree test, and the
 #      one that actually fires
-_GIT_DIR=$(git -C "$REPO_ROOT" rev-parse --git-dir 2>/dev/null || true)
-_GIT_COMMON_DIR=$(git -C "$REPO_ROOT" rev-parse --git-common-dir 2>/dev/null || true)
+_GIT_DIR=$(git -C "$PROJECT_ROOT" rev-parse --git-dir 2>/dev/null || true)
+_GIT_COMMON_DIR=$(git -C "$PROJECT_ROOT" rev-parse --git-common-dir 2>/dev/null || true)
 _IN_LINKED_WORKTREE=false
 if [[ -n "${WORKTREE_ID:-}" ]] || [[ -n "$_GIT_DIR" && -n "$_GIT_COMMON_DIR" && "$_GIT_DIR" != "$_GIT_COMMON_DIR" ]]; then
   _IN_LINKED_WORKTREE=true
 fi
 
-if [[ "$DRY_RUN" != "1" && "$_IN_LINKED_WORKTREE" == "false" ]]; then
+# The reset only ever targets the trusted main checkout: a cwd inside an unrelated
+# git work tree resolves a different PROJECT_ROOT and is left alone.
+if [[ "$DRY_RUN" != "1" && "$_IN_LINKED_WORKTREE" == "false" ]] && fx_project_is_trusted_main; then
   # Detect the project's actual default branch (not assumed "main").
   # 1) remote HEAD symref, 2) project.json default_branch key, 3) fall back to "main".
-  _DEFAULT_BRANCH=$(git -C "$REPO_ROOT" symbolic-ref refs/remotes/origin/HEAD 2>/dev/null | sed 's|refs/remotes/origin/||' || true)
+  _DEFAULT_BRANCH=$(git -C "$PROJECT_ROOT" symbolic-ref refs/remotes/origin/HEAD 2>/dev/null | sed 's|refs/remotes/origin/||' || true)
   if [[ -z "$_DEFAULT_BRANCH" ]]; then
-    _PROJECT_JSON="$REPO_ROOT/.autonomous-team/project.json"
+    _PROJECT_JSON="$PROJECT_ROOT/.autonomous-team/project.json"
     _DEFAULT_BRANCH=$(python3 -c "
 import json, sys
 try:
@@ -109,7 +116,7 @@ except Exception:
     _DEFAULT_BRANCH="main"
   fi
 
-  PARENT_BRANCH=$(git -C "$REPO_ROOT" branch --show-current 2>/dev/null || echo "")
+  PARENT_BRANCH=$(git -C "$PROJECT_ROOT" branch --show-current 2>/dev/null || echo "")
   # Only fire contamination recovery when we are actually on a non-default branch
   # (i.e. drift detected). Firing on every invocation was the BUG — it would reset
   # HEAD even when nothing was contaminated.
@@ -118,9 +125,9 @@ except Exception:
     bash "$SCRIPT_DIR/rotate-team-log.sh" comment \
       "[$(date +%H:%M)] pre-spawn-check: auto-recovered parent from contaminated branch '$PARENT_BRANCH' → $_DEFAULT_BRANCH" \
       2>/dev/null || true
-    git -C "$REPO_ROOT" symbolic-ref HEAD "refs/heads/$_DEFAULT_BRANCH" 2>/dev/null || true
-    git -C "$REPO_ROOT" fetch origin "$_DEFAULT_BRANCH" --quiet 2>/dev/null || true
-    git -C "$REPO_ROOT" reset --hard "origin/$_DEFAULT_BRANCH" 2>/dev/null || true
+    git -C "$PROJECT_ROOT" symbolic-ref HEAD "refs/heads/$_DEFAULT_BRANCH" 2>/dev/null || true
+    git -C "$PROJECT_ROOT" fetch origin "$_DEFAULT_BRANCH" --quiet 2>/dev/null || true
+    git -C "$PROJECT_ROOT" reset --hard "origin/$_DEFAULT_BRANCH" 2>/dev/null || true
   fi
 fi
 
@@ -147,7 +154,7 @@ fi
 # (backward compatible -- this repo's own config.json has no active_roles key
 # today). ROLE_ALLOWLIST_OVERRIDE=1 bypasses the block.
 if [[ "${ROLE_ALLOWLIST_OVERRIDE:-}" != "1" ]]; then
-  _ROLE_ACTIVE=$(python3 "$REPO_ROOT/backend/role_allowlist.py" check "$ROLE" "$REPO_ROOT/.autonomous-team/config.json" 2>/dev/null || echo "true")
+  _ROLE_ACTIVE=$(python3 "$REPO_ROOT/backend/role_allowlist.py" check "$ROLE" "$TRUSTED_ROOT/.autonomous-team/config.json" 2>/dev/null || echo "true")
   if [[ "$_ROLE_ACTIVE" == "false" ]]; then
     echo "ERROR: role '$ROLE' is not in this project's active_roles allowlist. Set ROLE_ALLOWLIST_OVERRIDE=1 to bypass." >&2
     if [[ "$DRY_RUN" != "1" ]]; then
@@ -169,7 +176,7 @@ fi
 # Skipped in dry-run mode and when running inside a worktree (only the parent
 # pre-spawn-check fires this, not executor-side pre-spawn-checks).
 if [[ "$DRY_RUN" != "1" && "$_IN_LINKED_WORKTREE" == "false" ]]; then
-  _SWEEP_STAMP="$REPO_ROOT/.autonomous-team/.last-jsonl-sweep"
+  _SWEEP_STAMP="$PROJECT_ROOT/.autonomous-team/.last-jsonl-sweep"
   _SWEEP_INTERVAL=3600  # 1 hour in seconds
   _RUN_SWEEP=false
 
@@ -190,7 +197,7 @@ except Exception:
 
   if [[ "$_RUN_SWEEP" == "true" ]]; then
     echo "[pre-spawn-check] running hourly JSONL sweep in background..." >&2
-    bash "$SCRIPT_DIR/sweep-jsonl.sh" >> "$REPO_ROOT/.autonomous-team/.last-jsonl-sweep.log" 2>&1 &
+    bash "$SCRIPT_DIR/sweep-jsonl.sh" >> "$PROJECT_ROOT/.autonomous-team/.last-jsonl-sweep.log" 2>&1 &
     disown
     # Update mtime immediately so concurrent spawns don't double-fire
     touch "$_SWEEP_STAMP" 2>/dev/null || true
@@ -256,7 +263,7 @@ emit_spawn_block() {
 # itself, which was the original self-blocking bug (D#844).
 if [[ "$ROLE" == "project-manager" && -n "$DISCUSSION" && "$DRY_RUN" != "1" ]]; then
   PM_DEDUP_WINDOW=120
-  FEED_FILE="$REPO_ROOT/.autonomous-team/agent-feed.jsonl"
+  FEED_FILE="$PROJECT_ROOT/.autonomous-team/agent-feed.jsonl"
   RECENT_PM=$(python3 - <<PYEOF 2>/dev/null
 import json, time, pathlib
 feed = pathlib.Path("$FEED_FILE")
@@ -454,7 +461,7 @@ for _r in "${_HEALTH_CHECK_ROLES[@]}"; do
 done
 
 if [[ "$_ROLE_NEEDS_HEALTH_CHECK" == "true" ]]; then
-  _PROJECT_JSON_PATH="$REPO_ROOT/.autonomous-team/project.json"
+  _PROJECT_JSON_PATH="$PROJECT_ROOT/.autonomous-team/project.json"
   _HEALTH_CMD=""
   _HEALTH_BLOCKS="false"
 
@@ -480,7 +487,7 @@ except Exception:
 
   if [[ -n "$_HEALTH_CMD" ]]; then
     # Build cache key: SHA256 of command + current base branch HEAD SHA
-    _BASE_SHA=$(git -C "$REPO_ROOT" rev-parse HEAD 2>/dev/null || echo "unknown")
+    _BASE_SHA=$(git -C "$PROJECT_ROOT" rev-parse HEAD 2>/dev/null || echo "unknown")
     _CACHE_KEY=$(printf '%s\n%s' "$_HEALTH_CMD" "$_BASE_SHA" \
       | python3 -c "import sys, hashlib; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest()[:16])" 2>/dev/null || echo "nocache")
     _BB_KEY="health-check/$_CACHE_KEY"
@@ -543,7 +550,7 @@ except Exception as e:
 
     if [[ "$_RUN_HEALTH_CHECK" == "true" ]]; then
       # Run from repo root; embed exit code in output stream to survive the pipe
-      _HEALTH_OUTPUT=$(cd "$REPO_ROOT" && { eval "$_HEALTH_CMD" 2>&1; echo "EXIT:$?"; } | tail -21)
+      _HEALTH_OUTPUT=$(cd "$PROJECT_ROOT" && { eval "$_HEALTH_CMD" 2>&1; echo "EXIT:$?"; } | tail -21)
       _HEALTH_EXIT=$(printf '%s' "$_HEALTH_OUTPUT" | grep '^EXIT:' | sed 's/EXIT://' || echo "0")
       _HEALTH_OUTPUT=$(printf '%s' "$_HEALTH_OUTPUT" | grep -v '^EXIT:' | tail -20)
 
@@ -795,7 +802,7 @@ fi
 # halted / cloud_unreachable (the gate emits the engine event). Skipped in dry-run (a decide raises a
 # receipt or an ask in the cloud). With operate off or absent it does nothing.
 if [[ "$DRY_RUN" != "1" ]] && { [[ -f "$SCRIPT_DIR/lib/cloud-spawn-gate.sh" ]] || \
-   grep -qE '"operate"[[:space:]]*:[[:space:]]*(true|"|[^f[:space:]])' "$REPO_ROOT/.autonomous-team/config.json" 2>/dev/null; }; then
+   grep -qE '"operate"[[:space:]]*:[[:space:]]*(true|"|[^f[:space:]])' "$TRUSTED_ROOT/.autonomous-team/config.json" 2>/dev/null; }; then
   _CG_RC=0
   if [[ -f "$SCRIPT_DIR/lib/cloud-spawn-gate.sh" ]]; then
     # shellcheck source=scripts/lib/cloud-spawn-gate.sh
@@ -803,7 +810,7 @@ if [[ "$DRY_RUN" != "1" ]] && { [[ -f "$SCRIPT_DIR/lib/cloud-spawn-gate.sh" ]] |
     _CG_ARGS=(check --role "$ROLE" --spawn-id "$EVENT_ID_ARG")
     [[ -n "$DISCUSSION" ]] && _CG_ARGS+=(--discussion "$DISCUSSION")
     [[ -n "${FX_ENGINE_COMMAND_ID:-}" ]] && _CG_ARGS+=(--command-id "$FX_ENGINE_COMMAND_ID")
-    _CG_OUT="$(cloud_spawn_gate "$REPO_ROOT" "${_CG_ARGS[@]}")" || _CG_RC=$?
+    _CG_OUT="$(cloud_spawn_gate "$TRUSTED_ROOT" "${_CG_ARGS[@]}")" || _CG_RC=$?
   else
     echo "cloud unreachable; spawn refused (fail-closed)" >&2   # gate library missing, operate asked for
     _CG_RC=5
@@ -902,7 +909,7 @@ _load_context() {
   if [[ "$ISOLATION" == "worktree" && -f "$SCRIPT_DIR/lib/worktree-disk-guard.sh" && "$DRY_RUN" != "1" ]]; then
     # shellcheck source=scripts/lib/worktree-disk-guard.sh
     source "$SCRIPT_DIR/lib/worktree-disk-guard.sh" 2>/dev/null || true
-    DISK_GUARD_VERDICT=$(worktree_disk_guard_check "$REPO_ROOT/.claude/worktrees" 2>/dev/null || echo "unknown")
+    DISK_GUARD_VERDICT=$(worktree_disk_guard_check "$MAIN_ROOT/.claude/worktrees" 2>/dev/null || echo "unknown")
     if [[ "$DISK_GUARD_VERDICT" == "warn" ]]; then
       bash "$SCRIPT_DIR/rotate-team-log.sh" comment \
         "[$(date +%H:%M)] team-lead: WARNING — free disk below the ${WORKTREE_DISK_GUARD_FLOOR_GB:-10}GB floor for .claude/worktrees, spawning ${ROLE} anyway" \
@@ -996,7 +1003,7 @@ _load_context() {
     # blocked_reason=fleet_cap_exceeded on every real spawn, which is what
     # made this worth fixing everywhere rather than just at the two sites
     # first flagged.
-    if ! _PROJECT_NAME_EARLY=$(PYTHONPATH="$REPO_ROOT" python3 -m backend.fleet.project_name "$REPO_ROOT" 2>&1); then
+    if ! _PROJECT_NAME_EARLY=$(PYTHONPATH="$REPO_ROOT" python3 -m backend.fleet.project_name "$PROJECT_ROOT" 2>&1); then
       echo "ERROR: pre-spawn-check: could not resolve fleet project name: $_PROJECT_NAME_EARLY" >&2
       _engine_spawn_blocked other
       exit 1
@@ -1046,7 +1053,7 @@ _load_context() {
   # --no-register (alias --dry-run-fleet) is for smoke-test / prompt-assembly-inspection only.
   if [[ "$DRY_RUN" != "1" && "${NO_REGISTER:-}" != "1" ]]; then
     # Same resolver as the per-project cap check above — see D#2314 D1/S3 notes there.
-    if ! _PROJECT_NAME=$(PYTHONPATH="$REPO_ROOT" python3 -m backend.fleet.project_name "$REPO_ROOT" 2>&1); then
+    if ! _PROJECT_NAME=$(PYTHONPATH="$REPO_ROOT" python3 -m backend.fleet.project_name "$PROJECT_ROOT" 2>&1); then
       echo "ERROR: pre-spawn-check: could not resolve fleet project name: $_PROJECT_NAME" >&2
       _engine_spawn_blocked other
       exit 1
@@ -1241,11 +1248,11 @@ if [[ -f "$SCRIPT_DIR/lib/self-observe-gate.sh" ]]; then
     SO_GATE_ENABLED=$(python3 -c "
 import json, sys
 try:
-    d = json.load(open('.autonomous-team/config.json'))
+    d = json.load(open(sys.argv[1] + '/.autonomous-team/config.json'))
     print('true' if d.get('gates', {}).get('self_observe_executor', False) else 'false')
 except Exception:
     print('false')
-" 2>/dev/null || echo "false")
+" "$TRUSTED_ROOT" 2>/dev/null || echo "false")
     if [[ "$SO_GATE_ENABLED" == "true" ]]; then
       SELF_OBSERVE_GATE=$(self_observe_gate_block "$REPO_ROOT" 2>/dev/null || true)
     else

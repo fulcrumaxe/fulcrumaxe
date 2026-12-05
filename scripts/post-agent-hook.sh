@@ -25,6 +25,10 @@ set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+# shellcheck disable=SC1091  # scripts/lib/project-root.sh
+source "$SCRIPT_DIR/lib/project-root.sh" || exit 1
+PROJECT_ROOT="$(fx_project_root)" || exit 1
+MAIN_ROOT="$(fx_main_root)" || exit 1   # state shared by every worktree
 # shellcheck source=scripts/lib/repo-resolve.sh
 source "$SCRIPT_DIR/lib/repo-resolve.sh"
 # The CODE plane. _REPO's only consumer here is verify_pr_exists (below), which
@@ -286,7 +290,7 @@ if ! hook_event_has_step "role_verdict_metric"; then
   _RVM_REJECT=0
   if [ -z "$ROLE" ] || [ "$ROLE" = "unknown" ] || [ -z "$VERDICT" ] || [ "$VERDICT" = "unknown" ]; then
     _RVM_REJECT=1
-    _REJECT_LOG="$REPO_ROOT/.autonomous-team/dashboard-logs/role-verdict-rejects.log"
+    _REJECT_LOG="$PROJECT_ROOT/.autonomous-team/dashboard-logs/role-verdict-rejects.log"
     mkdir -p "$(dirname "$_REJECT_LOG")" 2>/dev/null || true
     echo "$(date -Iseconds) reject role=$ROLE verdict=$VERDICT pid=$$ caller=$0" \
       >> "$_REJECT_LOG" 2>/dev/null || true
@@ -416,7 +420,7 @@ if ! hook_event_has_step "training_mine"; then
   fi
 
   # Auto-fire training on existing box (opt-in)
-  if [ "${AUTO_TRAIN_EXISTING:-0}" = "1" ] && [ -f "$REPO_ROOT/.autonomous-team/vast-training.json" ]; then
+  if [ "${AUTO_TRAIN_EXISTING:-0}" = "1" ] && [ -f "$PROJECT_ROOT/.autonomous-team/vast-training.json" ]; then
     echo "[post-agent-hook] Checking training threshold (existing-box mode)"
     python3 "$REPO_ROOT/scripts/training/training-trigger.py" --mode existing-box --quiet || true
   fi
@@ -446,13 +450,13 @@ if ! hook_event_has_step "post_agent_cleanup"; then
   # a role — a dead fallback outside tests; nothing in the live spawn
   # pipeline sets it (D#2550).
   if [[ -n "${WORKTREE_ID:-}" ]]; then
-    _PAC_WORKTREE="$REPO_ROOT/.claude/worktrees/$WORKTREE_ID"
+    _PAC_WORKTREE="$MAIN_ROOT/.claude/worktrees/$WORKTREE_ID"
   fi
 
   if [[ -n "$_PAC_WORKTREE" ]]; then
     _PAC_CMDS=$(python3 -c "
 import json, pathlib, sys
-p = pathlib.Path('$REPO_ROOT/.autonomous-team/project.json')
+p = pathlib.Path('$PROJECT_ROOT/.autonomous-team/project.json')
 if not p.exists():
     sys.exit(0)
 try:
@@ -526,7 +530,7 @@ fi
 # $WORKTREE_ID below is used only as a fallback fleet-slot key (a worktree dir
 # name), never as a role — a dead fallback outside tests; nothing in the live
 # spawn pipeline sets it (D#2550).
-_FC_PROJECT=$(PYTHONPATH="$REPO_ROOT" python3 -m backend.fleet.project_name "$REPO_ROOT" 2>/dev/null || true)
+_FC_PROJECT=$(PYTHONPATH="$REPO_ROOT" python3 -m backend.fleet.project_name "$PROJECT_ROOT" 2>/dev/null || true)
 if [[ -n "${TASK_EVENT_ID:-}" ]]; then
   _FC_AGENT_ID="$TASK_EVENT_ID"
 elif [[ -n "${WORKTREE_ID:-}" ]]; then
@@ -620,23 +624,24 @@ fi
 #      outside tests (verified 2026-08-17: unset inside a live worktree agent)
 #   2. git-dir != git-common-dir — canonical linked-worktree test, and the
 #      one that actually fires
-_PAH_GIT_DIR=$(git -C "$REPO_ROOT" rev-parse --git-dir 2>/dev/null || true)
-_PAH_GIT_COMMON_DIR=$(git -C "$REPO_ROOT" rev-parse --git-common-dir 2>/dev/null || true)
+_PAH_GIT_DIR=$(git -C "$PROJECT_ROOT" rev-parse --git-dir 2>/dev/null || true)
+_PAH_GIT_COMMON_DIR=$(git -C "$PROJECT_ROOT" rev-parse --git-common-dir 2>/dev/null || true)
 _PAH_IN_LINKED_WORKTREE=false
 if [[ -n "${WORKTREE_ID:-}" ]] || [[ -n "$_PAH_GIT_DIR" && -n "$_PAH_GIT_COMMON_DIR" && "$_PAH_GIT_DIR" != "$_PAH_GIT_COMMON_DIR" ]]; then
   _PAH_IN_LINKED_WORKTREE=true
 fi
 
-if [[ "$_PAH_IN_LINKED_WORKTREE" == "false" ]]; then
-  PARENT_BRANCH_HOOK=$(git -C "$REPO_ROOT" branch --show-current 2>/dev/null || echo "")
+# Only the trusted main checkout is ever reset; a cwd inside an unrelated work tree is left alone.
+if [[ "$_PAH_IN_LINKED_WORKTREE" == "false" ]] && fx_project_is_trusted_main; then
+  PARENT_BRANCH_HOOK=$(git -C "$PROJECT_ROOT" branch --show-current 2>/dev/null || echo "")
   if [[ -n "$PARENT_BRANCH_HOOK" && "$PARENT_BRANCH_HOOK" != "main" ]]; then
     echo "[post-agent-hook] Parent on '$PARENT_BRANCH_HOOK', auto-resetting to main (contamination recovery)" >&2
     bash "$SCRIPT_DIR/rotate-team-log.sh" comment \
       "[$(date +%H:%M)] post-agent-hook: auto-recovered parent from contaminated branch '$PARENT_BRANCH_HOOK' → main (after $ROLE $VERDICT)" \
       2>/dev/null || true
-    git -C "$REPO_ROOT" symbolic-ref HEAD refs/heads/main 2>/dev/null || true
-    git -C "$REPO_ROOT" fetch origin main --quiet 2>/dev/null || true
-    git -C "$REPO_ROOT" reset --hard origin/main 2>/dev/null || true
+    git -C "$PROJECT_ROOT" symbolic-ref HEAD refs/heads/main 2>/dev/null || true
+    git -C "$PROJECT_ROOT" fetch origin main --quiet 2>/dev/null || true
+    git -C "$PROJECT_ROOT" reset --hard origin/main 2>/dev/null || true
   fi
 fi
 

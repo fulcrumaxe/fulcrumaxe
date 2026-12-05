@@ -23,8 +23,11 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# Allow REPO_ROOT override (used by tests)
-REPO_ROOT="${REPO_ROOT:-$(cd "$SCRIPT_DIR/.." && pwd)}"
+# shellcheck disable=SC1091  # scripts/lib/project-root.sh
+source "$SCRIPT_DIR/lib/project-root.sh" || exit 1
+# Every use of REPO_ROOT below is project state (archive/, worktrees.json, git mv): the
+# project MAIN checkout, shared by all worktrees. A preset REPO_ROOT is the test seam.
+REPO_ROOT="${REPO_ROOT:-$(fx_main_root)}" || exit 1
 
 # Source shared helpers
 source "$SCRIPT_DIR/lib/orphan-triage.sh"

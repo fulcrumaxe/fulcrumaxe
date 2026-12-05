@@ -44,7 +44,15 @@
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# A preset REPO_ROOT is the test seam for project data; engine code stays on the script dir.
+PROJECT_ROOT="${REPO_ROOT:-}"
 REPO_ROOT="${REPO_ROOT:-$(cd "$SCRIPT_DIR/.." && pwd)}"
+# shellcheck disable=SC1091  # scripts/lib/project-root.sh
+source "$SCRIPT_DIR/lib/project-root.sh" || exit 1
+[ -n "$PROJECT_ROOT" ] || PROJECT_ROOT="$(fx_project_root)" || exit 1
+# Authorisation inputs (the cloud operate switch) come from the trusted main checkout,
+# never from the cwd, a preset REPO_ROOT or a PR checkout.
+TRUSTED_ROOT="$(fx_trusted_main_root)" || exit 1
 # Default comes from backend/snapshot_path.py — the one definition. An explicit
 # SNAPSHOT_PATH in the environment still wins (both here and inside that module).
 SNAPSHOT_PATH="${SNAPSHOT_PATH:-$(python3 "$REPO_ROOT/backend/snapshot_path.py" 2>/dev/null)}"
@@ -343,7 +351,7 @@ try:
     print(str(AUDIT_LOG))
 except Exception:
     print(sys.argv[1] + '/.autonomous-team/audit.jsonl')
-" "$REPO_ROOT" 2>/dev/null || echo "$REPO_ROOT/.autonomous-team/audit.jsonl")
+" "$PROJECT_ROOT" 2>/dev/null || echo "$PROJECT_ROOT/.autonomous-team/audit.jsonl")
   python3 -c "
 import json, sys
 flags = [f for f in sys.argv[2].split(',') if f]
@@ -521,8 +529,8 @@ try:
     from backend.state_paths import AUDIT_LOG
     print(str(AUDIT_LOG))
 except Exception:
-    print('$REPO_ROOT/.autonomous-team/audit.jsonl')
-" 2>/dev/null || echo "$REPO_ROOT/.autonomous-team/audit.jsonl")
+    print('$PROJECT_ROOT/.autonomous-team/audit.jsonl')
+" 2>/dev/null || echo "$PROJECT_ROOT/.autonomous-team/audit.jsonl")
 
   printf '%s\n' "$entry" >> "$audit_path" 2>/dev/null || true
 }
@@ -823,7 +831,7 @@ _latest_debater_envelope() {
     [ -n "${!v:-}" ] && printf '{"verdict":"%s"}\n' "${!v}"
     return 0
   fi
-  local feed="$REPO_ROOT/.autonomous-team/agent-feed.jsonl"
+  local feed="$PROJECT_ROOT/.autonomous-team/agent-feed.jsonl"
   [ -f "$feed" ] || return 0
   python3 - "$feed" "$pr" <<'PYEOF'
 import json, sys
@@ -1404,8 +1412,8 @@ try:
     from backend.state_paths import AUDIT_LOG
     print(str(AUDIT_LOG))
 except Exception:
-    print('$REPO_ROOT/.autonomous-team/audit.jsonl')
-" 2>/dev/null || echo "$REPO_ROOT/.autonomous-team/audit.jsonl")
+    print('$PROJECT_ROOT/.autonomous-team/audit.jsonl')
+" 2>/dev/null || echo "$PROJECT_ROOT/.autonomous-team/audit.jsonl")
           python3 -c "
 import json, sys
 print(json.dumps({'event': 'two_gate_marker_missing', 'pr': int(sys.argv[1]), 'discussion': int(sys.argv[2]), 'reason': sys.argv[3], 'ts': sys.argv[4]}))
@@ -1847,13 +1855,13 @@ ${_ci_gate_detail}"
           if [ -f "$SCRIPT_DIR/lib/cloud-merge-gate.sh" ]; then
             source "$SCRIPT_DIR/lib/cloud-merge-gate.sh"
             _CLOUD_SHA="${_GATE_SHA:-}"
-            if [ -z "$_CLOUD_SHA" ] && CLOUD_MERGE_GATE_ROOT="$REPO_ROOT" cloud_merge_gate_operate_on; then
+            if [ -z "$_CLOUD_SHA" ] && CLOUD_MERGE_GATE_ROOT="$TRUSTED_ROOT" cloud_merge_gate_operate_on; then
               # No gated SHA from the CI check: decide on the live head, and pin the merge to that same head.
               _CLOUD_SHA="$(_pr_head_sha "$PR_NUM")"
               [ -n "$_CLOUD_SHA" ] && _MERGE_ARGS+=(--match-head-commit "$_CLOUD_SHA")
             fi
-            CLOUD_MERGE_GATE_ROOT="$REPO_ROOT" cloud_merge_gate "$PR_NUM" "$_CLOUD_SHA" "$DISC_NUM" || _CLOUD_GATE_RC=$?
-          elif CLOUD_MERGE_GATE_ROOT="$REPO_ROOT" bash -c 'grep -qE "\"operate\"[[:space:]]*:[[:space:]]*(true|\"|[^f[:space:]])" "$CLOUD_MERGE_GATE_ROOT/.autonomous-team/config.json" 2>/dev/null'; then
+            CLOUD_MERGE_GATE_ROOT="$TRUSTED_ROOT" cloud_merge_gate "$PR_NUM" "$_CLOUD_SHA" "$DISC_NUM" || _CLOUD_GATE_RC=$?
+          elif CLOUD_MERGE_GATE_ROOT="$TRUSTED_ROOT" bash -c 'grep -qE "\"operate\"[[:space:]]*:[[:space:]]*(true|\"|[^f[:space:]])" "$CLOUD_MERGE_GATE_ROOT/.autonomous-team/config.json" 2>/dev/null'; then
             _CLOUD_GATE_RC=5
           fi
           if [ "$_CLOUD_GATE_RC" -ne 0 ]; then

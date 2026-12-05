@@ -105,6 +105,28 @@ git -C "$L1" worktree add -q "$T/l1wt" -b wt 2>/dev/null
 mkdir -p "$T/l1wt/scripts/lib" ; cp "$ROOT/scripts/lib/fx-paths.sh" "$ROOT/scripts/lib/project-root.sh" "$T/l1wt/scripts/lib/"
 check "worktree engine -> main checkout" "$L1" "$(trusted "$T/l1wt" "$T/l1wt")"
 
+# --- shared state: fx_main_root, and the destructive-git gate ------------
+main_of() { # lib cwd [env...]
+  local lib="$1" cwd="$2"; shift 2
+  (cd "$cwd" && env -u FX_LAYOUT -u FX_PROJECT_ROOT -u FX_ENGINE_DIR GIT_CEILING_DIRECTORIES="$T" "$@" \
+    bash -c 'source "$1" || exit 9; fx_main_root' _ "$lib/scripts/lib/project-root.sh" 2>/dev/null)
+}
+is_trusted_main() { # lib cwd [env...] -> prints yes/no
+  local lib="$1" cwd="$2"; shift 2
+  (cd "$cwd" && env -u FX_LAYOUT -u FX_PROJECT_ROOT -u FX_ENGINE_DIR GIT_CEILING_DIRECTORIES="$T" "$@" \
+    bash -c 'source "$1" || exit 9; if fx_project_is_trusted_main; then echo yes; else echo no; fi' _ "$lib/scripts/lib/project-root.sh" 2>/dev/null)
+}
+check "main root: project main from main"     "$L1" "$(main_of "$L1" "$L1")"
+check "main root: worktree cwd -> main"       "$L1" "$(main_of "$L1" "$T/l1wt")"
+check "main root: layout 2 -> project"        "$L2" "$(main_of "$L2/.fulcrumaxe/engine" "$L2/sub")"
+check "main root: FX_PROJECT_ROOT in a worktree -> its main" "$L1" "$(main_of "$L1" "$T/outside" FX_PROJECT_ROOT="$T/l1wt")"
+check "main root: forced layout 2 outside a project fails" "" "$(main_of "$L2/.fulcrumaxe/engine" "$T/outside" FX_LAYOUT=2)"
+check "trusted-main gate: own checkout"        yes "$(is_trusted_main "$L1" "$L1")"
+check "trusted-main gate: unrelated repo cwd"  no  "$(is_trusted_main "$L1" "$EVIL")"
+check "trusted-main gate: linked worktree"     no  "$(is_trusted_main "$L1" "$T/l1wt")"
+check "trusted-main gate: layout 2 project"    yes "$(is_trusted_main "$L2/.fulcrumaxe/engine" "$L2/sub")"
+check "trusted-main gate: FX_PROJECT_ROOT cannot aim it at another repo" no "$(is_trusted_main "$L1" "$L1" FX_PROJECT_ROOT="$EVIL")"
+
 # --- a converted script: layout 1 keeps its data at <engine>/.autonomous-team,
 # layout 2 puts it under the project root ---------------------------------
 run_feed() { # lib cwd

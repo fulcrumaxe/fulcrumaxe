@@ -40,6 +40,11 @@ set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+# shellcheck disable=SC1091  # scripts/lib/project-root.sh
+source "$SCRIPT_DIR/lib/project-root.sh" || exit 1
+# The worktrees, their registry and the audit report are project state shared by every
+# worktree: the project main checkout. REPO_ROOT stays the engine (scripts/ libs only).
+MAIN_ROOT="${_WTR_REPO_ROOT:-$(fx_main_root)}" || exit 1
 
 # D#1809 Lane A — resolve self-exclusion BEFORE `cd "$REPO_ROOT"` below.
 # _wtr_resolve_self_root (scripts/lib/worktree-registry.sh) calls
@@ -47,7 +52,7 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 # script was invoked from. Resolving it after the cd would always see
 # REPO_ROOT as "self" and never detect that the sweep is running from
 # inside one of the worktrees it is scanning.
-export _WTR_REPO_ROOT="$REPO_ROOT"
+export _WTR_REPO_ROOT="$MAIN_ROOT"
 # shellcheck source=scripts/lib/worktree-registry.sh
 source "$REPO_ROOT/scripts/lib/worktree-registry.sh" || {
   echo "[sweep-stale-worktrees] FATAL: cannot source worktree-registry.sh — refusing to run without the self-exclusion guard" >&2
@@ -55,7 +60,7 @@ source "$REPO_ROOT/scripts/lib/worktree-registry.sh" || {
 }
 _wtr_resolve_self_root
 
-cd "$REPO_ROOT" || exit 1
+cd "$MAIN_ROOT" || exit 1
 
 # SECURITY: dry-run is the default. Real removal requires an explicit
 # --apply or --yes flag. Never flip this default without an opt-in flag —
@@ -89,7 +94,7 @@ MIN_AGE_SECONDS=3600  # 1 hour
 
 # D#1809 Lane A — resolved worktrees-dir root for the path-scope guard in
 # _process_worktree, computed once (mirrors worktree-registry.sh:950-951).
-RESOLVED_WORKTREES_DIR="$(python3 -c "import os,sys; print(os.path.realpath(sys.argv[1]))" "$REPO_ROOT/.claude/worktrees" 2>/dev/null || echo "$REPO_ROOT/.claude/worktrees")"
+RESOLVED_WORKTREES_DIR="$(python3 -c "import os,sys; print(os.path.realpath(sys.argv[1]))" "$MAIN_ROOT/.claude/worktrees" 2>/dev/null || echo "$MAIN_ROOT/.claude/worktrees")"
 
 # Audit trail for real removals (CWE-778) — same convention as
 # scripts/merge-and-hook.sh's audit.jsonl writes.
@@ -152,7 +157,7 @@ _wt_branch=""
 _process_worktree() {
   local wt_path="$1" wt_branch="$2"
 
-  [[ "$wt_path" == "$REPO_ROOT" ]] && return
+  [[ "$wt_path" == "$MAIN_ROOT" ]] && return
   [[ ! -d "$wt_path" ]] && return
 
   local wt_id
@@ -294,7 +299,7 @@ fi
 
 # ── 5. Write dirty-worktree audit report (real runs only, non-empty) ────────
 if [[ "$DRY_RUN" != "true" ]] && [[ "${#SKIPPED_DIRTY_DETAIL[@]}" -gt 0 ]]; then
-  AUDIT_DIR="$REPO_ROOT/archive/stale-worktree-audit-2026-07-06"
+  AUDIT_DIR="$MAIN_ROOT/archive/stale-worktree-audit-2026-07-06"
   mkdir -p "$AUDIT_DIR"
   {
     echo "# Stale worktree audit — $(date -u +%Y-%m-%dT%H:%M:%SZ)"
