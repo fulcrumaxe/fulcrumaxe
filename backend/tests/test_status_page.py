@@ -13,7 +13,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 from backend.status_page import (
-    _DEFAULT_OUTPUT,
+    _default_output,
     load_config,
     load_metrics,
     load_registry,
@@ -307,7 +307,7 @@ def test_main_output_dir_writes_only_under_given_dir_never_repo_wiki(tmp_path, c
     not the source tree (D#1908)."""
     out_dir = tmp_path / "wiki-clone"
 
-    before_mtime = _DEFAULT_OUTPUT.stat().st_mtime if _DEFAULT_OUTPUT.exists() else None
+    before_mtime = _default_output().stat().st_mtime if _default_output().exists() else None
 
     with patch("backend.status_page.load_registry", return_value={}), \
          patch("backend.status_page.load_metrics", return_value=[]), \
@@ -320,13 +320,13 @@ def test_main_output_dir_writes_only_under_given_dir_never_repo_wiki(tmp_path, c
     assert rc == 0
     assert written_file.exists()
     assert str(out_dir) in out
-    assert str(_DEFAULT_OUTPUT.parent) not in out
+    assert str(_default_output().parent) not in out
 
     # The source-tree wiki/ default output must be completely untouched.
     if before_mtime is None:
-        assert not _DEFAULT_OUTPUT.exists()
+        assert not _default_output().exists()
     else:
-        assert _DEFAULT_OUTPUT.stat().st_mtime == before_mtime
+        assert _default_output().stat().st_mtime == before_mtime
 
 
 def test_main_output_dir_takes_precedence_over_output(tmp_path, capsys):

@@ -12,7 +12,7 @@ These tests cover the acceptance criteria from Discussion #1208:
   AC9: detail lists up to 5 offenders + total count
 
 Tests monkeypatch ``backend.health_report._git_worktree_paths`` and
-``backend.health_report._WORKTREES_DIR`` so no real subprocess or filesystem
+``backend.health_report._worktrees_dir`` so no real subprocess or filesystem
 mutation is needed.
 """
 
@@ -48,7 +48,7 @@ def _make_dir(tmp_path: Path, name: str, mtime: float) -> Path:
 
 def _run(worktrees_dir: Path, live_paths: Optional[set[Path]]) -> dict:
     """Patch globals and run check_orphan_worktrees."""
-    with patch.object(hr, "_WORKTREES_DIR", worktrees_dir):
+    with patch.object(hr, "_worktrees_dir", lambda: worktrees_dir):
         with patch.object(hr, "_git_worktree_paths", return_value=live_paths):
             return hr.check_orphan_worktrees()
 
@@ -128,7 +128,7 @@ def test_ac6_all_present_or_young(tmp_path):
 
 def test_ac7_worktrees_dir_absent(tmp_path):
     missing = tmp_path / "no_such_dir"
-    with patch.object(hr, "_WORKTREES_DIR", missing):
+    with patch.object(hr, "_worktrees_dir", lambda: missing):
         result = hr.check_orphan_worktrees()
     assert result["ok"] is True
     assert result["detail"] == "worktrees dir absent (clean)"
@@ -210,7 +210,7 @@ def _run_with_classify(worktrees_dir: Path, live_paths: set, porcelain_output: s
 
     mock_result = type("R", (), {"returncode": 0, "stdout": porcelain_output, "stderr": ""})()
 
-    with patch.object(_hr, "_WORKTREES_DIR", worktrees_dir), \
+    with patch.object(_hr, "_worktrees_dir", lambda: worktrees_dir), \
          patch.object(_hr, "_git_worktree_paths", return_value=live_paths), \
          patch("backend.health_report.subprocess.run", return_value=mock_result):
         return _hr.check_orphan_worktrees()
@@ -273,7 +273,7 @@ def test_classify_mixed_disposable_and_content(tmp_path):
             out = "?? new-feature.py\n"
         return type("R", (), {"returncode": 0, "stdout": out, "stderr": ""})()
 
-    with patch.object(_hr, "_WORKTREES_DIR", tmp_path), \
+    with patch.object(_hr, "_worktrees_dir", lambda: tmp_path), \
          patch.object(_hr, "_git_worktree_paths", return_value=set()), \
          patch("backend.health_report.subprocess.run", side_effect=mock_run):
         result = _hr.check_orphan_worktrees()
@@ -385,7 +385,7 @@ def test_fix4_git_unavailable_is_has_content(tmp_path):
         # Subsequent calls are git status for classification — simulate failure
         return fail_result
 
-    with patch.object(_hr, "_WORKTREES_DIR", tmp_path), \
+    with patch.object(_hr, "_worktrees_dir", lambda: tmp_path), \
          patch("backend.health_report.subprocess.run", side_effect=mock_run):
         result = _hr.check_orphan_worktrees()
 

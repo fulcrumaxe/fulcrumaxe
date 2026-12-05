@@ -19,13 +19,25 @@ import tarfile
 from datetime import datetime, timezone
 from pathlib import Path
 
+from backend import project_paths
+
 # ---------------------------------------------------------------------------
 # Paths
 # ---------------------------------------------------------------------------
 
-_REPO_ROOT = Path(__file__).resolve().parent.parent
-_STATE_DIR = _REPO_ROOT / ".autonomous-team"
-BACKUP_DIR = _STATE_DIR / "backups"
+# Resolved at use (Ruling 150): importing never needs a healthy project.
+
+
+def _repo_root() -> Path:
+    return Path(project_paths.root())
+
+
+def _state_dir() -> Path:
+    return _repo_root() / ".autonomous-team"
+
+
+def _backup_dir() -> Path:
+    return _state_dir() / "backups"
 
 
 # ---------------------------------------------------------------------------
@@ -86,23 +98,23 @@ def create_backup() -> dict:
     Returns:
         {"filename": str, "size_bytes": int, "created_at": str}
     """
-    BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+    _backup_dir().mkdir(parents=True, exist_ok=True)
 
     filename = f"backup-{_now_iso()}.tar.gz"
-    dest = BACKUP_DIR / filename
+    dest = _backup_dir() / filename
 
     with tarfile.open(dest, "w:gz") as tar:
-        for item in sorted(_STATE_DIR.rglob("*")):
+        for item in sorted(_state_dir().rglob("*")):
             # Skip the backups subdirectory itself (no recursive nesting).
             try:
-                item.relative_to(BACKUP_DIR)
-                continue  # item is inside BACKUP_DIR — skip
+                item.relative_to(_backup_dir())
+                continue  # item is inside _backup_dir() — skip
             except ValueError:
                 pass
             # Skip __pycache__ directories and their contents.
             if "__pycache__" in item.parts:
                 continue
-            arcname = item.relative_to(_STATE_DIR.parent)
+            arcname = item.relative_to(_state_dir().parent)
             tar.add(item, arcname=str(arcname), recursive=False)
 
     return _entry_for(dest)
@@ -114,11 +126,11 @@ def list_backups() -> list[dict]:
     Returns:
         List of {"filename": str, "size_bytes": int, "created_at": str}
     """
-    if not BACKUP_DIR.exists():
+    if not _backup_dir().exists():
         return []
     entries = [
         _entry_for(p)
-        for p in BACKUP_DIR.iterdir()
+        for p in _backup_dir().iterdir()
         if p.is_file() and p.name.endswith(".tar.gz")
     ]
     # Sort by created_at descending (ISO strings sort lexicographically).
@@ -144,7 +156,7 @@ def restore_backup(filename: str) -> dict:
     if "/" in filename or "\\" in filename:
         raise ValueError(f"filename must not contain path separators: {filename!r}")
 
-    src = BACKUP_DIR / filename
+    src = _backup_dir() / filename
     if not src.exists():
         raise FileNotFoundError(f"backup not found: {filename}")
 
@@ -154,7 +166,7 @@ def restore_backup(filename: str) -> dict:
     # Extract the archive over the existing state directory.
     # filter='data' applies safe extraction defaults (no absolute paths, no .. traversal).
     with tarfile.open(src, "r:gz") as tar:
-        tar.extractall(path=_REPO_ROOT, filter="data")  # archive paths are relative to repo root
+        tar.extractall(path=_repo_root(), filter="data")  # archive paths are relative to repo root
 
     restored_at = _now_iso()
     return {
@@ -177,7 +189,7 @@ def prune_backups(keep: int = 20) -> int:
     to_delete = entries[keep:]
     deleted = 0
     for entry in to_delete:
-        path = BACKUP_DIR / entry["filename"]
+        path = _backup_dir() / entry["filename"]
         try:
             path.unlink()
             deleted += 1

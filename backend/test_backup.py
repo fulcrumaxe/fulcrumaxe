@@ -30,9 +30,9 @@ def state_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
     import backend.backup as bk
 
-    monkeypatch.setattr(bk, "_STATE_DIR", state)
-    monkeypatch.setattr(bk, "_REPO_ROOT", tmp_path)
-    monkeypatch.setattr(bk, "BACKUP_DIR", state / "backups")
+    monkeypatch.setattr(bk, "_state_dir", lambda: state)
+    monkeypatch.setattr(bk, "_repo_root", lambda: tmp_path)
+    monkeypatch.setattr(bk, "_backup_dir", lambda: state / "backups")
 
     return state
 
@@ -51,7 +51,7 @@ def test_create_backup_produces_tar_gz(state_dir: Path) -> None:
     assert info["filename"].endswith(".tar.gz")
     assert info["size_bytes"] > 0
 
-    dest = bk.BACKUP_DIR / info["filename"]
+    dest = bk._backup_dir() / info["filename"]
     assert dest.exists()
     assert tarfile.is_tarfile(dest)
 
@@ -184,7 +184,7 @@ def test_backup_excludes_backups_subdirectory(state_dir: Path) -> None:
     import backend.backup as bk
 
     snap = bk.create_backup()
-    archive_path = bk.BACKUP_DIR / snap["filename"]
+    archive_path = bk._backup_dir() / snap["filename"]
 
     with tarfile.open(archive_path, "r:gz") as tar:
         names = tar.getnames()

@@ -48,6 +48,14 @@ ACCESSORS = {
         ("backend.server", "_token_path()", ".autonomous-team/dashboard-token"),
         ("backend.server", "_own_agent_feed_path()", ".autonomous-team/agent-feed.jsonl"),
     ],
+    "agent feed / backup / status page / health report": [
+        ("backend.agent_feed", "_feed_path()", ".autonomous-team/agent-feed.jsonl"),
+        ("backend.agent_feed", "_archive_dir()", "archive/agent-feed"),
+        ("backend.backup", "_backup_dir()", ".autonomous-team/backups"),
+        ("backend.status_page", "_default_output()", "wiki/Project-Status.md"),
+        ("backend.health_report", "_team_dir()", ".autonomous-team"),
+        ("backend.health_report", "_worktrees_dir()", ".claude/worktrees"),
+    ],
     "stats / agent retros": [
         ("backend.stats.analyst_findings", "run_reports_dir()", ".autonomous-team/run-reports"),
         ("backend.stats.dial_rejections", "hook_events_dir()", ".autonomous-team/hook-events"),

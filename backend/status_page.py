@@ -24,14 +24,34 @@ _SELF_ROOT = Path(__file__).resolve().parent.parent
 if str(_SELF_ROOT) not in sys.path:
     sys.path.insert(0, str(_SELF_ROOT))
 
-from backend.repo_root import main_repo_root
+from backend import project_paths
 
-_REPO_ROOT = main_repo_root()
-_STATE_DIR = _REPO_ROOT / ".autonomous-team"
-_REGISTRY_PATH = _STATE_DIR / "registry.json"
-_METRICS_PATH = _STATE_DIR / "loop-metrics.jsonl"
-_CONFIG_PATH = _STATE_DIR / "config.json"
-_DEFAULT_OUTPUT = _REPO_ROOT / "wiki" / "Project-Status.md"
+# Resolved at use (Ruling 150): importing never needs a healthy project. The
+# project's MAIN checkout, so a linked worktree never collects the wiki output.
+
+
+def _repo_root() -> Path:
+    return Path(project_paths.main_root())
+
+
+def _state_dir() -> Path:
+    return _repo_root() / ".autonomous-team"
+
+
+def _registry_path() -> Path:
+    return _state_dir() / "registry.json"
+
+
+def _metrics_path() -> Path:
+    return _state_dir() / "loop-metrics.jsonl"
+
+
+def _config_path() -> Path:
+    return _state_dir() / "config.json"
+
+
+def _default_output() -> Path:
+    return _repo_root() / "wiki" / "Project-Status.md"
 
 
 # ---------------------------------------------------------------------------
@@ -39,8 +59,9 @@ _DEFAULT_OUTPUT = _REPO_ROOT / "wiki" / "Project-Status.md"
 # ---------------------------------------------------------------------------
 
 
-def load_registry(path: Path = _REGISTRY_PATH) -> dict:
+def load_registry(path: Path | None = None) -> dict:
     """Read registry.json. Returns empty skeleton on missing or corrupt file."""
+    path = path if path is not None else _registry_path()
     if not path.exists():
         return {}
     try:
@@ -50,8 +71,9 @@ def load_registry(path: Path = _REGISTRY_PATH) -> dict:
         return {}
 
 
-def load_metrics(path: Path = _METRICS_PATH, n: int = 10) -> list[dict]:
+def load_metrics(path: Path | None = None, n: int = 10) -> list[dict]:
     """Read last N lines of loop-metrics.jsonl. Returns empty list on failure."""
+    path = path if path is not None else _metrics_path()
     if not path.exists():
         return []
     try:
@@ -79,7 +101,7 @@ def get_recent_commits(n: int = 10) -> list[str]:
             ["git", "log", "--oneline", f"-{n}"],
             capture_output=True,
             text=True,
-            cwd=_REPO_ROOT,
+            cwd=_repo_root(),
             timeout=10,
         )
         if result.returncode != 0:
@@ -89,8 +111,9 @@ def get_recent_commits(n: int = 10) -> list[str]:
         return []
 
 
-def load_config(path: Path = _CONFIG_PATH) -> dict:
+def load_config(path: Path | None = None) -> dict:
     """Read config.json. Returns empty dict on missing or corrupt file."""
+    path = path if path is not None else _config_path()
     if not path.exists():
         return {}
     try:
@@ -285,8 +308,8 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--output",
         type=Path,
-        default=_DEFAULT_OUTPUT,
-        help=f"Output path (default: {_DEFAULT_OUTPUT})",
+        default=None,
+        help="Output path (default: wiki/Project-Status.md in the project's main checkout)",
     )
     p.add_argument(
         "--output-dir",
@@ -315,7 +338,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     # generate — write to file. --output-dir takes precedence over --output.
-    output_path: Path = (args.output_dir / "Project-Status.md") if args.output_dir is not None else args.output
+    output_path: Path = (args.output_dir / "Project-Status.md") if args.output_dir is not None else (args.output or _default_output())
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(content, encoding="utf-8")
     print(f"Written: {output_path}")

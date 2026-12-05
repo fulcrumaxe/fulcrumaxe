@@ -23,14 +23,30 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from backend import project_paths
+
 # ---------------------------------------------------------------------------
 # Paths
 # ---------------------------------------------------------------------------
 
-_REPO_ROOT = Path(__file__).parent.parent
-_TEAM_DIR = _REPO_ROOT / ".autonomous-team"
-_FEED_PATH = _TEAM_DIR / "agent-feed.jsonl"
-_ARCHIVE_DIR = _REPO_ROOT / "archive" / "agent-feed"
+# Resolved at use (Ruling 150): importing never needs a healthy project.
+
+
+def _repo_root() -> Path:
+    return Path(project_paths.root())
+
+
+def _team_dir() -> Path:
+    return _repo_root() / ".autonomous-team"
+
+
+def _feed_path() -> Path:
+    return _team_dir() / "agent-feed.jsonl"
+
+
+def _archive_dir() -> Path:
+    return _repo_root() / "archive" / "agent-feed"
+
 
 # Event types supported by the schema
 VALID_EVENT_TYPES = frozenset(
@@ -127,10 +143,10 @@ def append(event: dict[str, Any]) -> None:
     line = json.dumps(validated, separators=(",", ":"), ensure_ascii=False) + "\n"
     encoded = line.encode("utf-8")
 
-    _TEAM_DIR.mkdir(parents=True, exist_ok=True)
+    _team_dir().mkdir(parents=True, exist_ok=True)
 
     # Open in append mode — O_APPEND is POSIX-atomic for small writes
-    with open(_FEED_PATH, "ab") as fh:
+    with open(_feed_path(), "ab") as fh:
         fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
         try:
             fh.write(encoded)
@@ -151,10 +167,10 @@ def tail(n: int = 50) -> list[dict[str, Any]]:
     Returns an empty list if the file does not exist.
     Lines that are not valid JSON are silently skipped.
     """
-    if not _FEED_PATH.exists():
+    if not _feed_path().exists():
         return []
 
-    with open(_FEED_PATH, "rb") as fh:
+    with open(_feed_path(), "rb") as fh:
         fcntl.flock(fh.fileno(), fcntl.LOCK_SH)
         try:
             raw = fh.read()
@@ -200,7 +216,7 @@ def filter(  # noqa: A001 — intentional override of builtin for DX
     Yields parsed event dicts.
     Lines that fail to parse are silently skipped.
     """
-    target = path or _FEED_PATH
+    target = path or _feed_path()
     if not target.exists():
         return
 
@@ -260,11 +276,11 @@ def rotate(today: datetime | None = None) -> dict[str, Any]:
             hour=0, minute=0, second=0, microsecond=0
         )
 
-    if not _FEED_PATH.exists():
+    if not _feed_path().exists():
         return {"rotated_dates": [], "archived_files": [], "skipped": "feed_not_found"}
 
     # -- Step 1: Split active feed by date -----------------------------------
-    with open(_FEED_PATH, "rb") as fh:
+    with open(_feed_path(), "rb") as fh:
         fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
         try:
             raw = fh.read()
@@ -300,18 +316,18 @@ def rotate(today: datetime | None = None) -> dict[str, Any]:
     if lines_by_date:
         # Write per-date staging files and gzip them
         for date_key, date_lines in sorted(lines_by_date.items()):
-            staging = _TEAM_DIR / f"agent-feed-{date_key}.jsonl"
+            staging = _team_dir() / f"agent-feed-{date_key}.jsonl"
             with open(staging, "w", encoding="utf-8") as fh:
                 fh.write("\n".join(date_lines) + "\n")
 
-            gz_path = _TEAM_DIR / f"agent-feed-{date_key}.jsonl.gz"
+            gz_path = _team_dir() / f"agent-feed-{date_key}.jsonl.gz"
             with open(staging, "rb") as f_in, gzip.open(gz_path, "wb") as f_out:
                 shutil.copyfileobj(f_in, f_out)
             staging.unlink()
             rotated_dates.append(date_key)
 
         # Rewrite active feed with only today's events
-        with open(_FEED_PATH, "wb") as fh:
+        with open(_feed_path(), "wb") as fh:
             fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
             try:
                 fh.write(("\n".join(today_lines) + ("\n" if today_lines else "")).encode("utf-8"))
@@ -321,13 +337,13 @@ def rotate(today: datetime | None = None) -> dict[str, Any]:
                 fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
 
     # -- Step 2: Archive gz files older than 30 days -------------------------
-    _ARCHIVE_DIR.mkdir(parents=True, exist_ok=True)
+    _archive_dir().mkdir(parents=True, exist_ok=True)
     _ensure_archive_readme()
 
     archived_files: list[str] = []
     cutoff = today.timestamp() - 30 * 86400
 
-    for gz in sorted(_TEAM_DIR.glob("agent-feed-*.jsonl.gz")):
+    for gz in sorted(_team_dir().glob("agent-feed-*.jsonl.gz")):
         # Parse date from filename
         m = re.search(r"agent-feed-(\d{4}-\d{2}-\d{2})\.jsonl\.gz$", gz.name)
         if not m:
@@ -341,11 +357,11 @@ def rotate(today: datetime | None = None) -> dict[str, Any]:
 
         if file_date.timestamp() < cutoff:
             # Use git mv to move to archive (never delete)
-            dest = _ARCHIVE_DIR / gz.name
+            dest = _archive_dir() / gz.name
             # Try git mv first; fall back to plain mv if not in a git repo
             git_result = subprocess.run(
                 ["git", "mv", str(gz), str(dest)],
-                cwd=str(_REPO_ROOT),
+                cwd=str(_repo_root()),
                 capture_output=True,
             )
             if git_result.returncode != 0:
@@ -361,7 +377,7 @@ def rotate(today: datetime | None = None) -> dict[str, Any]:
 
 def _ensure_archive_readme() -> None:
     """Create archive/agent-feed/README.md if it doesn't exist."""
-    readme = _ARCHIVE_DIR / "README.md"
+    readme = _archive_dir() / "README.md"
     if readme.exists():
         return
     readme.write_text(

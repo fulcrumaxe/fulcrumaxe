@@ -12,27 +12,24 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1895 |
-| project | 600 |
-| unclear | 1252 |
-| files | 681 |
+| engine | 1889 |
+| project | 593 |
+| unclear | 1240 |
+| files | 676 |
 
 | File | engine | project | unclear |
 |---|---|---|---|
 | backend/_repo.py | 1 | 0 | 3 |
-| backend/agent_feed.py | 1 | 2 | 1 |
 | backend/agent_retros.py | 1 | 0 | 2 |
 | backend/agent_run.py | 1 | 0 | 1 |
 | backend/agent_run_tracker.py | 1 | 0 | 2 |
 | backend/analyst_bug_filer.py | 1 | 0 | 2 |
 | backend/analytics_engineer.py | 2 | 1 | 2 |
 | backend/audit_trail.py | 1 | 0 | 2 |
-| backend/backup.py | 1 | 1 | 1 |
 | backend/cli.py | 1 | 0 | 2 |
 | backend/cloud_ceiling.py | 2 | 0 | 2 |
 | backend/codex_run_backfill.py | 1 | 0 | 2 |
 | backend/envelope_check.py | 2 | 0 | 2 |
-| backend/health_report.py | 3 | 2 | 5 |
 | backend/live_analyst_daemon.py | 4 | 2 | 2 |
 | backend/loop_metrics_path.py | 1 | 0 | 3 |
 | backend/migrations/001_drop_dead_metrics.py | 1 | 0 | 2 |
@@ -40,6 +37,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | backend/orchestrator/cost_verification.py | 1 | 0 | 2 |
 | backend/orchestrator/parity_experiment.py | 1 | 0 | 2 |
 | backend/orchestrator/sdk_status.py | 1 | 0 | 2 |
+| backend/project_paths.py | 0 | 0 | 1 |
 | backend/prompt_builder.py | 2 | 0 | 5 |
 | backend/prompt_drift.py | 1 | 0 | 2 |
 | backend/prompt_lane/sdk_lane.py | 1 | 1 | 0 |
@@ -58,12 +56,10 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | backend/stats/retro_skip.py | 1 | 0 | 2 |
 | backend/stats/scheduled_jobs.py | 1 | 0 | 2 |
 | backend/stats_reader.py | 1 | 0 | 2 |
-| backend/status_page.py | 1 | 2 | 1 |
 | backend/subscription_usage.py | 1 | 2 | 1 |
 | backend/team_status.py | 7 | 3 | 0 |
 | backend/test_api.py | 1 | 0 | 1 |
 | backend/test_audit_trail_search.py | 1 | 4 | 0 |
-| backend/test_backup.py | 0 | 0 | 1 |
 | backend/test_discussion_cache.py | 1 | 0 | 1 |
 | backend/test_server.py | 1 | 0 | 1 |
 | backend/test_status_page.py | 1 | 0 | 2 |
@@ -99,7 +95,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | backend/tests/test_generate_initial_plan.py | 2 | 0 | 0 |
 | backend/tests/test_github_app_auth.py | 1 | 0 | 1 |
 | backend/tests/test_health_monitor.py | 1 | 0 | 1 |
-| backend/tests/test_health_report.py | 1 | 0 | 4 |
+| backend/tests/test_health_report.py | 1 | 0 | 1 |
 | backend/tests/test_import_epic_tasks.py | 2 | 0 | 1 |
 | backend/tests/test_instruction_paths.py | 3 | 2 | 3 |
 | backend/tests/test_intake_baseline.py | 5 | 0 | 1 |
@@ -407,7 +403,6 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/smoke-3spawn-d984.sh | 2 | 0 | 1 |
 | tests/test-check-tui-anti-patterns.sh | 3 | 0 | 2 |
 | tests/test-loop-watchdog.sh | 2 | 0 | 7 |
-| tests/test_agent_feed.py | 0 | 0 | 1 |
 | tests/test_agent_scratchpad_block.sh | 5 | 2 | 3 |
 | tests/test_api_smoke.py | 1 | 1 | 0 |
 | tests/test_append_loop_metrics.sh | 4 | 0 | 0 |
