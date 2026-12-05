@@ -119,6 +119,43 @@ ENV_REPO_ROOT = "AUTONOMOUS_TEAM_REPO_ROOT"
 _MODULE_ANCHOR = Path(__file__).resolve().parent.parent
 
 
+# Variables that change which repository git talks to, or how it finds one.
+# Left in place, a caller's environment could steer rev-parse at a decoy repo,
+# which would defeat the env-immune floor (_derive_repo_root and friends).
+_GIT_DISCOVERY_VARS = frozenset({
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_COMMON_DIR",
+    "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_NAMESPACE",
+    "GIT_PREFIX",
+    "GIT_CEILING_DIRECTORIES",
+    "GIT_DISCOVERY_ACROSS_FILESYSTEM",
+    "GIT_CONFIG",
+    "GIT_CONFIG_GLOBAL",
+    "GIT_CONFIG_SYSTEM",
+    "GIT_CONFIG_NOSYSTEM",
+    "GIT_CONFIG_COUNT",
+    "GIT_CONFIG_PARAMETERS",
+    "GIT_SHALLOW_FILE",
+    "GIT_GRAFT_FILE",
+    "GIT_REPLACE_REF_BASE",
+    "GIT_NO_REPLACE_OBJECTS",
+})
+
+
+def _scrubbed_git_env() -> dict[str, str]:
+    """os.environ minus every git variable that alters repository discovery."""
+    return {
+        k: v
+        for k, v in os.environ.items()
+        if k not in _GIT_DISCOVERY_VARS
+        and not k.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"))
+    }
+
+
 def _git(*args: str, cwd: Path) -> str | None:
     """Run ``git *args`` anchored at *cwd*; return stripped stdout, or None.
 
@@ -134,6 +171,7 @@ def _git(*args: str, cwd: Path) -> str | None:
             capture_output=True,
             text=True,
             timeout=10,
+            env=_scrubbed_git_env(),
         )
     except (OSError, subprocess.SubprocessError):
         return None

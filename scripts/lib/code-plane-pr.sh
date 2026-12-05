@@ -360,10 +360,11 @@ def fold(x):
 
 
 MAX_DEEP = 4   # `**` groups per entry after collapsing; more can backtrack badly
+MAX_STARS = 4  # single `*` per path segment; `*a*a*a*...` backtracks polynomially
 
 
 def rx(pat):
-    out, i, deep = [], 0, 0
+    out, i, deep, stars, worst = [], 0, 0, 0, 0
     while i < len(pat):
         c = pat[i]
         if pat.startswith("/**", i) and i + 3 == len(pat):
@@ -383,27 +384,38 @@ def rx(pat):
             i += 2
             deep += 1
             continue
+        if c == "/":
+            stars = 0
+        elif c == "*":
+            stars += 1
+            worst = max(worst, stars)
         out.append("[^/]*" if c == "*" else "[^/]" if c == "?" else re.escape(c))
         i += 1
-    return "".join(out), deep
+    return "".join(out), deep, worst
 
 
 pats = []
 toomany = []
+toomanystar = []
 for line in open(overlay, encoding="utf-8"):
     line = line.strip()
     if not line or line.startswith("#"):
         continue
     line = line.lstrip("/").rstrip("/")
     if line:
-        body, deep = rx(fold(line))
+        body, deep, worst = rx(fold(line))
         if deep > MAX_DEEP:
             toomany.append(line)
+            continue
+        if worst > MAX_STARS:
+            toomanystar.append(line)
             continue
         pats.append(re.compile(body + "(/.*)?", re.S))
 
 for t in toomany:
     print(f"TOOMANY:{t}")
+for t in toomanystar:
+    print(f"TOOMANYSTAR:{t}")
 
 bad = []
 for raw in paths:
@@ -427,6 +439,7 @@ PYEOF
     case "$line" in
       OVERLAY:*) _cpp_err "build: REFUSED — '${line#OVERLAY:}' is on the overlay list (private to this install; it never goes to the code plane)"; hit=1 ;;
       BADPATH:*) _cpp_err "build: REFUSED — '${line#BADPATH:}' is not a clean repo-relative path"; hit=1 ;;
+      TOOMANYSTAR:*) _cpp_err "build: REFUSED — overlay entry '${line#TOOMANYSTAR:}' has too many '*' wildcards in one path segment (limit 4); simplify the entry"; hit=1 ;;
       TOOMANY:*) _cpp_err "build: REFUSED — overlay entry '${line#TOOMANY:}' has too many '**' wildcards (limit 4 after collapsing '**/**/'); simplify the entry"; hit=1 ;;
     esac
   done <<<"$out"
