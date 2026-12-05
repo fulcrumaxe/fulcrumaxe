@@ -5,7 +5,13 @@
 set -euo pipefail
 D="$1"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-LIB="$HERE/../../scripts/lib/fx-paths.sh"
+SRC="$(cd "$HERE/../.." && pwd -P)"
+
+copy_engine() {  # dir: a minimal engine tree holding the two libraries
+  mkdir -p "$1/scripts/lib" "$1/backend"
+  cp "$SRC/scripts/lib/fx-paths.sh" "$1/scripts/lib/"
+  cp "$SRC/backend/fx_paths.py" "$1/backend/"
+}
 
 mkrepo() {  # name [install-json-content]
   mkdir -p "$D/$1/sub/deep"
@@ -21,7 +27,8 @@ mkrepo l1x '{"layout": 1}'
 mkrepo nokey '{"engine_version": "0.4.0"}'
 mkrepo l2 '{"layout": 2}'
 mkdir -p "$D/l2/.fulcrumaxe/engine" "$D/l2/tools"
-ln -s "$LIB" "$D/l2/tools/fx-paths.sh"
+copy_engine "$D/l2/.fulcrumaxe/engine"
+ln -s ../.fulcrumaxe/engine/scripts/lib/fx-paths.sh "$D/l2/tools/fx-paths.sh"
 mkrepo l2miss '{"layout": 2}'
 mkrepo bad3 '{"layout": 3}'
 mkrepo badstr '{"layout": "2"}'
@@ -38,6 +45,7 @@ mkrepo "u8_$(printf '\377')"
 mkrepo l2link '{"layout": 2}'
 mkdir -p "$D/l2link/.fulcrumaxe" "$D/l2link_target"
 ln -s ../../l2link_target "$D/l2link/.fulcrumaxe/engine"
+copy_engine "$D/l2link_target"
 mkrepo l2dangling '{"layout": 2}'
 mkdir -p "$D/l2dangling/.fulcrumaxe"
 ln -s ../../nowhere "$D/l2dangling/.fulcrumaxe/engine"

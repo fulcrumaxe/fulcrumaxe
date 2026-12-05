@@ -21,14 +21,15 @@ import fx_paths  # noqa: E402
 PY_PROBE = (
     "import sys; sys.path.insert(0, sys.argv[1]); import fx_paths\n"
     "try:\n"
-    "    line = ' '.join([str(fx_paths.layout()), fx_paths.project_root(), fx_paths.engine_dir()])\n"
+    "    lay, root = fx_paths.layout(), fx_paths.project_root()\n"
+    "    line = ' '.join([str(lay) if lay else '-', root or '-', fx_paths.engine_dir()])\n"
     "except fx_paths.FxPathsError:\n"
     "    line = 'ERR'\n"
     "import os; sys.stdout.buffer.write(os.fsencode(line) + b'\\n')\n"
 )
 SH_PROBE = (
     'source "$1" 2>/dev/null || { echo ERR; exit 0; }\n'
-    'echo "$FX_LAYOUT $FX_PROJECT_ROOT $FX_ENGINE_DIR"\n'
+    'echo "${FX_LAYOUT:--} ${FX_PROJECT_ROOT:--} $FX_ENGINE_DIR"\n'
 )
 
 
@@ -67,7 +68,9 @@ def _expected(d, expect):
     if expect == "ERR":
         return "ERR"
     layout, root, engine = expect.split()
-    return f"{layout} {d / _sub(root)} {d / _sub(engine)}"
+    root = "-" if root == "-" else str(d / _sub(root))
+    engine = str(ROOT) if engine == "@E" else str(d / _sub(engine))
+    return f"{layout} {root} {engine}"
 
 
 @pytest.mark.parametrize("name,cwd,env,lib,expect", _cases(), ids=[c[0] for c in _cases()])
@@ -75,9 +78,17 @@ def test_both_halves_match_table(fixtures, name, cwd, env, lib, expect):
     want = _expected(fixtures, expect)
     envd = _env(fixtures, env)
     cwdp = fixtures / _sub(cwd)
-    py = os.fsdecode(subprocess.run([sys.executable, "-I", "-c", PY_PROBE, str(ROOT / "backend")],
+    eng = fixtures / "l2" / ".fulcrumaxe" / "engine"
+    libs = {
+        "real": (SH_LIB, ROOT / "backend"),
+        "link": (fixtures / "l2" / "tools" / "fx-paths.sh", eng / "backend"),
+        "l2": (eng / "scripts" / "lib" / "fx-paths.sh", eng / "backend"),
+        "l2link": (fixtures / "l2link_target" / "scripts" / "lib" / "fx-paths.sh",
+                   fixtures / "l2link_target" / "backend"),
+    }
+    libp, pyp = libs[lib]
+    py = os.fsdecode(subprocess.run([sys.executable, "-I", "-c", PY_PROBE, str(pyp)],
                                     cwd=cwdp, env=envd, capture_output=True).stdout).rstrip("\n")
-    libp = SH_LIB if lib == "real" else fixtures / "l2" / "tools" / "fx-paths.sh"
     sh = os.fsdecode(subprocess.run(["bash", "-c", SH_PROBE, "x", str(libp)],
                                     cwd=cwdp, env=envd, capture_output=True).stdout).rstrip("\n")
     assert py == want, f"python half: {py!r} != {want!r}"
@@ -110,23 +121,41 @@ def inproc(fixtures, monkeypatch):
     fx_paths._reset_for_tests()
 
 
-def test_layout1_engine_dir_is_project_root(inproc, monkeypatch):
-    monkeypatch.chdir(inproc / "l1" / "sub")
+def test_layout1_engine_dir_is_the_library_tree_from_any_cwd(inproc, monkeypatch):
+    monkeypatch.chdir(inproc / "l1" / "sub")  # a different git repo
     assert fx_paths.layout() == 1
     assert fx_paths.project_root() == str(inproc / "l1")
-    assert fx_paths.engine_dir() == fx_paths.project_root()
+    assert fx_paths.engine_dir() == str(ROOT)
+    fx_paths._reset_for_tests()
+    monkeypatch.chdir(inproc / "nogit")
+    assert fx_paths.engine_dir() == str(ROOT)
 
 
-def test_layout2_paths(inproc, monkeypatch):
+def test_no_root_is_not_an_error_until_required(inproc, monkeypatch):
+    monkeypatch.chdir(inproc / "nogit")
+    assert fx_paths.project_root() is None
+    assert fx_paths.layout() is None
+    with pytest.raises(fx_paths.FxPathsError, match="not inside a git repository"):
+        fx_paths.require_project_root()
+    fx_paths._reset_for_tests()
+    monkeypatch.chdir(inproc / "l1")
+    assert fx_paths.require_project_root() == str(inproc / "l1")
+
+
+def test_layout2_engine_is_the_library_tree(inproc, monkeypatch):
     monkeypatch.chdir(inproc / "l2")
+    monkeypatch.setattr(fx_paths, "_LIB_ENGINE", str(inproc / "l2" / ".fulcrumaxe" / "engine"))
     assert fx_paths.layout() == 2
     assert fx_paths.engine_dir() == str(inproc / "l2" / ".fulcrumaxe" / "engine")
 
 
+def test_layout2_with_a_different_engine_is_refused(inproc, monkeypatch):
+    monkeypatch.chdir(inproc / "l2")  # the real library tree is not l2's engine dir
+    with pytest.raises(fx_paths.FxPathsError, match="not "):
+        fx_paths.engine_dir()
+
+
 def test_error_is_fx_paths_error(inproc, monkeypatch):
-    monkeypatch.chdir(inproc / "nogit")
-    with pytest.raises(fx_paths.FxPathsError, match="not inside a git repository"):
-        fx_paths.project_root()
     monkeypatch.chdir(inproc / "malformed")
     with pytest.raises(fx_paths.FxPathsError):
         fx_paths.layout()
@@ -135,24 +164,24 @@ def test_error_is_fx_paths_error(inproc, monkeypatch):
 def test_cached_per_process_until_reset(inproc, monkeypatch):
     monkeypatch.chdir(inproc / "l1")
     assert fx_paths.project_root() == str(inproc / "l1")
-    monkeypatch.chdir(inproc / "l2")
+    monkeypatch.chdir(inproc / "l1x")
     assert fx_paths.project_root() == str(inproc / "l1")  # cached
     fx_paths._reset_for_tests()
-    assert fx_paths.project_root() == str(inproc / "l2")
+    assert fx_paths.project_root() == str(inproc / "l1x")
 
 
 def test_errors_are_not_cached(inproc, monkeypatch):
-    monkeypatch.chdir(inproc / "nogit")
+    monkeypatch.chdir(inproc / "malformed")
     with pytest.raises(fx_paths.FxPathsError):
         fx_paths.layout()
     monkeypatch.chdir(inproc / "l1")
     assert fx_paths.layout() == 1
 
 
-def test_public_surface_is_three_functions():
+def test_public_surface_is_four_functions():
     public = {n for n in dir(fx_paths) if not n.startswith("_") and callable(getattr(fx_paths, n))
               and getattr(getattr(fx_paths, n), "__module__", "") == "fx_paths"}
-    assert public == {"layout", "project_root", "engine_dir", "FxPathsError"}
+    assert public == {"layout", "project_root", "engine_dir", "require_project_root", "FxPathsError"}
 
 
 def test_undecodable_git_output_is_fx_paths_error(inproc, monkeypatch):

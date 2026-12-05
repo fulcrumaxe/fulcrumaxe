@@ -12,9 +12,9 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1928 |
+| engine | 1927 |
 | project | 656 |
-| unclear | 1308 |
+| unclear | 1309 |
 | files | 702 |
 
 | File | engine | project | unclear |
@@ -370,7 +370,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/schedule/jobs/dial-state-summary.sh | 3 | 0 | 2 |
 | scripts/schedule/jobs/heartbeat.sh | 1 | 1 | 0 |
 | scripts/schedule/jobs/tui-tester-pilot-sweep.sh | 4 | 0 | 0 |
-| scripts/set-ci-kill-switch.sh | 1 | 0 | 0 |
+| scripts/set-ci-kill-switch.sh | 0 | 0 | 1 |
 | scripts/setup-dev.sh | 1 | 1 | 0 |
 | scripts/setup-state-dir.sh | 1 | 1 | 3 |
 | scripts/smoke-test.sh | 1 | 3 | 0 |

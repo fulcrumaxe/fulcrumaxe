@@ -6,13 +6,17 @@
 #
 # Resolution (see backend/fx_paths.py for the full statement):
 #   root    $FX_PROJECT_ROOT, else `git rev-parse --show-toplevel` from the
-#           current directory. Neither: return 1 with a message. This file's own
-#           location is never used to guess the project root.
+#           current directory. Neither: FX_PROJECT_ROOT is left unset (not an
+#           error); a caller that needs the project calls fx_require_project_root.
+#           This file's own location is never used to guess the project root.
 #   layout  $FX_LAYOUT, else integer key "layout" of
 #           <root>/.autonomous-team/engine-install.json (absent = 1); anything
-#           other than integer 1 or 2, or bad JSON, is an error.
-#   engine  $FX_ENGINE_DIR, else <root> (layout 1) or <root>/.fulcrumaxe/engine
-#           (layout 2, which must exist).
+#           other than integer 1 or 2, or bad JSON, is an error. With no root
+#           and no $FX_LAYOUT it is left unset.
+#   engine  $FX_ENGINE_DIR, else the tree holding this library
+#           (FX_PATHS_LIB_DIR/../..), whatever the current directory is. When a
+#           root resolves, layout 2 requires <root>/.fulcrumaxe/engine to exist
+#           and to be that engine dir; a mismatch is an error.
 # The engine directory is always symlink-resolved. GIT_DIR and GIT_WORK_TREE are
 # honored (git sees them, e.g. under hooks). Sourced under `set -e`, an error
 # exits the caller: intended, fail closed; use `source ... || exit 1`.
@@ -28,7 +32,8 @@
 FX_PATHS_LIB_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" 2>/dev/null && pwd -P)"
 
 _fx_paths_resolve() {
-  local root layout engine f
+  local root layout engine f expected
+  root=""
   if [ -n "${FX_PROJECT_ROOT:-}" ]; then
     if [ ! -d "$FX_PROJECT_ROOT" ]; then
       echo "fx-paths: FX_PROJECT_ROOT is not a directory: $FX_PROJECT_ROOT" >&2
@@ -37,19 +42,16 @@ _fx_paths_resolve() {
     root="$(readlink -f "$FX_PROJECT_ROOT")"
   else
     root="$(git rev-parse --show-toplevel 2>/dev/null)" || root=""
-    if [ -z "$root" ]; then
-      echo "fx-paths: not inside a git repository and FX_PROJECT_ROOT is not set" >&2
-      return 1
-    fi
-    root="$(readlink -f "$root")"
+    [ -z "$root" ] || root="$(readlink -f "$root")"
   fi
 
+  layout=""
   if [ -n "${FX_LAYOUT:-}" ]; then
     case "$FX_LAYOUT" in
       1|2) layout="$FX_LAYOUT" ;;
       *) echo "fx-paths: FX_LAYOUT must be 1 or 2, got '$FX_LAYOUT'" >&2; return 1 ;;
     esac
-  else
+  elif [ -n "$root" ]; then
     f="$root/.autonomous-team/engine-install.json"
     if [ ! -e "$f" ]; then
       layout=1
@@ -73,20 +75,35 @@ print(v)
     fi
   fi
 
+  # The engine is the tree holding this library, wherever the shell is.
   if [ -n "${FX_ENGINE_DIR:-}" ]; then
     engine="$(readlink -f "$FX_ENGINE_DIR")"
-  elif [ "$layout" = 1 ]; then
-    engine="$root"
   else
-    engine="$(readlink -f "$root/.fulcrumaxe/engine")"
+    engine="$(readlink -f "$FX_PATHS_LIB_DIR/../..")"
   fi
-  if [ "$layout" = 2 ] && [ ! -d "$engine" ]; then
-    echo "fx-paths: layout 2 but the engine directory is missing: $engine" >&2
-    return 1
+  if [ "$layout" = 2 ] && [ -n "$root" ]; then
+    expected="$(readlink -f "$root/.fulcrumaxe/engine")"
+    if [ ! -d "$expected" ]; then
+      echo "fx-paths: layout 2 but the engine directory is missing: $expected" >&2
+      return 1
+    fi
+    if [ "$engine" != "$expected" ]; then
+      echo "fx-paths: layout 2 but the engine directory is $engine, not $expected" >&2
+      return 1
+    fi
   fi
 
-  FX_LAYOUT="$layout"; FX_PROJECT_ROOT="$root"; FX_ENGINE_DIR="$engine"
-  export FX_LAYOUT FX_PROJECT_ROOT FX_ENGINE_DIR
+  if [ -n "$layout" ]; then FX_LAYOUT="$layout"; export FX_LAYOUT; else unset FX_LAYOUT; fi
+  if [ -n "$root" ]; then FX_PROJECT_ROOT="$root"; export FX_PROJECT_ROOT; else unset FX_PROJECT_ROOT; fi
+  FX_ENGINE_DIR="$engine"; export FX_ENGINE_DIR
+}
+
+# For callers that need the project (git, CLAUDE.md, the project state dir).
+fx_require_project_root() {
+  if [ -z "${FX_PROJECT_ROOT:-}" ]; then
+    echo "fx-paths: not inside a git repository and FX_PROJECT_ROOT is not set" >&2
+    return 1
+  fi
 }
 
 _fx_paths_resolve

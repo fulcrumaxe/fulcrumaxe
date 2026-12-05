@@ -7,15 +7,18 @@ the engine lives in <root>/.fulcrumaxe/engine/ and the two differ.
 Resolution (the shell twin scripts/lib/fx-paths.sh must agree, case for case):
 
   project_root  $FX_PROJECT_ROOT, else `git rev-parse --show-toplevel` run from
-                the current directory. Neither: FxPathsError. A path relative to
-                this file is never used as a guess.
+                the current directory. Neither: None (not an error);
+                require_project_root() raises for callers that need it. A path
+                relative to this file is never used as a guess.
   layout        $FX_LAYOUT, else the integer key "layout" in
                 <root>/.autonomous-team/engine-install.json. File or key
                 missing means 1. Anything but integer 1 or 2, or JSON that does
-                not parse, is an error (fail closed).
-  engine_dir    $FX_ENGINE_DIR, else <root> for layout 1 and
-                <root>/.fulcrumaxe/engine for layout 2. Layout 2 requires the
-                engine directory to exist.
+                not parse, is an error (fail closed). With no root and no
+                $FX_LAYOUT it is None.
+  engine_dir    $FX_ENGINE_DIR, else the tree holding this library (the parent
+                of backend/), whatever the current directory is. When a root
+                resolves, layout 2 requires <root>/.fulcrumaxe/engine to exist
+                and to be that engine dir; a mismatch is an error.
 
 Empty environment variables count as unset. Results are cached per process;
 tests call _reset_for_tests().
@@ -32,6 +35,9 @@ from typing import Optional
 _LAYOUT_FILE = os.path.join(".autonomous-team", "engine-install.json")
 _ENGINE_SUBDIR = os.path.join(".fulcrumaxe", "engine")
 
+# The engine tree that holds this library: <engine>/backend/fx_paths.py.
+_LIB_ENGINE = os.path.realpath(os.path.join(os.path.dirname(os.path.realpath(__file__)), ".."))
+
 _cache: Optional[tuple] = None
 
 
@@ -43,7 +49,7 @@ def _env(name: str) -> Optional[str]:
     return os.environ.get(name) or None
 
 
-def _git_toplevel() -> str:
+def _git_toplevel() -> Optional[str]:
     # Bytes in, os.fsdecode out: a non-UTF-8 path round-trips exactly as the
     # shell sees it. Only trailing newlines are dropped (what `$(...)` drops),
     # so a directory whose name ends in a space keeps it.
@@ -52,14 +58,13 @@ def _git_toplevel() -> str:
             ["git", "rev-parse", "--show-toplevel"],
             capture_output=True, check=True,
         ).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    try:
         out = os.fsdecode(raw).rstrip("\n")
-    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
-        raise FxPathsError(
-            "fx_paths: not inside a git repository and FX_PROJECT_ROOT is not set"
-        ) from exc
-    if not out:
-        raise FxPathsError("fx_paths: git reported no top-level directory")
-    return out
+    except ValueError as exc:
+        raise FxPathsError("fx_paths: cannot decode the git top-level path") from exc
+    return out or None
 
 
 def _read_layout(root: str) -> int:
@@ -82,31 +87,38 @@ def _read_layout(root: str) -> int:
 
 
 def _resolve() -> tuple:
+    root = None
     root_env = _env("FX_PROJECT_ROOT")
     if root_env is not None:
         if not os.path.isdir(root_env):
             raise FxPathsError(f"fx_paths: FX_PROJECT_ROOT is not a directory: {root_env}")
         root = os.path.realpath(root_env)
     else:
-        root = os.path.realpath(_git_toplevel())
+        top = _git_toplevel()
+        if top is not None:
+            root = os.path.realpath(top)
 
+    layout = None
     layout_env = _env("FX_LAYOUT")
     if layout_env is not None:
         if layout_env not in ("1", "2"):
             raise FxPathsError(f"fx_paths: FX_LAYOUT must be 1 or 2, got {layout_env!r}")
         layout = int(layout_env)
-    else:
+    elif root is not None:
         layout = _read_layout(root)
 
     engine_env = _env("FX_ENGINE_DIR")
     if engine_env is not None:
         engine = os.path.realpath(engine_env)
-    elif layout == 1:
-        engine = root
     else:
-        engine = os.path.realpath(os.path.join(root, _ENGINE_SUBDIR))
-    if layout == 2 and not os.path.isdir(engine):
-        raise FxPathsError(f"fx_paths: layout 2 but the engine directory is missing: {engine}")
+        engine = _LIB_ENGINE
+    if layout == 2 and root is not None:
+        expected = os.path.realpath(os.path.join(root, _ENGINE_SUBDIR))
+        if not os.path.isdir(expected):
+            raise FxPathsError(f"fx_paths: layout 2 but the engine directory is missing: {expected}")
+        if engine != expected:
+            raise FxPathsError(
+                f"fx_paths: layout 2 but the engine directory is {engine}, not {expected}")
     return layout, root, engine
 
 
@@ -117,12 +129,20 @@ def _get() -> tuple:
     return _cache
 
 
-def layout() -> int:
+def layout() -> Optional[int]:
     return _get()[0]
 
 
-def project_root() -> str:
+def project_root() -> Optional[str]:
     return _get()[1]
+
+
+def require_project_root() -> str:
+    root = _get()[1]
+    if root is None:
+        raise FxPathsError(
+            "fx_paths: not inside a git repository and FX_PROJECT_ROOT is not set")
+    return root
 
 
 def engine_dir() -> str:
