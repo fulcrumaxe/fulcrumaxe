@@ -292,7 +292,7 @@ class TestLoadLoopMetrics(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmpdir:
             metrics_path = self._write_rows(tmpdir, rows)
-            with patch("run_analyst.LOOP_METRICS", metrics_path):
+            with patch("run_analyst._loop_metrics", lambda: metrics_path):
                 buf = io.StringIO()
                 with redirect_stderr(buf):
                     result = load_loop_metrics(since)
@@ -310,7 +310,7 @@ class TestLoadLoopMetrics(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmpdir:
             metrics_path = self._write_rows(tmpdir, rows)
-            with patch("run_analyst.LOOP_METRICS", metrics_path):
+            with patch("run_analyst._loop_metrics", lambda: metrics_path):
                 # Force _parse_ts to simulate TypeError/ValueError escapes on
                 # specific calls, proving the widened except in
                 # load_loop_metrics survives them without aborting the run.
@@ -344,7 +344,7 @@ class TestLoadLoopMetrics(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmpdir:
             metrics_path = self._write_rows(tmpdir, rows)
-            with patch("run_analyst.LOOP_METRICS", metrics_path):
+            with patch("run_analyst._loop_metrics", lambda: metrics_path):
                 buf = io.StringIO()
                 with redirect_stderr(buf):
                     load_loop_metrics(since)
@@ -557,6 +557,18 @@ class TestLoadFunctions(unittest.TestCase):
         result = load_audit_trail(SINCE)
         self.assertEqual(result, [])
         self.assertIsInstance(result, list)
+
+    def test_load_audit_trail_names_the_project_root(self):
+        # audit_trail.py runs from the engine dir, so the child is told which
+        # project it serves rather than resolving it from its cwd.
+        from backend import project_paths
+        from run_analyst import load_audit_trail
+        expected = str(project_paths.root())  # warm fx_paths before run is patched
+        with patch("run_analyst.subprocess.run") as mock_run:
+            mock_run.return_value = MagicMock(returncode=0, stdout="")
+            load_audit_trail(SINCE)
+        env = mock_run.call_args.kwargs["env"]
+        self.assertEqual(env["FX_PROJECT_ROOT"], expected)
 
     @patch("run_analyst.subprocess.run")
     def test_load_audit_trail_handles_single_entry(self, mock_run):
@@ -995,7 +1007,7 @@ class TestBranchDriftReadsMainNotCwd(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             main_repo, worktree = _make_main_and_worktree(Path(tmp))
             with patch("run_analyst.main_repo_root", return_value=main_repo), \
-                 patch("run_analyst.REPO_ROOT", worktree):
+                 patch("run_analyst._engine_root", lambda: worktree):
                 findings = classify_branch_drift_current()
         self.assertEqual(
             findings, [],
@@ -1013,7 +1025,7 @@ class TestBranchDriftReadsMainNotCwd(unittest.TestCase):
             main_repo, worktree = _make_main_and_worktree(Path(tmp))
             _run_git(["checkout", "-b", "feature/drifted"], main_repo)
             with patch("run_analyst.main_repo_root", return_value=main_repo), \
-                 patch("run_analyst.REPO_ROOT", worktree):
+                 patch("run_analyst._engine_root", lambda: worktree):
                 findings = classify_branch_drift_current()
         drift = [f for f in findings if f["category"] == "branch_drift"]
         self.assertTrue(len(drift) > 0)
@@ -1167,7 +1179,7 @@ class TestHonestZeroRunsGate(unittest.TestCase):
             main_repo, worktree = _make_main_and_worktree(Path(tmp))
             _run_git(["checkout", "-b", "feature/drifted"], main_repo)
             with patch("run_analyst.main_repo_root", return_value=main_repo), \
-                 patch("run_analyst.REPO_ROOT", worktree):
+                 patch("run_analyst._engine_root", lambda: worktree):
                 findings = collect_findings(
                     feed_events=[], loop_logs=[], audit=[], role_efficiency={},
                     cost_tracker={}, needs_fix_prs=[], loop_metrics=[],

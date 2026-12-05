@@ -38,19 +38,38 @@ try:
 except ImportError:
     _TAILER_AVAILABLE = False
 
-# Repository root — resolved from this file's location
-REPO_ROOT = Path(__file__).resolve().parent.parent
-
 # Allow running as a script from repo root: `python3 backend/live_analyst_daemon.py`
-sys.path.insert(0, str(REPO_ROOT))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from backend import fx_paths, project_paths  # noqa: E402
 from backend._repo import PROJECT_TRANSCRIPT_SLUG  # noqa: E402
 
-AUTONOMOUS_TEAM_DIR = REPO_ROOT / ".autonomous-team"
-PID_FILE = AUTONOMOUS_TEAM_DIR / "live-analyst.pid"
-INTERVENTION_LOG = AUTONOMOUS_TEAM_DIR / "intervention-log.jsonl"
-INTERVENTION_LIBRARY = AUTONOMOUS_TEAM_DIR / "intervention-library.json"
-WORKTREES_JSON = AUTONOMOUS_TEAM_DIR / "worktrees.json"
+
+# Resolved at use (Ruling 150): importing never needs a healthy project.
+# The helper scripts and run_analyst.py are engine files; the state is the project's.
+def _engine_root() -> Path:
+    return Path(fx_paths.engine_dir())
+
+
+def _team_dir() -> Path:
+    return Path(project_paths.root()) / ".autonomous-team"
+
+
+def _pid_file() -> Path:
+    return _team_dir() / "live-analyst.pid"
+
+
+def _intervention_log() -> Path:
+    return _team_dir() / "intervention-log.jsonl"
+
+
+def _intervention_library() -> Path:
+    return _team_dir() / "intervention-library.json"
+
+
+def _worktrees_json() -> Path:
+    return _team_dir() / "worktrees.json"
+
 
 # Transcript glob pattern — watch all Claude agent output files
 TRANSCRIPT_GLOB = f"/tmp/claude-*/{PROJECT_TRANSCRIPT_SLUG}/*/tasks/*.output"
@@ -94,7 +113,7 @@ def check_gate() -> bool:
     """Return True if gates.live_run_analyst is enabled."""
     try:
         result = subprocess.run(
-            [sys.executable, str(REPO_ROOT / "backend" / "control_plane.py"),
+            [sys.executable, str(_engine_root() / "backend" / "control_plane.py"),
              "get", "gates.live_run_analyst"],
             capture_output=True, text=True, timeout=5,
         )
@@ -110,11 +129,11 @@ def check_gate() -> bool:
 
 def load_intervention_library() -> dict:
     """Load .autonomous-team/intervention-library.json."""
-    if not INTERVENTION_LIBRARY.exists():
+    if not _intervention_library().exists():
         logger.warning("intervention-library.json not found — using empty library")
         return {}
     try:
-        data = json.loads(INTERVENTION_LIBRARY.read_text())
+        data = json.loads(_intervention_library().read_text())
         return data.get("classifiers", {})
     except Exception as exc:
         logger.error("failed to load intervention library: %s", exc)
@@ -126,11 +145,11 @@ def load_intervention_library() -> dict:
 # ---------------------------------------------------------------------------
 
 def _load_intervention_log() -> list[dict]:
-    if not INTERVENTION_LOG.exists():
+    if not _intervention_log().exists():
         return []
     records = []
     try:
-        for line in INTERVENTION_LOG.read_text().splitlines():
+        for line in _intervention_log().read_text().splitlines():
             line = line.strip()
             if line:
                 try:
@@ -151,8 +170,8 @@ def count_agent_interventions(agent_id: str) -> int:
 def append_intervention_log(record: dict) -> None:
     """Append one JSON record to the intervention log."""
     try:
-        INTERVENTION_LOG.parent.mkdir(parents=True, exist_ok=True)
-        with open(INTERVENTION_LOG, "a", encoding="utf-8") as fh:
+        _intervention_log().parent.mkdir(parents=True, exist_ok=True)
+        with open(_intervention_log(), "a", encoding="utf-8") as fh:
             fh.write(json.dumps(record) + "\n")
     except Exception as exc:
         logger.error("failed to write intervention log: %s", exc)
@@ -192,9 +211,9 @@ def find_agent_fifo(agent_id: str) -> Optional[str]:
     Returns None if no FIFO is found.
     """
     # Check worktrees registry
-    if WORKTREES_JSON.exists():
+    if _worktrees_json().exists():
         try:
-            worktrees = json.loads(WORKTREES_JSON.read_text())
+            worktrees = json.loads(_worktrees_json().read_text())
             if isinstance(worktrees, list):
                 for wt in worktrees:
                     if isinstance(wt, dict) and wt.get("agent_id") == agent_id:
@@ -260,7 +279,7 @@ def write_intervention(fifo_path: str, message: str) -> bool:
 
 def post_team_log(message: str) -> None:
     """Post one line to the team-log via rotate-team-log.sh (non-fatal)."""
-    script = REPO_ROOT / "scripts" / "rotate-team-log.sh"
+    script = _engine_root() / "scripts" / "rotate-team-log.sh"
     if not script.exists():
         return
     try:
@@ -316,22 +335,28 @@ def process_transcript(
     # Call run_analyst.py --live via subprocess to isolate import side effects
     cmd = [
         sys.executable,
-        str(REPO_ROOT / "backend" / "run_analyst.py"),
+        str(_engine_root() / "backend" / "run_analyst.py"),
         "--live",
         "--transcript", path,
         "--since-byte", str(state.byte_offset),
     ]
-    # Build child environment with REPO_ROOT on PYTHONPATH so that
+    # Build child environment with _engine_root() on PYTHONPATH so that
     # `from backend._repo import ...` in run_analyst.py resolves correctly
     # regardless of where the daemon itself was started.
-    child_env = {**os.environ, "PYTHONPATH": str(REPO_ROOT)}
+    # FX_PROJECT_ROOT names the project explicitly: with the engine dir as cwd
+    # the child could otherwise resolve a symlinked engine tree as the project.
     try:
+        child_env = {
+            **os.environ,
+            "PYTHONPATH": str(_engine_root()),
+            "FX_PROJECT_ROOT": str(project_paths.root()),
+        }
         result = subprocess.run(
             cmd,
             capture_output=True,
             text=True,
             timeout=30,
-            cwd=str(REPO_ROOT),
+            cwd=str(_engine_root()),
             env=child_env,
         )
     except subprocess.TimeoutExpired:
@@ -612,8 +637,8 @@ def main() -> int:
 
     # Write PID file
     try:
-        AUTONOMOUS_TEAM_DIR.mkdir(parents=True, exist_ok=True)
-        PID_FILE.write_text(str(os.getpid()))
+        _team_dir().mkdir(parents=True, exist_ok=True)
+        _pid_file().write_text(str(os.getpid()))
     except Exception as exc:
         logger.warning("could not write PID file: %s", exc)
 
@@ -621,7 +646,7 @@ def main() -> int:
         run_daemon(poll_interval=args.poll_interval, dry_run=args.dry_run)
     finally:
         try:
-            PID_FILE.unlink(missing_ok=True)
+            _pid_file().unlink(missing_ok=True)
         except Exception:
             pass
 

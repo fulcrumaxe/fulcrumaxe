@@ -61,11 +61,17 @@ from claude_agent_sdk import (
     UserMessage,
 )
 
+from backend import project_paths
 from backend.orchestrator.agent_sdk_runner import _load_oauth_token, detect_sdk_credential
 
 logger = logging.getLogger(__name__)
 
-_REPO_ROOT = Path(__file__).resolve().parent.parent.parent
+
+
+def _repo_root() -> Path:
+    # The session works in the project; resolved at use (Ruling 150).
+    return Path(project_paths.root())
+
 
 # Task statuses that close out a subagent's lifecycle (-> agent_exit).
 _TERMINAL_TASK_STATUSES = {"completed", "failed", "killed", "stopped"}
@@ -108,7 +114,7 @@ def build_options(*, resume: str | None = None) -> ClaudeAgentOptions:
         include_partial_messages=True,
         resume=resume,
         model=os.environ.get("AF_MODEL") or None,
-        cwd=str(_REPO_ROOT),
+        cwd=str(_repo_root()),
         # No human is present to approve tool use in this lane — it is
         # driven by stdin/FIFO from a cron-triggered loop, same as the
         # previous prompt lane's builtin-tools lane it replaces.

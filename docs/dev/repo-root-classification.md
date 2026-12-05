@@ -12,10 +12,10 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1877 |
-| project | 583 |
-| unclear | 1235 |
-| files | 671 |
+| engine | 1868 |
+| project | 567 |
+| unclear | 1212 |
+| files | 666 |
 
 | File | engine | project | unclear |
 |---|---|---|---|
@@ -29,20 +29,17 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | backend/cloud_ceiling.py | 2 | 0 | 2 |
 | backend/codex_run_backfill.py | 1 | 0 | 2 |
 | backend/envelope_check.py | 2 | 0 | 2 |
-| backend/live_analyst_daemon.py | 4 | 2 | 2 |
 | backend/loop_metrics_path.py | 1 | 0 | 3 |
 | backend/migrations/001_drop_dead_metrics.py | 1 | 0 | 2 |
-| backend/module_health.py | 2 | 1 | 2 |
 | backend/orchestrator/cost_verification.py | 1 | 0 | 2 |
 | backend/orchestrator/parity_experiment.py | 1 | 0 | 2 |
 | backend/orchestrator/sdk_status.py | 1 | 0 | 2 |
 | backend/project_paths.py | 0 | 0 | 1 |
 | backend/prompt_builder.py | 2 | 0 | 5 |
 | backend/prompt_drift.py | 1 | 0 | 2 |
-| backend/prompt_lane/sdk_lane.py | 1 | 1 | 0 |
 | backend/repo_root.py | 0 | 0 | 12 |
 | backend/rpc_project_scope.py | 0 | 0 | 1 |
-| backend/run_analyst.py | 1 | 5 | 6 |
+| backend/run_analyst.py | 0 | 0 | 1 |
 | backend/server.py | 0 | 0 | 1 |
 | backend/spawn_activity.py | 1 | 0 | 2 |
 | backend/spawn_diff.py | 1 | 0 | 11 |
@@ -118,7 +115,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | backend/tests/test_retired_metrics_ts_parity.py | 2 | 0 | 0 |
 | backend/tests/test_routers_rpc.py | 1 | 0 | 0 |
 | backend/tests/test_rpc_project_scope.py | 1 | 1 | 0 |
-| backend/tests/test_run_analyst.py | 0 | 1 | 11 |
+| backend/tests/test_run_analyst.py | 0 | 1 | 8 |
 | backend/tests/test_scheduled_jobs_status.py | 1 | 0 | 1 |
 | backend/tests/test_spawn_activity.py | 4 | 0 | 1 |
 | backend/tests/test_spawn_anchoring.py | 3 | 5 | 8 |
@@ -140,7 +137,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | backend/tests/test_stuck_runs_filter.py | 1 | 0 | 1 |
 | backend/tests/test_task_file.py | 2 | 0 | 0 |
 | backend/tests/test_task_inventory.py | 4 | 0 | 1 |
-| backend/tests/test_team_lead_self_edit_root.py | 0 | 0 | 6 |
+| backend/tests/test_team_lead_self_edit_root.py | 0 | 0 | 4 |
 | backend/tests/test_telemetry_repair.py | 1 | 0 | 1 |
 | backend/tests/test_tool_proxy_sandbox.py | 1 | 0 | 2 |
 | backend/tests/test_transcript_fixture_rendering.py | 0 | 0 | 2 |
@@ -149,7 +146,6 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | backend/tests/test_verdict_overturn.py | 1 | 0 | 1 |
 | backend/tests/test_working_principles_background.py | 2 | 1 | 2 |
 | backend/transcript_reader.py | 1 | 0 | 1 |
-| backend/worktree_state_watcher.py | 0 | 2 | 2 |
 | dashboard/server.py | 1 | 1 | 0 |
 | hooks/bash_retry_warn.py | 1 | 1 | 1 |
 | hooks/claude_execve_fence.py | 1 | 1 | 0 |
@@ -491,7 +487,6 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_install_sandbox_hook.sh | 2 | 0 | 0 |
 | tests/test_interactive_metrics.sh | 6 | 0 | 0 |
 | tests/test_kpi_api.py | 1 | 1 | 0 |
-| tests/test_live_analyst_daemon_cwd.py | 1 | 5 | 7 |
 | tests/test_loop_bootstrap.sh | 23 | 1 | 25 |
 | tests/test_loop_bootstrap_extended.sh | 35 | 3 | 5 |
 | tests/test_loop_health_watchdog.py | 2 | 1 | 0 |

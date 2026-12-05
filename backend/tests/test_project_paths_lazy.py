@@ -66,6 +66,14 @@ ACCESSORS = {
         ("backend.subscription_usage", "_config_file()", ".autonomous-team/config.json"),
         ("backend.team_status", "_project_root()", ""),
     ],
+    "analysts / watchers / lanes": [
+        ("backend.run_analyst", "_agent_feed()", ".autonomous-team/agent-feed.jsonl"),
+        ("backend.run_analyst", "_run_reports_dir()", ".autonomous-team/run-reports"),
+        ("backend.live_analyst_daemon", "_pid_file()", ".autonomous-team/live-analyst.pid"),
+        ("backend.worktree_state_watcher", "_manifest_path()", ".autonomous-team/state-symlinks.json"),
+        ("backend.worktree_state_watcher", "_registry_path()", ".autonomous-team/worktrees.json"),
+        ("backend.prompt_lane.sdk_lane", "_repo_root()", ""),
+    ],
     "stats / agent retros": [
         ("backend.stats.analyst_findings", "run_reports_dir()", ".autonomous-team/run-reports"),
         ("backend.stats.dial_rejections", "hook_events_dir()", ".autonomous-team/hook-events"),

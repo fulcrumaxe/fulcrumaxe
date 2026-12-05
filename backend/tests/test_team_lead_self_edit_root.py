@@ -37,8 +37,8 @@ _WORKTREE = _MAIN / ".claude" / "worktrees" / "agent-testpin"
 @pytest.fixture()
 def two_roots(monkeypatch):
     """Pretend run_analyst is running inside a worktree of a different main."""
-    monkeypatch.setattr(ra, "REPO_ROOT", _WORKTREE, raising=True)
-    monkeypatch.setattr(ra, "_MAIN_REPO_ROOT_PATH", _MAIN, raising=True)
+    monkeypatch.setattr(ra, "_engine_root", lambda: _WORKTREE, raising=True)
+    monkeypatch.setattr(ra, "_main_repo_root_path", lambda: _MAIN, raising=True)
     return _MAIN, _WORKTREE
 
 

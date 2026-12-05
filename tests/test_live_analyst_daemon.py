@@ -148,7 +148,7 @@ class TestGateCheck:
 
 class TestInterventionLibrary:
     def test_load_missing(self, tmp_path, monkeypatch):
-        monkeypatch.setattr(daemon, "INTERVENTION_LIBRARY", tmp_path / "nonexistent.json")
+        monkeypatch.setattr(daemon, "_intervention_library", lambda: tmp_path / "nonexistent.json")
         lib = daemon.load_intervention_library()
         assert lib == {}
 
@@ -162,7 +162,7 @@ class TestInterventionLibrary:
                 }
             }
         }))
-        monkeypatch.setattr(daemon, "INTERVENTION_LIBRARY", lib_file)
+        monkeypatch.setattr(daemon, "_intervention_library", lambda: lib_file)
         lib = daemon.load_intervention_library()
         assert "git_rm_usage" in lib
         assert lib["git_rm_usage"]["message_template"] == "no git rm"
@@ -170,7 +170,7 @@ class TestInterventionLibrary:
     def test_load_corrupted(self, tmp_path, monkeypatch):
         lib_file = tmp_path / "intervention-library.json"
         lib_file.write_text("not valid json {{{{")
-        monkeypatch.setattr(daemon, "INTERVENTION_LIBRARY", lib_file)
+        monkeypatch.setattr(daemon, "_intervention_library", lambda: lib_file)
         lib = daemon.load_intervention_library()
         assert lib == {}
 
@@ -181,7 +181,7 @@ class TestInterventionLibrary:
 
 class TestInterventionLog:
     def test_count_empty(self, tmp_path, monkeypatch):
-        monkeypatch.setattr(daemon, "INTERVENTION_LOG", tmp_path / "log.jsonl")
+        monkeypatch.setattr(daemon, "_intervention_log", lambda: tmp_path / "log.jsonl")
         assert daemon.count_agent_interventions("agent-123") == 0
 
     def test_count_with_entries(self, tmp_path, monkeypatch):
@@ -192,14 +192,14 @@ class TestInterventionLog:
             {"agent_id": "agent-999", "classifier": "git_rm_usage"},
         ]
         log_file.write_text("\n".join(json.dumps(r) for r in records) + "\n")
-        monkeypatch.setattr(daemon, "INTERVENTION_LOG", log_file)
+        monkeypatch.setattr(daemon, "_intervention_log", lambda: log_file)
         assert daemon.count_agent_interventions("agent-123") == 2
         assert daemon.count_agent_interventions("agent-999") == 1
         assert daemon.count_agent_interventions("agent-000") == 0
 
     def test_append(self, tmp_path, monkeypatch):
         log_file = tmp_path / "log.jsonl"
-        monkeypatch.setattr(daemon, "INTERVENTION_LOG", log_file)
+        monkeypatch.setattr(daemon, "_intervention_log", lambda: log_file)
         daemon.append_intervention_log({"agent_id": "x", "classifier": "test"})
         lines = [l for l in log_file.read_text().splitlines() if l.strip()]
         assert len(lines) == 1
@@ -264,7 +264,7 @@ class TestProcessTranscript:
         os.mkfifo(fifo_path)
 
         intervention_log = tmp_path / "intervention-log.jsonl"
-        monkeypatch.setattr(daemon, "INTERVENTION_LOG", intervention_log)
+        monkeypatch.setattr(daemon, "_intervention_log", lambda: intervention_log)
         monkeypatch.setattr(daemon, "find_agent_fifo", lambda _: fifo_path)
         monkeypatch.setattr(daemon, "post_team_log", lambda _: None)
 
@@ -309,7 +309,7 @@ class TestProcessTranscript:
             return True
 
         intervention_log = tmp_path / "intervention-log.jsonl"
-        monkeypatch.setattr(daemon, "INTERVENTION_LOG", intervention_log)
+        monkeypatch.setattr(daemon, "_intervention_log", lambda: intervention_log)
         monkeypatch.setattr(daemon, "find_agent_fifo", lambda _: "/tmp/fake.fifo")
         monkeypatch.setattr(daemon, "write_intervention", fake_write)
         monkeypatch.setattr(daemon, "post_team_log", lambda _: None)
@@ -336,7 +336,7 @@ class TestProcessTranscript:
         monkeypatch.setattr(daemon, "post_team_log", lambda _: None)
 
         intervention_log = tmp_path / "log.jsonl"
-        monkeypatch.setattr(daemon, "INTERVENTION_LOG", intervention_log)
+        monkeypatch.setattr(daemon, "_intervention_log", lambda: intervention_log)
 
         library = _minimal_library()
         state = daemon.FileState(str(transcript))
@@ -355,7 +355,7 @@ class TestProcessTranscript:
             json.dumps({"agent_id": transcript.parent.name, "classifier": "git_rm_usage"}) + "\n" +
             json.dumps({"agent_id": transcript.parent.name, "classifier": "git_rm_usage"}) + "\n"
         )
-        monkeypatch.setattr(daemon, "INTERVENTION_LOG", intervention_log)
+        monkeypatch.setattr(daemon, "_intervention_log", lambda: intervention_log)
 
         write_called = []
         monkeypatch.setattr(daemon, "find_agent_fifo", lambda _: "/tmp/fake.fifo")
@@ -380,7 +380,7 @@ class TestProcessTranscript:
         monkeypatch.setattr(daemon, "write_intervention", lambda *a: write_called.append(a) or True)
         monkeypatch.setattr(daemon, "post_team_log", lambda _: None)
         intervention_log = tmp_path / "log.jsonl"
-        monkeypatch.setattr(daemon, "INTERVENTION_LOG", intervention_log)
+        monkeypatch.setattr(daemon, "_intervention_log", lambda: intervention_log)
 
         # Library with only a different category
         library = {
@@ -404,7 +404,7 @@ class TestProcessTranscript:
         monkeypatch.setattr(daemon, "find_agent_fifo", lambda _: None)
         monkeypatch.setattr(daemon, "post_team_log", lambda _: None)
         intervention_log = tmp_path / "log.jsonl"
-        monkeypatch.setattr(daemon, "INTERVENTION_LOG", intervention_log)
+        monkeypatch.setattr(daemon, "_intervention_log", lambda: intervention_log)
 
         library = _minimal_library()
         state = daemon.FileState(str(transcript))
