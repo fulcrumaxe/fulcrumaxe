@@ -12,10 +12,10 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1865 |
+| engine | 1866 |
 | project | 501 |
-| unclear | 1225 |
-| files | 665 |
+| unclear | 1227 |
+| files | 666 |
 
 | File | engine | project | unclear |
 |---|---|---|---|
@@ -561,6 +561,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_preflight_summary.sh | 4 | 0 | 0 |
 | tests/test_process_watchdog_patterns.py | 5 | 2 | 3 |
 | tests/test_product_item_skip.sh | 2 | 0 | 0 |
+| tests/test_project_root_sh.sh | 0 | 0 | 2 |
 | tests/test_protocol.py | 4 | 0 | 0 |
 | tests/test_provision_dial_allowlist.sh | 7 | 1 | 0 |
 | tests/test_publish_denylist.sh | 3 | 0 | 0 |
@@ -660,7 +661,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_sweep_hook_events.sh | 2 | 0 | 0 |
 | tests/test_sweep_label_lane.sh | 3 | 0 | 2 |
 | tests/test_sweep_stale_worktrees.sh | 5 | 0 | 0 |
-| tests/test_sweep_stuck_prs.sh | 8 | 0 | 1 |
+| tests/test_sweep_stuck_prs.sh | 9 | 0 | 1 |
 | tests/test_sync_wiki_guards.sh | 2 | 0 | 0 |
 | tests/test_team_lead_stats_rpc.py | 2 | 0 | 0 |
 | tests/test_team_status.py | 2 | 1 | 1 |

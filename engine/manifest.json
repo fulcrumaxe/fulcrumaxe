@@ -231,7 +231,7 @@
     "scripts/lib/pre-code-checklist.sh": "69051a1c5d3b503fc5cdd0da27663c63e2cd6662a106573328c91b8aee520e68",
     "scripts/lib/preflight-common.sh": "6249473060ce33e1620f29a73278a14961af8373dd067ee425ead014521c0faf",
     "scripts/lib/product-item-skip.sh": "0d01cae9a8eb329e783940307c9f18253c5fa073cc093dc218ca36c72577698a",
-    "scripts/lib/project-root.sh": "c214360dadc9d19375fcee16a5d55d9331725768c2e15c99fa45d983c91065b3",
+    "scripts/lib/project-root.sh": "ff329a2053e1ebaeabc525d3c397b1497ae3dd423eb31ad205f37284519c26be",
     "scripts/lib/reconcile-grace.sh": "af8227bc5b406200c9a8f356e163f57610e014b687b51914d3d262fc147f87c6",
     "scripts/lib/repo-resolve.sh": "52701ee8b0ee96617d67801d432084f336b284fe484882c748133efa7444d7cc",
     "scripts/lib/repo-root-resolve.sh": "21810460fc70b8b9ef556894434fdf804880a2e0798a44972e549c1cc2455bcc",
