@@ -60,14 +60,30 @@ except Exception:  # noqa: BLE001
 # Path constants
 # ---------------------------------------------------------------------------
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
-PLANS_FILE = REPO_ROOT / ".autonomous-team" / "subscription-plans.json"
-CONFIG_FILE = REPO_ROOT / ".autonomous-team" / "config.json"
+_FILE_ROOT = Path(__file__).resolve().parent.parent
+
+
+def _repo_root() -> Path:
+    # Resolved at use (Ruling 150): importing never needs a healthy project.
+    try:
+        from backend import project_paths
+    except ImportError:  # direct-script invocation (`python3 backend/subscription_usage.py`)
+        return _FILE_ROOT
+    return Path(project_paths.root())
+
+
+def _plans_file() -> Path:
+    return _repo_root() / ".autonomous-team" / "subscription-plans.json"
+
+
+def _config_file() -> Path:
+    return _repo_root() / ".autonomous-team" / "config.json"
+
 
 try:
     from backend._repo import PROJECT_TRANSCRIPT_SLUG
 except Exception:  # noqa: BLE001 - allow direct-script invocation (`python3 backend/subscription_usage.py`)
-    PROJECT_TRANSCRIPT_SLUG = str(REPO_ROOT).replace("/", "-")
+    PROJECT_TRANSCRIPT_SLUG = str(_FILE_ROOT).replace("/", "-")
 
 # ---------------------------------------------------------------------------
 # Built-in plan defaults (fallback when subscription-plans.json is absent)
@@ -115,8 +131,8 @@ _WEEKDAY_MAP: dict[str, int] = {
 def _load_plans() -> dict[str, dict[str, Any]]:
     """Load plan table from subscription-plans.json, falling back to built-ins."""
     try:
-        if PLANS_FILE.exists():
-            data = json.loads(PLANS_FILE.read_text())
+        if _plans_file().exists():
+            data = json.loads(_plans_file().read_text())
             plans = data.get("plans", {})
             if plans:
                 return plans
@@ -136,8 +152,8 @@ def _plan_info(plan_name: str, plans: dict[str, dict[str, Any]]) -> dict[str, An
 
 def _load_config() -> dict[str, Any]:
     try:
-        if CONFIG_FILE.exists():
-            return json.loads(CONFIG_FILE.read_text())
+        if _config_file().exists():
+            return json.loads(_config_file().read_text())
     except Exception:  # noqa: BLE001
         pass
     return {}

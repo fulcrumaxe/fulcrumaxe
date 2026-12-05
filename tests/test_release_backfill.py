@@ -167,12 +167,12 @@ def test_already_recorded_reads_pr_numbers(tmp_path):
     (releases_dir / "2026-05-21-001.json").write_text(json.dumps(record))
 
     from backend import release_backfill as rb
-    original_dir = rb._RELEASES_DIR
-    rb._RELEASES_DIR = releases_dir
+    original_dir = rb._releases_dir
+    rb._releases_dir = lambda: releases_dir
     try:
         result = rb._already_recorded_pr_numbers()
     finally:
-        rb._RELEASES_DIR = original_dir
+        rb._releases_dir = original_dir
 
     assert 42 in result
     assert 43 in result
@@ -184,12 +184,12 @@ def test_already_recorded_empty_dir(tmp_path):
     releases_dir.mkdir()
 
     from backend import release_backfill as rb
-    original_dir = rb._RELEASES_DIR
-    rb._RELEASES_DIR = releases_dir
+    original_dir = rb._releases_dir
+    rb._releases_dir = lambda: releases_dir
     try:
         result = rb._already_recorded_pr_numbers()
     finally:
-        rb._RELEASES_DIR = original_dir
+        rb._releases_dir = original_dir
 
     assert result == set()
 
@@ -199,12 +199,12 @@ def test_already_recorded_missing_dir(tmp_path):
     releases_dir = tmp_path / "nonexistent"
 
     from backend import release_backfill as rb
-    original_dir = rb._RELEASES_DIR
-    rb._RELEASES_DIR = releases_dir
+    original_dir = rb._releases_dir
+    rb._releases_dir = lambda: releases_dir
     try:
         result = rb._already_recorded_pr_numbers()
     finally:
-        rb._RELEASES_DIR = original_dir
+        rb._releases_dir = original_dir
 
     assert result == set()
 
@@ -225,8 +225,8 @@ def test_idempotency_second_run_skips_all(tmp_path):
     fake_log = "some feature (#100)\n"
 
     from backend import release_backfill as rb
-    original_dir = rb._RELEASES_DIR
-    rb._RELEASES_DIR = releases_dir
+    original_dir = rb._releases_dir
+    rb._releases_dir = lambda: releases_dir
 
     try:
         with patch("subprocess.run") as mock_run:
@@ -234,7 +234,7 @@ def test_idempotency_second_run_skips_all(tmp_path):
             with patch("backend.release_backfill.record_release") as mock_record:
                 result = rb.backfill(since_str="7d", dry_run=False)
     finally:
-        rb._RELEASES_DIR = original_dir
+        rb._releases_dir = original_dir
 
     # PR 100 already recorded — record_release must NOT be called
     mock_record.assert_not_called()
@@ -255,8 +255,8 @@ def test_idempotency_new_prs_are_written(tmp_path):
     fake_bulk_output = json.dumps([{"number": 100, "mergedAt": "2026-05-10T12:00:00Z"}])
 
     from backend import release_backfill as rb
-    original_dir = rb._RELEASES_DIR
-    rb._RELEASES_DIR = releases_dir
+    original_dir = rb._releases_dir
+    rb._releases_dir = lambda: releases_dir
 
     try:
         def fake_subprocess(cmd, **kwargs):
@@ -271,7 +271,7 @@ def test_idempotency_new_prs_are_written(tmp_path):
                 mock_record.return_value = {"id": "2026-05-21-002", "pr_numbers": [100]}
                 result = rb.backfill(since_str="7d", dry_run=False)
     finally:
-        rb._RELEASES_DIR = original_dir
+        rb._releases_dir = original_dir
 
     mock_record.assert_called_once_with(
         pr_numbers=[100],
@@ -292,8 +292,8 @@ def test_empty_range_no_op(tmp_path):
     releases_dir.mkdir()
 
     from backend import release_backfill as rb
-    original_dir = rb._RELEASES_DIR
-    rb._RELEASES_DIR = releases_dir
+    original_dir = rb._releases_dir
+    rb._releases_dir = lambda: releases_dir
 
     try:
         with patch("subprocess.run") as mock_run:
@@ -301,7 +301,7 @@ def test_empty_range_no_op(tmp_path):
             with patch("backend.release_backfill.record_release") as mock_record:
                 result = rb.backfill(since_str="7d", dry_run=False)
     finally:
-        rb._RELEASES_DIR = original_dir
+        rb._releases_dir = original_dir
 
     mock_record.assert_not_called()
     assert result["discovered"] == 0
@@ -329,8 +329,8 @@ def test_merged_at_comes_from_bulk_map_not_now(tmp_path):
     fake_bulk_output = json.dumps([{"number": 200, "mergedAt": real_merged_at}])
 
     from backend import release_backfill as rb
-    original_dir = rb._RELEASES_DIR
-    rb._RELEASES_DIR = releases_dir
+    original_dir = rb._releases_dir
+    rb._releases_dir = lambda: releases_dir
 
     captured_calls = []
 
@@ -350,7 +350,7 @@ def test_merged_at_comes_from_bulk_map_not_now(tmp_path):
             with patch("backend.release_backfill.record_release", side_effect=capture_record_release):
                 result = rb.backfill(since_str="7d", dry_run=False)
     finally:
-        rb._RELEASES_DIR = original_dir
+        rb._releases_dir = original_dir
 
     assert len(captured_calls) == 1
     call_kwargs = captured_calls[0]
@@ -377,8 +377,8 @@ def test_pr_missing_from_bulk_map_is_skipped_not_now_stamped(tmp_path):
     fake_bulk_output = json.dumps([{"number": 300, "mergedAt": "2026-05-01T10:00:00Z"}])
 
     from backend import release_backfill as rb
-    original_dir = rb._RELEASES_DIR
-    rb._RELEASES_DIR = releases_dir
+    original_dir = rb._releases_dir
+    rb._releases_dir = lambda: releases_dir
 
     called_with = []
 
@@ -400,7 +400,7 @@ def test_pr_missing_from_bulk_map_is_skipped_not_now_stamped(tmp_path):
                     warnings.simplefilter("always")
                     result = rb.backfill(since_str="7d", dry_run=False)
     finally:
-        rb._RELEASES_DIR = original_dir
+        rb._releases_dir = original_dir
 
     # PR 300 written, PR 400 skipped
     assert result["written"] == 1
@@ -442,8 +442,8 @@ def test_bulk_fetch_not_called_per_pr(tmp_path):
     ])
 
     from backend import release_backfill as rb
-    original_dir = rb._RELEASES_DIR
-    rb._RELEASES_DIR = releases_dir
+    original_dir = rb._releases_dir
+    rb._releases_dir = lambda: releases_dir
 
     gh_call_count = 0
 
@@ -462,7 +462,7 @@ def test_bulk_fetch_not_called_per_pr(tmp_path):
                 mock_record.return_value = {"id": "x", "pr_numbers": [1]}
                 rb.backfill(since_str="7d", dry_run=False)
     finally:
-        rb._RELEASES_DIR = original_dir
+        rb._releases_dir = original_dir
 
     assert gh_call_count == 1, (
         f"Expected 1 gh call (bulk), got {gh_call_count}. "
@@ -513,8 +513,8 @@ def test_dry_run_propagates_to_record_release(tmp_path):
     fake_bulk_output = json.dumps([{"number": 300, "mergedAt": "2026-05-01T10:00:00Z"}])
 
     from backend import release_backfill as rb
-    original_dir = rb._RELEASES_DIR
-    rb._RELEASES_DIR = releases_dir
+    original_dir = rb._releases_dir
+    rb._releases_dir = lambda: releases_dir
 
     captured_calls = []
 
@@ -534,7 +534,7 @@ def test_dry_run_propagates_to_record_release(tmp_path):
             with patch("backend.release_backfill.record_release", side_effect=capture):
                 result = rb.backfill(since_str="7d", dry_run=True)
     finally:
-        rb._RELEASES_DIR = original_dir
+        rb._releases_dir = original_dir
 
     assert captured_calls[0]["dry_run"] is True
     # dry_run=True means nothing is "written" by the backfill count

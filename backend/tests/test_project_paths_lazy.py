@@ -56,6 +56,16 @@ ACCESSORS = {
         ("backend.health_report", "_team_dir()", ".autonomous-team"),
         ("backend.health_report", "_worktrees_dir()", ".claude/worktrees"),
     ],
+    "releases / analytics / subscription / team status": [
+        ("backend.release_manager", "_releases_dir()", ".autonomous-team/releases"),
+        ("backend.release_manager", "_schema_path()", ".autonomous-team/schemas/release.schema.json"),
+        ("backend.release_backfill", "_releases_dir()", ".autonomous-team/releases"),
+        ("backend.analytics_engineer", "_analytics_dir()", "wiki/analytics"),
+        ("backend.analytics_engineer", "_releases_dir()", ".autonomous-team/releases"),
+        ("backend.subscription_usage", "_plans_file()", ".autonomous-team/subscription-plans.json"),
+        ("backend.subscription_usage", "_config_file()", ".autonomous-team/config.json"),
+        ("backend.team_status", "_project_root()", ""),
+    ],
     "stats / agent retros": [
         ("backend.stats.analyst_findings", "run_reports_dir()", ".autonomous-team/run-reports"),
         ("backend.stats.dial_rejections", "hook_events_dir()", ".autonomous-team/hook-events"),

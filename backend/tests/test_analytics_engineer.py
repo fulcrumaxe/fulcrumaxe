@@ -57,7 +57,7 @@ class TestEmptyReleases(unittest.TestCase):
         tmpdir = tempfile.mkdtemp()
         try:
             analytics_dir = Path(tmpdir) / "wiki" / "analytics"
-            with patch("backend.analytics_engineer._ANALYTICS_DIR", analytics_dir):
+            with patch("backend.analytics_engineer._analytics_dir", lambda: analytics_dir):
                 from backend.analytics_engineer import emit_snapshot
                 snap = {
                     "date": "2099-01-01",

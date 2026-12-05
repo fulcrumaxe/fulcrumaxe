@@ -36,12 +36,20 @@ import warnings
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(REPO_ROOT))
+_BOOT_ROOT = str(Path(__file__).resolve().parent.parent)
+sys.path.insert(0, _BOOT_ROOT)
 
+from backend import project_paths  # noqa: E402
 from backend.release_manager import CODE_REPO, record_release  # noqa: E402
 
-_RELEASES_DIR = REPO_ROOT / ".autonomous-team" / "releases"
+
+def _repo_root() -> Path:
+    # Resolved at use (Ruling 150): importing never needs a healthy project.
+    return Path(project_paths.root())
+
+
+def _releases_dir() -> Path:
+    return _repo_root() / ".autonomous-team" / "releases"
 
 # Matches squash-merge subjects like "fix some thing (#1234)"
 _PR_NUMBER_RE = re.compile(r"\(#(\d+)\)")
@@ -63,9 +71,9 @@ def _parse_since(since: str) -> datetime:
 def _already_recorded_pr_numbers() -> set[int]:
     """Return the set of PR numbers already present in release files."""
     recorded: set[int] = set()
-    if not _RELEASES_DIR.exists():
+    if not _releases_dir().exists():
         return recorded
-    for rf in _RELEASES_DIR.glob("*.json"):
+    for rf in _releases_dir().glob("*.json"):
         if rf.name == ".gitkeep":
             continue
         try:
@@ -94,7 +102,7 @@ def _git_log_pr_numbers(since: datetime) -> list[int]:
         capture_output=True,
         text=True,
         check=False,
-        cwd=str(REPO_ROOT),
+        cwd=str(_repo_root()),
     )
     if result.returncode != 0:
         raise RuntimeError(
@@ -166,10 +174,10 @@ def _bulk_fetch_merged_at(pr_numbers: list[int]) -> dict[int, str]:
 
 def _clear_release_files() -> int:
     """Delete all existing release JSON files. Returns count deleted."""
-    if not _RELEASES_DIR.exists():
+    if not _releases_dir().exists():
         return 0
     deleted = 0
-    for rf in _RELEASES_DIR.glob("*.json"):
+    for rf in _releases_dir().glob("*.json"):
         if rf.name == ".gitkeep":
             continue
         rf.unlink()

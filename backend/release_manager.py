@@ -25,13 +25,20 @@ from pathlib import Path
 logger = logging.getLogger(__name__)
 
 # Allow running from repo root
-REPO_ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(REPO_ROOT))
+_BOOT_ROOT = str(Path(__file__).resolve().parent.parent)
+sys.path.insert(0, _BOOT_ROOT)
 
-from backend._repo import CODE_REPO  # noqa: E402 (after sys.path.insert)
+from backend import project_paths  # noqa: E402 (after sys.path.insert)
+from backend._repo import CODE_REPO  # noqa: E402
 
-_RELEASES_DIR = REPO_ROOT / ".autonomous-team" / "releases"
-_SCHEMA_PATH = REPO_ROOT / ".autonomous-team" / "schemas" / "release.schema.json"
+
+# Resolved at use (Ruling 150): importing never needs a healthy project.
+def _releases_dir() -> Path:
+    return Path(project_paths.root()) / ".autonomous-team" / "releases"
+
+
+def _schema_path() -> Path:
+    return Path(project_paths.root()) / ".autonomous-team" / "schemas" / "release.schema.json"
 
 # High-risk file patterns (touching these → risk=high)
 _HIGH_RISK_PATHS = {"backend/server.py", "backend/api.py"}
@@ -92,7 +99,7 @@ def compute_dora_snapshot(
     Args:
         releases_dir: directory to glob release records from, for
             per-project scoping (D#2518). Defaults to the serving
-            checkout's own releases dir (``_RELEASES_DIR``) when omitted —
+            checkout's own releases dir (``_releases_dir()``) when omitted —
             existing behaviour for ``record_release()`` and other AF-native
             callers.
         repo: ``owner/name`` GitHub repo slug to query for lead time, for
@@ -109,7 +116,7 @@ def compute_dora_snapshot(
 
     Returns -1 for metrics where there is insufficient data.
     """
-    effective_releases_dir = releases_dir if releases_dir is not None else _RELEASES_DIR
+    effective_releases_dir = releases_dir if releases_dir is not None else _releases_dir()
     effective_repo = repo if repo is not None else CODE_REPO
 
     snapshot: dict = {
@@ -202,8 +209,8 @@ def _next_release_id(date_str: str) -> str:
 
     Format: YYYY-MM-DD-NNN (zero-padded 3-digit sequence within the day).
     """
-    _RELEASES_DIR.mkdir(parents=True, exist_ok=True)
-    existing = sorted(_RELEASES_DIR.glob(f"{date_str}-*.json"))
+    _releases_dir().mkdir(parents=True, exist_ok=True)
+    existing = sorted(_releases_dir().glob(f"{date_str}-*.json"))
     seq = len(existing) + 1
     return f"{date_str}-{seq:03d}"
 
@@ -240,9 +247,9 @@ def record_release(
     """
     # Idempotency: if any existing record already contains ALL of these PRs
     # (membership check), return that record instead of writing a duplicate.
-    if not dry_run and _RELEASES_DIR.exists():
+    if not dry_run and _releases_dir().exists():
         pr_set = set(pr_numbers)
-        for rf in sorted(_RELEASES_DIR.glob("*.json")):
+        for rf in sorted(_releases_dir().glob("*.json")):
             try:
                 existing = json.loads(rf.read_text(encoding="utf-8"))
                 existing_prs = set(existing.get("pr_numbers", []))
@@ -329,8 +336,8 @@ def record_release(
         record["follow_up_spawns"] = ["runbook-writer"]
 
     if not dry_run:
-        _RELEASES_DIR.mkdir(parents=True, exist_ok=True)
-        out_path = _RELEASES_DIR / f"{release_id}.json"
+        _releases_dir().mkdir(parents=True, exist_ok=True)
+        out_path = _releases_dir() / f"{release_id}.json"
         out_path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
 
     return record
@@ -367,17 +374,17 @@ def _cmd_record(args: argparse.Namespace) -> int:
     if args.dry_run:
         print("\n[dry-run] Release record NOT written to disk.", file=sys.stderr)
     else:
-        out_path = _RELEASES_DIR / f"{record['id']}.json"
+        out_path = _releases_dir() / f"{record['id']}.json"
         print(f"\n[release-manager] Written: {out_path}", file=sys.stderr)
     return 0
 
 
 def _cmd_list(_args: argparse.Namespace) -> int:
-    if not _RELEASES_DIR.exists():
+    if not _releases_dir().exists():
         print("No releases directory found.", file=sys.stderr)
         return 0
     records = []
-    for rf in sorted(_RELEASES_DIR.glob("*.json")):
+    for rf in sorted(_releases_dir().glob("*.json")):
         try:
             data = json.loads(rf.read_text(encoding="utf-8"))
             records.append(data)

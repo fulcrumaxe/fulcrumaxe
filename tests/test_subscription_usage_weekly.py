@@ -350,7 +350,7 @@ class TestWeeklyUsage:
         projects_dir = tmp_path / "empty3"
         projects_dir.mkdir()
 
-        with patch.object(su, "PLANS_FILE", plans_file):
+        with patch.object(su, "_plans_file", lambda: plans_file):
             with patch.object(su, "_projects_dir", return_value=projects_dir):
                 result = su.weekly_usage(plan="test-plan")
 

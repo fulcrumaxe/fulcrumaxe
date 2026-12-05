@@ -12,10 +12,10 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1889 |
-| project | 593 |
-| unclear | 1240 |
-| files | 676 |
+| engine | 1877 |
+| project | 583 |
+| unclear | 1235 |
+| files | 671 |
 
 | File | engine | project | unclear |
 |---|---|---|---|
@@ -24,7 +24,6 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | backend/agent_run.py | 1 | 0 | 1 |
 | backend/agent_run_tracker.py | 1 | 0 | 2 |
 | backend/analyst_bug_filer.py | 1 | 0 | 2 |
-| backend/analytics_engineer.py | 2 | 1 | 2 |
 | backend/audit_trail.py | 1 | 0 | 2 |
 | backend/cli.py | 1 | 0 | 2 |
 | backend/cloud_ceiling.py | 2 | 0 | 2 |
@@ -41,8 +40,6 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | backend/prompt_builder.py | 2 | 0 | 5 |
 | backend/prompt_drift.py | 1 | 0 | 2 |
 | backend/prompt_lane/sdk_lane.py | 1 | 1 | 0 |
-| backend/release_backfill.py | 1 | 2 | 1 |
-| backend/release_manager.py | 1 | 2 | 1 |
 | backend/repo_root.py | 0 | 0 | 12 |
 | backend/rpc_project_scope.py | 0 | 0 | 1 |
 | backend/run_analyst.py | 1 | 5 | 6 |
@@ -56,8 +53,6 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | backend/stats/retro_skip.py | 1 | 0 | 2 |
 | backend/stats/scheduled_jobs.py | 1 | 0 | 2 |
 | backend/stats_reader.py | 1 | 0 | 2 |
-| backend/subscription_usage.py | 1 | 2 | 1 |
-| backend/team_status.py | 7 | 3 | 0 |
 | backend/test_api.py | 1 | 0 | 1 |
 | backend/test_audit_trail_search.py | 1 | 4 | 0 |
 | backend/test_discussion_cache.py | 1 | 0 | 1 |
