@@ -31,8 +31,8 @@ import pytest
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_REPO_ROOT))
 
-from backend.api_routes import ROUTES, VERSIONED_ROUTES  # noqa: E402
-from backend.openapi import generate_spec, get_docs_html  # noqa: E402
+from fx_engine.api_routes import ROUTES, VERSIONED_ROUTES  # noqa: E402
+from fx_engine.openapi import generate_spec, get_docs_html  # noqa: E402
 
 
 # ---------------------------------------------------------------------------
@@ -169,7 +169,7 @@ def _get(base_url: str, path: str) -> tuple[int, bytes]:
 
 
 def _start_server(port: int, extra_args: list[str] | None = None) -> subprocess.Popen:
-    cmd = [sys.executable, "backend/api.py", "--port", str(port), "--no-enable-sse"]
+    cmd = [sys.executable, "fx_engine/api.py", "--port", str(port), "--no-enable-sse"]
     if extra_args:
         cmd.extend(extra_args)
     return subprocess.Popen(

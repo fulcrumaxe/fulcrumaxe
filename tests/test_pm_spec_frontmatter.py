@@ -19,7 +19,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
-TMPL_PATH = REPO_ROOT / "backend" / "spawn_templates" / "project-manager.tmpl"
+TMPL_PATH = REPO_ROOT / "fx_engine" / "spawn_templates" / "project-manager.tmpl"
 
 # Minimum vars needed to render the project-manager template without errors.
 _RENDER_VARS = {
@@ -87,7 +87,7 @@ def test_tmpl_contains_range_1_to_40():
 
 def test_rendered_prompt_includes_estimated_hours():
     """Rendered PM prompt must contain the estimated_hours instruction."""
-    from backend.spawn_templates import render
+    from fx_engine.spawn_templates import render
     prompt = render("project-manager", _RENDER_VARS)
     assert "estimated_hours" in prompt, (
         "Rendered project-manager prompt must include 'estimated_hours'"
@@ -96,7 +96,7 @@ def test_rendered_prompt_includes_estimated_hours():
 
 def test_rendered_prompt_includes_complexity_points():
     """Rendered PM prompt must contain the complexity_points instruction."""
-    from backend.spawn_templates import render
+    from fx_engine.spawn_templates import render
     prompt = render("project-manager", _RENDER_VARS)
     assert "complexity_points" in prompt, (
         "Rendered project-manager prompt must include 'complexity_points'"
@@ -105,7 +105,7 @@ def test_rendered_prompt_includes_complexity_points():
 
 def test_rendered_prompt_includes_spec_frontmatter_heading():
     """Rendered PM prompt must contain a heading about Spec Frontmatter."""
-    from backend.spawn_templates import render
+    from fx_engine.spawn_templates import render
     prompt = render("project-manager", _RENDER_VARS)
     assert "Spec Frontmatter" in prompt or "frontmatter" in prompt.lower(), (
         "Rendered project-manager prompt must contain a Spec Frontmatter section"
@@ -118,7 +118,7 @@ def test_rendered_prompt_includes_spec_frontmatter_heading():
 
 def test_rendered_prompt_contains_hard_rule_warning():
     """Rendered PM prompt must contain the 0% accuracy HARD RULE warning."""
-    from backend.spawn_templates import render
+    from fx_engine.spawn_templates import render
     prompt = render("project-manager", _RENDER_VARS)
     assert "HARD RULE" in prompt, (
         "Rendered project-manager prompt must contain HARD RULE warning about frontmatter"
@@ -134,7 +134,7 @@ def test_rendered_prompt_contains_hard_rule_warning():
 
 def test_spawn_templates_py_has_frontmatter_comment():
     """spawn_templates.py must have a comment explaining PM frontmatter fields."""
-    spawn_templates_py = REPO_ROOT / "backend" / "spawn_templates.py"
+    spawn_templates_py = REPO_ROOT / "fx_engine" / "spawn_templates.py"
     content = spawn_templates_py.read_text(encoding="utf-8")
     # The comment should explain why estimated_hours isn't in REQUIRED_VARS
     assert "estimated_hours" in content, (
@@ -152,14 +152,14 @@ def test_spawn_templates_py_has_frontmatter_comment():
 
 def test_project_manager_render_does_not_error():
     """render('project-manager', ...) must succeed without ValueError."""
-    from backend.spawn_templates import render
+    from fx_engine.spawn_templates import render
     prompt = render("project-manager", _RENDER_VARS)
     assert len(prompt) > 500, "Rendered prompt is suspiciously short"
 
 
 def test_project_manager_render_contains_repo_scope():
     """Rendered PM prompt must still contain the mandatory repo scope constraint."""
-    from backend.spawn_templates import render
+    from fx_engine.spawn_templates import render
     prompt = render("project-manager", _RENDER_VARS)
     assert "autonomous-agent-7/autonomous-forever" in prompt, (
         "Rendered prompt must include repo scope constraint"

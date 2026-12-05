@@ -120,8 +120,8 @@ repo_root, lookback, threshold = sys.argv[1], int(sys.argv[2]), float(sys.argv[3
 sys.path.insert(0, repo_root)
 try:
     import duckdb
-    from backend.agent_run_tracker import _db_path
-    from backend.agent_run_verdicts import is_agent_reported
+    from fx_engine.agent_run_tracker import _db_path
+    from fx_engine.agent_run_verdicts import is_agent_reported
     db_path = _db_path()
     if not db_path.exists():
         sys.exit(1)
@@ -155,11 +155,11 @@ reconcile_grace_window() {
   local liveness_threshold_default=0.5
 
   local win_interactive
-  win_interactive=$(python3 "$repo_root/backend/control_plane.py" get policies.team_lead.agent_run_stale_after_min_interactive 2>/dev/null | tr -d '"' || echo "$interactive_default")
+  win_interactive=$(python3 "$repo_root/fx_engine/control_plane.py" get policies.team_lead.agent_run_stale_after_min_interactive 2>/dev/null | tr -d '"' || echo "$interactive_default")
   [[ "$win_interactive" =~ ^[0-9]+$ ]] || win_interactive=$interactive_default
 
   local win_loop
-  win_loop=$(python3 "$repo_root/backend/control_plane.py" get policies.team_lead.agent_run_stale_after_min 2>/dev/null | tr -d '"' || echo "$loop_default")
+  win_loop=$(python3 "$repo_root/fx_engine/control_plane.py" get policies.team_lead.agent_run_stale_after_min 2>/dev/null | tr -d '"' || echo "$loop_default")
   [[ "$win_loop" =~ ^[0-9]+$ ]] || win_loop=$loop_default
 
   _reconcile_grace_build_candidates "$settings_path" "$repo_root"
@@ -167,11 +167,11 @@ reconcile_grace_window() {
   local hook_file window reason
   if hook_file=$(_reconcile_grace_find_registered "${_RG_CANDIDATES[@]}"); then
     local liveness_lookback
-    liveness_lookback=$(python3 "$repo_root/backend/control_plane.py" get policies.team_lead.reconcile_grace_liveness_lookback 2>/dev/null | tr -d '"' || echo "$liveness_lookback_default")
+    liveness_lookback=$(python3 "$repo_root/fx_engine/control_plane.py" get policies.team_lead.reconcile_grace_liveness_lookback 2>/dev/null | tr -d '"' || echo "$liveness_lookback_default")
     [[ "$liveness_lookback" =~ ^[0-9]+$ ]] || liveness_lookback=$liveness_lookback_default
 
     local liveness_threshold
-    liveness_threshold=$(python3 "$repo_root/backend/control_plane.py" get policies.team_lead.reconcile_grace_liveness_threshold 2>/dev/null | tr -d '"' || echo "$liveness_threshold_default")
+    liveness_threshold=$(python3 "$repo_root/fx_engine/control_plane.py" get policies.team_lead.reconcile_grace_liveness_threshold 2>/dev/null | tr -d '"' || echo "$liveness_threshold_default")
     [[ "$liveness_threshold" =~ ^[0-9]+(\.[0-9]+)?$ ]] || liveness_threshold=$liveness_threshold_default
 
     local liveness_out

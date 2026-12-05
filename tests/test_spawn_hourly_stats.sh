@@ -62,7 +62,7 @@ build_fixture() {
   cp "$REAL_REPO_ROOT/scripts/spawn-hourly-stats.sh" "$root/scripts/spawn-hourly-stats.sh"
   mkdir -p "$root/scripts/lib"
   cp "$REAL_REPO_ROOT/scripts/lib/fx-paths.sh" "$REAL_REPO_ROOT/scripts/lib/project-root.sh" "$root/scripts/lib/"
-  ln -s "$REAL_REPO_ROOT/backend" "$root/backend"
+  ln -s "$REAL_REPO_ROOT/fx_engine" "$root/fx_engine"
 }
 
 metric_row_count() {
@@ -261,9 +261,9 @@ EOF
 }
 
 # ── Test: staleness is readable from the heartbeat alone via the existing
-# freshness watchdog (backend/stats_freshness_watchdog.py), which ages any
+# freshness watchdog (fx_engine/stats_freshness_watchdog.py), which ages any
 # metric_event row by MAX(ts) — no bespoke staleness code needed, just the
-# registered_metrics() entry added in backend/stats_writer.py. A heartbeat
+# registered_metrics() entry added in fx_engine/stats_writer.py. A heartbeat
 # written 3h ago crosses WARN_AGE_SECONDS (2h); one written now does not —
 # the two are distinguishable through the same reader. ─────────────────────
 test_heartbeat_staleness_distinguishable() {
@@ -275,7 +275,7 @@ test_heartbeat_staleness_distinguishable() {
     python3 -c "
 import sys, datetime
 sys.path.insert(0, '$REAL_REPO_ROOT')
-from backend import stats_writer
+from fx_engine import stats_writer
 stale_ts = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=3)
 stats_writer.record('spawn_hourly_stats_heartbeat', 1.0, 'count', tags={}, source='spawn-hourly-stats', ts=stale_ts)
 " >/dev/null 2>&1
@@ -284,7 +284,7 @@ stats_writer.record('spawn_hourly_stats_heartbeat', 1.0, 'count', tags={}, sourc
     python3 -c "
 import sys
 sys.path.insert(0, '$REAL_REPO_ROOT')
-from backend import stats_writer
+from fx_engine import stats_writer
 stats_writer.record('spawn_hourly_stats_heartbeat', 1.0, 'count', tags={}, source='spawn-hourly-stats')
 " >/dev/null 2>&1
 
@@ -292,14 +292,14 @@ stats_writer.record('spawn_hourly_stats_heartbeat', 1.0, 'count', tags={}, sourc
   stale_age=$(AUTONOMOUS_TEAM_STATE_DIR="$state_stale" AUTONOMOUS_TEAM_REPO="fulcrumaxe/fulcrumaxe" python3 -c "
 import sys
 sys.path.insert(0, '$REAL_REPO_ROOT')
-from backend import stats_freshness_watchdog as w
+from fx_engine import stats_freshness_watchdog as w
 rows = [r for r in w.check() if r['metric_name'] == 'spawn_hourly_stats_heartbeat']
 print(rows[0]['age_seconds'] if rows else -1)
 " 2>/dev/null)
   fresh_age=$(AUTONOMOUS_TEAM_STATE_DIR="$state_fresh" AUTONOMOUS_TEAM_REPO="fulcrumaxe/fulcrumaxe" python3 -c "
 import sys
 sys.path.insert(0, '$REAL_REPO_ROOT')
-from backend import stats_freshness_watchdog as w
+from fx_engine import stats_freshness_watchdog as w
 rows = [r for r in w.check() if r['metric_name'] == 'spawn_hourly_stats_heartbeat']
 print(rows[0]['age_seconds'] if rows else -1)
 " 2>/dev/null)

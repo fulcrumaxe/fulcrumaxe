@@ -16,7 +16,7 @@ Why this module exists, and why it is separate from external_intake_gate.py:
     ``classify_provenance()`` and ``resolve_allowlist()`` themselves are
     deliberately UNCHANGED by this work — they are generic "is this value a
     member of this set" fail-closed primitives, agnostic to whether the
-    values are logins or IDs, and backend/tests/test_external_intake_gate.py
+    values are logins or IDs, and fx_engine/tests/test_external_intake_gate.py
     depends on their exact current behaviour (see that file's TestFailClosed
     class, R7). The fix lives in what gets built and passed to them: this
     module supplies an ID-based allowlist and an ID-based author identity;
@@ -62,7 +62,7 @@ For THIS repo, both literals are pinned directly in .autonomous-team/config.json
 reads them for free and never calls this module's resolver at all — see
 ``resolve_allowlist_ids()``. The live-resolution + trust-store path below
 exists for an adopter who has not yet pinned those fields (optional in
-backend/schema_validator.py) and self-heals on first successful resolution.
+fx_engine/schema_validator.py) and self-heals on first successful resolution.
 
 CLI:
     python3 scripts/lib/trust_id_resolver.py migrate
@@ -87,7 +87,7 @@ _REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 def _project_paths():
     if str(_REPO_ROOT) not in sys.path:
         sys.path.insert(0, str(_REPO_ROOT))
-    from backend import project_paths  # noqa: PLC0415
+    from fx_engine import project_paths  # noqa: PLC0415
 
     return project_paths
 
@@ -245,7 +245,7 @@ def _state_dir_path(filename: str) -> Path:
     """
     try:
         sys.path.insert(0, str(_REPO_ROOT))
-        from backend.state_paths import STATE_DIR, ensure_state_dir  # type: ignore
+        from fx_engine.state_paths import STATE_DIR, ensure_state_dir  # type: ignore
 
         ensure_state_dir()
         return Path(STATE_DIR) / filename

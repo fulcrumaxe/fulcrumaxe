@@ -42,8 +42,8 @@ read -r manifest export_dir < <(make_case '<!-- EXTENSIONS_START -->
 <!-- EXTENSIONLESS_START -->
 LICENSE
 <!-- EXTENSIONLESS_END -->')
-mkdir -p "$export_dir/backend"
-echo x > "$export_dir/backend/main.py"
+mkdir -p "$export_dir/fx_engine"
+echo x > "$export_dir/fx_engine/main.py"
 echo x > "$export_dir/README.md"
 echo x > "$export_dir/.gitignore"
 echo x > "$export_dir/LICENSE"
@@ -56,15 +56,15 @@ echo "$out" | grep -q "scanned 4 shipped file(s)" && pass "scope line reports 4 
 
 echo
 echo "=== Undeclared extension -- exits 1, names the extension and the file ==="
-echo x > "$export_dir/backend/dump.sql"
+echo x > "$export_dir/fx_engine/dump.sql"
 if out=$(run_check "$export_dir" "$manifest" 2>&1); then
   fail "an undeclared .sql extension should exit non-zero"
 else
   pass "undeclared extension exits non-zero"
 fi
 echo "$out" | grep -qF "'.sql'" && pass "FAIL line names the extension" || fail "extension not named: $out"
-echo "$out" | grep -qF "backend/dump.sql" && pass "FAIL line names the file" || fail "file not named: $out"
-rm -f "$export_dir/backend/dump.sql"
+echo "$out" | grep -qF "fx_engine/dump.sql" && pass "FAIL line names the file" || fail "file not named: $out"
+rm -f "$export_dir/fx_engine/dump.sql"
 
 echo
 echo "=== Extensionless file NOT in EXTENSIONLESS -- exits 1 ==="

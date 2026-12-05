@@ -4,7 +4,7 @@ signal (D#2314).
 
 Background
 ----------
-The dashboard's per-project liveness probe (`backend.api._probe_liveness`)
+The dashboard's per-project liveness probe (`fx_engine.api._probe_liveness`)
 used to read three cron-adjacent signals (`.autonomous-team/active-loops.json`,
 `/tmp/af-trigger.fifo`, `.autonomous-team/now.md`) — none of which were
 written on the operator's host while the team merged 43 PRs in a day. The
@@ -21,7 +21,7 @@ fleet key cannot be resolved reads `unknown`, never `idle`.
 
 Per D#2314 Spec item 13: stdlib + sqlite3 only, no network, no GH_TOKEN,
 runs against a temp fleet dir via AUTONOMOUS_FLEET_STATE_DIR set before
-import (backend.fleet.concurrency reads it into module-level constants at
+import (fx_engine.fleet.concurrency reads it into module-level constants at
 import time), and never touches the real ~/.autonomous-fleet-state/fleet.db.
 
 Run from the repo root:
@@ -55,7 +55,7 @@ def _fail(detail: str) -> None:
 
 
 def _fresh_fleet_module(fleet_dir: Path):
-    """Import backend.fleet.concurrency pointed at a throwaway fleet dir.
+    """Import fx_engine.fleet.concurrency pointed at a throwaway fleet dir.
 
     AUTONOMOUS_FLEET_STATE_DIR is read into module-level constants at
     import time (concurrency.py:64-67), so it must be set before the first
@@ -64,11 +64,11 @@ def _fresh_fleet_module(fleet_dir: Path):
     also monkeypatched directly as a belt-and-braces measure.
     """
     os.environ["AUTONOMOUS_FLEET_STATE_DIR"] = str(fleet_dir)
-    if "backend.fleet.concurrency" in sys.modules:
+    if "fx_engine.fleet.concurrency" in sys.modules:
         import importlib
-        m = importlib.reload(sys.modules["backend.fleet.concurrency"])
+        m = importlib.reload(sys.modules["fx_engine.fleet.concurrency"])
     else:
-        import backend.fleet.concurrency as m  # noqa: PLC0415
+        import fx_engine.fleet.concurrency as m  # noqa: PLC0415
     m.FLEET_STATE_DIR = fleet_dir
     m.FLEET_DB_PATH = fleet_dir / "fleet.db"
     m.FLEET_CONFIG_PATH = fleet_dir / "config.json"
@@ -78,7 +78,7 @@ def _fresh_fleet_module(fleet_dir: Path):
 def check_real_process_positive_negative(fleet_dir: Path) -> None:
     """Spec item 5: real-process positive -> negative, one variable."""
     fc = _fresh_fleet_module(fleet_dir)
-    from backend.api import _probe_liveness  # noqa: PLC0415
+    from fx_engine.api import _probe_liveness  # noqa: PLC0415
 
     proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
     try:
@@ -104,7 +104,7 @@ def check_real_process_positive_negative(fleet_dir: Path) -> None:
 def check_cross_project_isolation(fleet_dir: Path) -> None:
     """Spec item 6: registering project A never lights up project B."""
     fc = _fresh_fleet_module(fleet_dir)
-    from backend.api import _probe_liveness  # noqa: PLC0415
+    from fx_engine.api import _probe_liveness  # noqa: PLC0415
 
     fc.register("proj-a", "guard-agent-2", "executor", pid=os.getpid())
     try:
@@ -121,7 +121,7 @@ def check_cross_project_isolation(fleet_dir: Path) -> None:
 def check_no_signal_path(fleet_dir: Path) -> None:
     """Spec item 9: unresolvable / failed read -> 'unknown', never 'idle'."""
     fc = _fresh_fleet_module(fleet_dir)
-    from backend.api import _probe_liveness  # noqa: PLC0415
+    from fx_engine.api import _probe_liveness  # noqa: PLC0415
 
     result_empty = _probe_liveness("")
     if result_empty != "unknown":
@@ -147,11 +147,11 @@ def check_name_mismatch_regression() -> None:
             "project_name": "somerepo",
         }))
 
-        from backend.fleet.project_name import resolve_project_name  # noqa: PLC0415
+        from fx_engine.fleet.project_name import resolve_project_name  # noqa: PLC0415
         python_side = resolve_project_name(root)
 
         cli_result = subprocess.run(
-            [sys.executable, "-m", "backend.fleet.project_name", str(root)],
+            [sys.executable, "-m", "fx_engine.fleet.project_name", str(root)],
             cwd=str(REPO_ROOT), capture_output=True, text=True, check=False,
         )
         if cli_result.returncode != 0:

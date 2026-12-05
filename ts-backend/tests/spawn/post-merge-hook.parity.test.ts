@@ -24,8 +24,8 @@
  *   cost_comment         — bash calls cost_tracker.py + cost_formatter.py + gh
  *   completion_block     — bash calls gh graphql updateDiscussion
  *   worktree_merge_registry — bash sources worktree-registry.sh
- *   quality_score        — bash calls backend/quality_scorer.py
- *   lessons_record       — bash calls backend/lessons.py (LessonsStore)
+ *   quality_score        — bash calls fx_engine/quality_scorer.py
+ *   lessons_record       — bash calls fx_engine/lessons.py (LessonsStore)
  *   team_log             — bash calls rotate-team-log.sh (GitHub issue comment)
  *   tmux_reload_flag     — bash writes .autonomous-team/needs-tmux-reload
  *   auto_pull            — bash calls git -C <root> pull (git ops)
@@ -471,7 +471,7 @@ describe("post-merge-hook parity", () => {
       const pyCode =
         "import sys, json\n" +
         "sys.path.insert(0, sys.argv[1])\n" +
-        "from backend.stats_writer import record_many\n" +
+        "from fx_engine.stats_writer import record_many\n" +
         "tags = {'pr': '999', 'tag': 'Feature'}\n" +
         "rows = [\n" +
         "    {'metric': 'time_to_merge_seconds',               'value': 100.0, 'unit': 'seconds', 'tags': tags, 'source': 'post-merge-hook'},\n" +
@@ -566,7 +566,7 @@ describe("post-merge-hook parity", () => {
 //     TS    → same argv via spawnSync (non-fatal)
 //
 //   cost_comment:
-//     bash  → python3 backend/cost_tracker.py by-discussion --json | cost_formatter.py
+//     bash  → python3 fx_engine/cost_tracker.py by-discussion --json | cost_formatter.py
 //     TS    → same argv chains via spawnSync (non-fatal)
 //
 //   completion_block:
@@ -578,7 +578,7 @@ describe("post-merge-hook parity", () => {
 //     TS    → reads worktrees.json directly, calls bash worktree-registry.sh mark-status
 //
 //   quality_score:
-//     bash  → python3 backend/quality_scorer.py score --pr N
+//     bash  → python3 fx_engine/quality_scorer.py score --pr N
 //     TS    → same argv via spawnSync (non-fatal)
 //
 //   lessons_record:
@@ -602,7 +602,7 @@ describe("post-merge-hook parity", () => {
 //     TS    → same file append via appendFileSync (non-fatal)
 //
 //   release_manager_queue:
-//     bash  → python3 backend/release_manager.py record --pr N + rotate-team-log.sh
+//     bash  → python3 fx_engine/release_manager.py record --pr N + rotate-team-log.sh
 //     TS    → same argv via spawnSync (non-fatal)
 //
 //   interactive_metrics_tick:

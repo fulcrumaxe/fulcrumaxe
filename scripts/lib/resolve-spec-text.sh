@@ -14,7 +14,7 @@
 #
 # This file does the ONLY network calls this resolution needs (one GraphQL
 # call per comment page — see pagination note below), so
-# backend/spec_verification_substance.py's matcher stays pure and
+# fx_engine/spec_verification_substance.py's matcher stays pure and
 # offline-testable. Sourceable, following the scripts/lib/spec-ready-gate.sh
 # pattern established at D#1798: spawn-agent.sh is on the PreToolUse
 # forbidden-command list and cannot be executed to test this end to end, so

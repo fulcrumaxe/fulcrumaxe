@@ -27,8 +27,8 @@ Everything below runs from **the engine's own tree**, not the target repo. In Mu
 
 ```bash
 ENGINE_ROOT='<paste the resolved engine checkout path here>'
-if [ ! -f "$ENGINE_ROOT/loop-bootstrap/bootstrap.sh" ] || [ ! -d "$ENGINE_ROOT/scripts" ] || [ ! -d "$ENGINE_ROOT/backend" ]; then
-  echo "ERROR: '$ENGINE_ROOT' does not look like the fulcrumaxe engine tree — missing loop-bootstrap/bootstrap.sh, scripts/, or backend/. Stop here and report it — do not run coldstart from a tree that has not been verified to be the engine." >&2
+if [ ! -f "$ENGINE_ROOT/loop-bootstrap/bootstrap.sh" ] || [ ! -d "$ENGINE_ROOT/scripts" ] || [ ! -d "$ENGINE_ROOT/fx_engine" ]; then
+  echo "ERROR: '$ENGINE_ROOT' does not look like the fulcrumaxe engine tree — missing loop-bootstrap/bootstrap.sh, scripts/, or fx_engine/. Stop here and report it — do not run coldstart from a tree that has not been verified to be the engine." >&2
   exit 1
 fi
 TARGET_PATH='<the local-target-path from the Argument section above>'
@@ -44,7 +44,7 @@ Every path below is written relative to `ENGINE_ROOT`.
 
 ## What this does — and why order matters
 
-`$ENGINE_ROOT/loop-bootstrap/bootstrap.sh` **populates** a repo (agent definitions, `CLAUDE.md`, `.claude/commands/`, `backend/`). `$ENGINE_ROOT/scripts/coldstart.sh` **provisions** the environment around it (state dir, dependencies, merge-gate labels, sandbox hook, HALT/interview, seed). Neither is sufficient alone — running provisioning first leaves a repo with a state dir and a `project.json` and nothing else: no agents, no `CLAUDE.md`, no `backend/`, even though the script itself exits 0. Population must run first.
+`$ENGINE_ROOT/loop-bootstrap/bootstrap.sh` **populates** a repo (agent definitions, `CLAUDE.md`, `.claude/commands/`, `fx_engine/`). `$ENGINE_ROOT/scripts/coldstart.sh` **provisions** the environment around it (state dir, dependencies, merge-gate labels, sandbox hook, HALT/interview, seed). Neither is sufficient alone — running provisioning first leaves a repo with a state dir and a `project.json` and nothing else: no agents, no `CLAUDE.md`, no `fx_engine/`, even though the script itself exits 0. Population must run first.
 
 ## Step 1 — one command, both phases
 

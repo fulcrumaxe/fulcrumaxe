@@ -1,5 +1,5 @@
 {
-  "node_ids": ["backend.tests.test_blackboard::test_x*"],
+  "node_ids": ["fx_engine.tests.test_blackboard::test_x*"],
   "dedup_convention": "junit-structural-v1",
   "outcome_kinds": "failure+error",
   "generated_at": "2026-09-06T00:00:00+00:00",

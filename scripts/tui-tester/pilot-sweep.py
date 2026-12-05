@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """pilot-sweep.py — Layer A: Textual Pilot screenshot sweep (in-process).
 
-Runs backend.tui_tester_helpers.run_verification() against the real STATE_DIR
+Runs fx_engine.tui_tester_helpers.run_verification() against the real STATE_DIR
 (mounted read-only via AUTONOMOUS_TEAM_STATE_DIR env override).
 
 Writes per-screen widget-tree JSON under:
@@ -37,7 +37,7 @@ import time
 from pathlib import Path
 
 # ---------------------------------------------------------------------------
-# Ensure repo root is on sys.path so `backend` package is importable when the
+# Ensure repo root is on sys.path so `fx_engine` package is importable when the
 # script is invoked directly (not via python3 -m).
 # ---------------------------------------------------------------------------
 
@@ -76,13 +76,13 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    # Apply state-dir override before importing backend.state_paths
+    # Apply state-dir override before importing fx_engine.state_paths
     if args.state_dir:
         os.environ["AUTONOMOUS_TEAM_STATE_DIR"] = args.state_dir
         print(f"[pilot-sweep] STATE_DIR overridden to: {args.state_dir}", flush=True)
 
     # Validate STATE_DIR is readable
-    from backend.state_paths import STATE_DIR  # imported after env override
+    from fx_engine.state_paths import STATE_DIR  # imported after env override
 
     if not STATE_DIR.exists():
         print(
@@ -97,8 +97,8 @@ def main(argv: list[str] | None = None) -> int:
 
     # Run the sweep from run_verification (Pilot mode — full app render + checks)
     try:
-        from backend.tui_tester_helpers import run_verification
-        from backend.tui_tester_consistency import check_all as consistency_check_all
+        from fx_engine.tui_tester_helpers import run_verification
+        from fx_engine.tui_tester_consistency import check_all as consistency_check_all
 
         result = run_verification(repo_root=_REPO_ROOT)
 

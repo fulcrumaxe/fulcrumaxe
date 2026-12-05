@@ -96,7 +96,7 @@ class AllowlistExactnessTest(unittest.TestCase):
         self.assertTrue(manifest_mod.is_excluded(".env", excludes))
         self.assertTrue(manifest_mod.is_excluded(".autonomous-team/state.db", excludes))
         self.assertTrue(manifest_mod.is_excluded("scripts/lib/some_state_helper.sh", excludes))
-        self.assertTrue(manifest_mod.is_excluded("backend/state_paths.py", excludes))
+        self.assertTrue(manifest_mod.is_excluded("fx_engine/state_paths.py", excludes))
 
 
 class TamperDetectionTest(unittest.TestCase):

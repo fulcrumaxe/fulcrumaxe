@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tests/test_fx_paths.sh -- shell-side twin of tests/test_fx_paths.py. Builds the
 # shared fixture repos and checks BOTH scripts/lib/fx-paths.sh and
-# backend/fx_paths.py against the shared case table, so the halves provably agree.
+# fx_engine/fx_paths.py against the shared case table, so the halves provably agree.
 # Run: bash tests/test_fx_paths.sh
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -47,10 +47,10 @@ while IFS=$'\t' read -r name cwd envf lib expect; do
   fi
   cwd="${cwd//@SP/ }"; cwd="${cwd//@FF/$'\xff'}"
   case "$lib" in
-    real) libp="$LIB"; pyp="$ROOT/backend" ;;
-    link) libp="$T/l2/tools/fx-paths.sh"; pyp="$T/l2/.fulcrumaxe/engine/backend" ;;
-    l2) libp="$T/l2/.fulcrumaxe/engine/scripts/lib/fx-paths.sh"; pyp="$T/l2/.fulcrumaxe/engine/backend" ;;
-    l2link) libp="$T/l2link_target/scripts/lib/fx-paths.sh"; pyp="$T/l2link_target/backend" ;;
+    real) libp="$LIB"; pyp="$ROOT/fx_engine" ;;
+    link) libp="$T/l2/tools/fx-paths.sh"; pyp="$T/l2/.fulcrumaxe/engine/fx_engine" ;;
+    l2) libp="$T/l2/.fulcrumaxe/engine/scripts/lib/fx-paths.sh"; pyp="$T/l2/.fulcrumaxe/engine/fx_engine" ;;
+    l2link) libp="$T/l2link_target/scripts/lib/fx-paths.sh"; pyp="$T/l2link_target/fx_engine" ;;
   esac
   sh_out="$(cd "$T/$cwd" && env "${envargs[@]}" bash -c "$SH_PROBE" x "$libp")"
   py_out="$(cd "$T/$cwd" && env "${envargs[@]}" python3 -I -c "$PY_PROBE" "$pyp")"

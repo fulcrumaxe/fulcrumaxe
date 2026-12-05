@@ -7,13 +7,13 @@ Background
 Four confirmed instances of the same bug shape landed in this repo, each
 found by a different person looking at something else: a cache keyed on
 method name alone (or an unscoped module constant), sitting *underneath*
-correctly-scoped dispatch (backend.rpc_project_scope.dispatch_scoped).
+correctly-scoped dispatch (fx_engine.rpc_project_scope.dispatch_scoped).
 Dispatch scopes the call correctly; the cache serves the previous caller's
 project data anyway. None of the four was found by a test.
 
 This script is not a lint over source text — it never reads a symbol name
 or a cache-key literal. It is a behavioral probe at the dispatch surface:
-for every RPC method classified SCOPED in backend.rpc_project_scope, it
+for every RPC method classified SCOPED in fx_engine.rpc_project_scope, it
 builds two fixture projects, establishes (where possible) that they answer
 differently, then warms one project's caches and calls the other WITHOUT
 clearing them — exactly the sequence that caught all four known instances
@@ -23,7 +23,7 @@ with a specific, reviewed reason rather than silently skipped (see the
 module's "Non-discriminable ledger" section).
 
 The subject set is derived at runtime from
-backend.rpc_project_scope.all_classifications() — never a hardcoded list —
+fx_engine.rpc_project_scope.all_classifications() — never a hardcoded list —
 so a newly-added SCOPED method is probed (or must be explicitly ledgered)
 without anyone touching this file.
 
@@ -149,23 +149,23 @@ NON_DISCRIMINABLE: dict[str, str] = {
         "comparison (see _normalize()) to avoid clock-jitter flakiness"
     ),
     "stats.dial_usage": (
-        "backend.stats.dial_usage.read_dial_usage() reads live dial-level "
+        "fx_engine.stats.dial_usage.read_dial_usage() reads live dial-level "
         "config and 24h activity counters this harness does not seed; "
         "both fixtures answer with the same all-default dial state"
     ),
     "stats.dial_rejections": (
-        "backend.stats.dial_rejections.read_dial_rejections() reads 24h "
+        "fx_engine.stats.dial_rejections.read_dial_rejections() reads 24h "
         "counts of rejected-directive/sandbox-block audit events this "
         "harness does not seed; both fixtures answer with zero counts"
     ),
     "stats.sdk_lane": (
-        "backend.rpc.sdk_status reports live dispatcher readiness and "
+        "fx_engine.rpc.sdk_status reports live dispatcher readiness and "
         "credential presence for the serving process, not project-stored "
         "data — there is nothing in either fixture project's state dir "
         "for it to read differently"
     ),
     "stats.verdict_overturns": (
-        "backend.verdict_overturn.overturn_rate_by_role_24h() requires "
+        "fx_engine.verdict_overturn.overturn_rate_by_role_24h() requires "
         "populated 'role_verdict' metric_event rows AND a prior-role "
         "overturn pairing this harness does not construct; both fixtures "
         "answer with the same empty rows list"
@@ -188,7 +188,7 @@ NON_DISCRIMINABLE: dict[str, str] = {
         "loop_idle_ratio_24h() with no metrics_path, so it read the serving "
         "checkout's own loop-metrics.jsonl for every project. That is fixed "
         "— the handler now resolves the requested project's file via "
-        "backend.loop_metrics_path and reads _seed_loop_metrics()'s "
+        "fx_engine.loop_metrics_path and reads _seed_loop_metrics()'s "
         "per-fixture row. The two fixtures still answer identically for a "
         "different reason: loop_idle_ratio_24h() reports ratio=None below a "
         "5-iteration floor and this harness seeds one row per project, so "
@@ -203,7 +203,7 @@ NON_DISCRIMINABLE: dict[str, str] = {
         "sample_size 0"
     ),
     "stats.freshness_list": (
-        "backend.stats.stats_freshness watches the freshness of every "
+        "fx_engine.stats.stats_freshness watches the freshness of every "
         "*registered* metric_event row across the whole store, not a "
         "single seeded metric; this harness's few seeded rows don't shift "
         "the aggregate freshness picture enough to differ deterministically "
@@ -222,12 +222,12 @@ NON_DISCRIMINABLE: dict[str, str] = {
         "harness because both fixtures declare a repo"
     ),
     "stats.pre_write_burn": (
-        "backend.rpc.stats_pre_write_burn reads agent_run's "
+        "fx_engine.rpc.stats_pre_write_burn reads agent_run's "
         "first_write_turn/total_turns columns, which this harness's seeded "
         "rows leave NULL; both fixtures answer with the same empty list"
     ),
     "stats_duckdb_writers": (
-        "backend.rpc.stats_duckdb_writers introspects OS-level file "
+        "fx_engine.rpc.stats_duckdb_writers introspects OS-level file "
         "descriptors currently open on stats.duckdb across all processes — "
         "live process state, not project-stored data; nothing in either "
         "fixture project changes what this reports"
@@ -235,7 +235,7 @@ NON_DISCRIMINABLE: dict[str, str] = {
     "stats.cost_per_outcome": (
         "UNSEEDED HARNESS, not project-blindness (revisited D#2327 PR-a). "
         "The merged-PR half now queries each fixture's own repo slug rather "
-        "than backend._repo.REPO, and the gh shim answers per-slug — but "
+        "than fx_engine._repo.REPO, and the gh shim answers per-slug — but "
         "cost_per_outcome_rows() omits any PR with no cost records, and "
         "this harness seeds spend against a discussion number with no PR "
         "attached, so the shim's PR 9001 is dropped for both fixtures and "
@@ -244,7 +244,7 @@ NON_DISCRIMINABLE: dict[str, str] = {
     ),
     "loop.events": (
         "requires an existing loop_id resolvable via "
-        "backend.active_loops.get_loop() — a GLOBAL registry file at "
+        "fx_engine.active_loops.get_loop() — a GLOBAL registry file at "
         "<repo_root>/.autonomous-team/active-loops.json (shared server "
         "state, not project-scoped) — before it ever reaches the "
         "project-scoped _agent_feed_path() read; this harness deliberately "
@@ -547,7 +547,7 @@ def _seed_dora_releases(state_dir: Path, project: str) -> None:
     """Seed <project_root>/.autonomous-team/releases/*.json — release
     records analytics_engineer.compute_snapshot() reads for stats.dora
     (D#2518), via the project_root the handler resolves as
-    ``state_dir.parent / project`` (backend/rpc/stats_dora.py). Differing
+    ``state_dir.parent / project`` (fx_engine/rpc/stats_dora.py). Differing
     release counts per project, each merged well inside the trailing-7-day
     window compute_dora_snapshot() checks, make deploy_frequency_per_day
     genuinely differ between alpha and beta — plain JSON files under a
@@ -577,13 +577,13 @@ def _seed_dora_releases(state_dir: Path, project: str) -> None:
 
 def _seed_agent_run_and_cost(project: str, rpc_project_scope) -> None:
     """Seed the agent_run duckdb table (feeds runs.* and, via
-    backend.stats.agent_spend's agent_run-first precedence, cost.*) and the
+    fx_engine.stats.agent_spend's agent_run-first precedence, cost.*) and the
     blackboard budget/agents record (feeds team_status.snapshot's budget
     summary, a separate mechanism from agent_run).
     """
-    import backend.agent_run_tracker as art
-    from backend.blackboard import Blackboard
-    from backend.budget import BudgetTracker
+    import fx_engine.agent_run_tracker as art
+    from fx_engine.blackboard import Blackboard
+    from fx_engine.budget import BudgetTracker
 
     input_tok, output_tok = TOKENS[project]
     agent_id = f"guard-fixture-{project}"
@@ -609,7 +609,7 @@ def _seed_agent_run_and_cost(project: str, rpc_project_scope) -> None:
 
 
 def _seed_metric_events(project: str, rpc_project_scope) -> None:
-    import backend.stats_writer as sw
+    import fx_engine.stats_writer as sw
 
     value = {"alpha": 100.0, "beta": 200.0}[project]
     with rpc_project_scope._EnvScope(project):
@@ -689,7 +689,7 @@ NO_LEAK_PROBE: frozenset[str] = frozenset({
 # Cache clearing — discovers cache containers rather than hardcoding them
 # (Spec Implementation Notes: "prefer discovering module-level dict caches
 # by scanning vars() ... so a new cache container is covered without an
-# edit"). Applied to backend.server plus every already-imported backend.*
+# edit"). Applied to fx_engine.server plus every already-imported fx_engine.*
 # submodule, so a nested cache inside an rpc/ handler module (the actual
 # shape of instance #3 of the four known bugs) is covered too.
 # ---------------------------------------------------------------------------
@@ -697,7 +697,7 @@ NO_LEAK_PROBE: frozenset[str] = frozenset({
 def clear_all_caches() -> None:
     _CANARY_CACHE.clear()
     for mod_name, mod in list(sys.modules.items()):
-        if mod is None or not mod_name.startswith("backend"):
+        if mod is None or not mod_name.startswith("fx_engine"):
             continue
         try:
             mod_vars = vars(mod)
@@ -787,8 +787,8 @@ def run_with_timeout(fn, timeout_s):
 def main() -> int:
     sys.path.insert(0, str(REPO_ROOT))
 
-    import backend.server as server
-    import backend.rpc_project_scope as rpc_project_scope
+    import fx_engine.server as server
+    import fx_engine.rpc_project_scope as rpc_project_scope
 
     classifications = rpc_project_scope.all_classifications()
     if len(classifications) < rpc_project_scope.MIN_REGISTRY_SIZE:

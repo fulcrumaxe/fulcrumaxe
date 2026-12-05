@@ -19,7 +19,7 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
 export REPO_ROOT
 
 # ── 1. Control plane gate ─────────────────────────────────────────────────────
-GATE=$(python3 "$REPO_ROOT/backend/control_plane.py" get gates.dial_state_summary 2>/dev/null || echo "false")
+GATE=$(python3 "$REPO_ROOT/fx_engine/control_plane.py" get gates.dial_state_summary 2>/dev/null || echo "false")
 if [[ "$GATE" != "true" ]]; then
   echo "[dial-state-summary] gate=off — skipping (set gates.dial_state_summary=true to enable)"
   exit 0
@@ -31,7 +31,7 @@ echo "[dial-state-summary] gate=on — reading dial registry"
 DIAL_OUTPUT=$(python3 - <<'PYEOF' 2>&1
 import sys, os
 sys.path.insert(0, os.environ.get('REPO_ROOT', '.'))
-from backend.dial_registry import list_directives
+from fx_engine.dial_registry import list_directives
 
 directives = list_directives()
 non_default = []

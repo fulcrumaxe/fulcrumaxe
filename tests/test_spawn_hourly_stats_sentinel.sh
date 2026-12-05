@@ -12,7 +12,7 @@
 # Isolation: the script always sets STATS_DB_PATH="" itself right before each
 # write, which clears any STATS_DB_PATH a caller exported — so the only
 # isolation lever that actually works here is AUTONOMOUS_TEAM_STATE_DIR (see
-# backend/state_paths.py's STATS_DB_PATH-then-AUTONOMOUS_TEAM_STATE_DIR
+# fx_engine/state_paths.py's STATS_DB_PATH-then-AUTONOMOUS_TEAM_STATE_DIR
 # precedence). Every invocation below exports it to a fresh scratch dir before
 # running the script — never rely on STATS_DB_PATH for this script.
 #
@@ -46,7 +46,7 @@ build_fixture() {
   cp "$REAL_REPO_ROOT/scripts/spawn-hourly-stats.sh" "$root/scripts/spawn-hourly-stats.sh"
   mkdir -p "$root/scripts/lib"
   cp "$REAL_REPO_ROOT/scripts/lib/fx-paths.sh" "$REAL_REPO_ROOT/scripts/lib/project-root.sh" "$root/scripts/lib/"
-  ln -s "$REAL_REPO_ROOT/backend" "$root/backend"
+  ln -s "$REAL_REPO_ROOT/fx_engine" "$root/fx_engine"
 }
 
 metric_row_count() {

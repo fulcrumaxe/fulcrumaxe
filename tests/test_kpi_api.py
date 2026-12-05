@@ -1,5 +1,5 @@
 """
-Tests for the /kpi endpoints added to backend/api.py.
+Tests for the /kpi endpoints added to fx_engine/api.py.
 
 Covers: response schema, velocity subset, cycle-time subset, cache behaviour,
 graceful degradation when files are missing, SSE snapshot inclusion, and
@@ -47,7 +47,7 @@ def api_server():
     """Start api.py on a random port; yield base URL; teardown on exit."""
     port = _free_port()
     proc = subprocess.Popen(
-        [sys.executable, "backend/api.py", "--port", str(port), "--no-enable-sse"],
+        [sys.executable, "fx_engine/api.py", "--port", str(port), "--no-enable-sse"],
         cwd=str(_REPO_ROOT),
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,

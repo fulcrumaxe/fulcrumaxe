@@ -1,6 +1,6 @@
 """tests/test_repo_divergence.py
 
-Tests for backend/repo_divergence.py (D#1763): the working-tree-vs-origin/main
+Tests for fx_engine/repo_divergence.py (D#1763): the working-tree-vs-origin/main
 content divergence check.
 
 Every test runs against scratch git repos created inside the test — never
@@ -22,7 +22,7 @@ import pytest
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _REPO_ROOT)
 
-from backend import repo_divergence  # noqa: E402
+from fx_engine import repo_divergence  # noqa: E402
 
 
 def _git(cwd: Path, args: list[str]) -> str:
@@ -176,7 +176,7 @@ def test_behind_in_critical_path_on_main_is_stale(scratch_repo: Path, tmp_path: 
     assert "hooks/sandbox_rules.py" not in report["info_files"]
 
     result = subprocess.run(
-        [sys.executable, os.path.join(_REPO_ROOT, "backend", "repo_divergence.py"),
+        [sys.executable, os.path.join(_REPO_ROOT, "fx_engine", "repo_divergence.py"),
          "check", "--repo-root", str(scratch_repo)],
         capture_output=True,
         text=True,
@@ -244,7 +244,7 @@ def test_format_file_list_empty() -> None:
 
 def test_force_tier_alarm_exits_nonzero() -> None:
     result = subprocess.run(
-        [sys.executable, os.path.join(_REPO_ROOT, "backend", "repo_divergence.py"), "check", "--force-tier", "alarm"],
+        [sys.executable, os.path.join(_REPO_ROOT, "fx_engine", "repo_divergence.py"), "check", "--force-tier", "alarm"],
         capture_output=True,
         text=True,
         timeout=30,
@@ -255,7 +255,7 @@ def test_force_tier_alarm_exits_nonzero() -> None:
 
 def test_force_tier_info_exits_zero() -> None:
     result = subprocess.run(
-        [sys.executable, os.path.join(_REPO_ROOT, "backend", "repo_divergence.py"), "check", "--force-tier", "info"],
+        [sys.executable, os.path.join(_REPO_ROOT, "fx_engine", "repo_divergence.py"), "check", "--force-tier", "info"],
         capture_output=True,
         text=True,
         timeout=30,
@@ -266,7 +266,7 @@ def test_force_tier_info_exits_zero() -> None:
 
 def test_force_tier_clean_exits_zero() -> None:
     result = subprocess.run(
-        [sys.executable, os.path.join(_REPO_ROOT, "backend", "repo_divergence.py"), "check", "--force-tier", "clean"],
+        [sys.executable, os.path.join(_REPO_ROOT, "fx_engine", "repo_divergence.py"), "check", "--force-tier", "clean"],
         capture_output=True,
         text=True,
         timeout=30,

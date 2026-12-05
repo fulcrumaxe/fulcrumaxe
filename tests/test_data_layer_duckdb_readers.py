@@ -26,8 +26,8 @@ def seeded_db(tmp_path, monkeypatch):
     monkeypatch.setenv("STATS_DB_PATH", db_path)
 
     # Reload modules so they pick up the new env var
-    import backend.agent_run_tracker as tracker_mod
-    import backend.agent_run_reader as reader_mod
+    import fx_engine.agent_run_tracker as tracker_mod
+    import fx_engine.agent_run_reader as reader_mod
     importlib.reload(tracker_mod)
     importlib.reload(reader_mod)
 

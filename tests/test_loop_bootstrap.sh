@@ -342,8 +342,8 @@ LEGACY_LEAK_FILES=$(grep -rl "autonomous-agent-7" "$TARGET" 2>/dev/null || true)
 # nothing there to match and correctly leaves it alone: the guard's job is
 # to detect this exact string, so it has to contain it. This is the
 # detector, not a leak.
-KNOWN_FIXTURE_EXCEPTIONS="backend/tests/test_envelope_check.py
-backend/tests/test_trust_id_resolver.py
+KNOWN_FIXTURE_EXCEPTIONS="fx_engine/tests/test_envelope_check.py
+fx_engine/tests/test_trust_id_resolver.py
 .autonomous-team/config.json
 scripts/ci/commands-twin-divergence-guard.sh"
 UNEXPECTED_LEAKS=""
@@ -414,12 +414,12 @@ assert_file "$TARGET/.claude/agents/project-manager.md"
 
 echo ""
 echo "--- Asserting templates ---"
-assert_dir "$TARGET/backend/spawn_templates"
-TMPL_COUNT=$(ls "$TARGET/backend/spawn_templates"/*.tmpl 2>/dev/null | wc -l || echo 0)
+assert_dir "$TARGET/fx_engine/spawn_templates"
+TMPL_COUNT=$(ls "$TARGET/fx_engine/spawn_templates"/*.tmpl 2>/dev/null | wc -l || echo 0)
 if [[ "$TMPL_COUNT" -gt 0 ]]; then
   pass "spawn templates installed ($TMPL_COUNT files)"
 else
-  fail "no templates found in $TARGET/backend/spawn_templates"
+  fail "no templates found in $TARGET/fx_engine/spawn_templates"
 fi
 
 echo ""
@@ -628,21 +628,21 @@ assert_file "$TARGET/.gitignore"
 echo ""
 echo "--- .gitignore: ignores actually take effect ---"
 # Commit the bootstrap output BEFORE checking git status (D#2249). In an
-# uncommitted repo, the whole of an untracked backend/ collapses into a
-# single "?? backend/" entry regardless of any ignore rule, so checking
+# uncommitted repo, the whole of an untracked fx_engine/ collapses into a
+# single "?? fx_engine/" entry regardless of any ignore rule, so checking
 # git status against an uncommitted target passes whether or not the
-# .gitignore works. Committing first makes backend/ tracked, so a later
-# untracked backend/__pycache__/ surfaces as its own entry that a working
+# .gitignore works. Committing first makes fx_engine/ tracked, so a later
+# untracked fx_engine/__pycache__/ surfaces as its own entry that a working
 # .gitignore actually has to suppress.
 git -C "$TARGET" add -A
 git -C "$TARGET" -c user.email=test@example.invalid -c user.name=test commit -qm 'bootstrap output'
 # Precondition — without this the check below is vacuous (D#2249).
 if ! git -C "$TARGET" rev-parse --verify -q HEAD >/dev/null \
-   || [[ -z "$(git -C "$TARGET" ls-files backend/spawn_templates)" ]]; then
-  fail "AC3 precondition: \$TARGET must have a commit with backend/ tracked, or this check cannot fail"
+   || [[ -z "$(git -C "$TARGET" ls-files fx_engine/spawn_templates)" ]]; then
+  fail "AC3 precondition: \$TARGET must have a commit with fx_engine/ tracked, or this check cannot fail"
 else
-  mkdir -p "$TARGET/backend/__pycache__"
-  touch "$TARGET/backend/__pycache__/x.pyc"
+  mkdir -p "$TARGET/fx_engine/__pycache__"
+  touch "$TARGET/fx_engine/__pycache__/x.pyc"
   if git -C "$TARGET" status --porcelain | grep -q pycache; then
     fail "__pycache__ shows up in git status despite installed .gitignore"
   else
@@ -650,12 +650,12 @@ else
   fi
   # Order-independent cross-check: fails cleanly on pre-fix source without
   # depending on git status's untracked-directory collapsing behaviour.
-  if git -C "$TARGET" check-ignore -q backend/__pycache__/x.pyc; then
-    pass "git check-ignore confirms backend/__pycache__/x.pyc is ignored"
+  if git -C "$TARGET" check-ignore -q fx_engine/__pycache__/x.pyc; then
+    pass "git check-ignore confirms fx_engine/__pycache__/x.pyc is ignored"
   else
-    fail "git check-ignore does not consider backend/__pycache__/x.pyc ignored"
+    fail "git check-ignore does not consider fx_engine/__pycache__/x.pyc ignored"
   fi
-  rm -rf "$TARGET/backend/__pycache__"
+  rm -rf "$TARGET/fx_engine/__pycache__"
 fi
 
 echo ""
@@ -722,7 +722,7 @@ else
   fail "template is missing the slashless .autonomous-team/blackboard entry"
 fi
 if grep -qx '/blackboard' "$GITIGNORE_TEMPLATE_PATH"; then
-  pass "template carries anchored /blackboard (does not swallow backend/blackboard.py)"
+  pass "template carries anchored /blackboard (does not swallow fx_engine/blackboard.py)"
 else
   fail "template is missing the anchored /blackboard entry"
 fi
@@ -786,11 +786,11 @@ PF_FRESH="$RUN_TMP/pf-fresh"
 pf_make_fixture() {
   local dir="$1"
   rm -rf "$dir"
-  mkdir -p "$dir/scripts" "$dir/backend" "$dir/.claude/commands"
+  mkdir -p "$dir/scripts" "$dir/fx_engine" "$dir/.claude/commands"
   git -C "$dir" init -q
   printf '#!/bin/sh\necho "my own setup"\n' > "$dir/scripts/setup-dev.sh"
   printf '#!/bin/sh\necho "my build"\n' > "$dir/scripts/build.sh"
-  printf 'print("my server")\n' > "$dir/backend/server.py"
+  printf 'print("my server")\n' > "$dir/fx_engine/server.py"
   printf '# my own command\n' > "$dir/.claude/commands/start-the-day.md"
   printf 'flask==3.0\n' > "$dir/requirements.txt"
 }
@@ -809,7 +809,7 @@ if [[ "$PF_RC" -eq 3 ]]; then
 else
   fail "preflight: clashing repo exited $PF_RC, expected 3"
 fi
-for p in scripts/setup-dev.sh backend/server.py .claude/commands/start-the-day.md; do
+for p in scripts/setup-dev.sh fx_engine/server.py .claude/commands/start-the-day.md; do
   if grep -qx "  $p" "$RUN_TMP/pf-clash.err"; then
     pass "preflight: clash list names $p"
   else
@@ -876,10 +876,10 @@ fi
 # (same --repo, so the identifier rewrite matches) into a fixture repo.
 PF_SAME="$RUN_TMP/pf-same"
 rm -rf "$PF_SAME"
-mkdir -p "$PF_SAME/scripts" "$PF_SAME/backend" "$PF_SAME/.claude/commands"
+mkdir -p "$PF_SAME/scripts" "$PF_SAME/fx_engine" "$PF_SAME/.claude/commands"
 git -C "$PF_SAME" init -q
 cp "$PF_FRESH/scripts/setup-dev.sh" "$PF_SAME/scripts/setup-dev.sh"
-cp "$PF_FRESH/backend/server.py" "$PF_SAME/backend/server.py"
+cp "$PF_FRESH/fx_engine/server.py" "$PF_SAME/fx_engine/server.py"
 cp "$PF_FRESH/.claude/commands/start-the-day.md" "$PF_SAME/.claude/commands/start-the-day.md"
 printf 'flask==3.0\n' > "$PF_SAME/requirements.txt"
 PF_RC=0
@@ -909,7 +909,7 @@ else
   fail "preflight: --adopt left the user's file in place"
 fi
 if grep -q "my own setup" "$(bkp $PF_CLASH scripts/setup-dev.sh)" \
-   && grep -q 'print("my server")' "$(bkp $PF_CLASH backend/server.py)" \
+   && grep -q 'print("my server")' "$(bkp $PF_CLASH fx_engine/server.py)" \
    && grep -q "my own command" "$(bkp $PF_CLASH .claude/commands/start-the-day.md)"; then
   pass "preflight: --adopt saved the originals"
 else
@@ -971,8 +971,8 @@ D="$RUN_TMP/pf-update"; pf_make_fixture "$D"
 printf '%s\n%s\n' "$MARKER" '<!-- LOOP_BOOTSTRAP_TEAM_LEAD_PROTOCOL_END -->' > "$D/CLAUDE.md"
 mkdir -p "$D/.autonomous-team"; printf '{"engine_commit": "abc123"}\n' > "$D/.autonomous-team/engine-install.json"
 pf_run "$D"
-if [[ "$PF_RC" -eq 0 ]] && grep -q 'print("my server")' "$(bkp $D backend/server.py)" \
-   && ! grep -q 'print("my server")' "$D/backend/server.py"; then
+if [[ "$PF_RC" -eq 0 ]] && grep -q 'print("my server")' "$(bkp $D fx_engine/server.py)" \
+   && ! grep -q 'print("my server")' "$D/fx_engine/server.py"; then
   pass "preflight: update mode replaces but backs up the differing file"
 else
   fail "preflight: update mode rc=$PF_RC or no backup (see $RUN_TMP/pf-run.out)"
@@ -1015,10 +1015,10 @@ else
 fi
 
 D="$RUN_TMP/pf-fileinway"; pf_make_fixture "$D"
-rm -rf "$D/backend"; printf 'i am a file\n' > "$D/backend"
+rm -rf "$D/fx_engine"; printf 'i am a file\n' > "$D/fx_engine"
 BEFORE="$(pf_tree_hash "$D")"
 pf_run "$D" --adopt
-if [[ "$PF_RC" -eq 3 && "$(pf_tree_hash "$D")" == "$BEFORE" ]] && grep -q "backend" "$RUN_TMP/pf-run.out"; then
+if [[ "$PF_RC" -eq 3 && "$(pf_tree_hash "$D")" == "$BEFORE" ]] && grep -q "fx_engine" "$RUN_TMP/pf-run.out"; then
   pass "preflight: file where a directory is needed is refused even with --adopt, nothing written"
 else
   fail "preflight: file in the way rc=$PF_RC or tree changed"
@@ -1102,7 +1102,7 @@ for p, h in listed.items():
         problems.append("stale:" + p)
 # every regular file under the payload trees is recorded (complete)
 missing = []
-for tree in ("backend", "scripts", "hooks", ".claude/agents", ".claude/commands"):
+for tree in ("fx_engine", "scripts", "hooks", ".claude/agents", ".claude/commands"):
     for root, dirs, files in os.walk(os.path.join(d, tree)):
         dirs[:] = [x for x in dirs if x != "__pycache__"]
         for n in files:
@@ -1115,12 +1115,12 @@ if missing:
     problems.append("unlisted:" + ",".join(sorted(missing)[:5]))
 if "scripts/build.sh" in listed:
     problems.append("the user's own scripts/build.sh is listed")
-for need in ("scripts/uninstall-engine.sh", "backend/server.py", ".claude/commands/update.md", "requirements.txt"):
+for need in ("scripts/uninstall-engine.sh", "fx_engine/server.py", ".claude/commands/update.md", "requirements.txt"):
     if need not in listed:
         problems.append("not listed:" + need)
 srcs = {e["path"]: e for e in m["files"]}
-if srcs["backend/server.py"].get("source") != "backend/server.py" or len(srcs["backend/server.py"].get("source_sha256", "")) != 64:
-    problems.append("no engine source recorded for backend/server.py")
+if srcs["fx_engine/server.py"].get("source") != "fx_engine/server.py" or len(srcs["fx_engine/server.py"].get("source_sha256", "")) != 64:
+    problems.append("no engine source recorded for fx_engine/server.py")
 for never in ("CLAUDE.md", ".gitignore", ".claude/settings.json", ".autonomous-team/engine-install.json",
               ".autonomous-team/engine-files.json", ".autonomous-team/config.json"):
     if never in listed:
@@ -1173,13 +1173,13 @@ fi
 # 3. Update backs up and reports an owned file the user changed since.
 MF3="$RUN_TMP/mf-changed"
 mf_install "$MF3"
-printf 'print("my edit")\n' >> "$MF3/backend/server.py"
-cp "$MF3/backend/server.py" "$RUN_TMP/mf-server-edited.py"
+printf 'print("my edit")\n' >> "$MF3/fx_engine/server.py"
+cp "$MF3/fx_engine/server.py" "$RUN_TMP/mf-server-edited.py"
 mf_run "$MF3"
 if [[ "$PF_RC" -eq 0 ]] \
-   && grep -q "changed-by-you: backend/server.py" "$RUN_TMP/mf-run.out" \
-   && cmp -s "$RUN_TMP/mf-server-edited.py" "$(bkp $MF3 backend/server.py)" \
-   && ! grep -q 'my edit' "$MF3/backend/server.py"; then
+   && grep -q "changed-by-you: fx_engine/server.py" "$RUN_TMP/mf-run.out" \
+   && cmp -s "$RUN_TMP/mf-server-edited.py" "$(bkp $MF3 fx_engine/server.py)" \
+   && ! grep -q 'my edit' "$MF3/fx_engine/server.py"; then
   pass "update: a user-changed owned file is backed up to adopted-originals/ and reported"
 else
   fail "update: user-changed owned file rc=$PF_RC or no backup/report (see $RUN_TMP/mf-run.out)"
@@ -1218,7 +1218,7 @@ fi
 # 5. Uninstall removes only owned, unchanged files.
 MF5="$RUN_TMP/mf-uninstall"
 mf_install "$MF5"
-printf 'print("keep me")\n' >> "$MF5/backend/db.py"
+printf 'print("keep me")\n' >> "$MF5/fx_engine/db.py"
 printf 'notes\n' > "$MF5/NOTES.md"
 printf 'docs\n' > "$MF5/scripts/mine.sh"
 UNINSTALL="$REPO_ROOT/scripts/uninstall-engine.sh"
@@ -1230,10 +1230,10 @@ else
   fail "uninstall: preview rc=$PF_RC or changed the tree"
 fi
 PF_RC=0; bash "$UNINSTALL" --engine-root "$REPO_ROOT" --repo-root "$MF5" --apply > "$RUN_TMP/mf-un.out" 2>&1 || PF_RC=$?
-UN_LEFT="$(cd "$MF5" && find backend scripts hooks .claude/agents .claude/commands -type f 2>/dev/null | LC_ALL=C sort | tr '\n' ' ' || true)"
-if [[ "$PF_RC" -eq 0 && "$UN_LEFT" == "backend/db.py scripts/build.sh scripts/mine.sh " \
+UN_LEFT="$(cd "$MF5" && find fx_engine scripts hooks .claude/agents .claude/commands -type f 2>/dev/null | LC_ALL=C sort | tr '\n' ' ' || true)"
+if [[ "$PF_RC" -eq 0 && "$UN_LEFT" == "fx_engine/db.py scripts/build.sh scripts/mine.sh " \
    && -f "$MF5/NOTES.md" && -f "$MF5/CLAUDE.md" && -f "$MF5/.gitignore" ]] \
-   && grep -q "kept (edited): backend/db.py" "$RUN_TMP/mf-un.out"; then
+   && grep -q "kept (edited): fx_engine/db.py" "$RUN_TMP/mf-un.out"; then
   pass "uninstall: removes owned unchanged files; keeps the edited file, the user's own files and CLAUDE.md"
 else
   fail "uninstall: rc=$PF_RC, left: $UN_LEFT"
@@ -1243,7 +1243,7 @@ import json, sys
 m = json.load(open(sys.argv[1] + "/.autonomous-team/engine-files.json"))
 left = {e["path"] for e in m["files"]}
 # the edited file stays listed; removed engine files (the template requirements.txt included) are gone
-sys.exit(0 if "backend/db.py" in left and not ({"backend/server.py", "scripts/update-apply.sh", "requirements.txt"} & left) else 1)
+sys.exit(0 if "fx_engine/db.py" in left and not ({"fx_engine/server.py", "scripts/update-apply.sh", "requirements.txt"} & left) else 1)
 MF_UN_PY
 then
   pass "uninstall: the manifest keeps what was left behind and drops what was removed"
@@ -1258,7 +1258,7 @@ for variant in garbage wrong-schema traversal bad-sha duplicate empty; do
     garbage) printf 'not json {{{' > "$D/$MF_REL" ;;
     wrong-schema) printf '{"schema": 2, "files": []}' > "$D/$MF_REL" ;;
     traversal) printf '{"schema":1,"files":[{"path":"../outside","sha256":"%064d"}]}' 0 > "$D/$MF_REL" ;;
-    bad-sha) printf '{"schema":1,"files":[{"path":"backend/server.py","sha256":"xyz"}]}' > "$D/$MF_REL" ;;
+    bad-sha) printf '{"schema":1,"files":[{"path":"fx_engine/server.py","sha256":"xyz"}]}' > "$D/$MF_REL" ;;
     duplicate) printf '{"schema":1,"files":[{"path":"a","sha256":"%064d"},{"path":"a","sha256":"%064d"}]}' 0 0 > "$D/$MF_REL" ;;
     empty) printf '{"schema":1,"files":[]}' > "$D/$MF_REL" ;;
   esac
@@ -1274,7 +1274,7 @@ done
 D="$RUN_TMP/mf-bad-refuse"; mf_install "$D"
 printf 'not json {{{' > "$D/$MF_REL"
 printf '# mine\n' > "$D/CLAUDE.md"          # no marker: A1 does not call this an update
-printf 'print("mine")\n' > "$D/backend/server.py"
+printf 'print("mine")\n' > "$D/fx_engine/server.py"
 BEFORE="$(pf_tree_hash "$D")"
 mf_run "$D"
 if [[ "$PF_RC" -eq 3 && "$(pf_tree_hash "$D")" == "$BEFORE" ]]; then
@@ -1285,9 +1285,9 @@ fi
 # Missing manifest on a genuinely installed repo: A1 update mode, with backups; the manifest is rebuilt.
 D="$RUN_TMP/mf-missing"; mf_install "$D"
 rm "$D/$MF_REL"
-printf 'print("mine")\n' > "$D/backend/server.py"
+printf 'print("mine")\n' > "$D/fx_engine/server.py"
 mf_run "$D"
-if [[ "$PF_RC" -eq 0 && -f "$D/$MF_REL" ]] && grep -q 'print("mine")' "$(bkp $D backend/server.py)"; then
+if [[ "$PF_RC" -eq 0 && -f "$D/$MF_REL" ]] && grep -q 'print("mine")' "$(bkp $D fx_engine/server.py)"; then
   pass "missing manifest: A1 update rules apply (backup made) and the manifest is rebuilt"
 else
   fail "missing manifest rc=$PF_RC or no backup/rebuild"
@@ -1348,7 +1348,7 @@ else
 fi
 # without --engine-root nothing is removed at all
 PF_RC=0; bash "$UNINSTALL" --repo-root "$MF1" --apply > "$RUN_TMP/mf-un.out" 2>&1 || PF_RC=$?
-if [[ "$PF_RC" -eq 20 ]] && grep -q "reason=engine_root_missing" "$RUN_TMP/mf-un.out" && [[ -f "$MF1/backend/server.py" ]]; then
+if [[ "$PF_RC" -eq 20 ]] && grep -q "reason=engine_root_missing" "$RUN_TMP/mf-un.out" && [[ -f "$MF1/fx_engine/server.py" ]]; then
   pass "uninstall: no --engine-root -> exit 20, nothing removed"
 else
   fail "uninstall: missing --engine-root rc=$PF_RC"
@@ -1358,7 +1358,7 @@ fi
 D="$RUN_TMP/mf-tmplink"; mf_install "$D"
 printf 'outside, keep\n' > "$RUN_TMP/mf-outside.txt"
 ln -s "$RUN_TMP/mf-outside.txt" "$D/.autonomous-team/engine-files.json.tmp"
-printf 'print("edit")\n' >> "$D/backend/server.py"
+printf 'print("edit")\n' >> "$D/fx_engine/server.py"
 mf_run "$D"
 if [[ "$PF_RC" -eq 0 && "$(cat "$RUN_TMP/mf-outside.txt")" == "outside, keep" && -f "$D/$MF_REL" && ! -L "$D/$MF_REL" ]]; then
   pass "bootstrap: a symlink planted at engine-files.json.tmp is not written through"
@@ -1367,7 +1367,7 @@ else
 fi
 D="$RUN_TMP/mf-tmplink2"; mf_install "$D"
 ln -s "$RUN_TMP/mf-outside.txt" "$D/.autonomous-team/engine-files.json.tmp"
-printf 'print("edit")\n' >> "$D/backend/db.py"
+printf 'print("edit")\n' >> "$D/fx_engine/db.py"
 PF_RC=0; bash "$UNINSTALL" --engine-root "$REPO_ROOT" --repo-root "$D" --apply > "$RUN_TMP/mf-un.out" 2>&1 || PF_RC=$?
 if [[ "$PF_RC" -eq 0 && "$(cat "$RUN_TMP/mf-outside.txt")" == "outside, keep" && -f "$D/$MF_REL" && ! -L "$D/$MF_REL" ]]; then
   pass "uninstall: a symlink planted at engine-files.json.tmp is not written through"
@@ -1377,10 +1377,10 @@ fi
 
 # 7c. Two updates in a row keep both backups.
 D="$RUN_TMP/mf-twice"; mf_install "$D"
-printf 'print("first edit")\n' >> "$D/backend/server.py"; mf_run "$D"
-printf 'print("second edit")\n' >> "$D/backend/server.py"; mf_run "$D"
-B1="$(grep -l "first edit" "$D"/.autonomous-team/adopted-originals/*/backend/server.py 2>/dev/null | wc -l)"
-B2="$(grep -l "second edit" "$D"/.autonomous-team/adopted-originals/*/backend/server.py 2>/dev/null | wc -l)"
+printf 'print("first edit")\n' >> "$D/fx_engine/server.py"; mf_run "$D"
+printf 'print("second edit")\n' >> "$D/fx_engine/server.py"; mf_run "$D"
+B1="$(grep -l "first edit" "$D"/.autonomous-team/adopted-originals/*/fx_engine/server.py 2>/dev/null | wc -l)"
+B2="$(grep -l "second edit" "$D"/.autonomous-team/adopted-originals/*/fx_engine/server.py 2>/dev/null | wc -l)"
 if [[ "$B1" -eq 1 && "$B2" -eq 1 ]]; then
   pass "update: two updates keep both backups (each run has its own directory)"
 else
@@ -1658,7 +1658,7 @@ rf_link_refused() { # <label> <relative path to plant as a link> <kind: file|dir
   local rc=0
   bash "$BOOTSTRAP" --repo acme/rf-link "$d" > "$RUN_TMP/rf-link.out" 2>&1 || rc=$?
   if [[ $rc -eq 4 && "$(cat "$RUN_TMP/rf-link-out")" == 'outside file, must not change' ]] \
-     && [[ -z "$(ls -A "$RUN_TMP/rf-link-outdir" 2>/dev/null)" ]] && [[ ! -d "$d/backend" ]]; then
+     && [[ -z "$(ls -A "$RUN_TMP/rf-link-outdir" 2>/dev/null)" ]] && [[ ! -d "$d/fx_engine" ]]; then
     pass "write safety: $1 -> exit 4, nothing written through the link, nothing else installed"
   else
     fail "write safety: $1 -> rc=$rc or the link target changed (see $RUN_TMP/rf-link.out)"
@@ -1783,7 +1783,7 @@ st_make_fixture() { # files the install takes over (needs --adopt) and files it 
 # A smoke-test failure leaves the target byte-for-byte untouched and removes the stage.
 D="$RUN_TMP/st-smoke"; st_make_fixture "$D"
 BEFORE="$(pf_tree_hash "$D")"
-ST_ENV="" st_run "$D" --adopt --simulate-missing backend/server.py
+ST_ENV="" st_run "$D" --adopt --simulate-missing fx_engine/server.py
 if [[ "$ST_RC" -ne 0 && "$(pf_tree_hash "$D")" == "$BEFORE" && "$(st_leftovers)" -eq 0 ]] \
    && grep -q "failed to import" "$RUN_TMP/st-run.out" && [[ ! -e "$D/.autonomous-team" ]]; then
   pass "stage: forced smoke failure leaves the target untouched and the stage removed"
@@ -1815,7 +1815,7 @@ if [[ "$ST_RC" -eq 0 && "$(st_leftovers)" -eq 0 ]] \
    && [[ -f "$D/.autonomous-team/engine-install.json" && -d "$D/scripts" ]] \
    && ! grep -rqF "fx-install-stage" "$D/.autonomous-team" "$D/.claude/settings.json" "$D/CLAUDE.md" 2>/dev/null \
    && grep -q "^# my project" "$D/CLAUDE.md" && grep -q "^node_modules/" "$D/.gitignore" \
-   && [[ -n "$(find "$D/.autonomous-team/adopted-originals" -path "*/backend/server.py" -type f 2>/dev/null)" ]]; then
+   && [[ -n "$(find "$D/.autonomous-team/adopted-originals" -path "*/fx_engine/server.py" -type f 2>/dev/null)" ]]; then
   pass "stage: a successful install commits the files, keeps the user's content and removes the stage"
 else
   fail "stage: success path rc=$ST_RC, stage left behind, or stage path leaked into a file"
@@ -1883,11 +1883,11 @@ fi
 
 # A payload directory that is a symlink is refused before any stage exists.
 D="$RUN_TMP/st-linkdir"; st_make_fixture "$D"
-rm -rf "$D/backend"; mkdir -p "$RUN_TMP/st-outside-dir"; ln -s "$RUN_TMP/st-outside-dir" "$D/backend"
+rm -rf "$D/fx_engine"; mkdir -p "$RUN_TMP/st-outside-dir"; ln -s "$RUN_TMP/st-outside-dir" "$D/fx_engine"
 BEFORE="$(st_hash "$D")"
 ST_ENV="" st_run "$D" --adopt
 if [[ "$ST_RC" -eq 3 && "$(st_hash "$D")" == "$BEFORE" && "$(st_leftovers)" -eq 0 && -z "$(ls -A "$RUN_TMP/st-outside-dir")" ]] \
-   && grep -q "backend" "$RUN_TMP/st-run.out" && ! grep -q "staging the install" "$RUN_TMP/st-run.out"; then
+   && grep -q "fx_engine" "$RUN_TMP/st-run.out" && ! grep -q "staging the install" "$RUN_TMP/st-run.out"; then
   pass "stage: a symlinked payload directory is refused before staging, nothing written outside"
 else
   fail "stage: symlinked backend rc=$ST_RC or something was written"
@@ -2027,7 +2027,7 @@ UD_BASE="$RUN_TMP/ud-base"; cp -a "$UD_PRE" "$UD_BASE"; ud_run "$UD_BASE"
 UD_BASE_RC="$PF_RC"
 ud_installed() { rm -rf "$1"; cp -a "$UD_BASE" "$1"; }
 # What is left under the engine's install folders (files only), for "nothing of the engine remains".
-ud_left() { (cd "$1" && find backend hooks .claude/agents .claude/commands scripts requirements-fulcrumaxe.txt templates -type f 2>/dev/null | LC_ALL=C sort | tr '\n' ' ' || true); }
+ud_left() { (cd "$1" && find fx_engine hooks .claude/agents .claude/commands scripts requirements-fulcrumaxe.txt templates -type f 2>/dev/null | LC_ALL=C sort | tr '\n' ' ' || true); }
 
 # 1. A full install then uninstall leaves the repo as it was.
 D="$RUN_TMP/ud-1"; ud_installed "$D"
@@ -2057,12 +2057,12 @@ fi
 
 # 2. A user edit is kept; everything else goes.
 D="$RUN_TMP/ud-2"; ud_installed "$D"
-printf 'print("mine")\n' >> "$D/backend/db.py"
+printf 'print("mine")\n' >> "$D/fx_engine/db.py"
 printf 'flask==3.0\nextra==1\n' >> "$D/requirements-fulcrumaxe.txt"
 printf '\n## after the engine section\nmy later notes\n' >> "$D/CLAUDE.md"
 ud_un "$D" --apply
-if [[ "$PF_RC" -eq 0 && "$(ud_left "$D")" == "backend/db.py requirements-fulcrumaxe.txt scripts/build.sh " ]] \
-   && grep -q "kept (edited): backend/db.py" "$RUN_TMP/ud-un.out" && grep -q "kept (edited): requirements-fulcrumaxe.txt" "$RUN_TMP/ud-un.out" \
+if [[ "$PF_RC" -eq 0 && "$(ud_left "$D")" == "fx_engine/db.py requirements-fulcrumaxe.txt scripts/build.sh " ]] \
+   && grep -q "kept (edited): fx_engine/db.py" "$RUN_TMP/ud-un.out" && grep -q "kept (edited): requirements-fulcrumaxe.txt" "$RUN_TMP/ud-un.out" \
    && ! grep -q "LOOP_BOOTSTRAP_TEAM_LEAD" "$D/CLAUDE.md" \
    && [[ "$(cat "$D/CLAUDE.md")" == "$(cat "$UD_PRE/CLAUDE.md"; printf '\n## after the engine section\nmy later notes\n')" ]]; then
   pass "uninstall: edited files are kept and named; text the user added after the section survives"
@@ -2136,7 +2136,7 @@ ud_un "$D" --apply
 if [[ "$PF_RC" -eq 0 ]] && grep -q "cp -a .autonomous-team/adopted-originals/" "$RUN_TMP/ud-un.out" && [[ ! -e "$D/scripts/setup-dev.sh" ]]; then
   UD_HINT="$(grep -o 'cp -a .autonomous-team/adopted-originals/[^ ]*/\. \.' "$RUN_TMP/ud-un.out" | head -1)"
   (cd "$D" && eval "$UD_HINT")
-  if [[ "$(cat "$D/scripts/setup-dev.sh")" == "$(printf '#!/bin/sh\necho "my own setup"\n')" && "$(cat "$D/backend/server.py")" == 'print("my server")' ]]; then
+  if [[ "$(cat "$D/scripts/setup-dev.sh")" == "$(printf '#!/bin/sh\necho "my own setup"\n')" && "$(cat "$D/fx_engine/server.py")" == 'print("my server")' ]]; then
     pass "uninstall: adopted paths are reported with a restore command that brings the user's originals back"
   else
     fail "uninstall: the restore command did not bring the originals back"
@@ -2164,9 +2164,9 @@ ud_link_case ".gitignore is a link" 'cp "$D/.gitignore" "$OUT/target"; rm "$D/.g
 ud_link_case ".claude/settings.json is a link" 'cp "$D/.claude/settings.json" "$OUT/target"; rm "$D/.claude/settings.json"; ln -s "$OUT/target" "$D/.claude/settings.json"'
 ud_link_case ".claude is a link to a copy" 'cp -a "$D/.claude/." "$OUT/"; rm -rf "$D/.claude"; ln -s "$OUT" "$D/.claude"'
 ud_link_case "scripts is a link to a copy" 'cp -a "$D/scripts/." "$OUT/"; rm -rf "$D/scripts"; ln -s "$OUT" "$D/scripts"'
-ud_link_case "an owned file is a link to a copy" 'cp "$D/backend/db.py" "$OUT/target"; rm "$D/backend/db.py"; ln -s "$OUT/target" "$D/backend/db.py"'
+ud_link_case "an owned file is a link to a copy" 'cp "$D/fx_engine/db.py" "$OUT/target"; rm "$D/fx_engine/db.py"; ln -s "$OUT/target" "$D/fx_engine/db.py"'
 ud_link_case "the requirements sidecar is a link" 'cp "$D/requirements-fulcrumaxe.txt" "$OUT/target"; rm "$D/requirements-fulcrumaxe.txt"; ln -s "$OUT/target" "$D/requirements-fulcrumaxe.txt"'
-ud_link_case "a dangling link stands where an owned file was" 'rm "$D/backend/db.py"; ln -s "$OUT/nothing" "$D/backend/db.py"'
+ud_link_case "a dangling link stands where an owned file was" 'rm "$D/fx_engine/db.py"; ln -s "$OUT/nothing" "$D/fx_engine/db.py"'
 
 # A link at .autonomous-team stops the run before the manifest is read.
 D="$RUN_TMP/ud-link-at"; ud_installed "$D"; mkdir -p "$RUN_TMP/ud-at-out"; cp -a "$D/.autonomous-team/." "$RUN_TMP/ud-at-out/"
@@ -2214,17 +2214,17 @@ D="$RUN_TMP/ud-doc-clash"; pf_make_fixture "$D"
 BEFORE_ALL="$(pf_tree_hash "$D")"
 ud_doc "$D" --engine-root "$REPO_ROOT" --repo acme/ud-own
 if [[ "$PF_RC" -eq 10 && "$(pf_tree_hash "$D")" == "$BEFORE_ALL" ]] \
-   && grep -q "scripts/setup-dev.sh" "$RUN_TMP/ud-doc.out" && grep -q "backend/server.py" "$RUN_TMP/ud-doc.out" \
+   && grep -q "scripts/setup-dev.sh" "$RUN_TMP/ud-doc.out" && grep -q "fx_engine/server.py" "$RUN_TMP/ud-doc.out" \
    && grep -q ".claude/commands/start-the-day.md" "$RUN_TMP/ud-doc.out" && ! grep -q "scripts/build.sh" "$RUN_TMP/ud-doc.out"; then
   pass "doctor: colliding repo -> exit 10, names each clashing path (not the user's other files), nothing written"
 else
   fail "doctor: colliding repo rc=$PF_RC"; cat "$RUN_TMP/ud-doc.out"
 fi
 # 8c. Edited owned file, no clash.
-D="$RUN_TMP/ud-doc-edit"; ud_installed "$D"; printf 'print("mine")\n' >> "$D/backend/db.py"
+D="$RUN_TMP/ud-doc-edit"; ud_installed "$D"; printf 'print("mine")\n' >> "$D/fx_engine/db.py"
 BEFORE_ALL="$(pf_tree_hash "$D")"
 ud_doc "$D" --engine-root "$REPO_ROOT" --repo acme/ud-own
-if [[ "$PF_RC" -eq 10 && "$(pf_tree_hash "$D")" == "$BEFORE_ALL" ]] && grep -q "backend/db.py  (changed since the install" "$RUN_TMP/ud-doc.out" && grep -q "^clashes .*: none" "$RUN_TMP/ud-doc.out"; then
+if [[ "$PF_RC" -eq 10 && "$(pf_tree_hash "$D")" == "$BEFORE_ALL" ]] && grep -q "fx_engine/db.py  (changed since the install" "$RUN_TMP/ud-doc.out" && grep -q "^clashes .*: none" "$RUN_TMP/ud-doc.out"; then
   pass "doctor: an edited installed file -> exit 10, listed under 'edited', no clash, nothing written"
 else
   fail "doctor: edited repo rc=$PF_RC"; cat "$RUN_TMP/ud-doc.out"
@@ -2279,8 +2279,8 @@ echo "--- Uninstall: non-regular files, re-check at delete time, customised hook
 # A pipe or socket at a listed path must not hang the open: every run finishes and keeps it.
 ud_bounded() { PF_RC=0; timeout --kill-after=5s 60 "$@" > "$RUN_TMP/ud-bounded.out" 2>&1 || PF_RC=$?; }
 D="$RUN_TMP/ud-fifo"; ud_installed "$D"
-rm -f "$D/backend/db.py" "$D/scripts/update-apply.sh" "$D/scripts/start-the-day.sh" "$D/hooks/sandbox.py" "$D/CLAUDE.md"
-mkfifo "$D/backend/db.py" "$D/CLAUDE.md"
+rm -f "$D/fx_engine/db.py" "$D/scripts/update-apply.sh" "$D/scripts/start-the-day.sh" "$D/hooks/sandbox.py" "$D/CLAUDE.md"
+mkfifo "$D/fx_engine/db.py" "$D/CLAUDE.md"
 (cd "$D/scripts" && python3 -c 'import socket; s = socket.socket(socket.AF_UNIX); s.bind("update-apply.sh")')
 UD_NODE=""
 if mknod "$D/hooks/sandbox.py" c 1 3 2>/dev/null; then UD_NODE=" and a device node"; fi
@@ -2288,15 +2288,15 @@ ud_bounded bash "$UNINSTALL" --engine-root "$REPO_ROOT" --repo-root "$D"
 UD_P_RC="$PF_RC"; UD_P_OUT="$(cat "$RUN_TMP/ud-bounded.out")"
 ud_bounded bash "$UNINSTALL" --engine-root "$REPO_ROOT" --repo-root "$D" --apply
 UD_A_RC="$PF_RC"; UD_A_OUT="$(cat "$RUN_TMP/ud-bounded.out")"
-if [[ "$UD_P_RC" -eq 10 && "$UD_A_RC" -eq 0 && -p "$D/backend/db.py" && -p "$D/CLAUDE.md" && -S "$D/scripts/update-apply.sh" ]] \
-   && grep -q "kept (not removable.*: backend/db.py" <<< "$UD_A_OUT" && grep -q "kept (not removable.*: scripts/update-apply.sh" <<< "$UD_A_OUT" \
+if [[ "$UD_P_RC" -eq 10 && "$UD_A_RC" -eq 0 && -p "$D/fx_engine/db.py" && -p "$D/CLAUDE.md" && -S "$D/scripts/update-apply.sh" ]] \
+   && grep -q "kept (not removable.*: fx_engine/db.py" <<< "$UD_A_OUT" && grep -q "kept (not removable.*: scripts/update-apply.sh" <<< "$UD_A_OUT" \
    && grep -q "kept (merged file): .*CLAUDE.md" <<< "$UD_A_OUT"; then
   pass "uninstall: a pipe${UD_NODE:-}, a socket and a pipe at CLAUDE.md finish promptly (preview and --apply) and are kept"
 else
   fail "uninstall: non-regular files preview rc=$UD_P_RC apply rc=$UD_A_RC (124/137 = hung)"
 fi
 ud_bounded bash "$UD_DOCTOR" collisions --repo-root "$D" --engine-root "$REPO_ROOT" --repo acme/ud-own
-if [[ "$PF_RC" -eq 10 ]] && grep -q "backend/db.py  (not a regular file" "$RUN_TMP/ud-bounded.out" && grep -q "scripts/update-apply.sh  (not a regular file" "$RUN_TMP/ud-bounded.out"; then
+if [[ "$PF_RC" -eq 10 ]] && grep -q "fx_engine/db.py  (not a regular file" "$RUN_TMP/ud-bounded.out" && grep -q "scripts/update-apply.sh  (not a regular file" "$RUN_TMP/ud-bounded.out"; then
   pass "doctor: a pipe and a socket at listed paths finish promptly and are reported as not regular"
 else
   fail "doctor: non-regular files rc=$PF_RC (124/137 = hung)"; cat "$RUN_TMP/ud-bounded.out"
@@ -2316,18 +2316,18 @@ UD_COPY_PY
 }
 UD_AT='    if not delete_verified(rel, by_path[rel]["sha256"]):'
 D="$RUN_TMP/ud-late-edit"; ud_installed "$D"
-ud_copy_uninstall "$UD_AT" '    if rel == "backend/db.py": open(os.path.join(root, rel), "ab").write(b"late edit\n")@@'"$UD_AT"
+ud_copy_uninstall "$UD_AT" '    if rel == "fx_engine/db.py": open(os.path.join(root, rel), "ab").write(b"late edit\n")@@'"$UD_AT"
 PF_RC=0; bash "$UD_COPY" --engine-root "$REPO_ROOT" --repo-root "$D" --apply > "$RUN_TMP/ud-un.out" 2>&1 || PF_RC=$?
-if [[ "$PF_RC" -eq 0 && "$(tail -c 10 "$D/backend/db.py")" == "late edit"* ]] && grep -q "late edit" "$D/backend/db.py" \
-   && grep -q "kept (changed while running): backend/db.py" "$RUN_TMP/ud-un.out" && [[ ! -e "$D/backend/server.py" ]]; then
+if [[ "$PF_RC" -eq 0 && "$(tail -c 10 "$D/fx_engine/db.py")" == "late edit"* ]] && grep -q "late edit" "$D/fx_engine/db.py" \
+   && grep -q "kept (changed while running): fx_engine/db.py" "$RUN_TMP/ud-un.out" && [[ ! -e "$D/fx_engine/server.py" ]]; then
   pass "uninstall: a file edited between classification and delete is kept (hash re-checked on the open file); the rest is removed"
 else
   fail "uninstall: late edit rc=$PF_RC, or the edited file was removed"
 fi
 D="$RUN_TMP/ud-late-swap"; ud_installed "$D"; printf 'outside\n' > "$RUN_TMP/ud-late-outside"
-ud_copy_uninstall "$UD_AT" '    if rel == "backend/db.py": os.unlink(os.path.join(root, rel)); os.symlink("'"$RUN_TMP"'/ud-late-outside", os.path.join(root, rel))@@'"$UD_AT"
+ud_copy_uninstall "$UD_AT" '    if rel == "fx_engine/db.py": os.unlink(os.path.join(root, rel)); os.symlink("'"$RUN_TMP"'/ud-late-outside", os.path.join(root, rel))@@'"$UD_AT"
 PF_RC=0; bash "$UD_COPY" --engine-root "$REPO_ROOT" --repo-root "$D" --apply > "$RUN_TMP/ud-un.out" 2>&1 || PF_RC=$?
-if [[ "$PF_RC" -eq 0 && -L "$D/backend/db.py" && "$(cat "$RUN_TMP/ud-late-outside")" == outside ]] && grep -q "kept (changed while running): backend/db.py" "$RUN_TMP/ud-un.out"; then
+if [[ "$PF_RC" -eq 0 && -L "$D/fx_engine/db.py" && "$(cat "$RUN_TMP/ud-late-outside")" == outside ]] && grep -q "kept (changed while running): fx_engine/db.py" "$RUN_TMP/ud-un.out"; then
   pass "uninstall: a file swapped for a link after classification is neither followed nor removed"
 else
   fail "uninstall: late swap rc=$PF_RC"
@@ -2337,7 +2337,7 @@ D="$RUN_TMP/ud-late-inode"; ud_installed "$D"
 UD_LST='            lst = os.stat(parts[-1], dir_fd=dfd, follow_symlinks=False)'
 ud_copy_uninstall "$UD_LST" '            if parts[-1] == "db.py": os.unlink(parts[-1], dir_fd=dfd); os.close(os.open(parts[-1], os.O_CREAT | os.O_WRONLY, 0o644, dir_fd=dfd))@@'"$UD_LST"
 PF_RC=0; bash "$UD_COPY" --engine-root "$REPO_ROOT" --repo-root "$D" --apply > "$RUN_TMP/ud-un.out" 2>&1 || PF_RC=$?
-if [[ "$PF_RC" -eq 0 && -f "$D/backend/db.py" && ! -s "$D/backend/db.py" ]] && grep -q "kept (changed while running): backend/db.py" "$RUN_TMP/ud-un.out"; then
+if [[ "$PF_RC" -eq 0 && -f "$D/fx_engine/db.py" && ! -s "$D/fx_engine/db.py" ]] && grep -q "kept (changed while running): fx_engine/db.py" "$RUN_TMP/ud-un.out"; then
   pass "uninstall: a different file under the same name at unlink time (inode compare on the directory fd) is kept"
 else
   fail "uninstall: late replacement rc=$PF_RC, the new file was removed"
@@ -2371,11 +2371,11 @@ else
 fi
 
 # The manifest that is kept is rewritten through the directory chain: valid, mode 644, no temp left.
-D="$RUN_TMP/ud-mf"; ud_installed "$D"; printf 'print("mine")\n' >> "$D/backend/db.py"
+D="$RUN_TMP/ud-mf"; ud_installed "$D"; printf 'print("mine")\n' >> "$D/fx_engine/db.py"
 ud_un "$D" --apply
 if [[ "$PF_RC" -eq 0 && -z "$(find "$D/.autonomous-team" -name '.engine-files.*' | head -1)" ]] \
    && [[ "$(stat -c %a "$D/.autonomous-team/engine-files.json" 2>/dev/null || stat -f %Lp "$D/.autonomous-team/engine-files.json")" == 644 ]] \
-   && python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); sys.exit(0 if [e["path"] for e in m["files"]]==["backend/db.py"] else 1)' "$D/.autonomous-team/engine-files.json"; then
+   && python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); sys.exit(0 if [e["path"] for e in m["files"]]==["fx_engine/db.py"] else 1)' "$D/.autonomous-team/engine-files.json"; then
   pass "uninstall: the kept manifest lists only what was kept, is mode 644 and leaves no temp file"
 else
   fail "uninstall: kept manifest rc=$PF_RC"

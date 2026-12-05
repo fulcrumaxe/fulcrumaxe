@@ -291,7 +291,7 @@ run_bootstrap_and_check() {
   fi
   local remaining
   remaining=$( (grep -rl "$SOURCE_REPO_LITERAL" \
-    "$target/scripts" "$target/backend" "$target/hooks" \
+    "$target/scripts" "$target/fx_engine" "$target/hooks" \
     "$target/.claude/agents" "$target/.claude/commands" 2>/dev/null || true) | wc -l | tr -d ' ')
   if [[ "$remaining" -eq 0 ]]; then
     pass "$label: no remaining references to $SOURCE_REPO_LITERAL in the installed tree"

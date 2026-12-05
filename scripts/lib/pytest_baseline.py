@@ -367,12 +367,12 @@ def junit_id_to_pytest_nodeid(node_id: str) -> str:
     classname, `::`, the test name) into a pytest-runnable node id.
 
     Examples:
-      'backend.tests.test_blackboard::test_x'
-        -> 'backend/tests/test_blackboard.py::test_x'
+      'fx_engine.tests.test_blackboard::test_x'
+        -> 'fx_engine/tests/test_blackboard.py::test_x'
       'tests.test_foo.TestBar::test_x'
         -> 'tests/test_foo.py::TestBar::test_x'
-      'backend.tests.test_foo::test_x[param-id]'
-        -> 'backend/tests/test_foo.py::test_x[param-id]' (unchanged past '::')
+      'fx_engine.tests.test_foo::test_x[param-id]'
+        -> 'fx_engine/tests/test_foo.py::test_x[param-id]' (unchanged past '::')
 
     Class-name segments are found by a leading uppercase letter — pytest
     modules are snake_case, test classes are PascalCase (PEP8) — walking the

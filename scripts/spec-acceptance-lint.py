@@ -44,7 +44,7 @@ from pathlib import Path
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_REPO_ROOT))
 
-from backend.discussion_status import get_sections  # noqa: E402
+from fx_engine.discussion_status import get_sections  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Parsing: pull the numbered items out of the `## Spec (Acceptance)` section,
@@ -235,7 +235,7 @@ def lint(body: str, root: Path) -> list[Finding]:
 
 def _fetch_body(discussion_num: int) -> str:
     proc = subprocess.run(
-        [sys.executable, str(_REPO_ROOT / "backend" / "discussion_cache.py"),
+        [sys.executable, str(_REPO_ROOT / "fx_engine" / "discussion_cache.py"),
          "get-body", str(discussion_num)],
         capture_output=True, text=True, timeout=15,
         cwd=str(_REPO_ROOT),

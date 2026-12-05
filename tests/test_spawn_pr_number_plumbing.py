@@ -4,11 +4,11 @@ the spawn loudly instead of rendering an empty string.
 
 Two independent bugs, verified live on the checkout this Spec was written
 against:
-  1. `backend/spawn_templates/code-reviewer.tmpl:11` used {{discussion_number}}
+  1. `fx_engine/spawn_templates/code-reviewer.tmpl:11` used {{discussion_number}}
      in the PR slot — "Review PR #1761 for Discussion #1761" when the PR was
      actually #1786.
   2. `scripts/spawn-agent.sh` parsed `--pr` and never added a `pr` key to the
-     payload handed to `backend.prompt_builder` — every {{pr_number}} in all
+     payload handed to `fx_engine.prompt_builder` — every {{pr_number}} in all
      8 PR-scoped role templates (46 references) rendered as an empty string.
 
 Why a dedicated file instead of extending the existing render() tests: every
@@ -30,8 +30,8 @@ _REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from backend.spawn_templates import _TEMPLATES_DIR, KNOWN_ROLES, render_body  # noqa: E402
-from backend.spawn_var_contract import (  # noqa: E402
+from fx_engine.spawn_templates import _TEMPLATES_DIR, KNOWN_ROLES, render_body  # noqa: E402
+from fx_engine.spawn_var_contract import (  # noqa: E402
     RENDER_EMPTY_BY_DESIGN,
     SpawnVarContractError,
     referenced_vars,

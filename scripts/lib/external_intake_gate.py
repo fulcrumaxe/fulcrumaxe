@@ -87,7 +87,7 @@ _REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 def _project_paths():
     if str(_REPO_ROOT) not in sys.path:
         sys.path.insert(0, str(_REPO_ROOT))
-    from backend import project_paths  # noqa: PLC0415
+    from fx_engine import project_paths  # noqa: PLC0415
 
     return project_paths
 
@@ -118,14 +118,14 @@ def _resolve_bot_account(config: Optional[dict] = None) -> str:
     adopter's own bot gets classified EXTERNAL (their Discussions would
     deadlock the loop exactly as the module docstring above describes)
     while OUR bot stays trusted on THEIR fork — the same confused-deputy
-    shape D#1870/#1879 fixed for the repo slug via backend/_repo.py.
+    shape D#1870/#1879 fixed for the repo slug via fx_engine/_repo.py.
     Resolved the same way:
 
       1. AUTONOMOUS_TEAM_BOT_ACCOUNT environment variable — explicit override.
       2. .autonomous-team/config.json "bot_account" field.
       3. Unset: fail loudly. There is deliberately no hard-coded fallback —
          silently defaulting to this project's own identity is the wrong
-         failure mode for a forked adopter (see backend/_repo.py's module
+         failure mode for a forked adopter (see fx_engine/_repo.py's module
          docstring for the same argument applied to the repo slug).
     """
     from_env = os.environ.get("AUTONOMOUS_TEAM_BOT_ACCOUNT")
@@ -160,10 +160,10 @@ def _resolve_default_discussion_repo_slug() -> str:
     trust allowlist from OUR push collaborators, authorize THEIR Discussion
     against OUR repo, and write labels/comments to OUR repo with THEIR
     token (CWE-863 / CWE-441 confused deputy / CWE-668). Resolve through
-    the same fail-loud path backend/_repo.py uses instead of defaulting to
+    the same fail-loud path fx_engine/_repo.py uses instead of defaulting to
     a slug the caller may not own.
 
-    D#2348 PR-f2: that fix resolved through ``backend._repo.REPO``, which is
+    D#2348 PR-f2: that fix resolved through ``fx_engine._repo.REPO``, which is
     the *code* plane once code and Discussions live in different repos. Every
     consumer of this constant is Discussion-plane — enumerated below — so it
     now resolves ``DISCUSSION_REPO``. The fourteen consumers, by what they
@@ -196,14 +196,14 @@ def _resolve_default_discussion_repo_slug() -> str:
     PR, a commit or a check run.
 
     ``DISCUSSION_REPO`` is legitimately "" in a fork with no private twin
-    (see backend/_repo_planes.py). Falling back to ``REPO`` there is not a
+    (see fx_engine/_repo_planes.py). Falling back to ``REPO`` there is not a
     hard-coded default and not a fail-open: an empty Discussion plane means
     the checkout was never split, so its Discussions live in the one repo it
     knows about — which is exactly what this module read before, so a fork's
     behaviour is unchanged.
     """
     sys.path.insert(0, str(_REPO_ROOT))
-    from backend._repo import DISCUSSION_REPO, REPO  # type: ignore  # noqa: PLC0415
+    from fx_engine._repo import DISCUSSION_REPO, REPO  # type: ignore  # noqa: PLC0415
 
     return DISCUSSION_REPO or REPO
 
@@ -265,7 +265,7 @@ def _default_cache_path() -> Path:
     """
     try:
         sys.path.insert(0, str(_REPO_ROOT))
-        from backend.state_paths import STATE_DIR, ensure_state_dir  # type: ignore
+        from fx_engine.state_paths import STATE_DIR, ensure_state_dir  # type: ignore
 
         ensure_state_dir()
         return Path(STATE_DIR) / "external_intake_allowlist_cache.json"
@@ -667,7 +667,7 @@ def classify_provenance(author_login: Optional[str], allowlist: set) -> str:
     are logins or immutable node IDs. The live classification path
     (check_discussion, classify_and_label, backfill_all_open_discussions)
     calls this with an author node ID and resolve_allowlist_ids()'s ID set;
-    the existing tests in backend/tests/test_external_intake_gate.py call it
+    the existing tests in fx_engine/tests/test_external_intake_gate.py call it
     directly with logins and resolve_allowlist()'s login set. Both are valid
     uses of the same fail-closed primitive — do not special-case either
     representation here.
@@ -1139,7 +1139,7 @@ def _audit_baseline_transition(key: str, editor: Optional[str], kind: str) -> No
     discussion key, the editor login, and the transition kind, per AC-24.
     """
     try:
-        from backend.audit_trail import get_audit_trail  # noqa: PLC0415
+        from fx_engine.audit_trail import get_audit_trail  # noqa: PLC0415
 
         get_audit_trail().emit("gate", "transition", key, None, kind, editor or "unknown")
     except Exception:  # noqa: BLE001

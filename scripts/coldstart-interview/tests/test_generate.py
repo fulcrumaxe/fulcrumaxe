@@ -31,7 +31,7 @@ sys.path.insert(0, str(COLDSTART_DIR))
 sys.path.insert(0, str(REPO_ROOT))
 
 import generate  # noqa: E402
-from backend.role_allowlist import is_role_active  # noqa: E402
+from fx_engine.role_allowlist import is_role_active  # noqa: E402
 
 FIXTURE_CORE = HERE / "fixtures" / "answers-core.json"
 FIXTURE_PARTIAL = HERE / "fixtures" / "answers-partial.json"
@@ -580,7 +580,7 @@ def test_role_allowlist_missing_config_fails_open(tmp_path):
 
 def test_generated_config_is_respected_by_role_allowlist_helper(tmp_path):
     """End-to-end: generate.py's own output, read back through
-    backend/role_allowlist.py::is_role_active, gates correctly."""
+    fx_engine/role_allowlist.py::is_role_active, gates correctly."""
     out_dir = tmp_path / "out"
     generate.generate(FIXTURE_HEADLESS_NODEPLOY, out_dir)
     config_path = out_dir / "config.json"

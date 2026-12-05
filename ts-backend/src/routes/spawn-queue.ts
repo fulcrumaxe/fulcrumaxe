@@ -1,6 +1,6 @@
 /**
  * /spawn-queue* and /spawn-blocks GET routes — TypeScript port of
- * backend/routers/spawn_queue_get.py.
+ * fx_engine/routers/spawn_queue_get.py.
  *
  * Source fidelity (D#1437 Spec P2):
  * Reads spawn-queue.json and agent-feed.jsonl directly, exactly as the

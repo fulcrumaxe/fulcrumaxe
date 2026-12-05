@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # scripts/lib/fx-paths.sh -- source me. Exports FX_LAYOUT, FX_PROJECT_ROOT and
-# FX_ENGINE_DIR. Shell twin of backend/fx_paths.py; the two must agree.
+# FX_ENGINE_DIR. Shell twin of fx_engine/fx_paths.py; the two must agree.
 #
 #   source "$(dirname "${BASH_SOURCE[0]}")/fx-paths.sh" || exit 1
 #
-# Resolution (see backend/fx_paths.py for the full statement):
+# Resolution (see fx_engine/fx_paths.py for the full statement):
 #   root    $FX_PROJECT_ROOT, else `git rev-parse --show-toplevel` from the
 #           current directory. Neither: FX_PROJECT_ROOT is left unset (not an
 #           error); a caller that needs the project calls fx_require_project_root.

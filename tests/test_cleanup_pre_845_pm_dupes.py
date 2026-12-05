@@ -35,7 +35,7 @@ def db_path(tmp_path, monkeypatch):
     monkeypatch.setenv("STATS_DB_PATH", db)
 
     import importlib
-    import backend.agent_run_tracker as art
+    import fx_engine.agent_run_tracker as art
     importlib.reload(art)
 
     conn = duckdb.connect(db)

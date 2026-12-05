@@ -15,8 +15,8 @@ from __future__ import annotations
 
 import pytest
 
-import backend.corpus_drift.claims.two_gate as _m
-from backend.corpus_drift.claims.two_gate import ENFORCEMENT_PR
+import fx_engine.corpus_drift.claims.two_gate as _m
+from fx_engine.corpus_drift.claims.two_gate import ENFORCEMENT_PR
 
 
 _BODY_WITH_GATES = "## Gate 1: pytest green\n\n## Gate 2: audit run\n\nAll good."

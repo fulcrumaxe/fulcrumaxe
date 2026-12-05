@@ -577,7 +577,7 @@ README
 #   test_*.py / *_test.py       (Python test files)
 #   test_*.sh / *_test.sh       (shell test files)
 #   scripts/                    (tooling changes — risky to auto-discard)
-#   backend/                    (application code)
+#   fx_engine/                    (application code)
 #   tui/ / dashboard/           (frontend code)
 #   *.md in wiki/               (documentation changes worth reviewing)
 # ---------------------------------------------------------------------------
@@ -604,7 +604,7 @@ _ot_is_safe_discard() {
        [[ "$fpath" == test_*.sh ]] || \
        [[ "$fpath" == *_test.sh ]] || \
        [[ "$fpath" == scripts/* ]] || \
-       [[ "$fpath" == backend/* ]] || \
+       [[ "$fpath" == fx_engine/* ]] || \
        [[ "$fpath" == tui/* ]] || \
        [[ "$fpath" == dashboard/* ]] || \
        [[ "$fpath" == wiki/*.md ]]; then
@@ -789,7 +789,7 @@ _ensure_discard_dir_readme() {
 **How to restore:** \`git mv archive/orphan-diffs-discarded-${date}/<patch-name> archive/orphan-diffs/<patch-name>\`
 
 Safe-discard allowlist: .autonomous-team/, archive/, .claude/
-Unsafe patterns (trigger needs-review instead): tests/, scripts/, backend/, tui/, dashboard/, wiki/*.md
+Unsafe patterns (trigger needs-review instead): tests/, scripts/, fx_engine/, tui/, dashboard/, wiki/*.md
 README
   git -C "$REPO_ROOT" add "$readme" 2>/dev/null || true
 }

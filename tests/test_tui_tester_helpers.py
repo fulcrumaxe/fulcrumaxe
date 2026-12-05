@@ -1,5 +1,5 @@
 """
-test_tui_tester_helpers.py — unit tests for backend/tui_tester_helpers.py.
+test_tui_tester_helpers.py — unit tests for fx_engine/tui_tester_helpers.py.
 
 Textual Pilot is mocked throughout — these tests verify helper logic
 without launching a real terminal application.
@@ -16,7 +16,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from backend.tui_tester_helpers import (
+from fx_engine.tui_tester_helpers import (
     MAX_BUG_FILINGS_PER_RUN,
     COOLDOWN_SECONDS,
     _make_artifact_dir,
@@ -42,7 +42,7 @@ from backend.tui_tester_helpers import (
 def isolate_state(tmp_path, monkeypatch):
     """Redirect STATE_DIR to a tmp directory for all tests in this module.
 
-    D#1810: STATE_DIR resolves at call time now via backend.state_paths'
+    D#1810: STATE_DIR resolves at call time now via fx_engine.state_paths'
     module __getattr__, so setting AUTONOMOUS_TEAM_STATE_DIR is sufficient —
     no per-module attribute patching needed to get isolation.
     """
@@ -345,7 +345,7 @@ def test_scrub_or_quarantine_missing_file_returns_path(tmp_path):
 
 def test_run_verification_import_error_returns_fail(monkeypatch):
     """If dashboard_tui is not importable, verdict must be fail."""
-    import backend.tui_tester_helpers as helpers
+    import fx_engine.tui_tester_helpers as helpers
 
     original_verify = helpers.run_verification
 
@@ -374,7 +374,7 @@ def test_run_verification_import_error_returns_fail(monkeypatch):
 
 def test_run_verification_pass_verdict_when_no_fails(monkeypatch):
     """Mocked run with zero fail rows → verdict=pass."""
-    import backend.tui_tester_helpers as helpers
+    import fx_engine.tui_tester_helpers as helpers
 
     monkeypatch.setattr(
         helpers,
@@ -629,7 +629,7 @@ def test_run_verification_async_sweep_produces_seven_svgs(tmp_path, monkeypatch)
     (not the old sync no-op path) is what run_verification relies on.
     """
     import asyncio
-    import backend.tui_tester_helpers as helpers
+    import fx_engine.tui_tester_helpers as helpers
 
     artifact_dir = tmp_path / "artifacts"
     artifact_dir.mkdir()

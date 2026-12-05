@@ -8,7 +8,7 @@
  * Broken projects show their error inline in red — they are never
  * silently dropped.
  *
- * `status` is measured (backend/fleet/fleet_set.py), not asserted: "ok"
+ * `status` is measured (fx_engine/fleet/fleet_set.py), not asserted: "ok"
  * only ever appears when every advertised port was actually probed and
  * answered. "unknown" reuses the same amber convention as
  * `Project.liveness` on the Projects page (dashboard/src/pages/ProjectListPage.tsx)

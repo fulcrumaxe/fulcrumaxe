@@ -10,7 +10,7 @@
  *   - Constant-time compare (timingSafeTokenEqual behavior)
  *   - XFF-spoof-IGNORED (X-Forwarded-For must NOT affect auth decision)
  *
- * All assertions reference documented Python behavior in backend/deps/auth.py.
+ * All assertions reference documented Python behavior in fx_engine/deps/auth.py.
  *
  * Run: bun test tests/auth/auth.test.ts --timeout 10000
  */

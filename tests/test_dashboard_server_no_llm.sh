@@ -6,7 +6,7 @@
 #
 # AC1: process stays alive for at least 30 seconds with no keys set
 # AC2: GET /events returns 200 and streams at least one SSE frame
-# AC5: no subprocess.Popen call to backend/server.py in source
+# AC5: no subprocess.Popen call to fx_engine/server.py in source
 #
 # Usage:
 #   bash tests/test_dashboard_server_no_llm.sh
@@ -68,17 +68,17 @@ echo ""
 echo "=== test_dashboard_server_no_llm.sh ==="
 echo ""
 
-# ---- AC5: no subprocess.Popen to backend/server.py in source ----------------
+# ---- AC5: no subprocess.Popen to fx_engine/server.py in source ----------------
 # Checked against the real, checked-in source -- this is a static source
 # check, not a runtime behavior check, so it deliberately reads $REPO_ROOT,
 # not the fixture copy.
 
 echo "[check] Verifying no subprocess.Popen(['...backend/server.py']) in source..."
-if grep -n 'Popen.*backend.*server\.py\|subprocess.*backend.*server\.py' \
+if grep -n 'Popen.*fx_engine.*server\.py\|subprocess.*fx_engine.*server\.py' \
     "$REPO_ROOT/dashboard/server.py" 2>/dev/null | grep -v '^[[:space:]]*#'; then
-  fail "dashboard/server.py still contains subprocess call to backend/server.py"
+  fail "dashboard/server.py still contains subprocess call to fx_engine/server.py"
 else
-  pass "No subprocess.Popen to backend/server.py found in source"
+  pass "No subprocess.Popen to fx_engine/server.py found in source"
 fi
 
 # ---- Pick a free port (D#2267 item 7 -- no fixed TCP port) -------------------

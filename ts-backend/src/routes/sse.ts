@@ -1,5 +1,5 @@
 /**
- * /feed and /events SSE routes — TypeScript port of backend/routers/rpc_sse.py.
+ * /feed and /events SSE routes — TypeScript port of fx_engine/routers/rpc_sse.py.
  *
  * Source fidelity (D#1437 Spec P5):
  * These are the SSE streaming routes that mirror Python rpc_sse.py exactly.
@@ -60,7 +60,7 @@ function getFeedFile(): string {
 /**
  * Return the events-bus file path, resolving AUTONOMOUS_TEAM_DIR at call time.
  *
- * events-bus.jsonl is written by backend/event_bus.py BusEventFileAppender —
+ * events-bus.jsonl is written by fx_engine/event_bus.py BusEventFileAppender —
  * an additive subscriber that persists all 4 bus event types (AgentOutputEvent,
  * BudgetSpendEvent, LoopIterationEvent, GateChangeEvent) with the _event_type
  * field already embedded.  Tailing this file gives /events full parity with
@@ -209,7 +209,7 @@ function applySseParity(res: Response): Response {
  * _event_type, so this function is only needed for legacy events that pre-date
  * the new subscriber (e.g. events read from agent-feed.jsonl).
  *
- * Discriminates by unique fields from backend/event_bus.py dataclass definitions:
+ * Discriminates by unique fields from fx_engine/event_bus.py dataclass definitions:
  *   BudgetSpendEvent   — input_tokens | output_tokens
  *   GateChangeEvent    — gate_name (unique; new_value/old_value also appear)
  *   LoopIterationEvent — iteration_id (unique field in LoopIterationEvent)
@@ -307,7 +307,7 @@ export async function feedHandler(c: Context): Promise<Response> {
 // ---------------------------------------------------------------------------
 // /events handler — tails events-bus.jsonl for all 4 bus event types
 //
-// events-bus.jsonl is written by backend/event_bus.py BusEventFileAppender.
+// events-bus.jsonl is written by fx_engine/event_bus.py BusEventFileAppender.
 // Each line already carries _event_type (same as Python _bus_gen wire format).
 // /feed continues to tail agent-feed.jsonl (AgentOutputEvent only, no change).
 // ---------------------------------------------------------------------------

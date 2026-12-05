@@ -1,4 +1,4 @@
-"""tests/test_agent_teams_substrate.py — tests for backend/agent_teams_substrate.py
+"""tests/test_agent_teams_substrate.py — tests for fx_engine/agent_teams_substrate.py
 
 Covers all four helpers: ensure_team_exists, append_team_member, write_task,
 read_team_status. Uses tmp_path for full filesystem isolation.
@@ -15,7 +15,7 @@ import pytest
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import backend.agent_teams_substrate as ats
+import fx_engine.agent_teams_substrate as ats
 
 
 # ---------------------------------------------------------------------------
@@ -248,7 +248,7 @@ def test_read_team_status_skips_invalid_json(tmp_path):
 
 def test_agents_summary_primary_path(monkeypatch, tmp_path):
     """When tasks exist in TASKS_DIR, _agents_summary returns the new path's data."""
-    import backend.team_status as ts_mod
+    import fx_engine.team_status as ts_mod
 
     # Write a task to our isolated TASKS_DIR (via ats with the monkeypatched dirs from autouse fixture).
     ats.write_task("exec-primary", {"owner": "executor", "status": "pending", "discussion": "10"})
@@ -263,7 +263,7 @@ def test_agents_summary_primary_path(monkeypatch, tmp_path):
 
 def test_agents_summary_fallback_to_blackboard(monkeypatch):
     """When no tasks exist, _agents_summary falls back to blackboard snapshot."""
-    import backend.team_status as ts_mod
+    import fx_engine.team_status as ts_mod
 
     # Patch _team_tasks_summary directly so it returns empty (no tasks on disk).
     monkeypatch.setattr(ts_mod, "_team_tasks_summary", lambda: [])

@@ -81,13 +81,13 @@ def resolve_log_root(fallback: Path = REPO_ROOT) -> Path:
     never from inside a linked worktree. A worktree's own
     .autonomous-team/dashboard-logs/ is therefore always empty, even though
     REPO_ROOT (this file's own two-parents-up) resolves to the worktree when
-    the script is run from one. Using backend.repo_root.main_repo_root()
+    the script is run from one. Using fx_engine.repo_root.main_repo_root()
     instead answers "where is the MAIN checkout", which is git-common-dir
     aware and correct from inside a worktree.
 
-    Falls back to *fallback* (REPO_ROOT by default) if backend.repo_root
+    Falls back to *fallback* (REPO_ROOT by default) if fx_engine.repo_root
     can't be imported at all — e.g. this file was copied out of the repo
-    tree on its own, with no sibling backend/ package alongside it. That is
+    tree on its own, with no sibling fx_engine/ package alongside it. That is
     a degraded-but-honest fallback, not a silent wrong answer: find_log_files
     still reports exactly what it looked at, and run_sweep's zero-files
     warning still fires if that location turns out to be empty.
@@ -96,7 +96,7 @@ def resolve_log_root(fallback: Path = REPO_ROOT) -> Path:
         repo_dir = Path(__file__).resolve().parent.parent
         if str(repo_dir) not in sys.path:
             sys.path.insert(0, str(repo_dir))
-        from backend.repo_root import main_repo_root  # noqa: E402
+        from fx_engine.repo_root import main_repo_root  # noqa: E402
 
         return main_repo_root()
     except Exception:
@@ -141,7 +141,7 @@ def has_duplicate_done_marker(body: str, done_value: str = "DONE") -> bool:
     inside a fenced code block.
 
     Deliberately anchored to the full ``<!-- STATUS:X -->`` comment shape
-    (the same shape ``backend/discussion_status.py``'s writer uses), NOT a
+    (the same shape ``fx_engine/discussion_status.py``'s writer uses), NOT a
     bare substring search for "STATUS:DONE" — this repo's own Discussions
     routinely discuss this marker convention in prose (this Spec's body is
     one of them), and a bare substring match flags every one of those as

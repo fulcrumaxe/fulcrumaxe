@@ -60,7 +60,7 @@ LOOP_SCRIPT = REPO_ROOT / "scripts" / "loop-phased-step5.sh"
 NACK_LABELS_LIB = REPO_ROOT / "scripts" / "lib" / "merge-gate-labels.sh"
 SWEEP_SCRIPT = REPO_ROOT / "scripts" / "sweep-stuck-prs.sh"
 AGENTS_DIR = REPO_ROOT / ".claude" / "agents"
-SPAWN_TEMPLATES_DIR = REPO_ROOT / "backend" / "spawn_templates"
+SPAWN_TEMPLATES_DIR = REPO_ROOT / "fx_engine" / "spawn_templates"
 BOOTSTRAP_SCRIPT = REPO_ROOT / "scripts" / "bootstrap-github-labels.sh"
 
 # Rule 1: the exact set of label bullets CLAUDE.md's Merge Gate Protocol
@@ -104,7 +104,7 @@ APPLIED_LABEL_ALLOWLIST = {
 # _extract_applied_labels was silently returning an empty set. The current
 # label-application syntax is `gh ... --add-label <label>` and the
 # `apply_label <n> <label>` helper (scripts/lib/gh-label.sh). Matching both,
-# across every .claude/agents/*.md and backend/spawn_templates/*.tmpl file,
+# across every .claude/agents/*.md and fx_engine/spawn_templates/*.tmpl file,
 # gives this checked-in set. A count alone drifts every time a label is added
 # or removed and only reports a number moved; this reports which literal.
 EXPECTED_APPLIED_LABELS = {
@@ -344,7 +344,7 @@ def test_applied_labels_extraction_nonempty_and_exact_count():
     assert len(applied) > 0
     assert applied == EXPECTED_APPLIED_LABELS, (
         f"applied label literals across .claude/agents/*.md and "
-        f"backend/spawn_templates/*.tmpl changed: extracted {sorted(applied)}, "
+        f"fx_engine/spawn_templates/*.tmpl changed: extracted {sorted(applied)}, "
         f"expected {sorted(EXPECTED_APPLIED_LABELS)}"
     )
 

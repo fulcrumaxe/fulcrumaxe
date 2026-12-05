@@ -13,7 +13,7 @@
 #
 # Note: .autonomous-team/loop-runs/ files are runtime caches (not project files),
 # so the archive-not-delete rule does NOT apply here. Delete is correct — consistent
-# with sweep-hook-events.sh and backend/replay.py _prune().
+# with sweep-hook-events.sh and fx_engine/replay.py _prune().
 
 set -uo pipefail
 
@@ -36,7 +36,7 @@ done
 
 # ── Resolve retention_days from control plane (fall back to 30) ──────────────
 
-RETENTION_DAYS="$(python3 "$REPO_ROOT/backend/control_plane.py" get policies.loop_runs.retention_days 2>/dev/null | tr -d '"' || true)"
+RETENTION_DAYS="$(python3 "$REPO_ROOT/fx_engine/control_plane.py" get policies.loop_runs.retention_days 2>/dev/null | tr -d '"' || true)"
 if [[ -z "$RETENTION_DAYS" ]] || ! [[ "$RETENTION_DAYS" =~ ^[0-9]+$ ]]; then
   RETENTION_DAYS=30
 fi

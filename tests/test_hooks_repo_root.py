@@ -23,7 +23,7 @@ so the confidence branch actually runs.
 Run with:
     python3 -m pytest tests/test_hooks_repo_root.py -v
 
-Do not run the full backend/tests/ suite from a worktree (D#1864) — this
+Do not run the full fx_engine/tests/ suite from a worktree (D#1864) — this
 file is self-contained and safe to run on its own.
 """
 

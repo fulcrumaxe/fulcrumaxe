@@ -34,10 +34,10 @@ _SCRIPT_ROOT = Path(__file__).parent.parent
 if str(_SCRIPT_ROOT) not in sys.path:
     sys.path.insert(0, str(_SCRIPT_ROOT))
 
-from backend.corpus_drift.types import ClaimResult
-from backend.corpus_drift.report import render_markdown, write_json_snapshot
-from backend.repo_root import main_repo_root
-from backend import state_paths as _state_paths_module
+from fx_engine.corpus_drift.types import ClaimResult
+from fx_engine.corpus_drift.report import render_markdown, write_json_snapshot
+from fx_engine.repo_root import main_repo_root
+from fx_engine import state_paths as _state_paths_module
 
 logger = logging.getLogger(__name__)
 
@@ -56,21 +56,21 @@ def _parse_since(since_str: str) -> tuple[int, datetime]:
 
 
 def _state_dir() -> Path:
-    """Delegate to backend.state_paths (D#2183) — this used to be a byte-
+    """Delegate to fx_engine.state_paths (D#2183) — this used to be a byte-
     identical duplicate of dial_directive_emission's own resolver. Raises
     the same exceptions state_paths raises; main() below handles that for
     its own (snapshot-directory) call, and the per-claim try/except around
     module.evaluate() handles it for claims that resolve their own state
     dir internally (dial_directive_emission).
     """
-    from backend.state_paths import STATE_DIR  # noqa: PLC0415 — call-time, not import-time (D#1810)
+    from fx_engine.state_paths import STATE_DIR  # noqa: PLC0415 — call-time, not import-time (D#1810)
     return STATE_DIR
 
 
 def _load_runs(role: str, since_iso: str) -> list[dict]:
     """Load agent_run rows for *role* since *since_iso*.  Returns [] on failure."""
     try:
-        from backend.agent_run_reader import by_role  # noqa: PLC0415
+        from fx_engine.agent_run_reader import by_role  # noqa: PLC0415
         return by_role(role, since_iso)
     except Exception as exc:  # noqa: BLE001
         logger.debug("Could not load runs for role=%s: %s", role, exc)
@@ -130,10 +130,10 @@ def main() -> int:
     # state dir independently inside evaluate()) still run.
     #
     # Caught via the module object rather than names imported at the top
-    # of this file: a reload of backend.state_paths anywhere in the same
+    # of this file: a reload of fx_engine.state_paths anywhere in the same
     # process (e.g. a test fixture) rebinds those class names, and a
     # name bound at import time would stop matching what _state_dir()
-    # actually raises afterwards. See backend/worktree_state_watcher.py's
+    # actually raises afterwards. See fx_engine/worktree_state_watcher.py's
     # matching comment for the full explanation.
     try:
         state_dir = _state_dir()
@@ -153,8 +153,8 @@ def main() -> int:
 
     # ── Claim registry ───────────────────────────────────────────────────────
     # Import claim modules; each exposes evaluate() + CLAIM_ID + ROLE_SCOPE
-    from backend.corpus_drift.claims import pytest_invoked, archive_protocol, self_observe, spawn_wrapper, two_gate  # noqa: PLC0415
-    from backend.corpus_drift.claims import dial_directive_emission, three_section_spec_used, scrubber_bypass_absent  # noqa: PLC0415
+    from fx_engine.corpus_drift.claims import pytest_invoked, archive_protocol, self_observe, spawn_wrapper, two_gate  # noqa: PLC0415
+    from fx_engine.corpus_drift.claims import dial_directive_emission, three_section_spec_used, scrubber_bypass_absent  # noqa: PLC0415
 
     # List of (claim_module, role_filter_for_runs)
     # role_filter=None means load all runs, "global" gets a combined set

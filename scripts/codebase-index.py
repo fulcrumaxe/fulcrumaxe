@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 REPO = Path(__file__).parent.parent
-PY_ROOTS     = [REPO / "backend", REPO / "scripts", REPO / "hooks"]
+PY_ROOTS     = [REPO / "fx_engine", REPO / "scripts", REPO / "hooks"]
 TS_ROOT      = REPO / "tui" / "src"
 DEFAULT_OUT  = REPO / ".autonomous-team" / "codebase-index.json"
 

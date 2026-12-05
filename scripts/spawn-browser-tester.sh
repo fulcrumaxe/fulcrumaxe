@@ -69,7 +69,7 @@ except Exception:
 now_epoch=$(date +%s)
 
 # ── Nightly trigger ───────────────────────────────────────────────────────────
-PERIODIC_GATE=$(python3 "${REPO_ROOT}/backend/control_plane.py" get gates.browser_tester_periodic 2>/dev/null || echo "false")
+PERIODIC_GATE=$(python3 "${REPO_ROOT}/fx_engine/control_plane.py" get gates.browser_tester_periodic 2>/dev/null || echo "false")
 
 if [[ "$PERIODIC_GATE" == "true" ]]; then
   # Check last tour timestamp from done file or tours dir
@@ -196,7 +196,7 @@ if idx < len(data):
   python3 -c "
 import sys
 sys.path.insert(0, '${REPO_ROOT}')
-from backend.claude_spawn_tracker import record
+from fx_engine.claude_spawn_tracker import record
 record('${SOURCE_TAG}')
 print('[spawn-browser-tester] claude_spawn_tracker.record() ok')
 " 2>/dev/null || echo "[spawn-browser-tester] Warning: claude_spawn_tracker.record() failed (non-fatal)"
@@ -210,7 +210,7 @@ print('[spawn-browser-tester] claude_spawn_tracker.record() ok')
   )
   [[ -n "$pr" ]] && WORKFLOW_ARGS+=("--input" "pr_number=${pr}")
 
-  RESOLVED=$(python3 "${REPO_ROOT}/backend/workflow_runner.py" resolve browser-tester \
+  RESOLVED=$(python3 "${REPO_ROOT}/fx_engine/workflow_runner.py" resolve browser-tester \
     "${WORKFLOW_ARGS[@]}" 2>&1) && WF_RC=0 || WF_RC=$?
 
   if [[ $WF_RC -ne 0 ]]; then

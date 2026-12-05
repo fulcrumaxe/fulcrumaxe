@@ -61,7 +61,7 @@ bb_dir = sys.argv[2]
 repo_root = sys.argv[3]
 
 sys.path.insert(0, repo_root)
-from backend.blackboard import Blackboard
+from fx_engine.blackboard import Blackboard
 
 BANNER_KEY = "dashboard/banner/loop-health"
 LAST_ALERTED_KEY = "loop_health/last_alerted_count"
@@ -73,7 +73,7 @@ if threshold_env.isdigit():
 else:
     try:
         result = subprocess.run(
-            ["python3", f"{repo_root}/backend/control_plane.py", "get",
+            ["python3", f"{repo_root}/fx_engine/control_plane.py", "get",
              "loop_health.consecutive_failure_threshold"],
             capture_output=True, text=True, timeout=5
         )
@@ -168,7 +168,7 @@ if consecutive >= threshold:
         # Include path to the most recent failing loop-run JSON for direct inspection
         try:
             sys.path.insert(0, repo_root)
-            from backend.loop_runs import latest_failing_run_path
+            from fx_engine.loop_runs import latest_failing_run_path
             run_path = latest_failing_run_path() or ""
         except Exception:
             run_path = ""

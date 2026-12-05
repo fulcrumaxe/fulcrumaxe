@@ -1,5 +1,5 @@
 """
-Tests for backend/changelog.py — generate_changelog() and generate_pr_index().
+Tests for fx_engine/changelog.py — generate_changelog() and generate_pr_index().
 
 Uses in-memory mock PR dicts — no subprocess calls, no network.
 """
@@ -11,7 +11,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from backend.changelog import (
+from fx_engine.changelog import (
     generate_changelog,
     generate_pr_index,
     _parse_merge_date,

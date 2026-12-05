@@ -2,7 +2,7 @@
 # tests/test_pre_spawn_warning_routing.sh — D#2144: pre-spawn-check.sh's
 # WARNINGS array (9 WARNINGS+= sites, JSON key "warnings") has always had
 # zero consumers -- stderr is discarded at spawn-agent.sh's call site
-# (`2>/dev/null`) and backend/spawn_payload.py never read the JSON key that
+# (`2>/dev/null`) and fx_engine/spawn_payload.py never read the JSON key that
 # already carries the array through to build_payload(). Producing the
 # warning string already worked; that was never the bug. This asserts the
 # CONSUMER side: a warning present in PSC_JSON_INPUT (the same env var
@@ -49,7 +49,7 @@ WARNING_TEXT="control_plane.py show could not run (exit 126): TEST FIXTURE -- pe
 PSC_JSON_INPUT_TEST=$(python3 -c "import json,sys; print(json.dumps({'warnings':[sys.argv[1]]}))" "$WARNING_TEXT")
 
 SP_OUT=$(PSC_JSON_INPUT="$PSC_JSON_INPUT_TEST" _ROLE=executor _DISC=2144 \
-  PYTHONPATH="$REAL_REPO_ROOT" python3 -m backend.spawn_payload 2>&1)
+  PYTHONPATH="$REAL_REPO_ROOT" python3 -m fx_engine.spawn_payload 2>&1)
 SP_RC=$?
 assert_exit_0 "build_payload() with a forced warning does not fail the spawn build" "$SP_RC"
 
@@ -64,7 +64,7 @@ assert_contains "audit row carries the role" "$AUDIT_HIT" 'role=executor'
 # --- Test 2: no warnings -> no audit row written (silence stays silent, no noise) ---
 SCRATCH_STATE_DIR_2="$(mktemp -d)"
 SP_OUT_2=$(AUTONOMOUS_TEAM_STATE_DIR="$SCRATCH_STATE_DIR_2" PSC_JSON_INPUT='{"warnings":[]}' _ROLE=executor _DISC=2144 \
-  PYTHONPATH="$REAL_REPO_ROOT" python3 -m backend.spawn_payload 2>&1)
+  PYTHONPATH="$REAL_REPO_ROOT" python3 -m fx_engine.spawn_payload 2>&1)
 SP_RC_2=$?
 assert_exit_0 "build_payload() with no warnings still succeeds" "$SP_RC_2"
 if [ -f "$SCRATCH_STATE_DIR_2/audit.jsonl" ]; then

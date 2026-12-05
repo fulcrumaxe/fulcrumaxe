@@ -116,7 +116,7 @@ else
 fi
 
 # ── Test 2: hook_event_id tag is present and shape-valid ──────────────────────
-# Position is not contractual: backend/prompt_builder.py emits prompt_manifest
+# Position is not contractual: fx_engine/prompt_builder.py emits prompt_manifest
 # (section 13) after hook_event_id (section 12) by design, and recovery
 # (scripts/lib/transcript_event_id.py) recovers the tag via a shape-validated
 # scan of the whole transcript, not by reading a fixed line position. So this

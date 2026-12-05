@@ -189,7 +189,7 @@ run_hook_fixture() {
   git -C "$tmpdir" symbolic-ref HEAD refs/heads/main
   git -C "$tmpdir" config user.email "test@test.com"
   git -C "$tmpdir" config user.name "Test"
-  mkdir -p "$tmpdir/.autonomous-team/hook-events" "$tmpdir/scripts/lib" "$tmpdir/backend"
+  mkdir -p "$tmpdir/.autonomous-team/hook-events" "$tmpdir/scripts/lib" "$tmpdir/fx_engine"
 
   # stage_script_with_libs copies "post-merge-hook.sh" plus the libs it
   # sources, by name, from <repo_root>/scripts — so the candidate hook (real
@@ -212,12 +212,12 @@ worktree_registry() { return 0; }
 SH
   chmod +x "$tmpdir/scripts/lib/worktree-registry.sh"
 
-  : > "$tmpdir/backend/__init__.py"
-  cat > "$tmpdir/backend/lessons.py" <<'PY'
+  : > "$tmpdir/fx_engine/__init__.py"
+  cat > "$tmpdir/fx_engine/lessons.py" <<'PY'
 class LessonsStore:
     def record(self, **kwargs): pass
 PY
-  cat > "$tmpdir/backend/blackboard.py" <<'PY'
+  cat > "$tmpdir/fx_engine/blackboard.py" <<'PY'
 def get_blackboard():
     class BB:
         def get(self, key): return None
@@ -228,7 +228,7 @@ PY
   # A cost comment posting at all is itself evidence the right Discussion was
   # resolved — if the leaked-loop-var bug is present, $DISCUSSION is 4003 at
   # this point, total_cost is 0 for 4003, and cost_comment silently skips.
-  cat > "$tmpdir/backend/cost_tracker.py" <<'PY'
+  cat > "$tmpdir/fx_engine/cost_tracker.py" <<'PY'
 import sys
 if "--discussion" in sys.argv:
     n = sys.argv[sys.argv.index("--discussion") + 1]
@@ -237,7 +237,7 @@ if "--discussion" in sys.argv:
     else:
         print('{"total_cost_usd": 0, "source": "none"}')
 PY
-  cat > "$tmpdir/backend/cost_formatter.py" <<'PY'
+  cat > "$tmpdir/fx_engine/cost_formatter.py" <<'PY'
 import sys
 sys.stdin.read()
 print("| Discussion | Cost |\n|---|---|\n| fixture | \\$3.50 |")

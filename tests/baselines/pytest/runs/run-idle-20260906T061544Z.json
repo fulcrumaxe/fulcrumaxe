@@ -182,240 +182,240 @@
       "outcome": "failure"
     },
     {
-      "node_id": "backend.tests.test_api_projects::test_dashboard_config_reads_state_dir_first",
+      "node_id": "fx_engine.tests.test_api_projects::test_dashboard_config_reads_state_dir_first",
       "outcome": "failure"
     },
     {
-      "node_id": "backend.tests.test_api_projects::test_dashboard_config_fallback_to_repo_side",
+      "node_id": "fx_engine.tests.test_api_projects::test_dashboard_config_fallback_to_repo_side",
       "outcome": "failure"
     },
     {
-      "node_id": "backend.tests.test_blackboard::test_write_and_read",
+      "node_id": "fx_engine.tests.test_blackboard::test_write_and_read",
       "outcome": "error"
     },
     {
-      "node_id": "backend.tests.test_blackboard::test_read_missing_key",
+      "node_id": "fx_engine.tests.test_blackboard::test_read_missing_key",
       "outcome": "error"
     },
     {
-      "node_id": "backend.tests.test_blackboard::test_read_entry_returns_metadata",
+      "node_id": "fx_engine.tests.test_blackboard::test_read_entry_returns_metadata",
       "outcome": "error"
     },
     {
-      "node_id": "backend.tests.test_blackboard::test_write_increments_version",
+      "node_id": "fx_engine.tests.test_blackboard::test_write_increments_version",
       "outcome": "error"
     },
     {
-      "node_id": "backend.tests.test_blackboard::test_cas_success",
+      "node_id": "fx_engine.tests.test_blackboard::test_cas_success",
       "outcome": "error"
     },
     {
-      "node_id": "backend.tests.test_blackboard::test_cas_version_conflict",
+      "node_id": "fx_engine.tests.test_blackboard::test_cas_version_conflict",
       "outcome": "error"
     },
     {
-      "node_id": "backend.tests.test_blackboard::test_cas_missing_key",
+      "node_id": "fx_engine.tests.test_blackboard::test_cas_missing_key",
       "outcome": "error"
     },
     {
-      "node_id": "backend.tests.test_blackboard::test_delete_existing_key",
+      "node_id": "fx_engine.tests.test_blackboard::test_delete_existing_key",
       "outcome": "error"
     },
     {
-      "node_id": "backend.tests.test_blackboard::test_delete_missing_key",
+      "node_id": "fx_engine.tests.test_blackboard::test_delete_missing_key",
       "outcome": "error"
     },
     {
-      "node_id": "backend.tests.test_blackboard::test_list_keys_empty",
+      "node_id": "fx_engine.tests.test_blackboard::test_list_keys_empty",
       "outcome": "error"
     },
     {
-      "node_id": "backend.tests.test_blackboard::test_list_keys_with_prefix",
+      "node_id": "fx_engine.tests.test_blackboard::test_list_keys_with_prefix",
       "outcome": "error"
     },
     {
-      "node_id": "backend.tests.test_blackboard::test_key_validation_rejects_dotdot",
+      "node_id": "fx_engine.tests.test_blackboard::test_key_validation_rejects_dotdot",
       "outcome": "error"
     },
     {
-      "node_id": "backend.tests.test_blackboard::test_key_validation_rejects_absolute",
+      "node_id": "fx_engine.tests.test_blackboard::test_key_validation_rejects_absolute",
       "outcome": "error"
     },
     {
-      "node_id": "backend.tests.test_blackboard::test_concurrent_writes",
+      "node_id": "fx_engine.tests.test_blackboard::test_concurrent_writes",
       "outcome": "error"
     },
     {
-      "node_id": "backend.tests.test_context_manager::test_load_empty",
+      "node_id": "fx_engine.tests.test_context_manager::test_load_empty",
       "outcome": "error"
     },
     {
-      "node_id": "backend.tests.test_context_manager::test_add_goal_and_load",
+      "node_id": "fx_engine.tests.test_context_manager::test_add_goal_and_load",
       "outcome": "error"
     },
     {
-      "node_id": "backend.tests.test_context_manager::test_add_decision_with_rationale",
+      "node_id": "fx_engine.tests.test_context_manager::test_add_decision_with_rationale",
       "outcome": "error"
     },
     {
-      "node_id": "backend.tests.test_context_manager::test_add_milestone_and_mark_done",
+      "node_id": "fx_engine.tests.test_context_manager::test_add_milestone_and_mark_done",
       "outcome": "error"
     },
     {
-      "node_id": "backend.tests.test_context_manager::test_mark_done_nonexistent",
+      "node_id": "fx_engine.tests.test_context_manager::test_mark_done_nonexistent",
       "outcome": "error"
     },
     {
-      "node_id": "backend.tests.test_context_manager::test_add_banned",
+      "node_id": "fx_engine.tests.test_context_manager::test_add_banned",
       "outcome": "error"
     },
     {
-      "node_id": "backend.tests.test_context_manager::test_add_stack_deduplicates",
+      "node_id": "fx_engine.tests.test_context_manager::test_add_stack_deduplicates",
       "outcome": "error"
     },
     {
-      "node_id": "backend.tests.test_context_manager::test_format_for_prompt_includes_sections",
+      "node_id": "fx_engine.tests.test_context_manager::test_format_for_prompt_includes_sections",
       "outcome": "error"
     },
     {
-      "node_id": "backend.tests.test_context_manager::test_format_for_prompt_truncates",
+      "node_id": "fx_engine.tests.test_context_manager::test_format_for_prompt_truncates",
       "outcome": "error"
     },
     {
-      "node_id": "backend.tests.test_executor_template_pr_categories::test_template_contains_pr_categories_python_oneliner[loop-bootstrap-snapshot]",
+      "node_id": "fx_engine.tests.test_executor_template_pr_categories::test_template_contains_pr_categories_python_oneliner[loop-bootstrap-snapshot]",
       "outcome": "failure"
     },
     {
-      "node_id": "backend.tests.test_executor_template_pr_categories::test_template_contains_label_flag_instruction[loop-bootstrap-snapshot]",
+      "node_id": "fx_engine.tests.test_executor_template_pr_categories::test_template_contains_label_flag_instruction[loop-bootstrap-snapshot]",
       "outcome": "failure"
     },
     {
-      "node_id": "backend.tests.test_executor_template_pr_categories::test_template_contains_category_guide[loop-bootstrap-snapshot]",
+      "node_id": "fx_engine.tests.test_executor_template_pr_categories::test_template_contains_category_guide[loop-bootstrap-snapshot]",
       "outcome": "failure"
     },
     {
-      "node_id": "backend.tests.test_executor_template_pr_categories::test_template_says_skip_when_empty[loop-bootstrap-snapshot]",
+      "node_id": "fx_engine.tests.test_executor_template_pr_categories::test_template_says_skip_when_empty[loop-bootstrap-snapshot]",
       "outcome": "failure"
     },
     {
-      "node_id": "backend.tests.test_executor_template_pr_categories::test_templates_are_in_sync",
+      "node_id": "fx_engine.tests.test_executor_template_pr_categories::test_templates_are_in_sync",
       "outcome": "failure"
     },
     {
-      "node_id": "backend.tests.test_legacy_route_coverage::test_proxy_only_matches_constant",
+      "node_id": "fx_engine.tests.test_legacy_route_coverage::test_proxy_only_matches_constant",
       "outcome": "failure"
     },
     {
-      "node_id": "backend.tests.test_legacy_route_coverage::test_fastapi_has_rpc_route",
+      "node_id": "fx_engine.tests.test_legacy_route_coverage::test_fastapi_has_rpc_route",
       "outcome": "failure"
     },
     {
-      "node_id": "backend.tests.test_mcp_tools.TestGrepToolHandler::test_grep_finds_pattern",
+      "node_id": "fx_engine.tests.test_mcp_tools.TestGrepToolHandler::test_grep_finds_pattern",
       "outcome": "failure"
     },
     {
-      "node_id": "backend.tests.test_mcp_tools.TestGrepToolHandler::test_grep_no_match",
+      "node_id": "fx_engine.tests.test_mcp_tools.TestGrepToolHandler::test_grep_no_match",
       "outcome": "failure"
     },
     {
-      "node_id": "backend.tests.test_migrate_orphan_worktree_rate_unit.TestMigrateOrphanWorktreeRateUnit::test_fixes_ratio_rows_to_count",
+      "node_id": "fx_engine.tests.test_migrate_orphan_worktree_rate_unit.TestMigrateOrphanWorktreeRateUnit::test_fixes_ratio_rows_to_count",
       "outcome": "failure"
     },
     {
-      "node_id": "backend.tests.test_migrate_orphan_worktree_rate_unit.TestMigrateOrphanWorktreeRateUnit::test_skips_already_correct_rows",
+      "node_id": "fx_engine.tests.test_migrate_orphan_worktree_rate_unit.TestMigrateOrphanWorktreeRateUnit::test_skips_already_correct_rows",
       "outcome": "failure"
     },
     {
-      "node_id": "backend.tests.test_migrate_orphan_worktree_rate_unit.TestMigrateOrphanWorktreeRateUnit::test_idempotent",
+      "node_id": "fx_engine.tests.test_migrate_orphan_worktree_rate_unit.TestMigrateOrphanWorktreeRateUnit::test_idempotent",
       "outcome": "failure"
     },
     {
-      "node_id": "backend.tests.test_migrate_orphan_worktree_rate_unit.TestMigrateOrphanWorktreeRateUnit::test_dry_run_does_not_mutate",
+      "node_id": "fx_engine.tests.test_migrate_orphan_worktree_rate_unit.TestMigrateOrphanWorktreeRateUnit::test_dry_run_does_not_mutate",
       "outcome": "failure"
     },
     {
-      "node_id": "backend.tests.test_migrate_orphan_worktree_rate_unit.TestMigrateOrphanWorktreeRateUnit::test_does_not_touch_other_metrics",
+      "node_id": "fx_engine.tests.test_migrate_orphan_worktree_rate_unit.TestMigrateOrphanWorktreeRateUnit::test_does_not_touch_other_metrics",
       "outcome": "failure"
     },
     {
-      "node_id": "backend.tests.test_migrate_orphan_worktree_rate_unit.TestMigrateOrphanWorktreeRateUnit::test_handles_empty_db",
+      "node_id": "fx_engine.tests.test_migrate_orphan_worktree_rate_unit.TestMigrateOrphanWorktreeRateUnit::test_handles_empty_db",
       "outcome": "failure"
     },
     {
-      "node_id": "backend.tests.test_pr_list_rpc.TestPrListCaching::test_cache_populated_after_call",
+      "node_id": "fx_engine.tests.test_pr_list_rpc.TestPrListCaching::test_cache_populated_after_call",
       "outcome": "failure"
     },
     {
-      "node_id": "backend.tests.test_routers_rpc.TestDispatchParity::test_missing_params_defaults_to_empty_dict",
+      "node_id": "fx_engine.tests.test_routers_rpc.TestDispatchParity::test_missing_params_defaults_to_empty_dict",
       "outcome": "failure"
     },
     {
-      "node_id": "backend.tests.test_routers_rpc.TestEnvelopeErrors::test_handler_exception_returns_minus_32000",
+      "node_id": "fx_engine.tests.test_routers_rpc.TestEnvelopeErrors::test_handler_exception_returns_minus_32000",
       "outcome": "failure"
     },
     {
-      "node_id": "backend.tests.test_routers_rpc.TestEnvelopeErrors::test_handler_exception_custom_rpc_code",
+      "node_id": "fx_engine.tests.test_routers_rpc.TestEnvelopeErrors::test_handler_exception_custom_rpc_code",
       "outcome": "failure"
     },
     {
-      "node_id": "backend.tests.test_routers_rpc::test_rpc_route_registered",
+      "node_id": "fx_engine.tests.test_routers_rpc::test_rpc_route_registered",
       "outcome": "failure"
     },
     {
-      "node_id": "backend.tests.test_routers_spawn_queue_get.TestRouteRegistration::test_spawn_queue_registered",
+      "node_id": "fx_engine.tests.test_routers_spawn_queue_get.TestRouteRegistration::test_spawn_queue_registered",
       "outcome": "failure"
     },
     {
-      "node_id": "backend.tests.test_routers_spawn_queue_get.TestRouteRegistration::test_spawn_queue_pending_registered",
+      "node_id": "fx_engine.tests.test_routers_spawn_queue_get.TestRouteRegistration::test_spawn_queue_pending_registered",
       "outcome": "failure"
     },
     {
-      "node_id": "backend.tests.test_routers_spawn_queue_get.TestRouteRegistration::test_spawn_queue_active_registered",
+      "node_id": "fx_engine.tests.test_routers_spawn_queue_get.TestRouteRegistration::test_spawn_queue_active_registered",
       "outcome": "failure"
     },
     {
-      "node_id": "backend.tests.test_routers_spawn_queue_get.TestRouteRegistration::test_spawn_blocks_registered",
+      "node_id": "fx_engine.tests.test_routers_spawn_queue_get.TestRouteRegistration::test_spawn_blocks_registered",
       "outcome": "failure"
     },
     {
-      "node_id": "backend.tests.test_routers_traces_get::test_traces_routes_are_registered_natively",
+      "node_id": "fx_engine.tests.test_routers_traces_get::test_traces_routes_are_registered_natively",
       "outcome": "failure"
     },
     {
-      "node_id": "backend.tests.test_routers_traces_get::test_traces_stats_not_duplicated",
+      "node_id": "fx_engine.tests.test_routers_traces_get::test_traces_stats_not_duplicated",
       "outcome": "failure"
     },
     {
-      "node_id": "backend.tests.test_server::test_dispatcher_processes_single_request",
+      "node_id": "fx_engine.tests.test_server::test_dispatcher_processes_single_request",
       "outcome": "failure"
     },
     {
-      "node_id": "backend.tests.test_spawn_templates::test_acceptance_tester_render_contains_pr_checkout_guidance",
+      "node_id": "fx_engine.tests.test_spawn_templates::test_acceptance_tester_render_contains_pr_checkout_guidance",
       "outcome": "failure"
     },
     {
-      "node_id": "backend.tests.test_spawn_templates::test_acceptance_tester_render_warns_against_testing_main",
+      "node_id": "fx_engine.tests.test_spawn_templates::test_acceptance_tester_render_warns_against_testing_main",
       "outcome": "failure"
     },
     {
-      "node_id": "backend.tests.test_spec_external_docs_grammar.TestWholeTreeDifferential::test_old_vs_new_over_live_tree",
+      "node_id": "fx_engine.tests.test_spec_external_docs_grammar.TestWholeTreeDifferential::test_old_vs_new_over_live_tree",
       "outcome": "failure"
     },
     {
-      "node_id": "backend.tests.test_spec_external_docs_grammar.TestNoTruePositiveLost::test_each_true_positive_still_reported_from_live_tree",
+      "node_id": "fx_engine.tests.test_spec_external_docs_grammar.TestNoTruePositiveLost::test_each_true_positive_still_reported_from_live_tree",
       "outcome": "failure"
     },
     {
-      "node_id": "backend.tests.test_tool_proxy_sandbox.TestRunBashSandboxBlocking::test_allows_benign_in_cwd_command",
+      "node_id": "fx_engine.tests.test_tool_proxy_sandbox.TestRunBashSandboxBlocking::test_allows_benign_in_cwd_command",
       "outcome": "failure"
     },
     {
-      "node_id": "backend.tests.test_trigger::test_main_fallback_exec_guard_missing_binary",
+      "node_id": "fx_engine.tests.test_trigger::test_main_fallback_exec_guard_missing_binary",
       "outcome": "failure"
     }
   ],
   "path_scope": {
-    "argv": "python3 -m pytest tests/ backend/tests/ --ignore=archive/ --ignore=tests/test_next_work.py -q --tb=no -p no:cacheprovider"
+    "argv": "python3 -m pytest tests/ fx_engine/tests/ --ignore=archive/ --ignore=tests/test_next_work.py -q --tb=no -p no:cacheprovider"
   },
   "state_dir": true,
   "timed_out": false

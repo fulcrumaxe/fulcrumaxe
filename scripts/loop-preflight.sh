@@ -39,7 +39,7 @@ print(json.dumps(errs))
 }
 
 # Step 1: Initialize budget (idempotent)
-if INIT_OUT=$(python3 backend/budget.py init 2>&1); then
+if INIT_OUT=$(python3 fx_engine/budget.py init 2>&1); then
   : # success
 else
   add_error "budget.py init failed: $INIT_OUT"
@@ -52,8 +52,8 @@ fi
 # `closed_at` filter — reporting e.g. "304 DISCUSSING" when only 17 were
 # actually open. It's fixed by reading the summary from `registry.py
 # queue-summary` instead — a thin CLI wrapper around
-# DiscussionRegistry.queue_summary() (backend/registry.py), the one shared
-# open-filter implementation `backend/cli.py`'s `status` command also reads
+# DiscussionRegistry.queue_summary() (fx_engine/registry.py), the one shared
+# open-filter implementation `fx_engine/cli.py`'s `status` command also reads
 # from — instead of re-deriving a second, unfiltered count here.
 #
 # queue-summary's own stdout is small (aggregate counts, not the registry
@@ -69,10 +69,10 @@ fi
 # starts. That failure has nothing to do with JSON parsing, so it must not
 # be recorded as a parse error, and it must not be swallowed by a stderr
 # redirect that leaves no trace anywhere.
-if SYNC_OUT=$(python3 backend/registry.py sync 2>&1); then
+if SYNC_OUT=$(python3 fx_engine/registry.py sync 2>&1); then
   QS_FILE=$(mktemp)
   QS_ERR=$(mktemp)
-  if python3 backend/registry.py queue-summary > "$QS_FILE" 2>"$QS_ERR"; then
+  if python3 fx_engine/registry.py queue-summary > "$QS_FILE" 2>"$QS_ERR"; then
     REG_PARSE_ERR=$(mktemp)
     if REG_SUMMARY=$(python3 -c "
 import json, sys
@@ -110,10 +110,10 @@ else
 fi
 
 # Step 2.5: Warm up context manager cache (ensures context file exists before agents read it)
-python3 backend/context_manager.py show > /dev/null 2>&1 || add_error "context_manager warmup failed"
+python3 fx_engine/context_manager.py show > /dev/null 2>&1 || add_error "context_manager warmup failed"
 
 # Step 3: Read feature gate states via control_plane show
-if CP_OUT=$(python3 backend/control_plane.py show 2>/dev/null); then
+if CP_OUT=$(python3 fx_engine/control_plane.py show 2>/dev/null); then
   if PARSED_GATES=$(python3 -c "
 import json, sys
 data = json.loads(sys.argv[1])
@@ -129,7 +129,7 @@ else
 fi
 
 # Step 4: Get current budget status
-if BUDGET_OUT=$(python3 backend/budget.py status 2>/dev/null); then
+if BUDGET_OUT=$(python3 fx_engine/budget.py status 2>/dev/null); then
   if PARSED_BUDGET=$(python3 -c "
 import json, sys
 data = json.loads(sys.argv[1])

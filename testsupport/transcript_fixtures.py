@@ -1,6 +1,6 @@
 """Render checkout-path placeholders in transcript fixtures at load time.
 
-Recorded-transcript fixtures under backend/tests/fixtures/transcripts/ describe
+Recorded-transcript fixtures under fx_engine/tests/fixtures/transcripts/ describe
 an agent working inside a checkout, so some of their paths have to name one.
 They used to name a specific person's machine, which made every one of them a
 machine-specific assertion wearing a fixture's clothes: correct on the laptop
@@ -12,7 +12,7 @@ them for the values of the machine actually running the tests, writes the
 result to a scratch copy, and hands back that path. The fixture stays portable;
 the thing the classifier sees is real.
 
-    {{REPO_ROOT}}      the main checkout, from backend.repo_root.main_repo_root
+    {{REPO_ROOT}}      the main checkout, from fx_engine.repo_root.main_repo_root
     {{HOME}}           the running user's home directory
     {{PROJECT_SLUG}}   Claude Code's transcript-directory name for the main
                        checkout: its path with every '/' turned into '-'
@@ -33,7 +33,7 @@ from __future__ import annotations
 import tempfile
 from pathlib import Path
 
-from backend.repo_root import main_repo_root
+from fx_engine.repo_root import main_repo_root
 
 #: Rendered copies live here for the life of the process. Held in a module
 #: global rather than cleaned up per call because the returned paths stay in use

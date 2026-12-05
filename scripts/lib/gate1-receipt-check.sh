@@ -60,10 +60,10 @@
 #     stop, and this check is NOT gated on all-null — a null-routed `.py`
 #     file is rejected as `unrouted` even when the same PR also touches a
 #     file that routes to a real suite. Gating it on all-null would be
-#     defeated by adding one `backend/` file to the same diff — exactly the
+#     defeated by adding one `fx_engine/` file to the same diff — exactly the
 #     PR #123 / PR #200 shape this Spec exists to close, one layer up
 #     (security review, this PR). run-pr-tests.sh's pytest arm is
-#     `backend/*|tests/*.py|*_test.py|test_*.py` — a `.py` module outside
+#     `fx_engine/*|tests/*.py|*_test.py|test_*.py` — a `.py` module outside
 #     those patterns (e.g. anything under scripts/lib/*.py) routes null and
 #     runs nothing, and those are exactly the modules most likely to BE the
 #     trust boundary. Ledgering one would mint a permanent, documented free
@@ -310,7 +310,7 @@ if partial is True:
 # --- .py trust-module rule (D#2577, sharpened by security review on this
 # PR): applies to EVERY null-routed .py file, independent of what its
 # siblings in the same routing list route to. Gating this on "every file
-# in the PR routes null" would be defeated by adding one backend/ file to
+# in the PR routes null" would be defeated by adding one fx_engine/ file to
 # the same diff -- the exact PR #123 / PR #200 shape one layer up. Checked
 # BEFORE the all-null ledger check below, so a .py file never needs (and
 # never gets) ledger cover regardless of its neighbors.

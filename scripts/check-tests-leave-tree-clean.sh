@@ -7,7 +7,7 @@
 # from an earlier one rather than by the code (D#2453).
 #
 # The concrete case that prompted it: three separate agents in one day hit
-# `backend/tests/test_state_paths_absolute.py::test_fresh_scratch_dir_beats_
+# `fx_engine/tests/test_state_paths_absolute.py::test_fresh_scratch_dir_beats_
 # legacy_audit_path` and each spent time establishing the failure was not
 # theirs. That test asserted an in-repo `.autonomous-team/` existed. It does
 # not exist on a fresh clone of this repo — nothing under it is tracked — so
@@ -17,7 +17,7 @@
 #
 # WHERE THIS RUNS, AND WHERE IT DOES NOT
 # ---------------------------------------
-# Local only. No CI job runs pytest at all (D#2443), and `backend/tests/` is
+# Local only. No CI job runs pytest at all (D#2443), and `fx_engine/tests/` is
 # excluded from CI by design (D#1477), so there is no CI build for this to
 # gate and none is added here. It is deliberately NOT in `scripts/ci/`: a
 # guard placed there runs on every CI build of the `backend (import-smoke)`
@@ -29,7 +29,7 @@
 # Because on this repo it reports nothing. `.gitignore` names individual
 # files under `.autonomous-team/` rather than the directory, so every path
 # the residue lands in is an ignored path. Measured on a fresh clone of the
-# code plane at d29b6088, host `jp`, after a full `backend/tests` run that
+# code plane at d29b6088, host `jp`, after a full `fx_engine/tests` run that
 # had just created six paths under `.autonomous-team/`: plain
 # `git status --porcelain` printed zero lines. The snapshot below therefore
 # uses `--ignored=matching --untracked-files=all`, which is what makes the
@@ -91,7 +91,7 @@
 # That tolerance is deliberately NOT blanket, because a first draft of it
 # hid a real finding. A `.pyc` under a directory the run itself CREATED is
 # not interpreter noise — the directory is the residue, whatever happens to
-# be inside it. Measured case: `backend/spawn_diff.py` writes its temporary
+# be inside it. Measured case: `fx_engine/spawn_diff.py` writes its temporary
 # module into `.autonomous-team/` *only if that directory already exists*,
 # and removes the `.py` but not the `__pycache__/*.pyc`. Blanket tolerance
 # would have reported `OK` on a run that had just created an untracked
@@ -107,9 +107,9 @@
 # that goes through a resolver rather than a literal.
 #
 # Usage:
-#   scripts/check-tests-leave-tree-clean.sh                  # backend/tests
-#   scripts/check-tests-leave-tree-clean.sh backend/tests/test_kpi_engine.py
-#   scripts/check-tests-leave-tree-clean.sh -k some_expression backend/tests
+#   scripts/check-tests-leave-tree-clean.sh                  # fx_engine/tests
+#   scripts/check-tests-leave-tree-clean.sh fx_engine/tests/test_kpi_engine.py
+#   scripts/check-tests-leave-tree-clean.sh -k some_expression fx_engine/tests
 #
 # Every argument is passed straight through to pytest.
 #
@@ -138,11 +138,11 @@ fi
 
 PYTEST_TARGET=("$@")
 if [ ${#PYTEST_TARGET[@]} -eq 0 ]; then
-  PYTEST_TARGET=("backend/tests")
+  PYTEST_TARGET=("fx_engine/tests")
 fi
 
 # The suite must not write to the production state dir while we are measuring
-# what it writes to the tree. backend/state_paths.py refuses to resolve at all
+# what it writes to the tree. fx_engine/state_paths.py refuses to resolve at all
 # under pytest with this unset, so leaving it unset would not even get us a
 # run. Point it at a scratch dir unless the caller already chose one.
 SCRATCH_STATE_DIR=""

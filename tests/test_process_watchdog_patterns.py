@@ -66,7 +66,7 @@ _KNOWN_OTHER_PREFIXES = {
 _RETIRED_PREFIX = next(p for p in _WORKTREE_PREFIXES if p not in _KNOWN_OTHER_PREFIXES)
 
 # A representative command line for a live worktree agent using that prefix.
-LIVE_WORKTREE_AGENT_CMDLINE = f"python3 {_RETIRED_PREFIX}abc123def456/backend/trigger.py run"
+LIVE_WORKTREE_AGENT_CMDLINE = f"python3 {_RETIRED_PREFIX}abc123def456/fx_engine/trigger.py run"
 
 
 def _extract_patterns() -> list[str]:
@@ -719,7 +719,7 @@ def test_orphaned_pytest_all_conditions_true_is_detected_and_named():
     orphaned pytest process — ppid==1, old enough, "pytest" an exact argv
     element — is found and named in dry-run output, and is left alive
     (dry-run sends no signal; acceptance item 3)."""
-    pid, marker = _spawn_orphaned(["python3", "-m", "pytest", "tests/", "backend/tests/", "-q"])
+    pid, marker = _spawn_orphaned(["python3", "-m", "pytest", "tests/", "fx_engine/tests/", "-q"])
     try:
         assert _read_ppid(pid) == 1, "test setup broken: spawned process was not orphaned"
         result = _run_watchdog(env_extra={"PROCESS_WATCHDOG_MAX_AGE_SEC": "0"})

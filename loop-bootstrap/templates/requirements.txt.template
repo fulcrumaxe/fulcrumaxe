@@ -6,7 +6,7 @@
 # Or use setup-deps.sh (which wraps this with a venv check):
 #   bash scripts/setup-deps.sh
 #
-# These packages are imported by backend/ modules. All are optional at import
+# These packages are imported by fx_engine/ modules. All are optional at import
 # time (graceful fallback when missing), but required for full functionality.
 
 # Core data / persistence
@@ -16,8 +16,8 @@ pyyaml>=6.0             # YAML config files
 # Anthropic SDK — used by backend modules that call Claude directly
 anthropic>=0.25.0
 
-# Claude Agent SDK — backend.prompt_lane.sdk_lane, the module backend/server.py
-# imports at module load time. Not optional: without this, `import backend.server`
+# Claude Agent SDK — fx_engine.prompt_lane.sdk_lane, the module fx_engine/server.py
+# imports at module load time. Not optional: without this, `import fx_engine.server`
 # fails outright rather than degrading gracefully (D#1890 — this line was
 # missing here while the live requirements.txt had already pinned it).
 claude-agent-sdk>=0.2.82

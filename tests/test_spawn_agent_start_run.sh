@@ -346,13 +346,13 @@ sr_seed_open() {
   local agent_id="$1" role="$2" disc="$3"
   local args=(start --agent-id "$agent_id" --role "$role")
   [[ -n "$disc" ]] && args+=(--discussion "$disc")
-  STATS_DB_PATH="$SR_DB" python3 "$REPO_ROOT/backend/agent_run_tracker.py" "${args[@]}" >/dev/null 2>&1
+  STATS_DB_PATH="$SR_DB" python3 "$REPO_ROOT/fx_engine/agent_run_tracker.py" "${args[@]}" >/dev/null 2>&1
 }
 
 sr_seed_closed() {
   local agent_id="$1" role="$2" disc="$3" verdict="$4"
   sr_seed_open "$agent_id" "$role" "$disc"
-  STATS_DB_PATH="$SR_DB" python3 "$REPO_ROOT/backend/agent_run_tracker.py" complete \
+  STATS_DB_PATH="$SR_DB" python3 "$REPO_ROOT/fx_engine/agent_run_tracker.py" complete \
     --agent-id "$agent_id" --verdict "$verdict" >/dev/null 2>&1
 }
 

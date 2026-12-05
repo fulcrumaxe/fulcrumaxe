@@ -10,7 +10,7 @@
  *  - It does not label anything "24h". cost_summary.json stores one entry
  *    per UTC calendar date, so a rolling 24-hour figure is not computable
  *    from it; the value is a calendar-day-to-date total and the label now
- *    says so. See backend/fleet/cost_window.py.
+ *    says so. See fx_engine/fleet/cost_window.py.
  *  - It does not print `0` for a project the backend gave no number for.
  *    An absent token field means "no observation", which is what the
  *    original report was about: this tile read 0 for the last 24h on the

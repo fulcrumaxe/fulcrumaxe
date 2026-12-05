@@ -59,9 +59,9 @@
 # `tests/test_card_code_plane_pins.py`; duplicating it here would mean two
 # checkers to keep in sync for the one file that already has one.
 #
-# Not `backend/spawn_templates/*.tmpl`, despite those files also emitting
+# Not `fx_engine/spawn_templates/*.tmpl`, despite those files also emitting
 # `gh pr` statements: they resolve `{{CODE_REPO}}` / `{{REPO}}` by build-time
-# template substitution (backend/spawn_templates.py), a different mechanism
+# template substitution (fx_engine/spawn_templates.py), a different mechanism
 # from the runtime shell resolution this guard checks for — and running this
 # check against them today finds real, pre-existing `{{REPO}}` (the stale
 # placeholder — see PR #132 / D#2521, which fixed six other occurrences of

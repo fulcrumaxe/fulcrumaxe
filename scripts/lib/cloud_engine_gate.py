@@ -2,7 +2,7 @@
 """cloud_engine_gate.py: the cloud decide gate for engine spawns and Spec approvals (EB-10b).
 
 Callers: scripts/lib/cloud-spawn-gate.sh (pre-spawn-check.sh and the PreToolUse(Agent) hook) and
-backend/discussion_outbox.py (the one place a project-manager Spec is flipped to SPEC_READY).
+fx_engine/discussion_outbox.py (the one place a project-manager Spec is flipped to SPEC_READY).
 Everything goes through cloud_decide.decide(), so cloud_bridge.operate absent or false changes nothing.
 
   cloud_engine_gate.py check --role R --spawn-id ID [--discussion N] [--command-id U] [--repo-root DIR]

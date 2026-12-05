@@ -26,7 +26,7 @@ _AUDIT_PATH=$(python3 -c "
 import sys, os
 sys.path.insert(0, '$REPO_ROOT')
 try:
-    from backend.state_paths import STATE_DIR
+    from fx_engine.state_paths import STATE_DIR
     print(str(STATE_DIR / 'audit.jsonl'))
 except Exception as e:
     # Fallback: use AUTONOMOUS_TEAM_STATE_DIR env var

@@ -61,7 +61,7 @@ echo "--- AC2: coverage TOTAL line emitted when pytest-cov available ---"
 
 if python3 -c "import pytest_cov" 2>/dev/null || python3 -c "import coverage" 2>/dev/null; then
     # Run coverage check specifically — capture full output
-    COV_OUT=$(python3 -m pytest --cov=backend --cov-fail-under=70 "$REPO_ROOT/tests/" -q --tb=no 2>&1) \
+    COV_OUT=$(python3 -m pytest --cov=fx_engine --cov-fail-under=70 "$REPO_ROOT/tests/" -q --tb=no 2>&1) \
         && COV_RC=0 || COV_RC=$?
     echo "  coverage exit=$COV_RC"
 

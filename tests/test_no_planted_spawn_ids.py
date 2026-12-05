@@ -146,7 +146,7 @@ def test_guard_catches_a_plant_under_loop_bootstrap(tmp_path):
 
     It is the highest-consequence directory in the tree for this particular
     defect — it is the seed payload copied into every newly provisioned repo, so
-    a plant there is not confined to this repo the way a plant in backend/ is.
+    a plant there is not confined to this repo the way a plant in fx_engine/ is.
     It was excluded until D#1957 on the grounds that it was partly-derived
     working-tree content, which stopped being true when the sweep moved to
     `git ls-files`.
@@ -190,7 +190,7 @@ def test_guard_ignores_excluded_directories(tmp_path):
         "node_modules/some-pkg/index.js",
         "dashboard/node_modules/some-pkg/index.js",
         "tui/node_modules/some-pkg/nested/deep/index.js",
-        "backend/archive/old-fixtures-2026-01-01/run.jsonl",
+        "fx_engine/archive/old-fixtures-2026-01-01/run.jsonl",
     ):
         _write_tracked(tmp_path, rel, f"{TAG}executor-1-1785301265\n")
 
@@ -215,7 +215,7 @@ def test_untracked_runtime_state_is_not_reported(tmp_path):
     _init_repo(tmp_path)
     _write_tracked(
         tmp_path,
-        "backend/tests/fixtures/transcripts/committed.jsonl",
+        "fx_engine/tests/fixtures/transcripts/committed.jsonl",
         f"{TAG}executor-1807-1785301265\n",
     )
     _write(
@@ -227,7 +227,7 @@ def test_untracked_runtime_state_is_not_reported(tmp_path):
     hits = guard.scan_tree(tmp_path)
 
     assert [f for f, _, _ in hits] == [
-        "backend/tests/fixtures/transcripts/committed.jsonl"
+        "fx_engine/tests/fixtures/transcripts/committed.jsonl"
     ], f"expected only the tracked plant, got: {hits}"
 
 

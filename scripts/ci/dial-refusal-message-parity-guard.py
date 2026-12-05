@@ -7,7 +7,7 @@ The defect
 The message a dial refusal hands an operator existed as a byte-identical string
 literal in three files, in two languages:
 
-    backend/dial_registry.py
+    fx_engine/dial_registry.py
     ts-backend/src/spawn/dial-registry.ts
     ts-backend/src/rpc/mutating-p6b.ts
 
@@ -154,7 +154,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 
-PY_SOURCE = REPO_ROOT / "backend" / "dial_registry.py"
+PY_SOURCE = REPO_ROOT / "fx_engine" / "dial_registry.py"
 PY_CONST = "_SOURCE_NOT_ALLOWLISTED_REMEDY"
 
 TS_SOURCE = REPO_ROOT / "ts-backend" / "src" / "spawn" / "dial-messages.ts"

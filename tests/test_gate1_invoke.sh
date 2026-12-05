@@ -244,7 +244,7 @@ fi
 # ── item 10: a missing wrapper degrades to the bare runner, not a hard failure ──
 #
 # Exercises the exact fallback shape prescribed to callers in
-# .claude/agents/code-reviewer.md / backend/spawn_templates/code-reviewer.tmpl:
+# .claude/agents/code-reviewer.md / fx_engine/spawn_templates/code-reviewer.tmpl:
 # when the wrapper is absent, fall back to invoking run-pr-tests.sh directly.
 
 WRAPPER_PATH="$OP_DIR/scripts/gate1-invoke.sh"

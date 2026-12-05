@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from backend.corpus_drift.claims.dial_directive_emission import evaluate, CLAIM_ID, ROLE_SCOPE
+from fx_engine.corpus_drift.claims.dial_directive_emission import evaluate, CLAIM_ID, ROLE_SCOPE
 
 
 def _ts(days_ago: float) -> str:

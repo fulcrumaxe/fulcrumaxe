@@ -20,9 +20,9 @@ import pytest
 # Ensure backend is importable
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from backend.subscription_usage import team_lead_usage, _TEAM_LEAD_PROJECT_DIR_NAME
-from backend.cost_tracker import CostTracker
-from backend.blackboard import Blackboard
+from fx_engine.subscription_usage import team_lead_usage, _TEAM_LEAD_PROJECT_DIR_NAME
+from fx_engine.cost_tracker import CostTracker
+from fx_engine.blackboard import Blackboard
 
 
 # ---------------------------------------------------------------------------
@@ -256,7 +256,7 @@ class TestCostTrackerSummarizeTeamLead:
         ct = self._make_tracker(tmp_path)
         missing = tmp_path / "no-projects"
 
-        with patch("backend.subscription_usage._projects_dir", return_value=missing):
+        with patch("fx_engine.subscription_usage._projects_dir", return_value=missing):
             result = ct.summarize_team_lead()
 
         assert result["input_tokens"] == 0
@@ -276,7 +276,7 @@ class TestCostTrackerSummarizeTeamLead:
 
         ct = self._make_tracker(tmp_path)
 
-        with patch("backend.subscription_usage._projects_dir", return_value=projects_dir):
+        with patch("fx_engine.subscription_usage._projects_dir", return_value=projects_dir):
             result = ct.summarize_team_lead()
 
         # Opus 4.7: input=$0.015/1k, output=$0.075/1k
@@ -300,7 +300,7 @@ class TestCostTrackerSummarizeTeamLead:
 
         ct = self._make_tracker(tmp_path)
 
-        with patch("backend.subscription_usage._projects_dir", return_value=projects_dir):
+        with patch("fx_engine.subscription_usage._projects_dir", return_value=projects_dir):
             result = ct.summarize_team_lead()
 
         assert result["input_tokens"] == 1000

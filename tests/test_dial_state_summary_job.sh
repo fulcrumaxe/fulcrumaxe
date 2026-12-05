@@ -66,7 +66,7 @@ cp "$MOCK_SCRIPTS/rotate-team-log.sh" "$MOCK_BIN/rotate-team-log.sh"
 # ── Mock python3 ──────────────────────────────────────────────────────────────
 # Intercepts control_plane.py calls; passes everything else (including heredoc
 # "-" scripts) to real python3, but prepends a sys.path override so that
-# backend.dial_registry.list_directives() reads from our seeded file.
+# fx_engine.dial_registry.list_directives() reads from our seeded file.
 cat > "$MOCK_BIN/python3" <<MOCKPY
 #!/usr/bin/env bash
 # Detect control_plane.py calls by inspecting arguments
@@ -92,8 +92,8 @@ PYMOD
 # Instead, write a wrapper that substitutes the list_directives function
 # by running the script with a modified backend module path.
 
-# Write a temp backend/dial_registry.py that returns test data
-BACKEND_MOCK="\$OVERRIDE_DIR/backend"
+# Write a temp fx_engine/dial_registry.py that returns test data
+BACKEND_MOCK="\$OVERRIDE_DIR/fx_engine"
 mkdir -p "\$BACKEND_MOCK"
 cat > "\$BACKEND_MOCK/__init__.py" <<PY
 PY
@@ -113,7 +113,7 @@ chmod +x "$MOCK_BIN/python3"
 
 # Helper: run the job and capture output
 # We set REPO_ROOT to TMPDIR_TEST so bash "$REPO_ROOT/scripts/rotate-team-log.sh"
-# resolves to our mock.  The backend/ path is still real (REPO_ROOT is only used
+# resolves to our mock.  The fx_engine/ path is still real (REPO_ROOT is only used
 # for rotate-team-log.sh in this job).
 run_job() {
     rm -f "$DIAL_LOG" && touch "$DIAL_LOG"

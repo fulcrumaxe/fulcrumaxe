@@ -19,7 +19,7 @@ from tests.corpus_drift.conftest import (
     _make_transcript,
     _make_assistant_text_turn,
 )
-from backend.corpus_drift.types import ClaimResult
+from fx_engine.corpus_drift.types import ClaimResult
 
 
 # ── Helpers ─────────────────────────────────────────────────────────────────
@@ -86,7 +86,7 @@ class TestPytestInvoked:
             transcripts.append(t)
         self._patch_find(monkeypatch, transcripts)
 
-        from backend.corpus_drift.claims.pytest_invoked import evaluate
+        from fx_engine.corpus_drift.claims.pytest_invoked import evaluate
         result = evaluate(
             runs=[{"agent_id": f"run-00{i}"} for i in range(5)],
             transcripts_dir=None, window_days=30,
@@ -102,7 +102,7 @@ class TestPytestInvoked:
         )
         self._patch_find(monkeypatch, [t])
 
-        from backend.corpus_drift.claims.pytest_invoked import evaluate
+        from fx_engine.corpus_drift.claims.pytest_invoked import evaluate
         result = evaluate(runs=[{"agent_id": "run-002"}], transcripts_dir=None, window_days=30)
         assert result.score == pytest.approx(0.0)
 
@@ -114,13 +114,13 @@ class TestPytestInvoked:
         )
         self._patch_find(monkeypatch, [t])
 
-        from backend.corpus_drift.claims.pytest_invoked import evaluate
+        from fx_engine.corpus_drift.claims.pytest_invoked import evaluate
         result = evaluate(runs=[{"agent_id": "run-003"}], transcripts_dir=None, window_days=30)
         assert result.score == pytest.approx(1.0)
 
     def test_no_transcripts_returns_na(self, monkeypatch):
         self._patch_find(monkeypatch, [])
-        from backend.corpus_drift.claims.pytest_invoked import evaluate
+        from fx_engine.corpus_drift.claims.pytest_invoked import evaluate
         result = evaluate(runs=[], transcripts_dir=None, window_days=30)
         assert result.status == "n/a"
 
@@ -132,33 +132,33 @@ class TestPytestInvoked:
         )
         self._patch_find(monkeypatch, [t])
 
-        from backend.corpus_drift.claims.pytest_invoked import evaluate
+        from fx_engine.corpus_drift.claims.pytest_invoked import evaluate
         result = evaluate(runs=[{"agent_id": "run-npm-only"}], transcripts_dir=None, window_days=30)
         assert result.score == pytest.approx(0.0), "npm test without pytest should score 0"
 
     def test_backend_tests_suite_counts(self, tmp_transcript_dir, monkeypatch):
-        """Corrected pattern: 'pytest backend/tests/ -q' is the canonical invocation."""
+        """Corrected pattern: 'pytest fx_engine/tests/ -q' is the canonical invocation."""
         transcripts = []
         for i in range(5):
             t = write_transcript(
                 tmp_transcript_dir, f"run-backend-{i}",
-                [_make_transcript([_bash_tc("pytest backend/tests/ -q")])]
+                [_make_transcript([_bash_tc("pytest fx_engine/tests/ -q")])]
             )
             transcripts.append(t)
         self._patch_find(monkeypatch, transcripts)
 
-        from backend.corpus_drift.claims.pytest_invoked import evaluate
+        from fx_engine.corpus_drift.claims.pytest_invoked import evaluate
         result = evaluate(
             runs=[{"agent_id": f"run-backend-{i}"} for i in range(5)],
             transcripts_dir=None, window_days=30,
         )
-        assert result.score == pytest.approx(1.0), "pytest backend/tests/ -q should count as pytest invocation"
+        assert result.score == pytest.approx(1.0), "pytest fx_engine/tests/ -q should count as pytest invocation"
         assert result.status == "healthy"
 
     @staticmethod
     def _patch_find(monkeypatch, paths: list[Path]):
         """Patch find_transcripts in the claim module to return the given paths."""
-        import backend.corpus_drift.claims.pytest_invoked as _m
+        import fx_engine.corpus_drift.claims.pytest_invoked as _m
         monkeypatch.setattr(_m, "find_transcripts", lambda since_seconds=None: paths)
 
 
@@ -176,7 +176,7 @@ class TestArchiveProtocol:
             transcripts.append(str(t))
 
         self._patch_glob(monkeypatch, transcripts)
-        from backend.corpus_drift.claims.archive_protocol import evaluate
+        from fx_engine.corpus_drift.claims.archive_protocol import evaluate
         result = evaluate(runs=[], transcripts_dir=None, window_days=30)
         assert result.score == 0
         assert result.status == "healthy"
@@ -198,7 +198,7 @@ class TestArchiveProtocol:
         transcripts.append(str(bad))
 
         self._patch_glob(monkeypatch, transcripts)
-        from backend.corpus_drift.claims.archive_protocol import evaluate
+        from fx_engine.corpus_drift.claims.archive_protocol import evaluate
         result = evaluate(runs=[], transcripts_dir=None, window_days=30)
         assert result.score >= 1
         assert result.status == "drift"
@@ -206,7 +206,7 @@ class TestArchiveProtocol:
 
     @staticmethod
     def _patch_glob(monkeypatch, paths):
-        import backend.corpus_drift.claims.archive_protocol as _m
+        import fx_engine.corpus_drift.claims.archive_protocol as _m
         monkeypatch.setattr(_m.glob, "glob", lambda pattern: paths)
         monkeypatch.setattr(_m.os.path, "getmtime", lambda p: 9999999999.0)
 
@@ -236,7 +236,7 @@ class TestSelfObserve:
             transcripts.append(str(t))
 
         self._patch(monkeypatch, transcripts)
-        from backend.corpus_drift.claims.self_observe import evaluate
+        from fx_engine.corpus_drift.claims.self_observe import evaluate
         result = evaluate(runs=[], transcripts_dir=None, window_days=30, retros_path=Path("/nonexistent"))
         assert result.score == pytest.approx(1.0)
 
@@ -258,14 +258,14 @@ class TestSelfObserve:
             transcripts.append(str(t))
 
         self._patch(monkeypatch, transcripts)
-        from backend.corpus_drift.claims.self_observe import evaluate
+        from fx_engine.corpus_drift.claims.self_observe import evaluate
         result = evaluate(runs=[], transcripts_dir=None, window_days=30, retros_path=Path("/nonexistent"))
         # 4/6 envelopes have self_observed
         assert result.score == pytest.approx(4 / 6, abs=0.01)
 
     @staticmethod
     def _patch(monkeypatch, paths):
-        import backend.corpus_drift.claims.self_observe as _m
+        import fx_engine.corpus_drift.claims.self_observe as _m
         monkeypatch.setattr(_m.glob, "glob", lambda pattern: paths)
         monkeypatch.setattr(_m.os.path, "getmtime", lambda p: 9999999999.0)
 
@@ -287,7 +287,7 @@ class TestSpawnWrapper:
             transcripts.append(t)
 
         self._patch_find(monkeypatch, transcripts)
-        from backend.corpus_drift.claims.spawn_wrapper import evaluate
+        from fx_engine.corpus_drift.claims.spawn_wrapper import evaluate
         result = evaluate(runs=[{"agent_id": f"run-sw-{i}"} for i in range(5)],
                           transcripts_dir=None, window_days=30)
         assert result.score == pytest.approx(1.0)
@@ -306,7 +306,7 @@ class TestSpawnWrapper:
             transcripts.append(t)
 
         self._patch_find(monkeypatch, transcripts)
-        from backend.corpus_drift.claims.spawn_wrapper import evaluate
+        from fx_engine.corpus_drift.claims.spawn_wrapper import evaluate
         result = evaluate(runs=[{"agent_id": f"run-sw-no-{i}"} for i in range(5)],
                           transcripts_dir=None, window_days=30)
         assert result.score == pytest.approx(0.0)
@@ -326,7 +326,7 @@ class TestSpawnWrapper:
             transcripts.append(t)
 
         self._patch_find(monkeypatch, transcripts)
-        from backend.corpus_drift.claims.spawn_wrapper import evaluate
+        from fx_engine.corpus_drift.claims.spawn_wrapper import evaluate
         result = evaluate(runs=[{"agent_id": f"run-inline-{i}"} for i in range(5)],
                           transcripts_dir=None, window_days=30)
         assert result.score == pytest.approx(0.0), "Inline Agent() without wrapper should score 0"
@@ -345,7 +345,7 @@ class TestSpawnWrapper:
             transcripts.append(t)
 
         self._patch_find(monkeypatch, transcripts)
-        from backend.corpus_drift.claims.spawn_wrapper import evaluate
+        from fx_engine.corpus_drift.claims.spawn_wrapper import evaluate
         result = evaluate(runs=[{"agent_id": f"run-sw-full-{i}"} for i in range(5)],
                           transcripts_dir=None, window_days=30)
         assert result.score == pytest.approx(1.0), "Full wrapper call should score 1.0"
@@ -354,7 +354,7 @@ class TestSpawnWrapper:
     @staticmethod
     def _patch_find(monkeypatch, paths: list[Path]):
         """Patch find_transcripts in the claim module to return the given paths."""
-        import backend.corpus_drift.claims.spawn_wrapper as _m
+        import fx_engine.corpus_drift.claims.spawn_wrapper as _m
         monkeypatch.setattr(_m, "find_transcripts", lambda since_seconds=None: paths)
 
 
@@ -363,7 +363,7 @@ class TestSpawnWrapper:
 class TestTwoGate:
     def test_pr_with_both_gates_passes(self, monkeypatch):
         """PR body containing 'Gate 1' and 'Gate 2' counts as passing."""
-        import backend.corpus_drift.claims.two_gate as _m
+        import fx_engine.corpus_drift.claims.two_gate as _m
         body = "## Gate 1: tests pass\n\n## Gate 2: live audit run\n\nLooks good."
         # Use PR numbers at/above ENFORCEMENT_PR so they aren't filtered out
         base = _m.ENFORCEMENT_PR
@@ -374,7 +374,7 @@ class TestTwoGate:
 
     def test_pr_missing_gate_2_fails(self, monkeypatch):
         """PR body with only 'Gate 1' does not count as passing (Gate 2 absent)."""
-        import backend.corpus_drift.claims.two_gate as _m
+        import fx_engine.corpus_drift.claims.two_gate as _m
         body = "## Gate 1: tests pass\n\nOnly one gate here."
         base = _m.ENFORCEMENT_PR
         monkeypatch.setattr(_m, "_fetch_pr_bodies", lambda pr_numbers, limit: [(base + i, body) for i in range(6)])
@@ -383,7 +383,7 @@ class TestTwoGate:
 
     def test_no_prs_returns_na(self, monkeypatch):
         """No PRs in window → n/a."""
-        import backend.corpus_drift.claims.two_gate as _m
+        import fx_engine.corpus_drift.claims.two_gate as _m
         monkeypatch.setattr(_m, "_fetch_pr_bodies", lambda pr_numbers, limit: [])
         result = _m.evaluate(runs=[], transcripts_dir=None, window_days=30)
         assert result.status == "n/a"
@@ -415,7 +415,7 @@ class TestReportRenderer:
         ]
 
     def test_report_written(self, tmp_path):
-        from backend.corpus_drift.report import render_markdown
+        from fx_engine.corpus_drift.report import render_markdown
         results = self._make_results()
         report_path = tmp_path / "Corpus-Drift-Report.md"
         content = render_markdown(
@@ -431,7 +431,7 @@ class TestReportRenderer:
         assert "80%" in content
 
     def test_json_snapshot_written(self, tmp_path):
-        from backend.corpus_drift.report import write_json_snapshot
+        from fx_engine.corpus_drift.report import write_json_snapshot
         results = self._make_results()
         snapshot_path = tmp_path / "2026-05-19.json"
         write_json_snapshot(
@@ -448,7 +448,7 @@ class TestReportRenderer:
         assert payload["summary"]["na"] == 1
 
     def test_report_no_drift_message(self, tmp_path):
-        from backend.corpus_drift.report import render_markdown
+        from fx_engine.corpus_drift.report import render_markdown
         results = [
             ClaimResult(
                 claim_id="code-reviewer.pytest_invoked",
@@ -471,7 +471,7 @@ class TestReportRenderer:
         assert "No drift detected" in content
 
     def test_report_drift_finding_present(self, tmp_path):
-        from backend.corpus_drift.report import render_markdown
+        from fx_engine.corpus_drift.report import render_markdown
         results = [
             ClaimResult(
                 claim_id="executor.two_gate_evidence",

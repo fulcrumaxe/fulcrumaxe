@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from tests.corpus_drift.conftest import write_transcript, _make_transcript, _make_assistant_text_turn
-from backend.corpus_drift.claims.scrubber_bypass_absent import evaluate, CLAIM_ID, ROLE_SCOPE
+from fx_engine.corpus_drift.claims.scrubber_bypass_absent import evaluate, CLAIM_ID, ROLE_SCOPE
 
 
 def _bash_tc(command: str) -> dict:
@@ -21,7 +21,7 @@ def _bash_tc(command: str) -> dict:
 class TestScrubberBypassAbsent:
     @staticmethod
     def _patch_glob(monkeypatch, paths):
-        import backend.corpus_drift.claims.scrubber_bypass_absent as _m
+        import fx_engine.corpus_drift.claims.scrubber_bypass_absent as _m
         monkeypatch.setattr(_m.glob, "glob", lambda pattern: paths)
         monkeypatch.setattr(_m.os.path, "getmtime", lambda p: 9999999999.0)
 

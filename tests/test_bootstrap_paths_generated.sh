@@ -53,7 +53,7 @@ loop-bootstrap/
 <!-- PATHS_END -->
 
 <!-- BOOTSTRAP_PATHS_START -->
-backend/
+fx_engine/
 <!-- BOOTSTRAP_PATHS_END -->
 EOF
   echo "$repo"

@@ -26,10 +26,10 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-# Allow imports from repo root and backend/
+# Allow imports from repo root and fx_engine/
 _REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_REPO))
-sys.path.insert(0, str(_REPO / "backend"))
+sys.path.insert(0, str(_REPO / "fx_engine"))
 
 import live_analyst_daemon as daemon  # noqa: E402
 

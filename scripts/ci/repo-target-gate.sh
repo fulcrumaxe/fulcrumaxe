@@ -82,7 +82,7 @@
 #      not less: D#2348's own consensus panel named CLAUDE.md's Repo Scope
 #      Invariant the highest-consequence single edit in the whole cutover,
 #      and it is exactly the prose shape this cannot see.
-#   2. Test fixtures. backend/tests/**, ts-backend/tests/**, and files
+#   2. Test fixtures. fx_engine/tests/**, ts-backend/tests/**, and files
 #      matching test_*/​*_test.*/​*.test.* legitimately reference the real
 #      repo slug as realistic fixture data (PR/discussion URLs, assertion
 #      values). This check skips any path under a tests/ directory or
@@ -306,8 +306,8 @@ PATTERNS=(
 # No blanket path exclusions.
 # ---------------------------------------------------------------------------
 ALLOWLIST_ENTRIES=(
-  "backend/fleet/runtime.py:#     \"repo\":Illustrative comment inside the module docstring's Usage-block example showing discover_running_projects()'s return shape — not live code, not a resolver default."
-  "ts-backend/src/config/repo.ts:export const DEFAULT_REPO:DEFAULT_REPO is the last-resort fallback of a four-step precedence chain (config.json, then GH_REPO, then _REPO, then this literal), so an adopter who configures any earlier step never reaches it. D#2348 removed the FROZEN RULE that used to justify this entry — that rule reserved edits of the literal to export.sh's substitution pass, and D#2348 retires that pass — but the literal is still a hard-coded repo-target default of exactly the shape this check exists to name. Fixing it for real means giving ts-backend an origin-remote resolver like backend/_repo.py's, which is its own phase of D#2348, not a one-line patch."
+  "fx_engine/fleet/runtime.py:#     \"repo\":Illustrative comment inside the module docstring's Usage-block example showing discover_running_projects()'s return shape — not live code, not a resolver default."
+  "ts-backend/src/config/repo.ts:export const DEFAULT_REPO:DEFAULT_REPO is the last-resort fallback of a four-step precedence chain (config.json, then GH_REPO, then _REPO, then this literal), so an adopter who configures any earlier step never reaches it. D#2348 removed the FROZEN RULE that used to justify this entry — that rule reserved edits of the literal to export.sh's substitution pass, and D#2348 retires that pass — but the literal is still a hard-coded repo-target default of exactly the shape this check exists to name. Fixing it for real means giving ts-backend an origin-remote resolver like fx_engine/_repo.py's, which is its own phase of D#2348, not a one-line patch."
   "tui/src/config/repo.ts:export const DEFAULT_REPO:Same shape and same reasoning as the ts-backend/src/config/repo.ts entry above — D#2380's tui resolver, which this literal ends. It is the last-resort fallback of a five-step chain (config.json, then GH_REPO, then _REPO, then the .git/config origin remote, then this literal), one step later than ts-backend's because D#2380 added the origin-remote step ts-backend still lacks — so an adopter who configures any earlier step, or simply clones normally with an origin remote set, never reaches it. Removing the literal outright would leave resolveRepo() with no floor for the one case nothing else covers (no config, no env vars, no .git at all), which is worse than an allowlisted last-resort default."
   "loop-bootstrap/bootstrap.sh:SOURCE_REPO=\"\${LOOP_BOOTSTRAP_SOURCE_REPO:SOURCE_REPO is a sed SEARCH KEY (the literal string do_install's rewrite looks for in the copied corpus), not a repo-target default — the actual target an adopter's bootstrap run acts on comes from the mandatory --repo flag a few lines below, which has no default and hard-errors if omitted. This is the exact D#1870 blind-spot shape (shape is a proxy for meaning, not meaning itself) — re-allowlisted now that loop-bootstrap/ ships again (see the removal note this replaces, right below) with the same reasoning D#1872's original entry used."
   "loop-bootstrap/bootstrap.sh:ENGINE_CANONICAL_REPO=\"\${LOOP_BOOTSTRAP_ENGINE_REPO:This literal (D#2335 /update PR 1) is the ENGINE's own upstream identity, written into an adopter's engine-install.json baseline stamp as the default source_repo scripts/update-check.sh compares against — it is not a resolver for the adopter's OWN project identity, which the mandatory --repo flag above already owns. export.sh's identifier rewrite turns this literal into the exporting fork's own slug exactly like the SOURCE_REPO entry directly above, so a forked engine's export correctly points an adopter's /update at that fork's own upstream instead of this repo — precisely the behavior the Spec's Implementation Notes ask for ('an adopter pointed at a fork is compared against their own upstream')."
@@ -338,7 +338,7 @@ ALLOWLIST_ENTRIES=(
 # NOTE (D#2348 PR-a): hooks/repo_scope_warn.py's _TARGET_REPO used to be
 # allowlisted here as "PARKED — hooks/ logic changes split out of D#1870 by
 # owner direction". It is no longer parked and no longer a literal: the hook
-# now resolves its target through backend._repo at warn time, so the line no
+# now resolves its target through fx_engine._repo at warn time, so the line no
 # longer matches any forbidden shape and an entry for it would itself be
 # stale cover. Removed rather than reworded, same as the D#1879 entry below.
 # NOTE (D#1890, superseded above): this entry was removed 2026-08-17 when

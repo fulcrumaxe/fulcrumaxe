@@ -12,7 +12,7 @@ Open http://localhost:8420 — or, to also get the React frontend running, use `
 
 ## What it does
 
-- Spawns `backend/server.py` automatically as a subprocess
+- Spawns `fx_engine/server.py` automatically as a subprocess
 - Streams every agent event to all open browser tabs via SSE
 - Lets you send prompts to the Team Lead from the browser
 - Has a "Run Loop" button to fire an immediate loop iteration
@@ -44,7 +44,7 @@ npm install
 npm run e2e
 ```
 
-This boots a Vite dev server and `backend/server.py` in fixture mode, runs four Puppeteer scenarios against the `/kpi` route, and exits 0 when all pass. Screenshots land in `e2e/__artifacts__/` (gitignored).
+This boots a Vite dev server and `fx_engine/server.py` in fixture mode, runs four Puppeteer scenarios against the `/kpi` route, and exits 0 when all pass. Screenshots land in `e2e/__artifacts__/` (gitignored).
 
 See [wiki/Team-KPIs-Dashboard.md](../wiki/Team-KPIs-Dashboard.md) for the full JSON-RPC method reference, fixture schema, and scenario list.
 

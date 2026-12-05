@@ -134,7 +134,7 @@ or overwritten, then stops. Run it a second time to actually apply.
 Options:
   --engine-root <path>   The fulcrumaxe engine tree to update from: a clone,
                          an export, or an installed plugin root. Must contain
-                         loop-bootstrap/bootstrap.sh, scripts/ and backend/.
+                         loop-bootstrap/bootstrap.sh, scripts/ and fx_engine/.
                          Falls back to $FULCRUMAXE_ENGINE_ROOT when omitted.
                          Never guessed by searching the filesystem (D#2214).
   --repo OWNER/NAME      Target repo slug passed to bootstrap. Defaults to
@@ -244,7 +244,7 @@ fi
 ENGINE_ROOT="$(cd "$ENGINE_ROOT" && pwd)"
 
 # Self-reference is checked BEFORE the content check below: an adopter's own
-# project has scripts/ and backend/ but no loop-bootstrap/, so pointing
+# project has scripts/ and fx_engine/ but no loop-bootstrap/, so pointing
 # --engine-root at it would otherwise be diagnosed as "this is not an engine
 # tree" when the actionable truth is "you pointed at yourself".
 if [[ "$ENGINE_ROOT" == "$REPO_ROOT" ]]; then
@@ -254,8 +254,8 @@ fi
 # Content check, not a path-shape check — same assertion /coldstart Step 0
 # makes, for the same reason: a legitimately installed plugin can live
 # anywhere on disk, so assert the tree IS the engine.
-if [[ ! -f "$ENGINE_ROOT/loop-bootstrap/bootstrap.sh" ]] || [[ ! -d "$ENGINE_ROOT/scripts" ]] || [[ ! -d "$ENGINE_ROOT/backend" ]]; then
-  cannot_proceed "engine root '$ENGINE_ROOT' is missing loop-bootstrap/bootstrap.sh, scripts/ or backend/ (reason=engine_root_not_engine) — it does not look like a fulcrumaxe engine tree"
+if [[ ! -f "$ENGINE_ROOT/loop-bootstrap/bootstrap.sh" ]] || [[ ! -d "$ENGINE_ROOT/scripts" ]] || [[ ! -d "$ENGINE_ROOT/fx_engine" ]]; then
+  cannot_proceed "engine root '$ENGINE_ROOT' is missing loop-bootstrap/bootstrap.sh, scripts/ or fx_engine/ (reason=engine_root_not_engine) — it does not look like a fulcrumaxe engine tree"
 fi
 
 # ---------------------------------------------------------------------------

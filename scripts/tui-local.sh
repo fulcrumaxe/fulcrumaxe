@@ -10,7 +10,7 @@
 #   bash scripts/tui-local.sh              # default: gemma4:e4b
 #   AF_MODEL=llama3.2 bash scripts/tui-local.sh
 #
-# The TUI spawns backend/server.py which uses the OpenAI-compatible provider
+# The TUI spawns fx_engine/server.py which uses the OpenAI-compatible provider
 # pointed at Ollama's /v1 endpoint — no provider code changes needed.
 
 set -euo pipefail

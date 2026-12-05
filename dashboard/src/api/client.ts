@@ -228,11 +228,11 @@ export const ideasApi = {
 
 // ---- /api/config auto-discovery -------------------------------------------
 // The dashboard auto-discovers the JSON-RPC URL and token from the backend's
-// /api/config endpoint (served by backend/api.py, restricted to localhost).
+// /api/config endpoint (served by fx_engine/api.py, restricted to localhost).
 // Result is cached in memory so we only fetch once per page load.
 //
 // TOKEN HYGIENE: The config response includes rpcToken in plaintext. This is
-// acceptable because /api/config is localhost-only (enforced by backend/api.py).
+// acceptable because /api/config is localhost-only (enforced by fx_engine/api.py).
 // NEVER log the config object, data.rpcToken, or any derived token value to
 // console — it would expose the bearer token in browser devtools. In production,
 // the token is a real secret loaded from .autonomous-team/dashboard-token.
@@ -400,7 +400,7 @@ async function _fetchWithAuthRetry(url: string, init: RequestInit): Promise<Resp
   return res
 }
 
-// JSON-RPC transport for methods on backend/server.py
+// JSON-RPC transport for methods on fx_engine/server.py
 // Always awaits ensureConfig() when localStorage has no token, so fresh clients
 // pick up the rpcToken from /api/config before the first POST /rpc.
 //

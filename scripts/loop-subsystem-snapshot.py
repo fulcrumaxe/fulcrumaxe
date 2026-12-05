@@ -36,7 +36,7 @@ _ENGINE_ROOT = Path(__file__).resolve().parent.parent
 def _project_root() -> Path:
     if str(_ENGINE_ROOT) not in sys.path:
         sys.path.insert(0, str(_ENGINE_ROOT))
-    from backend import project_paths
+    from fx_engine import project_paths
 
     return Path(project_paths.root())
 
@@ -128,13 +128,13 @@ def _blackboard_section(warnings: list[str]) -> dict:
     }
 
     # memory — list keys under memory/, read up to 5 most recent
-    rc, out = _run([sys.executable, "backend/blackboard.py", "list", "memory/"])
+    rc, out = _run([sys.executable, "fx_engine/blackboard.py", "list", "memory/"])
     if rc == 0:
         keys = [k.strip() for k in out.splitlines() if k.strip()]
         recent_keys = keys[-5:]
         lessons = []
         for key in recent_keys:
-            rc2, val = _run([sys.executable, "backend/blackboard.py", "read", key])
+            rc2, val = _run([sys.executable, "fx_engine/blackboard.py", "read", key])
             if rc2 == 0:
                 v = _json_or_none(val.strip())
                 if v is not None:
@@ -144,7 +144,7 @@ def _blackboard_section(warnings: list[str]) -> dict:
         warnings.append(f"blackboard list memory/ failed: {_truncate_keep_tail(out)}")
 
     # spawn queue from blackboard (team-lead/spawn-queue key, may not exist)
-    rc, out = _run([sys.executable, "backend/blackboard.py", "read", "team-lead/spawn-queue"])
+    rc, out = _run([sys.executable, "fx_engine/blackboard.py", "read", "team-lead/spawn-queue"])
     if rc == 0:
         v = _json_or_none(out.strip())
         if isinstance(v, dict):
@@ -167,7 +167,7 @@ def _blackboard_section(warnings: list[str]) -> dict:
                 warnings.append("spawn queue not readable from blackboard or disk")
 
     # budget
-    rc, out = _run([sys.executable, "backend/budget.py", "status"])
+    rc, out = _run([sys.executable, "fx_engine/budget.py", "status"])
     if rc == 0:
         v = _json_or_none(out.strip())
         if v is not None:
@@ -226,7 +226,7 @@ def _circuit_breaker_section(warnings: list[str]) -> dict:
     The output shape is unchanged for back-compat: tripped_roles is a deduplicated
     list of agent role strings extracted from all blocked Discussions.
     """
-    rc, out = _run([sys.executable, "backend/circuit_breaker.py", "summary", "--json"])
+    rc, out = _run([sys.executable, "fx_engine/circuit_breaker.py", "summary", "--json"])
     if rc != 0:
         warnings.append(f"circuit_breaker summary failed: {_truncate_keep_tail(out)}")
         return {"tripped_roles": None}
@@ -255,13 +255,13 @@ def _circuit_breaker_section(warnings: list[str]) -> dict:
 
 def _audit_failures(warnings: list[str]) -> list[dict] | None:
     rc, out = _run([
-        sys.executable, "backend/audit_trail.py", "query",
+        sys.executable, "fx_engine/audit_trail.py", "query",
         "--action", "fail",
         "--limit", "5",
     ])
     if rc != 0:
         # Fallback: tail 20 and filter locally
-        rc2, out2 = _run([sys.executable, "backend/audit_trail.py", "tail", "--n", "20"])
+        rc2, out2 = _run([sys.executable, "fx_engine/audit_trail.py", "tail", "--n", "20"])
         if rc2 != 0:
             warnings.append(f"audit_trail query/tail failed: {_truncate_keep_tail(out)}")
             return None
@@ -417,7 +417,7 @@ def _github_discussions(cursor: dict, warnings: list[str]) -> list[dict]:
 # ────────────────────────────────────────────────────────────────
 
 def _workflows_available(warnings: list[str]) -> list[str] | None:
-    rc, out = _run([sys.executable, "backend/workflow_runner.py", "list"])
+    rc, out = _run([sys.executable, "fx_engine/workflow_runner.py", "list"])
     if rc != 0:
         warnings.append(f"workflow_runner list failed: {_truncate_keep_tail(out)}")
         return None
@@ -426,7 +426,7 @@ def _workflows_available(warnings: list[str]) -> list[str] | None:
 
 
 def _agent_cards(warnings: list[str]) -> list[str] | None:
-    rc, out = _run([sys.executable, "backend/agent_cards.py", "list"])
+    rc, out = _run([sys.executable, "fx_engine/agent_cards.py", "list"])
     if rc != 0:
         warnings.append(f"agent_cards list failed: {_truncate_keep_tail(out)}")
         return None

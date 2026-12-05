@@ -60,10 +60,10 @@ setup_env() {
   tmpdir=$(mktemp -d)
   mkdir -p "$tmpdir/.autonomous-team"
   mkdir -p "$tmpdir/scripts/lib"
-  mkdir -p "$tmpdir/backend"
+  mkdir -p "$tmpdir/fx_engine"
 
   # Stub control_plane.py — returns false for browser_tester_periodic by default
-  cat > "$tmpdir/backend/control_plane.py" <<'PY'
+  cat > "$tmpdir/fx_engine/control_plane.py" <<'PY'
 #!/usr/bin/env python3
 import sys
 key = sys.argv[2] if len(sys.argv) > 2 else ""
@@ -89,7 +89,7 @@ SH
   chmod +x "$tmpdir/scripts/rotate-team-log.sh"
 
   # Stub workflow_runner.py
-  cat > "$tmpdir/backend/workflow_runner.py" <<'PY'
+  cat > "$tmpdir/fx_engine/workflow_runner.py" <<'PY'
 #!/usr/bin/env python3
 import sys, json
 # Return a minimal resolved plan
@@ -97,7 +97,7 @@ print(json.dumps({"steps": [{"agent": "browser-tester"}]}))
 PY
 
   # Stub claude_spawn_tracker
-  cat > "$tmpdir/backend/claude_spawn_tracker.py" <<'PY'
+  cat > "$tmpdir/fx_engine/claude_spawn_tracker.py" <<'PY'
 def record(source): pass
 PY
 

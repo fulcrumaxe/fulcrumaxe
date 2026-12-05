@@ -63,7 +63,7 @@ fi
 # ---- Read runtime config ---------------------------------------------------
 # Delegated mode (AUTONOMOUS_TEAM_STATE_DIR, set above) makes start-dashboard.sh
 # write dashboard-runtime.json only to the state dir, never the checked-out
-# .autonomous-team/ tree (D#2267) -- backend/api.py's own /api/config handler
+# .autonomous-team/ tree (D#2267) -- fx_engine/api.py's own /api/config handler
 # already checks the state-dir file first, so this doesn't change what the
 # services being tested actually see.
 
@@ -78,7 +78,7 @@ else
   RPC_PORT="8765"
 fi
 
-# ---- Test /api/config (backend/api.py:18099) --------------------------------
+# ---- Test /api/config (fx_engine/api.py:18099) --------------------------------
 
 echo ""
 echo "[test] /api/config endpoint..."
@@ -97,11 +97,11 @@ else
   fail "/api/config did NOT reject non-localhost Origin (response: $CORS_RESPONSE)"
 fi
 
-# ---- Test /rpc (backend/server.py:8765) ------------------------------------
+# ---- Test /rpc (fx_engine/server.py:8765) ------------------------------------
 
 echo ""
 echo "[test] JSON-RPC /rpc endpoint..."
-# No repo-level dashboard-token fallback here (D#2267): backend/server.py
+# No repo-level dashboard-token fallback here (D#2267): fx_engine/server.py
 # always writes that file at the checked-out $REPO_ROOT/.autonomous-team/
 # path with no state-dir override, so reading it would defeat the isolation
 # above. It's also unreachable in practice -- RUNTIME_FILE's own rpcToken
@@ -122,7 +122,7 @@ else
   fail "/rpc did not return valid JSON-RPC response (response: $RPC_RESPONSE)"
 fi
 
-# ---- Test /api/projects KPI endpoint (backend/api.py:18099) ----------------
+# ---- Test /api/projects KPI endpoint (fx_engine/api.py:18099) ----------------
 
 echo ""
 echo "[test] /api/projects/autonomous-forever/kpi endpoint..."

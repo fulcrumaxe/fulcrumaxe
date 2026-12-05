@@ -39,7 +39,7 @@ import report  # noqa: E402
 # contents -- the one test that needs the real file is separate, below.
 _SAMPLE_SURFACE_PATTERNS = [
     "scripts/*",
-    "backend/*",
+    "fx_engine/*",
     "hooks/*",
     ".claude/agents/*.md",
     ".claude/commands/*.md",
@@ -87,7 +87,7 @@ def test_find_reverse_map_collisions_excludes_generated_only_paths():
 
 
 def test_find_reverse_map_collisions_empty_when_no_overlap():
-    assert gate.find_reverse_map_collisions(["scripts/a.py", "backend/b.py"]) == {}
+    assert gate.find_reverse_map_collisions(["scripts/a.py", "fx_engine/b.py"]) == {}
 
 
 # --------------------------------------------------------------------------
@@ -152,7 +152,7 @@ def test_sensitive_prefixes_cover_named_examples():
     assert gate.is_sensitive("hooks/sandbox.py", prefixes)
     assert gate.is_sensitive("scripts/spawn-agent.sh", prefixes)
     assert gate.is_sensitive("CLAUDE.md", prefixes)
-    assert not gate.is_sensitive("backend/api.py", prefixes)
+    assert not gate.is_sensitive("fx_engine/api.py", prefixes)
     assert not gate.is_sensitive("dashboard/src/App.tsx", prefixes)
 
     # Executable/config surfaces inside the export surface that were
@@ -166,14 +166,14 @@ def test_sensitive_prefixes_cover_named_examples():
     # its own entry, which is exactly what a prefix-only fix would miss.
     assert gate.is_sensitive("loop-bootstrap/scripts/generate.sh", prefixes)
     assert gate.is_sensitive("loop-bootstrap/bootstrap.sh", prefixes)
-    # backend/spawn_templates/ -- the 24 role .tmpl files plus the 9 shared
+    # fx_engine/spawn_templates/ -- the 24 role .tmpl files plus the 9 shared
     # fragments/ they include are role definitions exactly like
-    # .claude/agents/*.md, just rendered under backend/ instead. "backend/"
+    # .claude/agents/*.md, just rendered under fx_engine/ instead. "fx_engine/"
     # itself stays reviewed-non-sensitive (see _REVIEWED_NON_SENSITIVE_PATTERNS
     # below) -- only this one subtree needed its own entry.
-    assert gate.is_sensitive("backend/spawn_templates/executor.tmpl", prefixes)
-    assert gate.is_sensitive("backend/spawn_templates/fragments/two-gate-protocol.md", prefixes)
-    assert not gate.is_sensitive("backend/spawn_templates.md", prefixes)  # prefix, not substring
+    assert gate.is_sensitive("fx_engine/spawn_templates/executor.tmpl", prefixes)
+    assert gate.is_sensitive("fx_engine/spawn_templates/fragments/two-gate-protocol.md", prefixes)
+    assert not gate.is_sensitive("fx_engine/spawn_templates.md", prefixes)  # prefix, not substring
 
 
 # The full real export surface, and which of it is a reviewed decision.
@@ -185,7 +185,7 @@ _REVIEWED_NON_SENSITIVE_PATTERNS = frozenset(
         "dashboard/",
         "ts-backend/",
         "tui/",
-        "backend/",
+        "fx_engine/",
         "LICENSE",
         "NOTICE",
         "README.md",
@@ -250,8 +250,8 @@ def test_every_export_surface_entry_has_a_recorded_sensitivity_decision():
         "hooks/sandbox.py",
         "scripts/spawn-agent.sh",
         "CLAUDE.md",
-        "backend/spawn_templates/executor.tmpl",
-        "backend/spawn_templates/fragments/two-gate-protocol.md",
+        "fx_engine/spawn_templates/executor.tmpl",
+        "fx_engine/spawn_templates/fragments/two-gate-protocol.md",
     ],
 )
 def test_sensitive_paths_need_approval_but_are_valid_by_allowlist(remote_path):
@@ -287,14 +287,14 @@ def test_sensitivity_checks_the_raw_remote_path_too_not_only_the_mapped_one():
     Verified against the pre-fix version of path_gate (single-argument,
     engine-path-only) before adding the second check here: with only the
     mapped-path check, this exact case returns "" (cleared, no approval
-    needed) because "backend/foo.py" matches no sensitive prefix at all --
+    needed) because "fx_engine/foo.py" matches no sensitive prefix at all --
     the raw "agents/..." form was never consulted. That was the gap; the
     assertion below is what closes it.
     """
     sensitive = gate.read_sensitive_prefixes()
     category, reason = gate.path_gate(
         "agents/should-not-matter.md",  # raw remote path: sensitive via the "agents/" prefix
-        "backend/foo.py",  # mapped engine path: in-surface (backend/*) but NOT sensitive on its own
+        "fx_engine/foo.py",  # mapped engine path: in-surface (fx_engine/*) but NOT sensitive on its own
         _SAMPLE_SURFACE_PATTERNS,
         sensitive,
         target_root=_REPO_ROOT,
@@ -426,7 +426,7 @@ def _stub_kwargs(repo_dir: Path) -> dict:
 
 def test_report_classifies_clean_apply_and_already_applied(scratch_repo):
     seed = _commit(scratch_repo, "seed", {"engine.txt": "v1\n"})
-    tip = _commit(scratch_repo, "trusted change (#10)", {"backend/newfile.txt": "hello\n"})
+    tip = _commit(scratch_repo, "trusted change (#10)", {"fx_engine/newfile.txt": "hello\n"})
 
     result = report.classify_report(
         marker=seed,
@@ -443,12 +443,12 @@ def test_report_classifies_clean_apply_and_already_applied(scratch_repo):
 
     assert result["refused"] is False
     assert result["commit_count"] == 1
-    assert "backend/newfile.txt" in result["classifications"]
-    # No baseline entry existed for backend/newfile.txt and local == None !=
+    assert "fx_engine/newfile.txt" in result["classifications"]
+    # No baseline entry existed for fx_engine/newfile.txt and local == None !=
     # upstream -> local-patch ("no recorded baseline; adopt-in-place"), which
     # is the correct conservative classification for a brand-new path, per
     # pull.classify_against_baseline's own contract.
-    assert result["classifications"]["backend/newfile.txt"]["status"] in (
+    assert result["classifications"]["fx_engine/newfile.txt"]["status"] in (
         pull.STATUS_LOCAL_PATCH,
         pull.STATUS_ALREADY_APPLIED,
     )
@@ -679,7 +679,7 @@ def test_report_writes_nothing_on_success_either(scratch_repo):
     """Success path: git status and the marker's resolved sha are
     byte-identical before and after a normal (non-refused) report run."""
     seed = _commit(scratch_repo, "seed", {"engine.txt": "v1\n"})
-    tip = _commit(scratch_repo, "small change (#6)", {"backend/only.txt": "hi\n"})
+    tip = _commit(scratch_repo, "small change (#6)", {"fx_engine/only.txt": "hi\n"})
 
     marker_before = _git(scratch_repo, "rev-parse", seed).strip()
     status_before = _git(scratch_repo, "status", "--porcelain")
@@ -780,9 +780,9 @@ def test_report_allows_deletion_of_in_surface_engine_path(scratch_repo):
     to catch the tree-diff trap, not to forbid every delete a real commit
     might legitimately make. Same branch layout as above: the delete lands
     on a separate branch, `main` still has the file."""
-    seed = _commit(scratch_repo, "seed", {"engine.txt": "v1\n", "backend/old.py": "x\n"})
+    seed = _commit(scratch_repo, "seed", {"engine.txt": "v1\n", "fx_engine/old.py": "x\n"})
     _git(scratch_repo, "checkout", "-q", "-b", "code-plane-main")
-    tip = _commit(scratch_repo, "deletes an in-surface file (#21)", {"backend/old.py": None})
+    tip = _commit(scratch_repo, "deletes an in-surface file (#21)", {"fx_engine/old.py": None})
 
     result = report.classify_report(
         marker=seed,
@@ -799,8 +799,8 @@ def test_report_allows_deletion_of_in_surface_engine_path(scratch_repo):
     )
 
     assert result["refused"] is False
-    assert result["classifications"]["backend/old.py"]["status"] == pull.STATUS_REJECTED
-    assert "backend/old.py" in result["buckets"][pull.STATUS_REJECTED]
+    assert result["classifications"]["fx_engine/old.py"]["status"] == pull.STATUS_REJECTED
+    assert "fx_engine/old.py" in result["buckets"][pull.STATUS_REJECTED]
 
 
 def test_report_reads_local_copy_from_local_ref_not_head(scratch_repo):
@@ -811,17 +811,17 @@ def test_report_reads_local_copy_from_local_ref_not_head(scratch_repo):
     be against a real remote), and a THIRD branch checked out as HEAD
     diverges locally from main. The report's classification must follow
     main, not whatever HEAD happens to be at call time."""
-    seed = _commit(scratch_repo, "seed", {"engine.txt": "v1\n", "backend/shared.py": "same\n"})
+    seed = _commit(scratch_repo, "seed", {"engine.txt": "v1\n", "fx_engine/shared.py": "same\n"})
 
     _git(scratch_repo, "checkout", "-q", "-b", "code-plane-main")
-    tip = _commit(scratch_repo, "upstream changes shared.py (#30)", {"backend/shared.py": "upstream-version\n"})
+    tip = _commit(scratch_repo, "upstream changes shared.py (#30)", {"fx_engine/shared.py": "upstream-version\n"})
 
     # Back to main's own tip, then diverge a feature branch from there --
     # main itself is never touched again, so it stays at the seed content.
     _git(scratch_repo, "checkout", "-q", "main")
     _git(scratch_repo, "checkout", "-q", "-b", "feature-branch")
-    (scratch_repo / "backend" / "shared.py").write_text("feature-branch-local-edit\n")
-    _git(scratch_repo, "add", "backend/shared.py")
+    (scratch_repo / "fx_engine" / "shared.py").write_text("feature-branch-local-edit\n")
+    _git(scratch_repo, "add", "fx_engine/shared.py")
     _git(scratch_repo, "commit", "-q", "-m", "local edit on the feature branch, not on main")
 
     result = report.classify_report(
@@ -841,7 +841,7 @@ def test_report_reads_local_copy_from_local_ref_not_head(scratch_repo):
     # main still has the seed content -> local == base != upstream -> clean-apply.
     # If this read HEAD (the feature branch) instead, it would see the
     # feature-branch edit and report local-patch/conflict instead.
-    assert result["classifications"]["backend/shared.py"]["status"] == pull.STATUS_CLEAN_APPLY
+    assert result["classifications"]["fx_engine/shared.py"]["status"] == pull.STATUS_CLEAN_APPLY
 
 
 def test_report_refuses_when_local_ref_does_not_resolve(scratch_repo):
@@ -852,9 +852,9 @@ def test_report_refuses_when_local_ref_does_not_resolve(scratch_repo):
     clean-apply path came back conflict instead, with exit 0 and a
     confident-looking report. Confirmed that failure mode directly against
     report.py on the command line before adding the check in classify_report."""
-    seed = _commit(scratch_repo, "seed", {"engine.txt": "v1\n", "backend/shared.py": "same\n"})
+    seed = _commit(scratch_repo, "seed", {"engine.txt": "v1\n", "fx_engine/shared.py": "same\n"})
     _git(scratch_repo, "checkout", "-q", "-b", "code-plane-main")
-    tip = _commit(scratch_repo, "upstream change (#40)", {"backend/shared.py": "upstream-version\n"})
+    tip = _commit(scratch_repo, "upstream change (#40)", {"fx_engine/shared.py": "upstream-version\n"})
 
     result = report.classify_report(
         marker=seed,
@@ -882,9 +882,9 @@ def test_report_with_a_real_local_ref_still_classifies_normally(scratch_repo):
     """The mirror check: a --local-ref that DOES resolve must behave exactly
     as before -- this guards against the resolution check itself becoming
     the thing that breaks the normal path."""
-    seed = _commit(scratch_repo, "seed", {"engine.txt": "v1\n", "backend/shared.py": "same\n"})
+    seed = _commit(scratch_repo, "seed", {"engine.txt": "v1\n", "fx_engine/shared.py": "same\n"})
     _git(scratch_repo, "checkout", "-q", "-b", "code-plane-main")
-    tip = _commit(scratch_repo, "upstream change (#41)", {"backend/shared.py": "upstream-version\n"})
+    tip = _commit(scratch_repo, "upstream change (#41)", {"fx_engine/shared.py": "upstream-version\n"})
 
     result = report.classify_report(
         marker=seed,
@@ -901,4 +901,4 @@ def test_report_with_a_real_local_ref_still_classifies_normally(scratch_repo):
     )
 
     assert result["refused"] is False
-    assert result["classifications"]["backend/shared.py"]["status"] == pull.STATUS_CLEAN_APPLY
+    assert result["classifications"]["fx_engine/shared.py"]["status"] == pull.STATUS_CLEAN_APPLY

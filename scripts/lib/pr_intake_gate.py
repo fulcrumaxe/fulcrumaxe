@@ -202,7 +202,7 @@ def _gate_hint(reason: str, pr: int) -> str:
 def _default_code_repo() -> str:
     """PRs live on the CODE plane — resolve it, never hard-code it."""
     sys.path.insert(0, str(_REPO_ROOT))
-    from backend._repo import CODE_REPO  # noqa: PLC0415
+    from fx_engine._repo import CODE_REPO  # noqa: PLC0415
 
     return CODE_REPO
 
@@ -377,7 +377,7 @@ def _record_timeline_too_large(*, pr: int, repo: str, pages_fetched: int) -> Non
     }
     try:
         sys.path.insert(0, str(_REPO_ROOT))
-        from backend import state_paths  # noqa: PLC0415
+        from fx_engine import state_paths  # noqa: PLC0415
 
         with state_paths.AUDIT_LOG.open("a") as f:
             f.write(json.dumps(event) + "\n")

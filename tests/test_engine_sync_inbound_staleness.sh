@@ -455,7 +455,7 @@ check "B2 withheld-only -> withheld_debt == pending count ($EXPECTED_B2)" $?
 # but an engine-sync/inbound-* branch nobody has merged carries one path
 # main does not have. This is "a run that applies paths into a sync PR that
 # is not merged" from the Discussion body, constructed directly.
-push_sync_branch "backend/new_from_sync.py" "brand new synced content"
+push_sync_branch "fx_engine/new_from_sync.py" "brand new synced content"
 B3_STATE="$B_ROOT/state-b3"
 write_apply_state "$B3_STATE" '{}'
 GROUND_TRUTH_B3="$(git -C "$B_ENGINE" ls-remote --heads origin 'engine-sync/inbound-*' | wc -l | tr -d ' ')"

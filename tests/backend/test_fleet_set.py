@@ -1,4 +1,4 @@
-"""Tests for backend/fleet/fleet_set.py — D#2317 PR-a.
+"""Tests for fx_engine/fleet/fleet_set.py — D#2317 PR-a.
 
 Covers the Spec's numbered PR-a acceptance items 1-9 (10-12 are UI/CI and
 covered elsewhere: dashboard/src/pages/fleet/__tests__/ and
@@ -20,9 +20,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
-from backend.fleet import discovery as fleet_discovery
-from backend.fleet import runtime as fleet_runtime
-from backend.fleet.fleet_set import redact_for_dashboard, resolve_fleet_set
+from fx_engine.fleet import discovery as fleet_discovery
+from fx_engine.fleet import runtime as fleet_runtime
+from fx_engine.fleet.fleet_set import redact_for_dashboard, resolve_fleet_set
 
 
 @pytest.fixture(autouse=True)
@@ -121,7 +121,7 @@ def test_ok_status_only_after_a_real_probe_call(tmp_path):
 
     fake = _fake_glob([], [str(state_dir / "dashboard-runtime.json")])
     prober = MagicMock(return_value=True)
-    with patch("glob.glob", side_effect=fake), patch("backend.fleet.runtime._probe_ports", prober):
+    with patch("glob.glob", side_effect=fake), patch("fx_engine.fleet.runtime._probe_ports", prober):
         records = resolve_fleet_set()
 
     assert len(records) == 1
@@ -151,10 +151,10 @@ def test_status_from_ports_short_circuits_before_the_prober_when_nothing_probeab
     prober to compute its own unrelated ``alive`` field regardless of what
     status this module derives.
     """
-    from backend.fleet.fleet_set import _status_from_ports
+    from fx_engine.fleet.fleet_set import _status_from_ports
 
     prober = MagicMock(return_value=True)
-    with patch("backend.fleet.runtime._probe_ports", prober):
+    with patch("fx_engine.fleet.runtime._probe_ports", prober):
         status = _status_from_ports({"vite": "not-a-port"})
 
     assert status == "unknown"
@@ -252,8 +252,8 @@ def test_error_record_never_carries_forbidden_keys(tmp_path):
 
 
 def test_fleet_set_has_no_second_name_resolver():
-    source = (Path(__file__).resolve().parent.parent.parent / "backend" / "fleet" / "fleet_set.py").read_text()
-    assert "from backend.fleet.project_name import resolve_project_name" in source
+    source = (Path(__file__).resolve().parent.parent.parent / "fx_engine" / "fleet" / "fleet_set.py").read_text()
+    assert "from fx_engine.fleet.project_name import resolve_project_name" in source
     assert "config.json" not in source
     assert "autonomous-forever" not in source
 
@@ -284,7 +284,7 @@ def test_agents_running_present_for_a_resolvable_non_serving_project(tmp_path):
 
     fake = _fake_glob([str(state_dir / "project.json")], [])
     with patch("glob.glob", side_effect=fake), \
-         patch("backend.fleet.concurrency.count_project", return_value=5):
+         patch("fx_engine.fleet.concurrency.count_project", return_value=5):
         records = resolve_fleet_set()
 
     assert records[0]["agents_running"] == 5
@@ -296,7 +296,7 @@ def test_agents_running_omitted_when_count_project_raises(tmp_path):
 
     fake = _fake_glob([str(state_dir / "project.json")], [])
     with patch("glob.glob", side_effect=fake), \
-         patch("backend.fleet.concurrency.count_project", side_effect=RuntimeError("db locked")):
+         patch("fx_engine.fleet.concurrency.count_project", side_effect=RuntimeError("db locked")):
         records = resolve_fleet_set()
 
     assert "agents_running" not in records[0]
@@ -321,8 +321,8 @@ def test_serving_project_uses_resolve_project_name_for_the_join_key(tmp_path, mo
         return 2
 
     with patch("glob.glob", side_effect=fake), \
-         patch("backend.fleet.project_name.resolve_project_name", return_value="canonical-name"), \
-         patch("backend.fleet.concurrency.count_project", side_effect=_fake_count_project):
+         patch("fx_engine.fleet.project_name.resolve_project_name", return_value="canonical-name"), \
+         patch("fx_engine.fleet.concurrency.count_project", side_effect=_fake_count_project):
         records = resolve_fleet_set()
 
     assert records[0]["agents_running"] == 2
@@ -336,10 +336,10 @@ def test_serving_project_omits_agents_running_when_name_unresolvable(tmp_path, m
     monkeypatch.setenv("AUTONOMOUS_TEAM_STATE_DIR", str(state_dir))
 
     fake = _fake_glob([str(state_dir / "project.json")], [])
-    from backend.fleet.project_name import ProjectNameUnresolvable
+    from fx_engine.fleet.project_name import ProjectNameUnresolvable
 
     with patch("glob.glob", side_effect=fake), \
-         patch("backend.fleet.project_name.resolve_project_name",
+         patch("fx_engine.fleet.project_name.resolve_project_name",
                side_effect=ProjectNameUnresolvable("no config")):
         records = resolve_fleet_set()
 

@@ -21,7 +21,7 @@ Real violation buckets (MUST still be counted):
 - xargs git rm
 - Brace group: { git rm a.py; }
 - git rm -f tracked_file.py (force flag)
-- git rm --cached backend/api.py (tracked project file via --cached)
+- git rm --cached fx_engine/api.py (tracked project file via --cached)
 
 Other correctness:
 - Text turn containing "git rm" -> not a violation (only Bash tool calls)
@@ -36,8 +36,8 @@ from pathlib import Path
 
 import pytest
 
-import backend.corpus_drift.claims.archive_protocol as _m
-from backend.corpus_drift.claims.archive_protocol import (
+import fx_engine.corpus_drift.claims.archive_protocol as _m
+from fx_engine.corpus_drift.claims.archive_protocol import (
     CLAIM_ID,
     ROLE_SCOPE,
     _executed_command_only,
@@ -135,7 +135,7 @@ class TestIsScratchOnlyRm:
         assert _is_scratch_only_rm("git rm --cached /tmp/foo.txt") is True
 
     def test_project_file_not_scratch(self):
-        assert _is_scratch_only_rm("git rm --cached backend/api.py") is False
+        assert _is_scratch_only_rm("git rm --cached fx_engine/api.py") is False
 
     def test_project_file_not_scratch_even_with_git_c(self):
         assert _is_scratch_only_rm(
@@ -145,7 +145,7 @@ class TestIsScratchOnlyRm:
     def test_mixed_scratch_and_real_not_exempt(self):
         # One scratch path + one project file -> not exempt
         assert _is_scratch_only_rm(
-            "git rm --cached .pr-body.txt backend/api.py"
+            "git rm --cached .pr-body.txt fx_engine/api.py"
         ) is False
 
     # --- New AC tests: basename anchoring ---
@@ -287,8 +287,8 @@ class TestIsGitRmViolation:
         assert _is_git_rm_violation(cmd) is True
 
     def test_git_rm_cached_project_file_fires(self):
-        """git rm --cached backend/api.py (tracked project file) is a violation."""
-        cmd = "git rm --cached backend/api.py backend/fleet/concurrency.py"
+        """git rm --cached fx_engine/api.py (tracked project file) is a violation."""
+        cmd = "git rm --cached fx_engine/api.py fx_engine/fleet/concurrency.py"
         assert _is_git_rm_violation(cmd) is True
 
     def test_git_rm_cached_project_file_with_checkout_fires(self):

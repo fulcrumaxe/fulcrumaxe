@@ -2,10 +2,10 @@
 Tests for the release-manager role.
 
 Acceptance criteria verified:
-  AC1: python3 backend/release_manager.py record --pr <N> --dry-run prints valid JSON
+  AC1: python3 fx_engine/release_manager.py record --pr <N> --dry-run prints valid JSON
   AC2: Release record contains all required fields per release.schema.json
   AC3: post-merge-hook enqueue path exists and gate check is in place
-  AC4: python3 backend/release_manager.py list exits 0
+  AC4: python3 fx_engine/release_manager.py list exits 0
   AC5: gates.release_manager defaults to true; gate off → no enqueue
   AC6: risk=high sets follow_up_spawns: ["runbook-writer"]
   BONUS: spawn_templates knows release-manager; persona JSON is valid
@@ -29,16 +29,16 @@ sys.path.insert(0, str(REPO_ROOT))
 
 def test_release_manager_gate_default_is_true():
     """gates.release_manager must default to True."""
-    from backend.control_plane import _DEFAULT_GATES
+    from fx_engine.control_plane import _DEFAULT_GATES
     assert _DEFAULT_GATES.get("release_manager") is True, (
         "gates.release_manager must default to True in _DEFAULT_GATES"
     )
 
 
 def test_release_manager_gate_readable_via_cli():
-    """python3 backend/control_plane.py get gates.release_manager returns 'true'."""
+    """python3 fx_engine/control_plane.py get gates.release_manager returns 'true'."""
     result = subprocess.run(
-        [sys.executable, "backend/control_plane.py", "get", "gates.release_manager"],
+        [sys.executable, "fx_engine/control_plane.py", "get", "gates.release_manager"],
         capture_output=True,
         text=True,
         cwd=str(REPO_ROOT),
@@ -56,7 +56,7 @@ def test_release_manager_gate_readable_via_cli():
 def test_dry_run_produces_valid_json():
     """record --dry-run must print valid JSON to stdout."""
     result = subprocess.run(
-        [sys.executable, "backend/release_manager.py", "record", "--pr", "1", "--dry-run"],
+        [sys.executable, "fx_engine/release_manager.py", "record", "--pr", "1", "--dry-run"],
         capture_output=True,
         text=True,
         cwd=str(REPO_ROOT),
@@ -74,7 +74,7 @@ def test_dry_run_produces_valid_json():
 def test_dry_run_has_required_fields():
     """Release record must include all fields required by release.schema.json."""
     result = subprocess.run(
-        [sys.executable, "backend/release_manager.py", "record", "--pr", "1", "--dry-run"],
+        [sys.executable, "fx_engine/release_manager.py", "record", "--pr", "1", "--dry-run"],
         capture_output=True,
         text=True,
         cwd=str(REPO_ROOT),
@@ -94,7 +94,7 @@ def test_dry_run_id_format():
     """Release ID must match YYYY-MM-DD-NNN format."""
     import re
     result = subprocess.run(
-        [sys.executable, "backend/release_manager.py", "record", "--pr", "1", "--dry-run"],
+        [sys.executable, "fx_engine/release_manager.py", "record", "--pr", "1", "--dry-run"],
         capture_output=True,
         text=True,
         cwd=str(REPO_ROOT),
@@ -109,7 +109,7 @@ def test_dry_run_id_format():
 def test_dry_run_risk_is_valid():
     """risk field must be one of low/medium/high."""
     result = subprocess.run(
-        [sys.executable, "backend/release_manager.py", "record", "--pr", "1", "--dry-run"],
+        [sys.executable, "fx_engine/release_manager.py", "record", "--pr", "1", "--dry-run"],
         capture_output=True,
         text=True,
         cwd=str(REPO_ROOT),
@@ -124,7 +124,7 @@ def test_dry_run_risk_is_valid():
 def test_dry_run_dora_snapshot_fields():
     """dora_snapshot must contain the three DORA metric fields."""
     result = subprocess.run(
-        [sys.executable, "backend/release_manager.py", "record", "--pr", "1", "--dry-run"],
+        [sys.executable, "fx_engine/release_manager.py", "record", "--pr", "1", "--dry-run"],
         capture_output=True,
         text=True,
         cwd=str(REPO_ROOT),
@@ -143,7 +143,7 @@ def test_dry_run_dora_snapshot_fields():
 def test_dry_run_rollback_command_is_string():
     """rollback_command must be a non-empty string."""
     result = subprocess.run(
-        [sys.executable, "backend/release_manager.py", "record", "--pr", "1", "--dry-run"],
+        [sys.executable, "fx_engine/release_manager.py", "record", "--pr", "1", "--dry-run"],
         capture_output=True,
         text=True,
         cwd=str(REPO_ROOT),
@@ -159,9 +159,9 @@ def test_dry_run_rollback_command_is_string():
 # ---------------------------------------------------------------------------
 
 def test_list_exits_zero():
-    """python3 backend/release_manager.py list must exit 0."""
+    """python3 fx_engine/release_manager.py list must exit 0."""
     result = subprocess.run(
-        [sys.executable, "backend/release_manager.py", "list"],
+        [sys.executable, "fx_engine/release_manager.py", "list"],
         capture_output=True,
         text=True,
         cwd=str(REPO_ROOT),
@@ -177,38 +177,38 @@ def test_list_exits_zero():
 
 def test_high_risk_produces_follow_up_spawns():
     """classify_risk must return 'high' for server.py/api.py diffs, and record includes follow_up_spawns."""
-    from backend.release_manager import classify_risk
-    risk = classify_risk(["backend/server.py", "backend/api.py"], ["code-review-passed"])
+    from fx_engine.release_manager import classify_risk
+    risk = classify_risk(["fx_engine/server.py", "fx_engine/api.py"], ["code-review-passed"])
     assert risk == "high", f"Expected 'high', got {risk!r}"
 
 
 def test_no_review_label_is_high_risk():
     """Missing code-review-passed label must classify as high risk."""
-    from backend.release_manager import classify_risk
+    from fx_engine.release_manager import classify_risk
     risk = classify_risk(["tui/src/App.tsx"], [])
     assert risk == "high", f"Expected 'high' (no review label), got {risk!r}"
 
 
 def test_pure_docs_is_low_risk():
     """Pure wiki/markdown changes must classify as low risk."""
-    from backend.release_manager import classify_risk
+    from fx_engine.release_manager import classify_risk
     risk = classify_risk(["wiki/Changelog.md", "wiki/Project-Status.md"], ["code-review-passed"])
     assert risk == "low", f"Expected 'low' (docs only), got {risk!r}"
 
 
 def test_backend_change_is_medium_risk():
     """Backend changes (not server.py/api.py) must classify as medium risk."""
-    from backend.release_manager import classify_risk
-    risk = classify_risk(["backend/cost_tracker.py"], ["code-review-passed"])
+    from fx_engine.release_manager import classify_risk
+    risk = classify_risk(["fx_engine/cost_tracker.py"], ["code-review-passed"])
     assert risk == "medium", f"Expected 'medium' (backend change), got {risk!r}"
 
 
 def test_high_risk_record_has_follow_up_spawns():
     """When risk=high, record dict must include follow_up_spawns: ['runbook-writer']."""
-    from backend.release_manager import record_release
+    from fx_engine.release_manager import record_release
     # Monkeypatch: we can't easily inject a high-risk PR without GitHub, so test classify_risk directly
-    from backend.release_manager import classify_risk
-    risk = classify_risk(["backend/server.py"], ["code-review-passed"])
+    from fx_engine.release_manager import classify_risk
+    risk = classify_risk(["fx_engine/server.py"], ["code-review-passed"])
     assert risk == "high"
     # Verify the dry-run record includes follow_up_spawns when runbook_needed is True
     # We do this by calling record_release in dry-run mode with a real structure
@@ -245,7 +245,7 @@ def test_post_merge_hook_has_release_manager_queue_step():
 
 def test_record_release_idempotent(tmp_path, monkeypatch):
     """Calling record_release() twice with the same PR writes exactly one record."""
-    import backend.release_manager as rm
+    import fx_engine.release_manager as rm
 
     monkeypatch.setattr(rm, "_releases_dir", lambda: tmp_path)
 
@@ -278,13 +278,13 @@ def test_record_release_idempotent(tmp_path, monkeypatch):
 
 def test_spawn_templates_knows_release_manager():
     """spawn_templates.KNOWN_ROLES must include 'release-manager'."""
-    from backend.spawn_templates import KNOWN_ROLES
+    from fx_engine.spawn_templates import KNOWN_ROLES
     assert "release-manager" in KNOWN_ROLES
 
 
 def test_release_manager_tmpl_exists():
-    """backend/spawn_templates/release-manager.tmpl must exist."""
-    tmpl = REPO_ROOT / "backend" / "spawn_templates" / "release-manager.tmpl"
+    """fx_engine/spawn_templates/release-manager.tmpl must exist."""
+    tmpl = REPO_ROOT / "fx_engine" / "spawn_templates" / "release-manager.tmpl"
     assert tmpl.exists(), f"Missing template: {tmpl}"
     assert tmpl.stat().st_size > 100, "Template file is suspiciously empty"
 
@@ -319,7 +319,7 @@ def test_spawn_prompt_renders_release_manager():
     result = subprocess.run(
         [
             sys.executable,
-            "backend/spawn_prompt.py",
+            "fx_engine/spawn_prompt.py",
             "release-manager",
             "--discussion", "1",
             "--pr", "1",
@@ -331,7 +331,7 @@ def test_spawn_prompt_renders_release_manager():
     assert result.returncode == 0, (
         f"spawn_prompt.py exited {result.returncode}. stderr: {result.stderr}"
     )
-    from backend._repo import REPO
+    from fx_engine._repo import REPO
 
     assert len(result.stdout.strip()) > 100
     # Checks against the live resolved repo slug rather than a hard-coded
@@ -408,7 +408,7 @@ def test_releases_gitkeep_exists():
 def test_gh_failure_leaves_merged_at_null(tmp_path, monkeypatch):
     """When gh pr view fails, merged_at must be None — not datetime.now()."""
     import unittest.mock as mock
-    import backend.release_manager as rm
+    import fx_engine.release_manager as rm
 
     monkeypatch.setattr(rm, "_releases_dir", lambda: tmp_path)
 
@@ -430,7 +430,7 @@ def test_gh_failure_leaves_merged_at_null(tmp_path, monkeypatch):
 def test_caller_supplied_merged_at_still_works(tmp_path, monkeypatch):
     """Backfill path: caller-supplied merged_at is written unchanged."""
     import unittest.mock as mock
-    import backend.release_manager as rm
+    import fx_engine.release_manager as rm
 
     monkeypatch.setattr(rm, "_releases_dir", lambda: tmp_path)
 
@@ -453,7 +453,7 @@ def test_caller_supplied_merged_at_still_works(tmp_path, monkeypatch):
 
 def test_dora_reader_skips_null_merged_at(tmp_path, monkeypatch):
     """compute_dora_snapshot must not count records with null merged_at."""
-    import backend.release_manager as rm
+    import fx_engine.release_manager as rm
     from datetime import datetime, timezone
 
     monkeypatch.setattr(rm, "_releases_dir", lambda: tmp_path)

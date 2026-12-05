@@ -79,7 +79,7 @@ repo_root   = sys.argv[2]
 dry_run     = sys.argv[3] == "1"
 
 sys.path.insert(0, repo_root)
-from backend.jsonl_rotator import rotate_if_needed
+from fx_engine.jsonl_rotator import rotate_if_needed
 
 config = json.loads(config_json)
 files  = config.get("files", [])

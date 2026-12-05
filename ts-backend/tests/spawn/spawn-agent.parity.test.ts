@@ -39,7 +39,7 @@
  *     difference is impossible. We verify structural markers (VOLATILE_BOUNDARY, task prompt).
  *   - agent_run registration: DuckDB write side-effect; tested implicitly by pre-spawn-check
  *     parity tests (agent-run-tracker.parity.test.ts).
- *   - Dispatcher gate (ROUTE_VIA_DISPATCHER=1): requires backend.orchestrator.dispatch which
+ *   - Dispatcher gate (ROUTE_VIA_DISPATCHER=1): requires fx_engine.orchestrator.dispatch which
  *     needs full Python backend stack. Exercised only in integration tests.
  *   - prior_test_runs_block: requires live `gh api` call + pr-artifacts.sh; skipped in unit tests.
  *   - dial_state snapshot: requires dial_registry.py + ~/.autonomous-forever-state/; tested
@@ -282,7 +282,7 @@ async function seedOpenRuns(
 // ---------------------------------------------------------------------------
 // Helper: run bash spawn-agent.sh with env overrides
 // NOTE: bash spawn-agent.sh makes live calls to pre-spawn-check.sh, gh, git,
-// and backend.prompt_builder. We only run it for the "blocked" scenarios
+// and fx_engine.prompt_builder. We only run it for the "blocked" scenarios
 // where the decision happens BEFORE prompt assembly (so we don't need a live
 // prompt_builder call), using --no-register to skip agent_run side effects.
 // ---------------------------------------------------------------------------
@@ -803,7 +803,7 @@ describe("scenario: already-done (TS + bash parity)", () => {
 // runSpawnAgent() has two independent PARKED-refusal branches:
 //   1. checkSpecReadiness() (spawn-agent.ts), reached only when the caller
 //      does NOT pass opts.discussionBody — it fresh-reads the body via
-//      readFreshBody() -> `python3 backend/discussion_cache.py get-body
+//      readFreshBody() -> `python3 fx_engine/discussion_cache.py get-body
 //      --fresh`.
 //   2. The inline duplicate inside runSpawnAgent's own PM-gate, reached only
 //      when opts.discussionBody IS provided (the test-injection seam every
@@ -853,7 +853,7 @@ describe("scenario: parked (TS + bash parity)", () => {
   it("TS blocks executor when discussion is PARKED via a live fresh-body read (checkSpecReadiness)", async () => {
     // No discussionBody this time — forces runSpawnAgent through
     // checkSpecReadiness() -> readFreshBody() -> a real `python3
-    // backend/discussion_cache.py get-body --fresh` subprocess call. Stand a
+    // fx_engine/discussion_cache.py get-body --fresh` subprocess call. Stand a
     // fake `python3` in front of it on PATH (same technique as
     // fresh-body-read.parity.test.ts) so this stays offline and
     // deterministic instead of hitting live GitHub.
@@ -861,8 +861,8 @@ describe("scenario: parked (TS + bash parity)", () => {
     writeFileSync(configPath, JSON.stringify(makeConfigNormal(), null, 2));
 
     const fakeRepoRoot = join(tempDir, "fake-repo");
-    mkdirSync(join(fakeRepoRoot, "backend"), { recursive: true });
-    writeFileSync(join(fakeRepoRoot, "backend", "discussion_cache.py"), "# fixture placeholder\n");
+    mkdirSync(join(fakeRepoRoot, "fx_engine"), { recursive: true });
+    writeFileSync(join(fakeRepoRoot, "fx_engine", "discussion_cache.py"), "# fixture placeholder\n");
 
     const binDir = join(tempDir, "bin");
     mkdirSync(binDir, { recursive: true });

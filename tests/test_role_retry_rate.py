@@ -28,7 +28,7 @@ def isolated_db(tmp_path):
 
 def _emit(role: str, verdict: str) -> None:
     global _seq
-    from backend.stats_writer import emit_verdict  # noqa: PLC0415
+    from fx_engine.stats_writer import emit_verdict  # noqa: PLC0415
     now = datetime.now(timezone.utc) + timedelta(milliseconds=_seq)
     _seq += 1
     emit_verdict(role, verdict, ts=now)
@@ -36,7 +36,7 @@ def _emit(role: str, verdict: str) -> None:
 
 def test_retry_rate_basic(isolated_db):
     """10 events for executor: 3 needs-fix + 7 done → retry_rate = 0.3."""
-    from backend.stats_writer import role_retry_rate_24h  # noqa: PLC0415
+    from fx_engine.stats_writer import role_retry_rate_24h  # noqa: PLC0415
 
     for _ in range(7):
         _emit("executor", "done")
@@ -54,7 +54,7 @@ def test_retry_rate_basic(isolated_db):
 
 def test_retry_rate_fail_verdicts(isolated_db):
     """fail verdict also counts as a retry event."""
-    from backend.stats_writer import role_retry_rate_24h  # noqa: PLC0415
+    from fx_engine.stats_writer import role_retry_rate_24h  # noqa: PLC0415
 
     for _ in range(4):
         _emit("code-reviewer", "pass")
@@ -71,7 +71,7 @@ def test_retry_rate_fail_verdicts(isolated_db):
 
 def test_retry_rate_na_below_5(isolated_db):
     """Roles with sample_size < 5 return retry_rate = None."""
-    from backend.stats_writer import role_retry_rate_24h  # noqa: PLC0415
+    from fx_engine.stats_writer import role_retry_rate_24h  # noqa: PLC0415
 
     _emit("security-reviewer", "pass")
     _emit("security-reviewer", "needs-fix")
@@ -85,13 +85,13 @@ def test_retry_rate_na_below_5(isolated_db):
 
 def test_retry_rate_empty_db(isolated_db):
     """Empty DB returns empty list."""
-    from backend.stats_writer import role_retry_rate_24h  # noqa: PLC0415
+    from fx_engine.stats_writer import role_retry_rate_24h  # noqa: PLC0415
     assert role_retry_rate_24h() == []
 
 
 def test_retry_rate_sort_order(isolated_db):
     """Rows are sorted highest retry_rate first; None rows last."""
-    from backend.stats_writer import role_retry_rate_24h  # noqa: PLC0415
+    from fx_engine.stats_writer import role_retry_rate_24h  # noqa: PLC0415
 
     # role-a: 1 needs-fix, 4 done → 20% retry
     for _ in range(4):
@@ -118,7 +118,7 @@ def test_retry_rate_sort_order(isolated_db):
 
 def test_retry_rate_zero_retries(isolated_db):
     """All pass/done → retry_rate = 0.0."""
-    from backend.stats_writer import role_retry_rate_24h  # noqa: PLC0415
+    from fx_engine.stats_writer import role_retry_rate_24h  # noqa: PLC0415
 
     for _ in range(5):
         _emit("impl-coordinator", "done")

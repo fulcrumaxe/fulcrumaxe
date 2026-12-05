@@ -1,5 +1,5 @@
 """
-tests/test_worktree_state_watcher.py — unit tests for backend/worktree_state_watcher.py
+tests/test_worktree_state_watcher.py — unit tests for fx_engine/worktree_state_watcher.py
 
 Covers AC #1-4 + #6 from D#614 spec.
 """
@@ -68,7 +68,7 @@ def test_real_file_detected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
 
     _write_registry(repo_root, [_worktree_entry("wt-001", str(wt_root))])
 
-    import backend.worktree_state_watcher as ww
+    import fx_engine.worktree_state_watcher as ww
     monkeypatch.setattr(ww, "_manifest_path", lambda: repo_root / ".autonomous-team" / "state-symlinks.json")
     monkeypatch.setattr(ww, "_registry_path", lambda: repo_root / ".autonomous-team" / "worktrees.json")
 
@@ -118,7 +118,7 @@ def test_correct_symlinks_no_findings(tmp_path: Path, monkeypatch: pytest.Monkey
 
     _write_registry(repo_root, [_worktree_entry("wt-002", str(wt_root))])
 
-    import backend.worktree_state_watcher as ww
+    import fx_engine.worktree_state_watcher as ww
     monkeypatch.setattr(ww, "_manifest_path", lambda: repo_root / ".autonomous-team" / "state-symlinks.json")
     monkeypatch.setattr(ww, "_registry_path", lambda: repo_root / ".autonomous-team" / "worktrees.json")
     monkeypatch.setattr(ww, "_increment_divergence_counter", lambda _: None)
@@ -153,7 +153,7 @@ def test_wrong_symlink_detected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
 
     _write_registry(repo_root, [_worktree_entry("wt-003", str(wt_root))])
 
-    import backend.worktree_state_watcher as ww
+    import fx_engine.worktree_state_watcher as ww
     monkeypatch.setattr(ww, "_manifest_path", lambda: repo_root / ".autonomous-team" / "state-symlinks.json")
     monkeypatch.setattr(ww, "_registry_path", lambda: repo_root / ".autonomous-team" / "worktrees.json")
 
@@ -193,7 +193,7 @@ def test_dedup_prevents_duplicate_filing(tmp_path: Path, monkeypatch: pytest.Mon
 
     _write_registry(repo_root, [_worktree_entry("wt-004", str(wt_root))])
 
-    import backend.worktree_state_watcher as ww
+    import fx_engine.worktree_state_watcher as ww
     monkeypatch.setattr(ww, "_manifest_path", lambda: repo_root / ".autonomous-team" / "state-symlinks.json")
     monkeypatch.setattr(ww, "_registry_path", lambda: repo_root / ".autonomous-team" / "worktrees.json")
     monkeypatch.setattr(ww, "_increment_divergence_counter", lambda _: None)
@@ -239,7 +239,7 @@ def test_manifest_absent_exits_clean(tmp_path: Path, monkeypatch: pytest.MonkeyP
     repo_root.mkdir()
     # No manifest written
 
-    import backend.worktree_state_watcher as ww
+    import fx_engine.worktree_state_watcher as ww
     nonexistent = repo_root / ".autonomous-team" / "state-symlinks.json"
     monkeypatch.setattr(ww, "_manifest_path", lambda: nonexistent)
     monkeypatch.setattr(ww, "_registry_path", lambda: repo_root / ".autonomous-team" / "worktrees.json")
@@ -257,7 +257,7 @@ def test_check_path_absent_returns_none(tmp_path: Path, monkeypatch: pytest.Monk
     wt_path = str(tmp_path / "wt")
     (tmp_path / "wt" / ".autonomous-team").mkdir(parents=True)
 
-    import backend.worktree_state_watcher as ww
+    import fx_engine.worktree_state_watcher as ww
     result = ww.check_path(wt_path, entry, state_dir)
     assert result is None
 
@@ -271,7 +271,7 @@ def test_check_path_real_file(tmp_path: Path) -> None:
     at_path.mkdir(parents=True)
     (at_path / "state.db").write_bytes(b"x" * 100)
 
-    import backend.worktree_state_watcher as ww
+    import fx_engine.worktree_state_watcher as ww
     result = ww.check_path(wt_path, entry, state_dir)
     assert result is not None
     assert result["kind"] == "real_file"
@@ -291,7 +291,7 @@ def test_check_path_correct_symlink_returns_none(tmp_path: Path) -> None:
     at_path.mkdir(parents=True)
     (at_path / "audit.jsonl").symlink_to(target)
 
-    import backend.worktree_state_watcher as ww
+    import fx_engine.worktree_state_watcher as ww
     result = ww.check_path(wt_path, entry, state_dir)
     assert result is None
 
@@ -310,7 +310,7 @@ def test_check_path_wrong_symlink(tmp_path: Path) -> None:
     at_path.mkdir(parents=True)
     (at_path / "audit.jsonl").symlink_to(wrong_target)
 
-    import backend.worktree_state_watcher as ww
+    import fx_engine.worktree_state_watcher as ww
     result = ww.check_path(wt_path, entry, state_dir)
     assert result is not None
     assert result["kind"] == "wrong_symlink"

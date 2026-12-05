@@ -62,7 +62,7 @@
 #     D#2271 PR-a: call once, right after a merge actually succeeds. Writes
 #     the CI_GATE_UNVERIFIED_MERGE_KIND fallback row unless CI_STATUS_STATE
 #     is "pass" or the caller already wrote its own row for the decline.
-#     Feeds backend/gate_streak.py — see the "Gate streak markers" comment
+#     Feeds fx_engine/gate_streak.py — see the "Gate streak markers" comment
 #     below for the full design.
 #
 # Required check-run name allowlist (D#1608/#1610 incident: a naive per-PR
@@ -174,7 +174,7 @@ CI_REQUIRED_CHECKS=("tui" "dashboard" "ts-backend" "backend (import-smoke)" "pub
 # ── Gate streak markers (D#2271 PR-a) ───────────────────────────────────────
 # 138 ci_gate_stood_down rows sat in the audit trail for two weeks, each one
 # correct and each one identical — a signal that fires every time and blocks
-# nothing is indistinguishable from no signal at all. backend/gate_streak.py
+# nothing is indistinguishable from no signal at all. fx_engine/gate_streak.py
 # turns the trail into one escalating number instead: merges since the CI
 # gate last verified something for real. This lib is where both halves of
 # that number get written.
@@ -183,7 +183,7 @@ CI_REQUIRED_CHECKS=("tui" "dashboard" "ts-backend" "backend (import-smoke)" "pub
 # required check-run was actually read and found green. Every caller that
 # reaches STATUS=pass gets this "for free" — nothing at either call site
 # needs to know this kind's name, which is the whole point: the reader
-# (backend/gate_streak.py) resets its count on this kind and increments on
+# (fx_engine/gate_streak.py) resets its count on this kind and increments on
 # every other kind-bearing row, so a future bypass — named or not — cannot
 # evade the count without also faking a verified result, which is a lie
 # visible in review rather than a forgotten registration.
@@ -1421,7 +1421,7 @@ _ci_resolve_audit_dest() {
 import sys
 sys.path.insert(0, '$_CI_REPO_ROOT')
 try:
-    from backend.state_paths import AUDIT_LOG
+    from fx_engine.state_paths import AUDIT_LOG
     print(str(AUDIT_LOG))
 except Exception:
     print('$_CI_REPO_ROOT/.autonomous-team/audit.jsonl')

@@ -27,16 +27,16 @@ sys.path.insert(0, str(REPO_ROOT))
 
 def test_docs_writer_gate_default_is_true():
     """gates.docs_writer must default to True."""
-    from backend.control_plane import _DEFAULT_GATES
+    from fx_engine.control_plane import _DEFAULT_GATES
     assert _DEFAULT_GATES.get("docs_writer") is True, (
         "gates.docs_writer must default to True in _DEFAULT_GATES"
     )
 
 
 def test_docs_writer_gate_readable_via_cli():
-    """python3 backend/control_plane.py get gates.docs_writer returns 'true'."""
+    """python3 fx_engine/control_plane.py get gates.docs_writer returns 'true'."""
     result = subprocess.run(
-        [sys.executable, "backend/control_plane.py", "get", "gates.docs_writer"],
+        [sys.executable, "fx_engine/control_plane.py", "get", "gates.docs_writer"],
         capture_output=True,
         text=True,
         cwd=str(REPO_ROOT),
@@ -87,7 +87,7 @@ def test_spawn_prompt_renders_docs_writer():
     result = subprocess.run(
         [
             sys.executable,
-            "backend/spawn_prompt.py",
+            "fx_engine/spawn_prompt.py",
             "docs-writer",
             "--discussion", "1",
             "--pr", "1",
@@ -102,7 +102,7 @@ def test_spawn_prompt_renders_docs_writer():
     assert len(result.stdout.strip()) > 100, (
         "Rendered prompt is suspiciously short — template may be empty or broken"
     )
-    from backend._repo import REPO
+    from fx_engine._repo import REPO
 
     # Must contain the repo scope constraint — checks against the live
     # resolved repo slug rather than a hard-coded literal (D#1870 — this
@@ -119,13 +119,13 @@ def test_spawn_prompt_renders_docs_writer():
 
 def test_spawn_templates_knows_docs_writer_role():
     """spawn_templates.KNOWN_ROLES must include 'docs-writer'."""
-    from backend.spawn_templates import KNOWN_ROLES
+    from fx_engine.spawn_templates import KNOWN_ROLES
     assert "docs-writer" in KNOWN_ROLES
 
 
 def test_docs_writer_tmpl_exists():
-    """backend/spawn_templates/docs-writer.tmpl must exist."""
-    tmpl = REPO_ROOT / "backend" / "spawn_templates" / "docs-writer.tmpl"
+    """fx_engine/spawn_templates/docs-writer.tmpl must exist."""
+    tmpl = REPO_ROOT / "fx_engine" / "spawn_templates" / "docs-writer.tmpl"
     assert tmpl.exists(), f"Missing template: {tmpl}"
     assert tmpl.stat().st_size > 100, "Template file is suspiciously empty"
 

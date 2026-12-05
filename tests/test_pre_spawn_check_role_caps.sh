@@ -39,7 +39,7 @@ fail() { echo "  [FAIL] $1"; ((FAIL++)) || true; }
 # Resolve the SAME project name the real script resolves for itself (its own
 # CLI, not a reimplementation), so seeding lands under the count it actually
 # reads.
-REAL_PROJECT="$(python3 -m backend.fleet.project_name "$REPO_ROOT" 2>/dev/null || true)"
+REAL_PROJECT="$(python3 -m fx_engine.fleet.project_name "$REPO_ROOT" 2>/dev/null || true)"
 if [[ -z "$REAL_PROJECT" ]]; then
   echo "SKIP: could not resolve fleet project name for this checkout -- nothing to seed against"
   exit 0
@@ -62,7 +62,7 @@ seed_fillers() {
   local fleet_dir="$1" count="$2" i
   for ((i = 0; i < count; i++)); do
     AUTONOMOUS_FLEET_STATE_DIR="$fleet_dir" \
-      python3 -m backend.fleet.concurrency register "$REAL_PROJECT" "filler-$$-$RANDOM-$i" "filler" "$$" >/dev/null 2>&1
+      python3 -m fx_engine.fleet.concurrency register "$REAL_PROJECT" "filler-$$-$RANDOM-$i" "filler" "$$" >/dev/null 2>&1
   done
 }
 

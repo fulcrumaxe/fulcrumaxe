@@ -6,14 +6,14 @@ set -uo pipefail
 REPO_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && cd .. && pwd)
 
 # Check wiki_sync gate
-GATE=$(python3 "$REPO_DIR/backend/control_plane.py" get gates.wiki_sync 2>/dev/null || echo "true")
+GATE=$(python3 "$REPO_DIR/fx_engine/control_plane.py" get gates.wiki_sync 2>/dev/null || echo "true")
 if [ "$GATE" = "false" ]; then
   echo "[wiki-sync] gate disabled — skipping" >&2
   exit 0
 fi
 
 echo "[wiki-sync] refreshing registry..." >&2
-python3 "$REPO_DIR/backend/registry.py" sync 2>&1 || true
+python3 "$REPO_DIR/fx_engine/registry.py" sync 2>&1 || true
 
 # Status page and changelog generation moved into sync-wiki.sh (D#1908) —
 # they now write into the temp wiki clone that script creates, not into

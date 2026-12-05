@@ -1,5 +1,5 @@
 """
-Tests for backend/event_bus.py — in-process publish/subscribe event bus.
+Tests for fx_engine/event_bus.py — in-process publish/subscribe event bus.
 
 Coverage:
   - subscribe / unsubscribe lifecycle
@@ -28,7 +28,7 @@ import pytest
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from backend.event_bus import (
+from fx_engine.event_bus import (
     AgentOutputEvent,
     BudgetSpendEvent,
     Event,

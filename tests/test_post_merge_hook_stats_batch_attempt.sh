@@ -209,7 +209,7 @@ wait "$HOLDER_PID" 2>/dev/null || true
 # from "hook never ran", and the detector must not guess.
 DETECT_A_OUT="$WORKDIR/detect_a_out.txt"
 STATS_DB_PATH="$DB_FILE" PYTHONPATH="$REPO_ROOT" \
-  python3 -m backend.stats.batch_attempt --pr 99001 \
+  python3 -m fx_engine.stats.batch_attempt --pr 99001 \
   > "$DETECT_A_OUT" 2>&1
 DETECT_A_RC=$?
 if [[ $DETECT_A_RC -eq 0 ]] && grep -qF '[]' "$DETECT_A_OUT"; then
@@ -228,7 +228,7 @@ echo "Part B: real marker write, no corresponding data (crash-between-writes sha
 PYTHONPATH="$REPO_ROOT" STATS_DB_PATH="$DB_FILE" python3 -c "
 import sys
 sys.path.insert(0, '$REPO_ROOT')
-from backend.stats.batch_attempt import mark_batch_attempt
+from fx_engine.stats.batch_attempt import mark_batch_attempt
 from pathlib import Path
 mark_batch_attempt('99002', ['time_to_merge_seconds', 'fix_cycle_count'], source='post-merge-hook', db_path=Path('$DB_FILE'))
 print('marker written for PR 99002')
@@ -243,11 +243,11 @@ fi
 
 DETECT_B_OUT="$WORKDIR/detect_b_out.txt"
 STATS_DB_PATH="$DB_FILE" PYTHONPATH="$REPO_ROOT" \
-  python3 -m backend.stats.batch_attempt --pr 99002 \
+  python3 -m fx_engine.stats.batch_attempt --pr 99002 \
   > "$DETECT_B_OUT" 2>&1
 DETECT_B_RC=$?
 
-echo "--- detector output (python3 -m backend.stats.batch_attempt --pr 99002) ---"
+echo "--- detector output (python3 -m fx_engine.stats.batch_attempt --pr 99002) ---"
 cat "$DETECT_B_OUT"
 echo "--- end detector output ---"
 

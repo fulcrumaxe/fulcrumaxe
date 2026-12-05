@@ -6,7 +6,7 @@
 # matches the marker anywhere — inside a fenced code block, a quoted PM rejection
 # note, a duplicate stale marker — not just the authoritative one. Anchoring to the
 # first non-empty line and handing that single line to the canonical parser
-# (backend/discussion_status.py extract_status()) closes that class without
+# (fx_engine/discussion_status.py extract_status()) closes that class without
 # touching extract_status()'s own semantics, which other readers depend on.
 #
 # scripts/spawn-agent.sh is on the PreToolUse forbidden-command list, so it cannot
@@ -36,7 +36,7 @@ spec_ready_gate_check() {
   fi
 
   # Anchor to the leading non-blank record of the body — this is the
-  # authoritative status line by convention (backend/discussion_status.py's
+  # authoritative status line by convention (fx_engine/discussion_status.py's
   # set_status() always writes the marker there). Everything after it is
   # prose and must not be read as status.
   #
@@ -51,7 +51,7 @@ spec_ready_gate_check() {
   # record-selection step in this file; that would recreate the exact defect
   # this fixed.
   local status
-  status=$(printf '%s' "$body" | python3 "$_SPEC_READY_GATE_REPO_ROOT/backend/discussion_status.py" extract-status --stdin --anchored 2>/dev/null)
+  status=$(printf '%s' "$body" | python3 "$_SPEC_READY_GATE_REPO_ROOT/fx_engine/discussion_status.py" extract-status --stdin --anchored 2>/dev/null)
 
   case "$status" in
     DONE|CLOSED)
@@ -68,7 +68,7 @@ spec_ready_gate_check() {
       # the same authoritative line, so a BLOCKED-BY quoted in prose is inert.
       local blockers
       if ! blockers=$(printf '%s\n' "$body" \
-            | python3 "$_SPEC_READY_GATE_REPO_ROOT/backend/blocked_by.py" check --stdin 2>/dev/null); then
+            | python3 "$_SPEC_READY_GATE_REPO_ROOT/fx_engine/blocked_by.py" check --stdin 2>/dev/null); then
         echo "Spawn blocked: $disc_label is SPEC_READY but has unresolved BLOCKED-BY refs: ${blockers:-<resolution failed>}" >&2
         echo "  The Spec is finished; implementation must wait until those refs clear. Do not override." >&2
         return 1

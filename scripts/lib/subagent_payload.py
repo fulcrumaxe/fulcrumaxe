@@ -399,7 +399,7 @@ def scan_transcript(transcript_path):
 
 def extract_source_signals(envelope, repo_root):
     """Compute ``sources_count`` / ``claimed_artifact`` from a PARSED
-    envelope dict, using `backend.envelope_check`'s own
+    envelope dict, using `fx_engine.envelope_check`'s own
     `extract_sources_count` / `extract_claimed_artifact` (D#1791 PR 3) — the
     same functions the detector itself calls, so this module's notion of
     "claimed" can never drift from what the detector recognises, and so
@@ -418,7 +418,7 @@ def extract_source_signals(envelope, repo_root):
     try:
         if repo_root and repo_root not in sys.path:
             sys.path.insert(0, repo_root)
-        from backend.envelope_check import extract_claimed_artifact, extract_sources_count
+        from fx_engine.envelope_check import extract_claimed_artifact, extract_sources_count
         return extract_sources_count(envelope), extract_claimed_artifact(envelope) or ""
     except Exception:
         return 0, ""

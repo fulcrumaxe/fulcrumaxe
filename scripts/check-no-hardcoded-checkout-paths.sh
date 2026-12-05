@@ -194,7 +194,7 @@ _PATTERN_BASENAME_ESC="$(_escape_ere "$PATTERN_BASENAME")"
 #      spelled out as a worked example here — same self-flagging reason as
 #      the rest of this header). Components 1 and 2 both key on "/" as a
 #      separator, so this form evaded them entirely — found live at
-#      backend/tests/fixtures/prompt_golden_executor.txt:335. Same
+#      fx_engine/tests/fixtures/prompt_golden_executor.txt:335. Same
 #      construction as component 2, mangled: the exact root mangled, plus a
 #      home-shaped generalisation for an arbitrary username, with the same
 #      "work" segment allowance.

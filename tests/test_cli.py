@@ -1,5 +1,5 @@
 """
-Tests for backend/cli.py — unified af CLI entry point.
+Tests for fx_engine/cli.py — unified af CLI entry point.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from backend.cli import main, _build_parser
+from fx_engine.cli import main, _build_parser
 
 
 # ---------------------------------------------------------------------------
@@ -130,10 +130,10 @@ def test_status_json_valid(tmp_path):
 
     out = io.StringIO()
     with (
-        patch("backend.cli.BudgetTracker", return_value=mock_bt),
-        patch("backend.cli.DiscussionRegistry", return_value=mock_reg),
-        patch("backend.cli.check_loop_health", return_value=mock_health),
-        patch("backend.cli.kpi_out", lambda: kpi_path),
+        patch("fx_engine.cli.BudgetTracker", return_value=mock_bt),
+        patch("fx_engine.cli.DiscussionRegistry", return_value=mock_reg),
+        patch("fx_engine.cli.check_loop_health", return_value=mock_health),
+        patch("fx_engine.cli.kpi_out", lambda: kpi_path),
         redirect_stdout(out),
     ):
         code = main(["status", "--json"])
@@ -205,10 +205,10 @@ def test_status_human_readable(tmp_path):
 
     out = io.StringIO()
     with (
-        patch("backend.cli.BudgetTracker", return_value=mock_bt),
-        patch("backend.cli.DiscussionRegistry", return_value=mock_reg),
-        patch("backend.cli.check_loop_health", return_value=mock_health),
-        patch("backend.cli.kpi_out", lambda: kpi_path),
+        patch("fx_engine.cli.BudgetTracker", return_value=mock_bt),
+        patch("fx_engine.cli.DiscussionRegistry", return_value=mock_reg),
+        patch("fx_engine.cli.check_loop_health", return_value=mock_health),
+        patch("fx_engine.cli.kpi_out", lambda: kpi_path),
         redirect_stdout(out),
     ):
         code = main(["status"])
@@ -229,8 +229,8 @@ def test_status_human_readable(tmp_path):
 
 
 def test_budget_delegates_to_budget_main():
-    """budget subcommand must call backend.budget.main with correct argv."""
-    with patch("backend.cli._delegate_budget") as mock_delegate:
+    """budget subcommand must call fx_engine.budget.main with correct argv."""
+    with patch("fx_engine.cli._delegate_budget") as mock_delegate:
         mock_delegate.return_value = 0
         code = main(["budget", "status"])
     mock_delegate.assert_called_once_with(["status"])
@@ -243,8 +243,8 @@ def test_budget_delegates_to_budget_main():
 
 
 def test_control_delegates_to_control_main():
-    """control subcommand must call backend.control_plane.main with correct argv."""
-    with patch("backend.cli._delegate_control") as mock_delegate:
+    """control subcommand must call fx_engine.control_plane.main with correct argv."""
+    with patch("fx_engine.cli._delegate_control") as mock_delegate:
         mock_delegate.return_value = 0
         code = main(["control", "gates"])
     mock_delegate.assert_called_once_with(["gates"])
@@ -258,7 +258,7 @@ def test_control_delegates_to_control_main():
 
 def test_exit_code_propagated_from_delegate():
     """Non-zero exit from a delegate must be returned by main()."""
-    with patch("backend.cli._delegate_budget") as mock_delegate:
+    with patch("fx_engine.cli._delegate_budget") as mock_delegate:
         mock_delegate.return_value = 1
         code = main(["budget", "check"])
     assert code == 1

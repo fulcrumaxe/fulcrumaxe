@@ -280,7 +280,7 @@ esac
 # This is the one place in this file that shells out to a real `pytest
 # --collect-only` subprocess against the real tree, and that subprocess
 # otherwise inherits this shell's environment. The root conftest chain
-# imports backend.spawn_templates, which needs a resolvable repo slug
+# imports fx_engine.spawn_templates, which needs a resolvable repo slug
 # (AUTONOMOUS_TEAM_REPO, or a "repo" field in .autonomous-team/project.json)
 # to import at all — absent on a clean shell and on the code plane itself
 # (D#1900's own D#2515 addendum: 0 files under .autonomous-team/ there). Pin
@@ -302,13 +302,13 @@ pb = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(pb)
 
 cases = [
-    ("backend.tests.test_blackboard::test_file_write_returns_true",
-     "backend/tests/test_blackboard.py::test_file_write_returns_true"),
+    ("fx_engine.tests.test_blackboard::test_file_write_returns_true",
+     "fx_engine/tests/test_blackboard.py::test_file_write_returns_true"),
     ("tests.test_data_layer_duckdb_readers.TestGetRunDetail::test_returns_dict",
      "tests/test_data_layer_duckdb_readers.py::TestGetRunDetail::test_returns_dict"),
-    ("backend.tests.test_executor_template_pr_categories::"
+    ("fx_engine.tests.test_executor_template_pr_categories::"
      "test_template_contains_category_guide[loop-bootstrap-snapshot]",
-     "backend/tests/test_executor_template_pr_categories.py::"
+     "fx_engine/tests/test_executor_template_pr_categories.py::"
      "test_template_contains_category_guide[loop-bootstrap-snapshot]"),
 ]
 
@@ -376,7 +376,7 @@ else
   fail "check refuses a bare-module manifest entry (got 0)"
 fi
 case "$CHECK_BARE_ERR" in
-  *"backend.tests.test_blackboard"*) pass "check names the offending bare-module entry" ;;
+  *"fx_engine.tests.test_blackboard"*) pass "check names the offending bare-module entry" ;;
   *) fail "check names the offending bare-module entry — got: $CHECK_BARE_ERR" ;;
 esac
 

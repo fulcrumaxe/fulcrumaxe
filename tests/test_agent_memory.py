@@ -1,5 +1,5 @@
 """
-Tests for backend/agent_memory.py — AgentMemory class.
+Tests for fx_engine/agent_memory.py — AgentMemory class.
 """
 
 import json
@@ -12,14 +12,14 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from backend.blackboard import Blackboard
-from backend.agent_memory import AgentMemory
+from fx_engine.blackboard import Blackboard
+from fx_engine.agent_memory import AgentMemory
 
 
 @pytest.fixture
 def mem(tmp_path):
     """Isolated AgentMemory instance backed by a temp blackboard and temp SQLite db."""
-    from backend.db import Database
+    from fx_engine.db import Database
     bb = Blackboard(root=tmp_path / "blackboard")
     db = Database(db_path=tmp_path / "state.db")
     return AgentMemory(bb=bb, db=db)
@@ -187,7 +187,7 @@ def test_prune_within_max_entries_removes_nothing(mem):
 
 def test_prune_by_age_removes_old_entries(tmp_path):
     """Manually inject an old lesson to test age-based pruning."""
-    from backend.db import Database
+    from fx_engine.db import Database
     bb = Blackboard(root=tmp_path / "blackboard")
     db = Database(db_path=tmp_path / "state.db")
     mem = AgentMemory(bb=bb, db=db)
@@ -246,7 +246,7 @@ def test_cli_record_and_query(tmp_path):
     repo_root = Path(__file__).resolve().parent.parent
     result = subprocess.run(
         [
-            sys.executable, str(repo_root / "backend" / "agent_memory.py"),
+            sys.executable, str(repo_root / "fx_engine" / "agent_memory.py"),
             "record",
             "--discussion", "99",
             "--role", "executor",
@@ -267,7 +267,7 @@ def test_cli_record_and_query(tmp_path):
     # Query via CLI
     result2 = subprocess.run(
         [
-            sys.executable, str(repo_root / "backend" / "agent_memory.py"),
+            sys.executable, str(repo_root / "fx_engine" / "agent_memory.py"),
             "query",
             "--files", "smoke.py",
             "--limit", "5",

@@ -18,12 +18,12 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 HOOK_LIB="$REPO_ROOT/scripts/lib/hook-event.sh"
 
-# D#2148: Test 6 (AC9) below shells out to `python3 backend/budget.py`,
-# which resolves its blackboard state via backend/state_paths.py. That
+# D#2148: Test 6 (AC9) below shells out to `python3 fx_engine/budget.py`,
+# which resolves its blackboard state via fx_engine/state_paths.py. That
 # resolver only refuses the production dir under pytest — a bare bash
 # subprocess sails through and lands real budget spend in the real
 # ~/.autonomous-forever-state/ blackboard on every run of this suite.
-# Export a scratch state dir before any backend/*.py call happens, per the
+# Export a scratch state dir before any fx_engine/*.py call happens, per the
 # tests/lib/blackboard-fixture.sh convention (CLAUDE.md, D#2283). Must be
 # called directly, not via command substitution — see that file's header.
 source "$REPO_ROOT/tests/lib/blackboard-fixture.sh"
@@ -394,23 +394,23 @@ if db.exists():
 " 2>/dev/null || true)
 
 # Ensure budget session is initialized (must init to reset spent counter for clean test)
-(cd "$REPO_ROOT" && python3 backend/budget.py init 2>/dev/null) || true
+(cd "$REPO_ROOT" && python3 fx_engine/budget.py init 2>/dev/null) || true
 
-BEFORE=$(cd "$REPO_ROOT" && python3 backend/budget.py status 2>/dev/null | python3 -c "import json,sys; print(json.load(sys.stdin).get('spent',0))" 2>/dev/null || echo "0")
+BEFORE=$(cd "$REPO_ROOT" && python3 fx_engine/budget.py status 2>/dev/null | python3 -c "import json,sys; print(json.load(sys.stdin).get('spent',0))" 2>/dev/null || echo "0")
 
 # First call — should record 100 tokens
-(cd "$REPO_ROOT" && python3 backend/budget.py record \
+(cd "$REPO_ROOT" && python3 fx_engine/budget.py record \
   --input-tokens 100 --output-tokens 0 \
   --role test-role \
   --event-id "$EVENT_ID") 2>/dev/null || true
 
 # Second call — should be a no-op (duplicate event_id)
-(cd "$REPO_ROOT" && python3 backend/budget.py record \
+(cd "$REPO_ROOT" && python3 fx_engine/budget.py record \
   --input-tokens 100 --output-tokens 0 \
   --role test-role \
   --event-id "$EVENT_ID") 2>/dev/null || true
 
-AFTER=$(cd "$REPO_ROOT" && python3 backend/budget.py status 2>/dev/null | python3 -c "import json,sys; print(json.load(sys.stdin).get('spent',0))" 2>/dev/null || echo "0")
+AFTER=$(cd "$REPO_ROOT" && python3 fx_engine/budget.py status 2>/dev/null | python3 -c "import json,sys; print(json.load(sys.stdin).get('spent',0))" 2>/dev/null || echo "0")
 DELTA=$(( AFTER - BEFORE ))
 
 if [[ "$DELTA" -eq 100 ]]; then

@@ -1,6 +1,6 @@
 """tests/test_classify_spawn_injection.py
 
-Tests for classify_spawn_injection in backend/classifiers/spawn_injection_audit.py.
+Tests for classify_spawn_injection in fx_engine/classifiers/spawn_injection_audit.py.
 
 Covers all 9 acceptance criteria from D#615:
   AC1  — all 4 markers present     → no findings
@@ -21,12 +21,12 @@ from pathlib import Path
 
 import pytest
 
-# Allow imports from repo root and backend/
+# Allow imports from repo root and fx_engine/
 _REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_REPO))
-sys.path.insert(0, str(_REPO / "backend"))
+sys.path.insert(0, str(_REPO / "fx_engine"))
 
-from backend.classifiers.spawn_injection_audit import (  # noqa: E402
+from fx_engine.classifiers.spawn_injection_audit import (  # noqa: E402
     classify_spawn_injection,
     EXPECTED_MARKERS,
     MECHANICAL_ROLES,
@@ -203,7 +203,7 @@ def test_run_analyst_import_is_registration_only():
 
 def test_module_line_count_under_120():
     """spawn_injection_audit.py must be under 120 lines (per D#615 spec)."""
-    module_path = _REPO / "backend" / "classifiers" / "spawn_injection_audit.py"
+    module_path = _REPO / "fx_engine" / "classifiers" / "spawn_injection_audit.py"
     lines = module_path.read_text().splitlines()
     assert len(lines) < 120, (
         f"spawn_injection_audit.py has {len(lines)} lines — spec cap is 120"

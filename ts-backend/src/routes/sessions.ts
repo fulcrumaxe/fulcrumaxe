@@ -1,5 +1,5 @@
 /**
- * /sessions* GET routes — TypeScript port of backend/routers/sessions_get.py.
+ * /sessions* GET routes — TypeScript port of fx_engine/routers/sessions_get.py.
  *
  * Source fidelity (D#1437 Spec P2):
  * Reads session JSON files from .autonomous-team/sessions/ exactly as the

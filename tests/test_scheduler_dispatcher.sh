@@ -387,7 +387,7 @@ printf '{}' > "$DEFAULT_CONFIG"
 # addresses, just via the toggle idiom instead of if/else since this is a
 # plain assignment, not a command whose branch we act on directly.
 set +e
-GET_OUT=$(AF_CONTROL_PLANE_CONFIG="$DEFAULT_CONFIG" python3 "$REPO_ROOT/backend/control_plane.py" get gates.scheduled_jobs 2>/dev/null)
+GET_OUT=$(AF_CONTROL_PLANE_CONFIG="$DEFAULT_CONFIG" python3 "$REPO_ROOT/fx_engine/control_plane.py" get gates.scheduled_jobs 2>/dev/null)
 GET_RC=$?
 set -e
 rm -f "$DEFAULT_CONFIG"

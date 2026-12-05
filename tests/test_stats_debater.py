@@ -1,4 +1,4 @@
-"""tests/test_stats_debater.py — unit tests for backend/stats/debater.py (D#841).
+"""tests/test_stats_debater.py — unit tests for fx_engine/stats/debater.py (D#841).
 
 Covers:
   1. Empty-window case (no entries in feed)
@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from backend.stats.debater import precision_30d, maybe_disable_gate
+from fx_engine.stats.debater import precision_30d, maybe_disable_gate
 
 
 def _write_feed(entries: list[dict], path: Path) -> None:
@@ -186,7 +186,7 @@ class TestAutoDisable:
             def set(self, key, val): self._last = (key, val)
 
         fake_cp = FakeCp()
-        monkeypatch.setattr("backend.stats.debater.maybe_disable_gate",
+        monkeypatch.setattr("fx_engine.stats.debater.maybe_disable_gate",
                             lambda feed=None, floor=None: _maybe_disable_impl(feed, floor, fake_cp))
 
         result = _maybe_disable_impl(feed, 0.30, fake_cp)

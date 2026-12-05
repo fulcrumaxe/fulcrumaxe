@@ -1,0 +1,29 @@
+{
+  "_doc": "Lines the residue check accepts. Each entry names the shape (kind) of match it excuses on a matching line, with a reason. An entry that excuses nothing is stale and fails the check.",
+  "entries": [
+    {
+      "kind": "ci-job",
+      "path": "**",
+      "line_regex": "backend \\(import-smoke\\)|^  backend:$",
+      "reason": "The CI job is named `backend (import-smoke)`. That string is the required-check name in branch protection and in scripts/lib/ci-status-check.sh. Renaming a required check is a repo-settings change that cannot ride in a code PR, and the job name never touches the Python package."
+    },
+    {
+      "kind": "guard-script-name",
+      "path": "**",
+      "line_regex": "backend-(import-smoke|module-cwd)",
+      "reason": "File names of two CI guard scripts and one ledger (backend-import-smoke.py, backend-module-cwd-guard.py, backend-module-cwd-exempt.json). Only their contents are renamed; moving the files would change guard registry keys, the guard ledger and workflow steps for no namespace benefit."
+    },
+    {
+      "kind": "tests-dir",
+      "path": "**",
+      "line_regex": "tests/backend\\b",
+      "reason": "tests/backend/ is the engine's directory of tests for the API and fleet code, not the Python package. It holds test files only and nothing imports it by that name. The package directory is the only thing the codemod moves."
+    },
+    {
+      "kind": "path-component",
+      "path": ".github/workflows/*",
+      "line_regex": "backend/",
+      "reason": "Eight comment lines and one step display name in the CI workflow file. None is executed or matched by a required check, and a workflow edit needs its own sign-off, so the codemod skips the workflows directory entirely. The comments stay stale until a workflow change is approved."
+    }
+  ]
+}

@@ -1,5 +1,5 @@
 """
-Tests for backend/kpi_engine.py — compute_velocity, compute_idle_rate,
+Tests for fx_engine/kpi_engine.py — compute_velocity, compute_idle_rate,
 compute_pr_cycle_time, compute_estimation_accuracy.
 
 All functions accept lists directly — no file I/O required.
@@ -13,7 +13,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from backend.kpi_engine import (
+from fx_engine.kpi_engine import (
     compute_velocity,
     compute_idle_rate,
     compute_pr_cycle_time,

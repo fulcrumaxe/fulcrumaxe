@@ -1,5 +1,5 @@
 """
-Tests for backend/health_monitor.py — check_loop_health() function.
+Tests for fx_engine/health_monitor.py — check_loop_health() function.
 
 After Discussion #459: check_loop_health() reads loop-runs/*/*.log mtime
 (not loop-metrics.jsonl).  These tests create fake loop-run log files and
@@ -19,8 +19,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from backend import health_monitor
-from backend.health_monitor import check_loop_health, get_loop_metrics, get_loop_health_dashboard
+from fx_engine import health_monitor
+from fx_engine.health_monitor import check_loop_health, get_loop_metrics, get_loop_health_dashboard
 
 
 # ---------------------------------------------------------------------------

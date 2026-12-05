@@ -1,6 +1,6 @@
 """tests/test_spec_ready_gate_parity.py — parity between the two SPEC_READY
 readers (D#1941): scripts/lib/spec-ready-gate.sh and
-backend.discussion_status.is_spec_ready(). Both anchor to the body's first
+fx_engine.discussion_status.is_spec_ready(). Both anchor to the body's first
 non-empty line, but used to disagree on any body opening with one of 8
 characters Python's str.splitlines() treats as a line break and bash's
 newline-only split does not — the shell now delegates line-splitting to the
@@ -24,7 +24,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
-from backend.discussion_status import is_spec_ready  # noqa: E402
+from fx_engine.discussion_status import is_spec_ready  # noqa: E402
 
 
 def _shell_open(body: str) -> bool:

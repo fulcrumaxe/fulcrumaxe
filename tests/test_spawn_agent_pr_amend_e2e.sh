@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # tests/test_spawn_agent_pr_amend_e2e.sh — e2e coverage for the pr_amend
-# route rendered by scripts/spawn-agent.sh + backend/prompt_builder.py (D#2546)
+# route rendered by scripts/spawn-agent.sh + fx_engine/prompt_builder.py (D#2546)
 #
 # Run: bash tests/test_spawn_agent_pr_amend_e2e.sh   (expects exit 0)
 #
-# backend/tests/test_prompt_builder.py already proves the pr_amend guidance
+# fx_engine/tests/test_prompt_builder.py already proves the pr_amend guidance
 # STRING renders correctly — it calls SpawnPrompt.render() directly with a
 # synthetic worktree_unprovisioned_reason="pr_amend". That is a claim about a
 # function's return value, not about the wiring: it says nothing about
@@ -18,7 +18,7 @@
 # --pr <N> --isolation worktree and assert against its real stdout.
 #
 # Item 2 (the binding one): extract the two commands between the
-# "<!-- PR_AMEND_ROUTE:BEGIN/END -->" markers backend/prompt_builder.py now
+# "<!-- PR_AMEND_ROUTE:BEGIN/END -->" markers fx_engine/prompt_builder.py now
 # emits, out of that real stdout — not out of a fixture — run them for real
 # from a throwaway clone of the code plane's own main (a tree that starts
 # unrelated to the PR, per D#2542 — see "the unrelated tree" below), and
@@ -170,10 +170,10 @@ else
 fi
 
 echo "=== item 7 — existing unit-test coverage is not replaced by this file ==="
-if [ -f "$REPO_ROOT/backend/tests/test_prompt_builder.py" ]; then
-  ok "backend/tests/test_prompt_builder.py still exists alongside this suite"
+if [ -f "$REPO_ROOT/fx_engine/tests/test_prompt_builder.py" ]; then
+  ok "fx_engine/tests/test_prompt_builder.py still exists alongside this suite"
 else
-  bad "backend/tests/test_prompt_builder.py is missing — item 7 requires this suite to add a claim, not retire one"
+  bad "fx_engine/tests/test_prompt_builder.py is missing — item 7 requires this suite to add a claim, not retire one"
 fi
 
 summarize_and_exit

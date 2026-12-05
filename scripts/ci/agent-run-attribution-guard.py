@@ -25,7 +25,7 @@ thirteen catalogued instances of a surface doing exactly that.
 This is a behavioral probe, not a lint over source text: it builds a
 fixture `agent_run` DB in a tmpdir (via `STATS_DB_PATH`, which
 `agent_run_tracker._db_path()` checks first and which bypasses the pytest
-state-dir guard — see `backend/state_paths.py`'s "AC-8" docstring) and
+state-dir guard — see `fx_engine/state_paths.py`'s "AC-8" docstring) and
 drives the real `start_run()` / `complete_run()` against a set of synthetic
 completions this file constructs itself. No hardcoded population counts:
 every expectation below is derived from the fixture construction below it,
@@ -73,7 +73,7 @@ class Completion:
     known_role: bool = field(init=False)
 
     def __post_init__(self) -> None:
-        from backend.agent_run_tracker import _KNOWN_ROLES  # noqa: PLC0415
+        from fx_engine.agent_run_tracker import _KNOWN_ROLES  # noqa: PLC0415
         self.known_role = self.role is not None and self.role in _KNOWN_ROLES
 
 
@@ -134,7 +134,7 @@ def _build_fixture() -> list[Completion]:
 
 
 def _run_fixture(db_path: Path, fixture: list[Completion]) -> None:
-    from backend.agent_run_tracker import complete_run, start_run  # noqa: PLC0415
+    from fx_engine.agent_run_tracker import complete_run, start_run  # noqa: PLC0415
 
     for c in fixture:
         if c.prior_start_run_role is not None:
@@ -164,7 +164,7 @@ def check_resolved_role_used(conn, fixture: list[Completion]) -> None:
     """Item 9 (positive half): a fixture completion carrying a resolved role
     lands with exactly that role — including on brand-new (INSERT-branch)
     rows, not just updates."""
-    from backend.agent_run_tracker import _ORPHAN_ROLE  # noqa: PLC0415
+    from fx_engine.agent_run_tracker import _ORPHAN_ROLE  # noqa: PLC0415
 
     for c in fixture:
         if c.prior_start_run_role is not None:
@@ -191,7 +191,7 @@ def check_orphan_count_matches_unresolved(conn, fixture: list[Completion]) -> No
     """Item 9 (count half): the number of orphan-unmatched rows among this
     fixture's INSERT-branch completions equals the number constructed
     without a resolvable role — derived from the fixture, not hardcoded."""
-    from backend.agent_run_tracker import _ORPHAN_ROLE  # noqa: PLC0415
+    from fx_engine.agent_run_tracker import _ORPHAN_ROLE  # noqa: PLC0415
 
     insert_branch = [c for c in fixture if c.prior_start_run_role is None]
     expected_orphans = {c.agent_id for c in insert_branch if not c.known_role}
@@ -214,7 +214,7 @@ def check_orphan_count_matches_unresolved(conn, fixture: list[Completion]) -> No
 def check_no_guessing_invariant(conn, fixture: list[Completion]) -> None:
     """Item 10: a role outside _KNOWN_ROLES is never promoted into a real
     role — the row is orphaned instead of stamped with the invented name."""
-    from backend.agent_run_tracker import _ORPHAN_ROLE  # noqa: PLC0415
+    from fx_engine.agent_run_tracker import _ORPHAN_ROLE  # noqa: PLC0415
 
     for c in fixture:
         if c.role is None or c.known_role or c.prior_start_run_role is not None:

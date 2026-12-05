@@ -16,7 +16,7 @@
 # Clone the sha you want to verify — the PR head is in the parent's object store
 # after a fetch — so there is no diff to apply and nothing to lose. Keep <dest>
 # OUTSIDE the checkout: a tree parked inside gets swept up by whole-tree tests
-# (test_state_paths.py flags the clone's own backend/ copies, which reads as a
+# (test_state_paths.py flags the clone's own fx_engine/ copies, which reads as a
 # regression and is not one).
 #
 # Why `git clone --shared --revision=<sha>`
@@ -106,7 +106,7 @@
 #
 # Manifests live outside every tree. With AUTONOMOUS_TEAM_STATE_DIR set, they
 # go under STATE_DIR/tree-manifests/ (STATE_DIR comes from
-# backend/state_paths.py). With the variable unset — the common case, since
+# fx_engine/state_paths.py). With the variable unset — the common case, since
 # the reviewer templates that call this never export it — they go to a
 # deterministic per-user scratch dir instead:
 # ${TMPDIR:-/tmp}/verify-tree-manifests-$(id -u)/, never the production state
@@ -139,7 +139,7 @@ _vt_ppid() { awk '/^PPid:/ { print $2 }' "/proc/$1/status" 2>/dev/null; }
 _vt_manifest_dir() {
   if [ -n "${AUTONOMOUS_TEAM_STATE_DIR:-}" ]; then
     local sd
-    sd="$(python3 "$(_vt_repo_root)/backend/state_paths.py" 2>/dev/null | head -1)"
+    sd="$(python3 "$(_vt_repo_root)/fx_engine/state_paths.py" 2>/dev/null | head -1)"
     [ -n "$sd" ] || sd="$AUTONOMOUS_TEAM_STATE_DIR"
     printf '%s/tree-manifests\n' "$sd"
   else

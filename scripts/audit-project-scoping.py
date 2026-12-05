@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """scripts/audit-project-scoping.py — audit project-scoping coverage.
 
-Scans backend/rpc/*.py and backend/stats/*.py for handlers/producers that:
+Scans fx_engine/rpc/*.py and fx_engine/stats/*.py for handlers/producers that:
   1. Have hardcoded absolute paths to AF-specific directories, OR
   2. Are RPC handler wrappers in server.py that don't route through
      _with_project_stats_db() or _resolve_repo_for_project(), OR
@@ -27,9 +27,9 @@ from pathlib import Path
 from typing import Any
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
-_RPC_DIR = _REPO_ROOT / "backend" / "rpc"
-_STATS_DIR = _REPO_ROOT / "backend" / "stats"
-_SERVER_PY = _REPO_ROOT / "backend" / "server.py"
+_RPC_DIR = _REPO_ROOT / "fx_engine" / "rpc"
+_STATS_DIR = _REPO_ROOT / "fx_engine" / "stats"
+_SERVER_PY = _REPO_ROOT / "fx_engine" / "server.py"
 
 # ---------------------------------------------------------------------------
 # Hardcoded absolute path markers that indicate AF-specific state
@@ -299,7 +299,7 @@ def _scan_server_py() -> list[dict]:
 
 
 # ---------------------------------------------------------------------------
-# Scan backend/rpc/*.py — check handle() functions for hardcoded paths.
+# Scan fx_engine/rpc/*.py — check handle() functions for hardcoded paths.
 # NOTE: most stats_* handlers are project-scoped at the server.py call-site
 # (via _with_project_stats_db), so we only flag hardcoded absolute paths here.
 # ---------------------------------------------------------------------------
@@ -367,7 +367,7 @@ def _scan_rpc_modules() -> list[dict]:
 
 
 # ---------------------------------------------------------------------------
-# Scan backend/stats/*.py — hardcoded absolute AF paths in default values
+# Scan fx_engine/stats/*.py — hardcoded absolute AF paths in default values
 # ---------------------------------------------------------------------------
 
 def _scan_stats_modules() -> list[dict]:
@@ -501,7 +501,7 @@ def _render_markdown(findings: list[dict]) -> str:
     open_stats = [f for f in open_findings if f["severity"] == SEVERITY_STATS]
     if open_stats:
         lines += [
-            "## OPEN — Stats Producers (backend/stats/*.py)",
+            "## OPEN — Stats Producers (fx_engine/stats/*.py)",
             "",
             "| Module | File:Line | Hardcoded Path | Note |",
             "|--------|-----------|----------------|------|",

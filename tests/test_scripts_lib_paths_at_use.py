@@ -18,7 +18,7 @@ import external_intake_gate as eig  # noqa: E402
 import route_discussion_wiring as rdw  # noqa: E402
 import trust_id_resolver as tir  # noqa: E402
 import instruction_paths as ip  # noqa: E402
-from backend import project_paths  # noqa: E402
+from fx_engine import project_paths  # noqa: E402
 
 
 @pytest.fixture
@@ -124,7 +124,7 @@ def _decoy(tmp_path, who):
 
 @pytest.fixture
 def fresh_paths(monkeypatch):
-    from backend import fx_paths, repo_root
+    from fx_engine import fx_paths, repo_root
 
     def reset():
         fx_paths._reset_for_tests()
@@ -140,7 +140,7 @@ def test_trust_config_ignores_env_steering(monkeypatch, tmp_path, fresh_paths):
     monkeypatch.setenv("AUTONOMOUS_TEAM_REPO_ROOT", str(decoy))
     monkeypatch.setenv("FX_PROJECT_ROOT", str(decoy))
     monkeypatch.setenv("FX_LAYOUT", "1")
-    from backend import fx_paths, repo_root
+    from fx_engine import fx_paths, repo_root
 
     fx_paths._reset_for_tests()
     repo_root._clear_caches()
@@ -161,13 +161,13 @@ def test_trust_config_from_linked_worktree_reads_main_checkout(monkeypatch, tmp_
     g("init", "-q")
     (main / ".autonomous-team").mkdir()
     (main / ".autonomous-team" / "config.json").write_text(json.dumps({"maintainer_allowlist": ["main-op"]}))
-    (main / "backend").mkdir()
-    (main / "backend" / "x.py").write_text("")
+    (main / "fx_engine").mkdir()
+    (main / "fx_engine" / "x.py").write_text("")
     g("add", ".")
     g("commit", "-q", "-m", "x")
     wt = tmp_path / "linked"
     g("worktree", "add", "-q", str(wt), "-b", "wtb")
-    from backend import repo_root
+    from fx_engine import repo_root
 
     monkeypatch.setattr(repo_root, "_MODULE_ANCHOR", wt)  # this engine copy lives in the linked tree
     monkeypatch.setattr(project_paths.fx_paths, "_LIB_ENGINE", str(wt))
@@ -192,7 +192,7 @@ def test_trusted_main_root_ignores_git_env_vars(monkeypatch, tmp_path, fresh_pat
         (d / "f").write_text("x")
         g("add", ".", cwd=d)
         g("commit", "-q", "-m", "x", cwd=d)
-    from backend import repo_root
+    from fx_engine import repo_root
 
     monkeypatch.setattr(repo_root, "_MODULE_ANCHOR", real)
     monkeypatch.setattr(project_paths.fx_paths, "_LIB_ENGINE", str(real))

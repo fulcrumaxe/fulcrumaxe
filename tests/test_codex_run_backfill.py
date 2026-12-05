@@ -1,7 +1,7 @@
 """
 tests/test_codex_run_backfill.py — Muse session-log join writes measured tokens.
 
-Covers backend/codex_run_backfill.py (D#2604): a minimal parent session.jsonl
+Covers fx_engine/codex_run_backfill.py (D#2604): a minimal parent session.jsonl
 (spawn_accepted + child_session_bound + result_ready) joined to a minimal
 child session.jsonl (model_completed events) lands parsed totals on the
 agent_run row with routed_via=muse.
@@ -13,7 +13,7 @@ import json
 import duckdb
 import pytest
 
-from backend import codex_run_backfill as cb
+from fx_engine import codex_run_backfill as cb
 
 
 def _rec(payload_type, record, recorded_at=1789580877000000):

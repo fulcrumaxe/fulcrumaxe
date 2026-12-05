@@ -86,7 +86,7 @@ def stub(relpath, *entries):
     with open(path, "w") as f:
         f.write("\n".join(lines) + "\n")
 
-stub("backend/fleet/runtime.py", (20, '    #     "repo": "fulcrumaxe/fulcrumaxe",'))
+stub("fx_engine/fleet/runtime.py", (20, '    #     "repo": "fulcrumaxe/fulcrumaxe",'))
 stub("ts-backend/src/config/repo.ts", (40, 'export const DEFAULT_REPO = "fulcrumaxe/fulcrumaxe";'))
 stub("tui/src/backend.ts", (10, "        GH_REPO: 'fulcrumaxe/fulcrumaxe',"))
 stub("tui/src/index.tsx", (30, '      `gh api graphql --repo fulcrumaxe/fulcrumaxe`,'))
@@ -276,7 +276,7 @@ python3 - "$CHECK" "$mutant" <<'PYEOF'
 import re, sys
 src = open(sys.argv[1]).read()
 new_src, n = re.subn(
-    r'tui/src/backend\.ts:GH_REPO:',
+    r'tui/src/fx_engine\.ts:GH_REPO:',
     'tui/src/backend.ts:10:',
     src, count=1,
 )

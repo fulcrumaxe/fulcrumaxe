@@ -15,11 +15,11 @@
 #      check must FAIL — proving item 2's check actually depends on the
 #      injection, then restoring and confirming it passes again.
 #   4. Item 6: pre-spawn-check.sh's JSON reaching --dry-run is necessary but
-#      not sufficient — the field still has to survive backend/spawn_payload.py
-#      and backend/prompt_builder.py to reach a live agent. Item 6 runs the
+#      not sufficient — the field still has to survive fx_engine/spawn_payload.py
+#      and fx_engine/prompt_builder.py to reach a live agent. Item 6 runs the
 #      real three-step pipeline scripts/spawn-agent.sh itself runs
-#      (pre-spawn-check.sh --dry-run -> backend.spawn_payload ->
-#      backend.prompt_builder render) and asserts the block is present in the
+#      (pre-spawn-check.sh --dry-run -> fx_engine.spawn_payload ->
+#      fx_engine.prompt_builder render) and asserts the block is present in the
 #      ASSEMBLED PROMPT TEXT, not just the intermediate JSON — then mutates
 #      spawn_payload.py to drop the key and confirms the assembled prompt
 #      loses the block, proving this check actually depends on that wiring.
@@ -27,8 +27,8 @@
 # Never invokes claude, claude -p, spawn-agent.sh, or any real spawn path —
 # scripts/pre-spawn-check.sh is exercised directly with --dry-run (no
 # blackboard/circuit-breaker/budget/team-log writes) and a scratch
-# AUTONOMOUS_TEAM_STATE_DIR per invocation. Item 6 calls backend.spawn_payload
-# and backend.prompt_builder directly (the same two modules spawn-agent.sh
+# AUTONOMOUS_TEAM_STATE_DIR per invocation. Item 6 calls fx_engine.spawn_payload
+# and fx_engine.prompt_builder directly (the same two modules spawn-agent.sh
 # invokes), never spawn-agent.sh itself.
 #
 # Usage: bash tests/test_agent_scratchpad_block.sh
@@ -193,7 +193,7 @@ rm -rf "$HARNESS_DIR"
 # ── Item 6: the block must reach the ASSEMBLED PROMPT, not just PSC's JSON ─────
 #
 # check_role() above only proves pre-spawn-check.sh --dry-run's own JSON
-# carries the field. backend/spawn_payload.py and backend/prompt_builder.py
+# carries the field. fx_engine/spawn_payload.py and fx_engine/prompt_builder.py
 # forward named PSC keys one at a time (there is no generic pass-through), so
 # a key can reach --dry-run's JSON and still never reach a spawned agent if
 # either of those two files doesn't name it. This is exactly what happened
@@ -201,8 +201,8 @@ rm -rf "$HARNESS_DIR"
 # still reached zero live agents.
 #
 # assemble_prompt runs the real three-step pipeline scripts/spawn-agent.sh
-# runs for an actual spawn: pre-spawn-check.sh --dry-run -> backend.spawn_payload
-# -> backend.prompt_builder render. Prints the assembled prompt text on stdout,
+# runs for an actual spawn: pre-spawn-check.sh --dry-run -> fx_engine.spawn_payload
+# -> fx_engine.prompt_builder render. Prints the assembled prompt text on stdout,
 # or nothing on any pipeline-stage failure.
 
 echo ""
@@ -220,12 +220,12 @@ assemble_prompt() {
 
   # cd into REPO_ROOT before invoking python -m: `-m` always puts CWD first on
   # sys.path, ahead of PYTHONPATH -- run from anywhere else and Python silently
-  # imports whatever backend/ package happens to sit under CWD instead of the
+  # imports whatever fx_engine/ package happens to sit under CWD instead of the
   # one PYTHONPATH points at. This bit exactly once while writing this test.
   payload_err=$(mktemp)
   spawn_json=$(cd "$REPO_ROOT" && PSC_JSON_INPUT="$psc_raw" _ROLE="$role" _DISC="" _TASK="test task" \
     AUTONOMOUS_TEAM_REPO="${AUTONOMOUS_TEAM_REPO:-fulcrumaxe/fulcrumaxe}" \
-    PYTHONPATH="$REPO_ROOT" python3 -m backend.spawn_payload 2>"$payload_err")
+    PYTHONPATH="$REPO_ROOT" python3 -m fx_engine.spawn_payload 2>"$payload_err")
   payload_exit=$?
   rm -f "$payload_err"
   if [[ $payload_exit -ne 0 || -z "$spawn_json" ]]; then
@@ -235,7 +235,7 @@ assemble_prompt() {
   builder_err=$(mktemp)
   assembled=$(cd "$REPO_ROOT" && SPAWN_PROMPT_JSON="$spawn_json" \
     AUTONOMOUS_TEAM_REPO="${AUTONOMOUS_TEAM_REPO:-fulcrumaxe/fulcrumaxe}" \
-    PYTHONPATH="$REPO_ROOT" python3 -m backend.prompt_builder render 2>"$builder_err")
+    PYTHONPATH="$REPO_ROOT" python3 -m fx_engine.prompt_builder render 2>"$builder_err")
   builder_exit=$?
   rm -f "$builder_err"
   if [[ $builder_exit -ne 0 || -z "$assembled" ]]; then
@@ -256,13 +256,13 @@ else
 fi
 
 # Mutation check: neuter spawn_payload.py's forwarding of agent_scratchpad in a
-# scratch copy of backend/ and confirm the assembled prompt loses the block --
+# scratch copy of fx_engine/ and confirm the assembled prompt loses the block --
 # proving the check above actually depends on that wiring, not on PSC alone.
-# The whole backend/ tree is copied (not cherry-picked files) so prompt_builder's
-# lazy `from backend.spawn_templates import ...` and friends resolve exactly as
+# The whole fx_engine/ tree is copied (not cherry-picked files) so prompt_builder's
+# lazy `from fx_engine.spawn_templates import ...` and friends resolve exactly as
 # they do for real -- only spawn_payload.py in the copy is then mutated.
 PAYLOAD_HARNESS_DIR=$(mktemp -d)
-cp -r "$REPO_ROOT/backend" "$PAYLOAD_HARNESS_DIR/backend"
+cp -r "$REPO_ROOT/fx_engine" "$PAYLOAD_HARNESS_DIR/fx_engine"
 
 assemble_prompt_harness() {
   local role="$1" state_dir psc_raw payload_err builder_err spawn_json assembled psc_exit payload_exit builder_exit
@@ -279,7 +279,7 @@ assemble_prompt_harness() {
   payload_err=$(mktemp)
   spawn_json=$(cd "$PAYLOAD_HARNESS_DIR" && PSC_JSON_INPUT="$psc_raw" _ROLE="$role" _DISC="" _TASK="test task" \
     AUTONOMOUS_TEAM_REPO="${AUTONOMOUS_TEAM_REPO:-fulcrumaxe/fulcrumaxe}" \
-    PYTHONPATH="$PAYLOAD_HARNESS_DIR" python3 -m backend.spawn_payload 2>"$payload_err")
+    PYTHONPATH="$PAYLOAD_HARNESS_DIR" python3 -m fx_engine.spawn_payload 2>"$payload_err")
   payload_exit=$?
   rm -f "$payload_err"
   if [[ $payload_exit -ne 0 || -z "$spawn_json" ]]; then
@@ -289,7 +289,7 @@ assemble_prompt_harness() {
   builder_err=$(mktemp)
   assembled=$(cd "$PAYLOAD_HARNESS_DIR" && SPAWN_PROMPT_JSON="$spawn_json" \
     AUTONOMOUS_TEAM_REPO="${AUTONOMOUS_TEAM_REPO:-fulcrumaxe/fulcrumaxe}" \
-    PYTHONPATH="$PAYLOAD_HARNESS_DIR" python3 -m backend.prompt_builder render 2>"$builder_err")
+    PYTHONPATH="$PAYLOAD_HARNESS_DIR" python3 -m fx_engine.prompt_builder render 2>"$builder_err")
   builder_exit=$?
   rm -f "$builder_err"
   if [[ $builder_exit -ne 0 || -z "$assembled" ]]; then
@@ -303,16 +303,16 @@ assemble_prompt_harness() {
 # "no block" result means anything.
 ASSEMBLED_HARNESS_SANITY=$(assemble_prompt_harness "$PROBE_ROLE_6")
 if echo "$ASSEMBLED_HARNESS_SANITY" | grep -q "Scratchpad Convention"; then
-  pass "item 6 harness sanity: pristine backend/ copy still assembles the block for $PROBE_ROLE_6"
+  pass "item 6 harness sanity: pristine fx_engine/ copy still assembles the block for $PROBE_ROLE_6"
 else
-  fail "item 6 harness sanity" "pristine copy of backend/spawn_payload.py + backend/prompt_builder.py does not assemble the block for $PROBE_ROLE_6 -- harness is broken, this is not a real finding"
+  fail "item 6 harness sanity" "pristine copy of fx_engine/spawn_payload.py + fx_engine/prompt_builder.py does not assemble the block for $PROBE_ROLE_6 -- harness is broken, this is not a real finding"
 fi
 
 # Neuter the forwarding line in the harness copy of spawn_payload.py.
-if grep -q '"agent_scratchpad":' "$PAYLOAD_HARNESS_DIR/backend/spawn_payload.py"; then
-  sed -i '/"agent_scratchpad":.*psc\.get("agent_scratchpad"/d' "$PAYLOAD_HARNESS_DIR/backend/spawn_payload.py"
+if grep -q '"agent_scratchpad":' "$PAYLOAD_HARNESS_DIR/fx_engine/spawn_payload.py"; then
+  sed -i '/"agent_scratchpad":.*psc\.get("agent_scratchpad"/d' "$PAYLOAD_HARNESS_DIR/fx_engine/spawn_payload.py"
 else
-  fail "item 6 mutation setup" "expected agent_scratchpad forwarding line not found in backend/spawn_payload.py -- wiring moved without updating this test"
+  fail "item 6 mutation setup" "expected agent_scratchpad forwarding line not found in fx_engine/spawn_payload.py -- wiring moved without updating this test"
 fi
 
 ASSEMBLED_MUTATED=$(assemble_prompt_harness "$PROBE_ROLE_6")

@@ -34,10 +34,10 @@
  *   fleet.discovery_ack — ~/.autonomous-fleet-state/known.json (R/W)
  *
  * Python reference implementations:
- *   dial.set            → backend/rpc/dial_control.py handle_set()
- *                         → backend/dial_registry.py set_dial()
- *   auth_retry.record   → backend/rpc/auth_retry_counter.py handle_record()
- *   fleet.discovery_ack → backend/rpc/fleet_discovery_ack.py handle()
+ *   dial.set            → fx_engine/rpc/dial_control.py handle_set()
+ *                         → fx_engine/dial_registry.py set_dial()
+ *   auth_retry.record   → fx_engine/rpc/auth_retry_counter.py handle_record()
+ *   fleet.discovery_ack → fx_engine/rpc/fleet_discovery_ack.py handle()
  */
 
 import {
@@ -78,8 +78,8 @@ function nowIso(): string {
 // ---------------------------------------------------------------------------
 // dial.set
 //
-// Mirrors backend/rpc/dial_control.py handle_set() →
-//          backend/dial_registry.py set_dial()
+// Mirrors fx_engine/rpc/dial_control.py handle_set() →
+//          fx_engine/dial_registry.py set_dial()
 //
 // Validation order (must match Python EXACTLY):
 //   1. missing/invalid params.name → ValueError
@@ -303,7 +303,7 @@ function parseTtl(ttl: string | null | undefined): string | null {
 }
 
 /**
- * handleDialSet — mirrors backend/rpc/dial_control.py handle_set()
+ * handleDialSet — mirrors fx_engine/rpc/dial_control.py handle_set()
  *
  * Params: { name: string, level: int, ttl?: string | null }
  * Returns: { name: string, level: int, ceiling: int }
@@ -360,7 +360,7 @@ export function handleDialSet(
     emitDialRejection(auditPath, name, level, DASHBOARD_SOURCE, "unauthenticated_source");
     // SEC-1 (D#1883 security review round 2): worded at the operator, not
     // the caller — a rejected call should not be told to go authorize
-    // itself. See the mirror in backend/dial_registry.py for the full note.
+    // itself. See the mirror in fx_engine/dial_registry.py for the full note.
     throw new Error(
       `source ${JSON.stringify(DASHBOARD_SOURCE)} is not in the directive allowlist. ` +
         SOURCE_NOT_ALLOWLISTED_REMEDY
@@ -415,7 +415,7 @@ export function handleDialSet(
 // ---------------------------------------------------------------------------
 // auth_retry.record
 //
-// Mirrors backend/rpc/auth_retry_counter.py handle_record()
+// Mirrors fx_engine/rpc/auth_retry_counter.py handle_record()
 //
 // Writes to SQLite state.db blackboard table (two keys):
 //   auth_retry_count      — integer total
@@ -481,7 +481,7 @@ function bbRead(
 }
 
 /**
- * handleAuthRetryRecord — mirrors backend/rpc/auth_retry_counter.py handle_record()
+ * handleAuthRetryRecord — mirrors fx_engine/rpc/auth_retry_counter.py handle_record()
  *
  * Params: {} (no params required)
  * Returns: {recorded: boolean, count_total?: int}
@@ -561,7 +561,7 @@ export function handleAuthRetryRecord(
 // ---------------------------------------------------------------------------
 // fleet.discovery_ack
 //
-// Mirrors backend/rpc/fleet_discovery_ack.py handle()
+// Mirrors fx_engine/rpc/fleet_discovery_ack.py handle()
 //
 // Writes to ~/.autonomous-fleet-state/known.json (or FLEET_STATE_DIR_OVERRIDE).
 // Atomically: write to .tmp then replace (mirrors Python's tmp.replace()).
@@ -593,7 +593,7 @@ function writeKnown(knownPath: string, known: string[]): void {
 }
 
 /**
- * handleFleetDiscoveryAck — mirrors backend/rpc/fleet_discovery_ack.py handle()
+ * handleFleetDiscoveryAck — mirrors fx_engine/rpc/fleet_discovery_ack.py handle()
  *
  * Params: { project_name: string }
  * Returns: { ok: true, known: string[] } or { ok: false, error: string }

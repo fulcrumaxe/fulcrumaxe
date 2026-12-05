@@ -497,7 +497,7 @@ def test_one_file_can_be_right_at_one_line_and_wrong_at_another():
 
 def test_python_argv_split_across_lines_is_detected():
     src = (
-        "from backend._repo import REPO\n"
+        "from fx_engine._repo import REPO\n"
         "import subprocess\n"
         "subprocess.run([\n"
         '    "gh",\n    "pr",\n    "list",\n'
@@ -509,7 +509,7 @@ def test_python_argv_split_across_lines_is_detected():
 
 def test_python_code_repo_import_is_clean():
     src = (
-        "from backend._repo import CODE_REPO\n"
+        "from fx_engine._repo import CODE_REPO\n"
         "import subprocess\n"
         'subprocess.run(["gh", "pr", "list", "--repo", CODE_REPO])\n'
     )

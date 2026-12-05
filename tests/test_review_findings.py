@@ -1,4 +1,4 @@
-"""tests/test_review_findings.py — unit tests for backend/stats/review_findings.py (D#2426).
+"""tests/test_review_findings.py — unit tests for fx_engine/stats/review_findings.py (D#2426).
 
 D#2426 found that the ratio it was originally filed to compute cannot be
 computed: `agent_run` has no `issues`/`severity` column, and non-blocking
@@ -27,7 +27,7 @@ Covers, one class per acceptance item in the Discussion:
     level (this module never opens its own connection — see the module
     docstring's "Read-only discipline" section — so there is no fixture
     connection here to assert against; the assertion is over
-    backend/stats_connection.py, the connection factory every real caller
+    fx_engine/stats_connection.py, the connection factory every real caller
     of this module is expected to use).
 
 HARD RULE: NEVER invoke claude, claude -p, _start_loop_run, or /loop here.
@@ -48,7 +48,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 duckdb = pytest.importorskip("duckdb")
 
-from backend.stats.review_findings import (  # noqa: E402
+from fx_engine.stats.review_findings import (  # noqa: E402
     NON_BLOCKING_SEVERITIES,
     TERMINAL_VERDICTS,
     agent_run_columns,
@@ -63,7 +63,7 @@ from backend.stats.review_findings import (  # noqa: E402
 )
 
 _MODULE_SOURCE = (
-    Path(__file__).parent.parent / "backend" / "stats" / "review_findings.py"
+    Path(__file__).parent.parent / "fx_engine" / "stats" / "review_findings.py"
 ).read_text(encoding="utf-8")
 
 _FORBIDDEN_WORDS = ("not acted on", "ignored", "unactioned")
@@ -74,7 +74,7 @@ _FORBIDDEN_WORDS = ("not acted on", "ignored", "unactioned")
 # ---------------------------------------------------------------------------
 
 def _make_conn_without_issues() -> "duckdb.DuckDBPyConnection":
-    """agent_run exactly as backend/agent_run_tracker.py::_ensure_schema
+    """agent_run exactly as fx_engine/agent_run_tracker.py::_ensure_schema
     creates it today — no issues column, no severity column."""
     conn = duckdb.connect(":memory:")
     conn.execute(
@@ -140,7 +140,7 @@ def _make_conn_with_issues() -> "duckdb.DuckDBPyConnection":
 
 class TestIssuesColumnMutation:
     def test_agent_run_columns_matches_the_live_schema(self):
-        """The fixture without issues mirrors backend/agent_run_tracker.py's
+        """The fixture without issues mirrors fx_engine/agent_run_tracker.py's
         real _ensure_schema column list (minus the columns this module
         doesn't read) — confirm 'issues' really is absent, via the same
         information_schema query the module uses in production."""
@@ -448,12 +448,12 @@ class TestReadOnly:
         against. The assertion below is a SOURCE assertion (not a live
         fixture assertion) over the two places a real caller is documented
         to get a connection from:
-          1. backend/stats_connection.py::get_read_connection(), the
+          1. fx_engine/stats_connection.py::get_read_connection(), the
              project's shared per-call read-only connection factory.
           2. This module's own docstring, which tells callers to use it.
         """
         connection_factory_source = (
-            Path(__file__).parent.parent / "backend" / "stats_connection.py"
+            Path(__file__).parent.parent / "fx_engine" / "stats_connection.py"
         ).read_text(encoding="utf-8")
         assert "read_only=True" in connection_factory_source
         assert "get_read_connection" in _MODULE_SOURCE
@@ -551,7 +551,7 @@ class TestLivePhrasingRecognition:
                 "body": (
                     "Code review: needs-fix, on CI grounds. Everything checked out "
                     "except two required checks.\n\n"
-                    "- One minor, non-blocking note: `backend/api.py`'s `_REASON_MAP`, "
+                    "- One minor, non-blocking note: `fx_engine/api.py`'s `_REASON_MAP`, "
                     "`SpawnBlockReason`, and `REASON_COLORS` still reference "
                     "`worktree_cap_reached` — dead entries a follow-up could prune.\n"
                 ),

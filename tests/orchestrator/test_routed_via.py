@@ -72,7 +72,7 @@ class TestSchemaHasRoutedVia:
 
     def test_new_table_has_routed_via_column(self, tmp_db):
         import duckdb
-        from backend.agent_run_tracker import _ensure_schema
+        from fx_engine.agent_run_tracker import _ensure_schema
 
         conn = duckdb.connect(str(tmp_db))
         try:
@@ -89,7 +89,7 @@ class TestSchemaHasRoutedVia:
     def test_migration_adds_routed_via_to_old_table(self, tmp_db):
         """A table created without routed_via gains it on next _ensure_schema call."""
         import duckdb
-        from backend.agent_run_tracker import _ensure_schema
+        from fx_engine.agent_run_tracker import _ensure_schema
 
         # Create old-style table without routed_via
         conn = duckdb.connect(str(tmp_db))
@@ -135,7 +135,7 @@ class TestCompleteRunRoutedVia:
     """complete_run persists routed_via correctly."""
 
     def test_complete_run_writes_sdk(self, tmp_db):
-        from backend.agent_run_tracker import start_run, complete_run
+        from fx_engine.agent_run_tracker import start_run, complete_run
 
         start_run(agent_id="test-sdk-1", role="docs-writer", event_id="test-sdk-1")
         complete_run(agent_id="test-sdk-1", verdict="done", routed_via="sdk")
@@ -145,7 +145,7 @@ class TestCompleteRunRoutedVia:
         assert row["routed_via"] == "sdk"
 
     def test_complete_run_writes_cc(self, tmp_db):
-        from backend.agent_run_tracker import start_run, complete_run
+        from fx_engine.agent_run_tracker import start_run, complete_run
 
         start_run(agent_id="test-cc-1", role="executor", event_id="test-cc-1")
         complete_run(agent_id="test-cc-1", verdict="done", routed_via="cc")
@@ -156,7 +156,7 @@ class TestCompleteRunRoutedVia:
 
     def test_complete_run_none_routed_via_leaves_null(self, tmp_db):
         """Rows written without routed_via stay NULL (old pre-D#1331 behaviour)."""
-        from backend.agent_run_tracker import start_run, complete_run
+        from fx_engine.agent_run_tracker import start_run, complete_run
 
         start_run(agent_id="test-null-1", role="executor", event_id="test-null-1")
         complete_run(agent_id="test-null-1", verdict="done")  # no routed_via
@@ -167,7 +167,7 @@ class TestCompleteRunRoutedVia:
 
     def test_complete_run_coalesce_does_not_overwrite_existing_value(self, tmp_db):
         """COALESCE means a second complete_run without routed_via keeps the first value."""
-        from backend.agent_run_tracker import start_run, complete_run
+        from fx_engine.agent_run_tracker import start_run, complete_run
 
         start_run(agent_id="test-coalesce-1", role="docs-writer", event_id="test-coalesce-1")
         complete_run(agent_id="test-coalesce-1", verdict="done", routed_via="sdk")
@@ -188,7 +188,7 @@ class TestWriteAgentRunRoutedVia:
     """_write_agent_run writes RunResult.routed_via to the DB row."""
 
     def test_sdk_result_writes_sdk_routed_via(self, tmp_db):
-        from backend.orchestrator.sdk_runner import RunResult, _write_agent_run
+        from fx_engine.orchestrator.sdk_runner import RunResult, _write_agent_run
 
         result = RunResult(
             agent_id="wrun-sdk-1",
@@ -212,7 +212,7 @@ class TestWriteAgentRunRoutedVia:
         assert row["routed_via"] == "sdk"
 
     def test_cc_result_writes_cc_routed_via(self, tmp_db):
-        from backend.orchestrator.sdk_runner import RunResult, _write_agent_run
+        from fx_engine.orchestrator.sdk_runner import RunResult, _write_agent_run
 
         result = RunResult(
             agent_id="wrun-cc-1",
@@ -246,7 +246,7 @@ class TestSDKRunnerSetsRoutedVia:
 
     def test_sdk_runner_sets_routed_via_sdk(self, tmp_db):
         """SDKRunner.run() creates a RunResult with routed_via='sdk'."""
-        from backend.orchestrator.sdk_runner import SDKRunner, SpawnSpec, RunResult
+        from fx_engine.orchestrator.sdk_runner import SDKRunner, SpawnSpec, RunResult
 
         # Patch the anthropic client so no real API call is made
         mock_client = MagicMock()
@@ -259,9 +259,9 @@ class TestSDKRunnerSetsRoutedVia:
 
         captured: list[RunResult] = []
 
-        with patch("backend.orchestrator.sdk_runner.anthropic") as mock_anthropic:
+        with patch("fx_engine.orchestrator.sdk_runner.anthropic") as mock_anthropic:
             mock_anthropic.AsyncAnthropic.return_value = mock_client
-            with patch("backend.orchestrator.sdk_runner._write_agent_run",
+            with patch("fx_engine.orchestrator.sdk_runner._write_agent_run",
                        side_effect=captured.append):
                 import asyncio
                 runner = SDKRunner(api_key="test-key-not-real")
@@ -287,7 +287,7 @@ class TestRecordCcRoute:
     """_record_cc_route stamps routed_via='cc' for dispatcher CC-routed spawns."""
 
     def test_record_cc_route_writes_cc(self, tmp_db):
-        from backend.orchestrator.dispatch import _record_cc_route
+        from fx_engine.orchestrator.dispatch import _record_cc_route
 
         spec_dict = {
             "role": "executor",
@@ -313,7 +313,7 @@ class TestRoutingCountsRealColumn:
         """Create a stats.duckdb with agent_run rows including routed_via."""
         import duckdb
         from datetime import datetime, timezone
-        from backend.agent_run_tracker import _ensure_schema
+        from fx_engine.agent_run_tracker import _ensure_schema
 
         db = tmp_path / "stats.duckdb"
         conn = duckdb.connect(str(db))
@@ -345,7 +345,7 @@ class TestRoutingCountsRealColumn:
         monkeypatch.setenv("AUTONOMOUS_TEAM_STATE_DIR", str(tmp_path))
         db = self._make_db_with_routes(tmp_path, sdk_count=3, cc_count=7, null_count=2)
 
-        from backend.orchestrator.sdk_status import _routing_counts
+        from fx_engine.orchestrator.sdk_status import _routing_counts
         rc = _routing_counts(db_path=db)
 
         assert rc["sdk_runs"] == 3
@@ -358,9 +358,9 @@ class TestRoutingCountsRealColumn:
         monkeypatch.setenv("AUTONOMOUS_TEAM_STATE_DIR", str(tmp_path))
         db = self._make_db_with_routes(tmp_path, sdk_count=2, cc_count=1, null_count=0)
 
-        from backend.orchestrator.sdk_status import _routing_counts
+        from fx_engine.orchestrator.sdk_status import _routing_counts
         # Patch credit tracker to return 0 so we verify estimate comes from real column
-        with patch("backend.orchestrator.credit_tracker.CreditTracker") as mock_ct:
+        with patch("fx_engine.orchestrator.credit_tracker.CreditTracker") as mock_ct:
             mock_ct.return_value.used_usd.return_value = 0.0
             rc = _routing_counts(db_path=db)
 
@@ -372,8 +372,8 @@ class TestRoutingCountsRealColumn:
         monkeypatch.setenv("AUTONOMOUS_TEAM_STATE_DIR", str(tmp_path))
         db = self._make_db_with_routes(tmp_path, sdk_count=0, cc_count=0, null_count=5)
 
-        from backend.orchestrator.sdk_status import _routing_counts
-        with patch("backend.orchestrator.credit_tracker.CreditTracker") as mock_ct:
+        from fx_engine.orchestrator.sdk_status import _routing_counts
+        with patch("fx_engine.orchestrator.credit_tracker.CreditTracker") as mock_ct:
             mock_ct.return_value.used_usd.return_value = 0.0
             rc = _routing_counts(db_path=db)
 
@@ -387,8 +387,8 @@ class TestRoutingCountsRealColumn:
         monkeypatch.setenv("AUTONOMOUS_TEAM_STATE_DIR", str(tmp_path))
         # Don't create the DB — it won't exist
 
-        from backend.orchestrator.sdk_status import _routing_counts
-        with patch("backend.orchestrator.credit_tracker.CreditTracker") as mock_ct:
+        from fx_engine.orchestrator.sdk_status import _routing_counts
+        with patch("fx_engine.orchestrator.credit_tracker.CreditTracker") as mock_ct:
             mock_ct.return_value.used_usd.return_value = 1.23
             rc = _routing_counts()
 

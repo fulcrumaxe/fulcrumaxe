@@ -35,7 +35,7 @@ TOKEN = re.compile(r"\b\w*REPO_ROOT\w*\b")
 
 # First path segment under the root. Engine: code, prompts, templates, tests.
 ENGINE_SEGS = {
-    "scripts", "backend", "hooks", "templates", "agents", "commands", "schemas",
+    "scripts", "fx_engine", "hooks", "templates", "agents", "commands", "schemas",
     "loop-bootstrap", "engine", "tests", "testsupport", "dashboard",
     "ts-backend", "tui", "wiki", "open-source", "config", "mcp-servers",
 }

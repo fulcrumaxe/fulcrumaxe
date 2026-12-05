@@ -1,6 +1,6 @@
 """tests/test_classify_sleep_retry_loop.py
 
-Tests for the classify_sleep_retry_loop classifier in backend/run_analyst.py
+Tests for the classify_sleep_retry_loop classifier in fx_engine/run_analyst.py
 (Discussion #592 PR-b).
 
 Covers:
@@ -21,10 +21,10 @@ from typing import Iterator
 
 import pytest
 
-# Allow imports from repo root and backend/
+# Allow imports from repo root and fx_engine/
 _REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_REPO))
-sys.path.insert(0, str(_REPO / "backend"))
+sys.path.insert(0, str(_REPO / "fx_engine"))
 
 import run_analyst  # noqa: E402
 

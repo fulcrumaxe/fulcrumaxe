@@ -8,7 +8,7 @@
 # file path (SCRIPT_DIR/BASH_SOURCE), not an argument or env var, so the only
 # way to exercise it against a synthetic tree is to give it a synthetic repo
 # root to sit in. Each fixture below is a throwaway `mktemp -d` tree with its
-# own scripts/, backend/, and (optionally) wiki/ directories, and the script
+# own scripts/, fx_engine/, and (optionally) wiki/ directories, and the script
 # UNDER TEST is copied into it byte-for-byte — never reimplemented, never
 # summarized into a heredoc. That is what SCRIPT_UNDER_TEST controls: it
 # defaults to the real shipping script, so `bash tests/test_check_subsystems_index.sh`
@@ -61,18 +61,18 @@ assert_not_contains() {
 #
 # mk_fixture <backend-file...> -- copies SCRIPT_UNDER_TEST into a fresh
 # mktemp -d tree at <dir>/scripts/check-subsystems-index.sh and creates
-# <dir>/backend/<name> for each argument (touch — content doesn't matter,
+# <dir>/fx_engine/<name> for each argument (touch — content doesn't matter,
 # only the filename does). wiki/ is added separately per case since its
 # shape differs across the five states. Prints the fixture root on stdout.
 mk_fixture() {
   local dir
   dir="$(mktemp -d)" || { echo "mktemp -d failed" >&2; return 1; }
   FIXTURES+=("$dir")
-  mkdir -p "$dir/scripts" "$dir/backend"
+  mkdir -p "$dir/scripts" "$dir/fx_engine"
   cp "$SCRIPT_UNDER_TEST" "$dir/scripts/check-subsystems-index.sh"
   local f
   for f in "$@"; do
-    : > "$dir/backend/$f"
+    : > "$dir/fx_engine/$f"
   done
   printf '%s\n' "$dir"
 }
@@ -133,7 +133,7 @@ run_check "$F4"
 assert_eq "case4 exit code is 0" "$RC" "0"
 assert_contains "case4 stdout contains [PASS]" "[PASS]" "$OUT"
 
-echo "== case 5: zero subjects -- index present, no backend/*.py at all =="
+echo "== case 5: zero subjects -- index present, no fx_engine/*.py at all =="
 F5="$(mk_fixture)"
 mkdir -p "$F5/wiki"
 cat > "$F5/wiki/Subsystems-Index.md" <<'EOF'
@@ -148,7 +148,7 @@ assert_eq "case5 exit code is 1" "$RC" "1"
 # message text so a regression that re-breaks reachability (e.g. dropping
 # the `|| true`) shows up here instead of hiding behind a coincidentally
 # correct exit code.
-assert_contains "case5 stderr names the broken-glob failure" "No backend/*.py modules found" "$ERR"
+assert_contains "case5 stderr names the broken-glob failure" "No fx_engine/*.py modules found" "$ERR"
 
 echo ""
 echo "== summary =="

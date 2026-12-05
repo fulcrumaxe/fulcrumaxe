@@ -22,7 +22,7 @@ from datetime import datetime, timezone, timedelta
 import pytest
 
 # Only TestStuckCountParity below reaches into dashboard_tui; the rest of this
-# file tests backend/ and must keep running in a tree without a TUI. Scoped to
+# file tests fx_engine/ and must keep running in a tree without a TUI. Scoped to
 # that class rather than the module for exactly that reason.
 _NO_TUI = pytest.mark.skipif(
     importlib.util.find_spec("dashboard_tui") is None,
@@ -39,7 +39,7 @@ def reader(tmp_path, monkeypatch):
     """Import agent_run_reader with STATS_DB_PATH pointed at a temp file."""
     db = str(tmp_path / "test_reader.duckdb")
     monkeypatch.setenv("STATS_DB_PATH", db)
-    import backend.agent_run_reader as mod
+    import fx_engine.agent_run_reader as mod
     importlib.reload(mod)
     return mod
 
@@ -48,7 +48,7 @@ def reader(tmp_path, monkeypatch):
 def tracker(tmp_path, monkeypatch):
     """Import agent_run_tracker with the same STATS_DB_PATH as reader."""
     # Reuse whatever STATS_DB_PATH was set by the reader fixture
-    import backend.agent_run_tracker as mod
+    import fx_engine.agent_run_tracker as mod
     importlib.reload(mod)
     return mod
 
@@ -510,7 +510,7 @@ class TestStuckCountParity:
     ):
         """With N orphaned runs, stuck_runs() and _stuck_count() agree."""
         import importlib
-        import backend.agent_run_reader as arr_mod
+        import fx_engine.agent_run_reader as arr_mod
 
         db_path = os.environ["STATS_DB_PATH"]
 
@@ -546,7 +546,7 @@ class TestStuckCountParity:
         """idem-test prefixed rows are excluded by stuck_runs() and _stuck_count()."""
         import duckdb
         import importlib
-        import backend.agent_run_reader as arr_mod
+        import fx_engine.agent_run_reader as arr_mod
 
         db_path = os.environ["STATS_DB_PATH"]
         now = datetime.now(timezone.utc)
@@ -581,7 +581,7 @@ class TestStuckCountParity:
 
 
 # ---------------------------------------------------------------------------
-# is_agent_reported() — backend/agent_run_verdicts.py
+# is_agent_reported() — fx_engine/agent_run_verdicts.py
 # ---------------------------------------------------------------------------
 
 class TestIsAgentReported:
@@ -592,7 +592,7 @@ class TestIsAgentReported:
     """
 
     def test_each_non_agent_verdict_is_not_agent_reported(self):
-        from backend.agent_run_verdicts import NON_AGENT_VERDICTS, is_agent_reported
+        from fx_engine.agent_run_verdicts import NON_AGENT_VERDICTS, is_agent_reported
 
         assert NON_AGENT_VERDICTS == {
             "reconciled-stale", "superseded", "swept-test-fixture",
@@ -602,17 +602,17 @@ class TestIsAgentReported:
 
     @pytest.mark.parametrize("verdict", ["done", "pass", "needs-fix", "fail"])
     def test_genuine_verdict_is_agent_reported(self, verdict):
-        from backend.agent_run_verdicts import is_agent_reported
+        from fx_engine.agent_run_verdicts import is_agent_reported
 
         assert is_agent_reported(verdict) is True
 
     def test_none_is_not_agent_reported(self):
-        from backend.agent_run_verdicts import is_agent_reported
+        from fx_engine.agent_run_verdicts import is_agent_reported
 
         assert is_agent_reported(None) is False
 
     def test_empty_string_is_not_agent_reported(self):
-        from backend.agent_run_verdicts import is_agent_reported
+        from fx_engine.agent_run_verdicts import is_agent_reported
 
         assert is_agent_reported("") is False
 
@@ -639,7 +639,7 @@ class TestVerdictMasking:
         )
 
     def test_placeholder_verdict_is_masked_in_run_detail(self, reader, tracker):
-        from backend.agent_run_reader import NON_AGENT_VERDICT_MARKER
+        from fx_engine.agent_run_reader import NON_AGENT_VERDICT_MARKER
 
         self._seed(tracker, "masked-1", "code-reviewer", "reconciled-stale")
 
@@ -654,7 +654,7 @@ class TestVerdictMasking:
         assert row["verdict"] == "pass"
 
     def test_placeholder_verdict_is_masked_in_by_role(self, reader, tracker):
-        from backend.agent_run_reader import NON_AGENT_VERDICT_MARKER
+        from fx_engine.agent_run_reader import NON_AGENT_VERDICT_MARKER
 
         self._seed(tracker, "masked-2", "executor", "superseded")
 

@@ -12,7 +12,7 @@ import sys
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, _HERE)
-# The gate imports `backend._repo` from the engine root.
+# The gate imports `fx_engine._repo` from the engine root.
 sys.path.insert(1, os.path.dirname(os.path.dirname(_HERE)))
 
 STRANGER = "coldstart-selfcheck-non-collaborator"

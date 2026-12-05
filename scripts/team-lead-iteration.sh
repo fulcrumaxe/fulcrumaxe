@@ -91,9 +91,9 @@ fi
 # Step 0.6 — Budget init (idempotent)
 # ─────────────────────────────────────────────────────────────────
 log "=== Step 0.6: Budget init ==="
-if ! python3 "$REPO_ROOT/backend/budget.py" status > /dev/null 2>&1; then
+if ! python3 "$REPO_ROOT/fx_engine/budget.py" status > /dev/null 2>&1; then
   log "No session found — initializing budget"
-  python3 "$REPO_ROOT/backend/budget.py" init
+  python3 "$REPO_ROOT/fx_engine/budget.py" init
 else
   log "Budget session already active"
 fi
@@ -109,7 +109,7 @@ log "=== Step 0.7: Subsystem snapshot ==="
 # nobody opened and that got deleted at the end of the iteration, which is why
 # the snapshot on disk was five days stale. No --no-drain here: the loop
 # iteration is the one caller that *should* consume the event cursor.
-SNAPSHOT_FILE="$(python3 "$REPO_ROOT/backend/snapshot_path.py")"
+SNAPSHOT_FILE="$(python3 "$REPO_ROOT/fx_engine/snapshot_path.py")"
 SNAPSHOT_TMP="${SNAPSHOT_FILE}.tmp.$$"
 mkdir -p "$(dirname "$SNAPSHOT_FILE")"
 if python3 "$SCRIPT_DIR/loop-subsystem-snapshot.py" --output "$SNAPSHOT_TMP" 2>/tmp/snapshot-stderr-$$ \
@@ -300,7 +300,7 @@ log "=== Step 5.2: Workflow resolution ==="
 _resolve_workflow() {
   local kind="$1"; shift
   local wf_out
-  if wf_out=$(python3 "$REPO_ROOT/backend/workflow_runner.py" resolve "$kind" "$@" 2>&1); then
+  if wf_out=$(python3 "$REPO_ROOT/fx_engine/workflow_runner.py" resolve "$kind" "$@" 2>&1); then
     echo "$wf_out"
     return 0
   else
@@ -355,7 +355,7 @@ for pr_entry in "${NEEDS_MERGE[@]+"${NEEDS_MERGE[@]}"}"; do
   [ -z "$pr_num" ] && continue
 
   log "  Scoring PR #$pr_num: $pr_title"
-  SCORE_JSON=$(python3 "$REPO_ROOT/backend/quality_scorer.py" score --pr "$pr_num" --cache-ttl-sec 600 2>/dev/null || echo '{}')
+  SCORE_JSON=$(python3 "$REPO_ROOT/fx_engine/quality_scorer.py" score --pr "$pr_num" --cache-ttl-sec 600 2>/dev/null || echo '{}')
   SCORE=$(echo "$SCORE_JSON" | jq -r '.total_score // 0' 2>/dev/null || echo 0)
   GRADE=$(echo "$SCORE_JSON" | jq -r '.grade // "?"' 2>/dev/null || echo "?")
   IS_APPLICABLE=$(echo "$SCORE_JSON" | jq -r '.applicable // true' 2>/dev/null || echo "true")
@@ -615,13 +615,13 @@ log "No spawn-eligible work found at this time."
 # ─────────────────────────────────────────────────────────────────
 log "=== Step 6: Auto-merge check ==="
 
-AUTO_MERGE_GATE=$(python3 "$REPO_ROOT/backend/control_plane.py" get gates.auto_merge 2>/dev/null | tr -d '"' || echo "true")
-HUMAN_GATE=$(python3 "$REPO_ROOT/backend/control_plane.py" get gates.human_approval_before_merge 2>/dev/null | tr -d '"' || echo "false")
+AUTO_MERGE_GATE=$(python3 "$REPO_ROOT/fx_engine/control_plane.py" get gates.auto_merge 2>/dev/null | tr -d '"' || echo "true")
+HUMAN_GATE=$(python3 "$REPO_ROOT/fx_engine/control_plane.py" get gates.human_approval_before_merge 2>/dev/null | tr -d '"' || echo "false")
 
 if [ "$AUTO_MERGE_GATE" = "false" ]; then
   log "auto_merge gate is off — skipping merge step"
 elif [ "$HUMAN_GATE" = "true" ]; then
-  BOSS=$(python3 "$REPO_ROOT/backend/control_plane.py" get boss_github_username 2>/dev/null | tr -d '"' || echo "boss")
+  BOSS=$(python3 "$REPO_ROOT/fx_engine/control_plane.py" get boss_github_username 2>/dev/null | tr -d '"' || echo "boss")
   log "human_approval_before_merge is on — posting wait comment, not merging"
   for pr_entry in "${NEEDS_MERGE[@]+"${NEEDS_MERGE[@]}"}"; do
     pr_num="${pr_entry%%:*}"
@@ -691,11 +691,11 @@ log "Heartbeat check complete (PM heartbeat recorded in step 7.5 team-log post)"
 # ─────────────────────────────────────────────────────────────────
 log "=== Step 7.5: Subsystem sweep ==="
 
-BUDGET_STATUS=$(python3 "$REPO_ROOT/backend/budget.py" status 2>/dev/null || echo '{"error":"budget unavailable"}')
+BUDGET_STATUS=$(python3 "$REPO_ROOT/fx_engine/budget.py" status 2>/dev/null || echo '{"error":"budget unavailable"}')
 BUDGET_LINE=$(echo "$BUDGET_STATUS" | jq -r '"budget \(.spent // 0)/\(.ceiling // 0)"' 2>/dev/null || echo "budget N/A")
 log "$BUDGET_LINE"
 
-COST_STATUS=$(python3 "$REPO_ROOT/backend/cost_tracker.py" summary 2>/dev/null || echo '{"error":"cost_tracker unavailable"}')
+COST_STATUS=$(python3 "$REPO_ROOT/fx_engine/cost_tracker.py" summary 2>/dev/null || echo '{"error":"cost_tracker unavailable"}')
 COST_LINE=$(echo "$COST_STATUS" | jq -r '.summary // "unavailable"' 2>/dev/null || echo "unavailable")
 log "Cost: $COST_LINE"
 
@@ -708,9 +708,9 @@ if [ "$DRY_RUN" = "false" ]; then
   SPIKE_RESULT=$(python3 -c "
 import sys, json
 sys.path.insert(0, '$REPO_ROOT')
-from backend.blackboard import Blackboard
-from backend.cost_tracker import _compute_cost, _load_pricing, detect_cost_spike
-from backend.stats_writer import record_iteration_cost, record_cost_spike
+from fx_engine.blackboard import Blackboard
+from fx_engine.cost_tracker import _compute_cost, _load_pricing, detect_cost_spike
+from fx_engine.stats_writer import record_iteration_cost, record_cost_spike
 from datetime import datetime, timezone, timedelta
 
 bb = Blackboard()
@@ -770,14 +770,14 @@ print(json.dumps(result))
     SPIKE_COUNT=$(python3 -c "
 import sys
 sys.path.insert(0, '$REPO_ROOT')
-from backend.stats_writer import cost_spike_history
+from fx_engine.stats_writer import cost_spike_history
 spikes = cost_spike_history(hours=1)
 print(len(spikes))
 " 2>/dev/null || echo "0")
 
     if [ "${SPIKE_COUNT:-0}" -ge 3 ]; then
       log "ERROR: 3 cost spikes in 1h (count=$SPIKE_COUNT) — tripping gates.budget_check=true"
-      python3 "$REPO_ROOT/backend/control_plane.py" set gates.budget_check true 2>/dev/null || true
+      python3 "$REPO_ROOT/fx_engine/control_plane.py" set gates.budget_check true 2>/dev/null || true
       bash "$SCRIPT_DIR/rotate-team-log.sh" comment "[$(date +%H:%M)] team-lead: ALERT cost-spike-auto-trip — 3 spikes in 1h; gates.budget_check=true (defensive throttle)" 2>/dev/null || true
     fi
   else
@@ -785,19 +785,19 @@ print(len(spikes))
   fi
 fi
 
-KPI_STATUS=$(python3 "$REPO_ROOT/backend/kpi_engine.py" show 2>/dev/null || echo '{"error":"kpi unavailable"}')
+KPI_STATUS=$(python3 "$REPO_ROOT/fx_engine/kpi_engine.py" show 2>/dev/null || echo '{"error":"kpi unavailable"}')
 KPI_LINE=$(echo "$KPI_STATUS" | jq -r '.tasks_per_24h // "N/A"' 2>/dev/null | head -1 || echo "N/A")
 log "KPI: $KPI_LINE tasks/24h"
 
-QUALITY_STATUS=$(python3 "$REPO_ROOT/backend/quality_scorer.py" stats 2>/dev/null || echo '{"error":"quality_scorer unavailable"}')
+QUALITY_STATUS=$(python3 "$REPO_ROOT/fx_engine/quality_scorer.py" stats 2>/dev/null || echo '{"error":"quality_scorer unavailable"}')
 QUALITY_LINE=$(echo "$QUALITY_STATUS" | jq -r '.avg_total // "N/A"' 2>/dev/null || echo "N/A")
 log "Quality avg: $QUALITY_LINE/100"
 
-python3 "$REPO_ROOT/backend/health_monitor.py" check 2>/dev/null || log "WARNING: health_monitor check failed"
+python3 "$REPO_ROOT/fx_engine/health_monitor.py" check 2>/dev/null || log "WARNING: health_monitor check failed"
 
 log "Audit trail recent activity (last 10):"
-python3 "$REPO_ROOT/backend/audit_trail.py" tail --n 10 2>/dev/null || log "WARNING: audit_trail tail failed"
-python3 "$REPO_ROOT/backend/audit_trail.py" stats 2>/dev/null || log "WARNING: audit_trail stats failed"
+python3 "$REPO_ROOT/fx_engine/audit_trail.py" tail --n 10 2>/dev/null || log "WARNING: audit_trail tail failed"
+python3 "$REPO_ROOT/fx_engine/audit_trail.py" stats 2>/dev/null || log "WARNING: audit_trail stats failed"
 
 # Event bus — read agent-feed.jsonl (event_bus has no standalone drain CLI;
 # the FileAppender writes to this file from within the server process)
@@ -821,10 +821,10 @@ if [ "$AUDIT_FAILS" -gt 0 ]; then
 fi
 
 # Stats freshness watchdog — warn when any metric_event row is older than 2h
-python3 "$REPO_ROOT/backend/stats_freshness_watchdog.py" check --file-bugs 2>/dev/null || true
+python3 "$REPO_ROOT/fx_engine/stats_freshness_watchdog.py" check --file-bugs 2>/dev/null || true
 
 # Worktree state watcher — detective for D#630 preventive fix (non-fatal)
-python3 "$REPO_ROOT/backend/worktree_state_watcher.py" scan 2>&1 | head -20 || \
+python3 "$REPO_ROOT/fx_engine/worktree_state_watcher.py" scan 2>&1 | head -20 || \
   bash "$SCRIPT_DIR/rotate-team-log.sh" comment "[$(date +%H:%M)] team-lead: WARN worktree_state_watcher failed (non-fatal)" 2>/dev/null || true
 
 # Append metrics to loop-metrics.jsonl via the shared helper (single source of truth).
@@ -886,7 +886,7 @@ else:
 if [[ "$SCAN_TO_SPAWN_RATIO" != "null" ]] && [[ -n "$SCAN_TO_SPAWN_RATIO" ]] && [[ "$DRY_RUN" = "false" ]]; then
   python3 -c "
 import sys; sys.path.insert(0, '$REPO_ROOT')
-from backend.stats_writer import record
+from fx_engine.stats_writer import record
 record('scan_to_spawn_ratio', float('$SCAN_TO_SPAWN_RATIO'), 'ratio',
        tags={'window_hours': '24'}, source='team-lead-iteration')
 " 2>/dev/null || true

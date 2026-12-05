@@ -50,7 +50,7 @@ metrics, emit a markdown snapshot to wiki/analytics/<YYYY-MM-DD>.md.
    - Date range: trailing 7 days (default)
 
 2. Run the snapshot command:
-   python3 backend/analytics_engineer.py snapshot
+   python3 fx_engine/analytics_engineer.py snapshot
 
 3. Confirm wiki/analytics/<today>.md was created:
    cat wiki/analytics/<today>.md
@@ -68,7 +68,7 @@ metrics, emit a markdown snapshot to wiki/analytics/<YYYY-MM-DD>.md.
 - .autonomous-team/loop-metrics.jsonl -- loop iteration data
 - gh pr list --state merged -- lead time computation. You never run this yourself:
   release_manager.compute_dora_snapshot() does, against the **code plane**
-  (`backend._repo.CODE_REPO`, already pinned there).
+  (`fx_engine._repo.CODE_REPO`, already pinned there).
 
 ---
 

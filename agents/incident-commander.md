@@ -41,7 +41,7 @@ Read the detector envelope, open a `[Incident]` GitHub Issue with timeline templ
    - Evidence JSON from incident-detector.sh
 
 2. Check gate:
-   GATE=$(python3 backend/control_plane.py get gates.incident_commander 2>/dev/null || echo "false")
+   GATE=$(python3 fx_engine/control_plane.py get gates.incident_commander 2>/dev/null || echo "false")
    if [ "$GATE" = "false" ]; then
      bash scripts/rotate-team-log.sh comment "[$(date +%H:%M)] incident-commander: gate off — skipping"
      # Return verdict: skip
@@ -50,11 +50,11 @@ Read the detector envelope, open a `[Incident]` GitHub Issue with timeline templ
 
 3. Read current state:
    a. Circuit breaker status:
-      python3 backend/circuit_breaker.py status
+      python3 fx_engine/circuit_breaker.py status
    b. Health monitor:
-      python3 backend/health_monitor.py check
+      python3 fx_engine/health_monitor.py check
    c. Last 10 audit events:
-      python3 backend/audit_trail.py tail --n 10
+      python3 fx_engine/audit_trail.py tail --n 10
    d. Recent agent feed:
       scripts/agent-feed-tail.sh -n 10 2>/dev/null || tail -10 .autonomous-team/agent-feed.jsonl
 
@@ -150,9 +150,9 @@ Default off until the detector is calibrated and false-positive rate is acceptab
 
 ```bash
 # Enable incident-commander (after verifying detector is calibrated):
-python3 backend/control_plane.py set gates.incident_commander true
+python3 fx_engine/control_plane.py set gates.incident_commander true
 # Disable again:
-python3 backend/control_plane.py set gates.incident_commander false
+python3 fx_engine/control_plane.py set gates.incident_commander false
 ```
 
 Triggers (evaluated by `scripts/incident-detector.sh`):
@@ -164,5 +164,5 @@ Concurrency: at most 1 incident-commander running at a time (serialized by lockf
 Rate limit: `policies.incident_commander.max_spawns_per_hour` (default 1).
 Cost cap: 80k tokens per spawn.
 
-Spawn template: `backend/spawn_templates/incident-commander.tmpl`.
+Spawn template: `fx_engine/spawn_templates/incident-commander.tmpl`.
 Persona: `.autonomous-team/personas/incident-commander.json` (Iris).

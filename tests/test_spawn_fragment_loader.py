@@ -18,8 +18,8 @@ import sys
 import pytest
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
-FRAGMENTS_DIR = REPO_ROOT / "backend" / "spawn_templates" / "fragments"
-TEMPLATES_DIR = REPO_ROOT / "backend" / "spawn_templates"
+FRAGMENTS_DIR = REPO_ROOT / "fx_engine" / "spawn_templates" / "fragments"
+TEMPLATES_DIR = REPO_ROOT / "fx_engine" / "spawn_templates"
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -29,7 +29,7 @@ TEMPLATES_DIR = REPO_ROOT / "backend" / "spawn_templates"
 def _render_role(role: str) -> str:
     """Render a role with ignore_unknown=True and return the body."""
     sys.path.insert(0, str(REPO_ROOT))
-    from backend.spawn_templates import render_body
+    from fx_engine.spawn_templates import render_body
     return render_body(role, {}, ignore_unknown=True)
 
 
@@ -67,7 +67,7 @@ def test_fragment_file_non_empty(name):
 
 def test_expand_includes_replaces_directive():
     """{{include:bash-discipline}} should be replaced with the file content."""
-    from backend.spawn_templates import _expand_includes
+    from fx_engine.spawn_templates import _expand_includes
     template = "before\n{{include:bash-discipline}}\nafter"
     expanded, names = _expand_includes(template)
     assert "{{include:bash-discipline}}" not in expanded
@@ -80,7 +80,7 @@ def test_expand_includes_replaces_directive():
 
 def test_expand_includes_missing_fragment_raises():
     """{{include:nonexistent-fragment}} must raise ValueError, not silently empty."""
-    from backend.spawn_templates import _expand_includes
+    from fx_engine.spawn_templates import _expand_includes
     template = "before\n{{include:nonexistent-frag-99999}}\nafter"
     with pytest.raises(ValueError, match="Missing fragment"):
         _expand_includes(template)
@@ -88,7 +88,7 @@ def test_expand_includes_missing_fragment_raises():
 
 def test_expand_includes_no_directives_unchanged():
     """A template with no {{include:...}} returns the same text."""
-    from backend.spawn_templates import _expand_includes
+    from fx_engine.spawn_templates import _expand_includes
     template = "hello {{world}} there"
     expanded, names = _expand_includes(template)
     assert expanded == template
@@ -97,7 +97,7 @@ def test_expand_includes_no_directives_unchanged():
 
 def test_expand_includes_multiple_fragments():
     """Multiple {{include:...}} directives in one template all expand."""
-    from backend.spawn_templates import _expand_includes
+    from fx_engine.spawn_templates import _expand_includes
     template = "{{include:bash-discipline}}\n\n{{include:rate-limit-policy}}"
     expanded, names = _expand_includes(template)
     assert "bash-discipline" in names
@@ -112,7 +112,7 @@ def test_expand_includes_multiple_fragments():
 
 def test_compute_manifest_structure():
     """compute_manifest returns a dict with 'manifest' and 'fragments' keys."""
-    from backend.spawn_templates import compute_manifest
+    from fx_engine.spawn_templates import compute_manifest
     manifest = compute_manifest("executor", ["bash-discipline", "rate-limit-policy"])
     assert "manifest" in manifest
     assert "fragments" in manifest
@@ -123,7 +123,7 @@ def test_compute_manifest_structure():
 
 def test_compute_manifest_non_empty_shas():
     """Fragment SHAs must be non-empty strings (not 'missing' for existing fragments)."""
-    from backend.spawn_templates import compute_manifest
+    from fx_engine.spawn_templates import compute_manifest
     manifest = compute_manifest("executor", EXPECTED_FRAGMENTS)
     for name in EXPECTED_FRAGMENTS:
         sha = manifest["fragments"].get(name, "")
@@ -134,7 +134,7 @@ def test_compute_manifest_non_empty_shas():
 
 def test_compute_manifest_empty_fragment_list():
     """compute_manifest with empty fragment list returns a valid manifest with empty fragments."""
-    from backend.spawn_templates import compute_manifest
+    from fx_engine.spawn_templates import compute_manifest
     manifest = compute_manifest("executor", [])
     assert manifest["manifest"].startswith("executor.tmpl@")
     assert manifest["fragments"] == {}
@@ -147,7 +147,7 @@ def test_compute_manifest_empty_fragment_list():
 
 def test_render_body_return_manifest_tuple():
     """render_body with return_manifest=True returns (str, dict)."""
-    from backend.spawn_templates import render_body
+    from fx_engine.spawn_templates import render_body
     result = render_body("executor", {}, ignore_unknown=True, return_manifest=True)
     assert isinstance(result, tuple)
     body, manifest = result
@@ -159,7 +159,7 @@ def test_render_body_return_manifest_tuple():
 
 def test_render_body_without_manifest_returns_str():
     """render_body without return_manifest returns a plain string."""
-    from backend.spawn_templates import render_body
+    from fx_engine.spawn_templates import render_body
     result = render_body("executor", {}, ignore_unknown=True)
     assert isinstance(result, str)
 
@@ -214,7 +214,7 @@ def test_code_reviewer_tmpl_uses_fragment_includes():
 @pytest.mark.parametrize("role", ["executor", "code-reviewer"])
 def test_migrated_template_renders_without_error(role):
     """executor and code-reviewer render without ValueError (fragment expansion OK)."""
-    from backend.spawn_templates import render_body
+    from fx_engine.spawn_templates import render_body
     result = render_body(role, {}, ignore_unknown=True)
     assert result, f"render_body returned empty output for role '{role}'"
 
@@ -222,7 +222,7 @@ def test_migrated_template_renders_without_error(role):
 @pytest.mark.parametrize("role", ["executor", "code-reviewer"])
 def test_migrated_template_full_render(role):
     """Full render() for executor and code-reviewer succeeds."""
-    from backend.spawn_templates import _REPO, render
+    from fx_engine.spawn_templates import _REPO, render
     result = render(role, {}, ignore_unknown=True)
     assert result
     assert "AGENT_OUTPUT" in result
@@ -270,7 +270,7 @@ def test_spawn_agent_parts_order():
     We verify the invariant via a rendered prompt rather than the shell script.
     """
     sys.path.insert(0, str(REPO_ROOT))
-    from backend.prompt_builder import SpawnPrompt
+    from fx_engine.prompt_builder import SpawnPrompt
 
     prompt = SpawnPrompt(
         role="executor",
@@ -302,7 +302,7 @@ def test_spawn_agent_hook_event_id_after_volatile():
     The PARTS assembly was refactored from spawn-agent.sh into prompt_builder.py.
     """
     sys.path.insert(0, str(REPO_ROOT))
-    from backend.prompt_builder import SpawnPrompt
+    from fx_engine.prompt_builder import SpawnPrompt
 
     prompt = SpawnPrompt(
         role="executor",
@@ -331,7 +331,7 @@ def test_spawn_agent_prompt_manifest_injection():
     The manifest was moved from spawn-agent.sh PARTS to prompt_builder.py.
     """
     sys.path.insert(0, str(REPO_ROOT))
-    from backend.prompt_builder import SpawnPrompt
+    from fx_engine.prompt_builder import SpawnPrompt
 
     manifest = {"manifest": "executor.tmpl@abc123", "bash-discipline": "frag@def456"}
     prompt = SpawnPrompt(

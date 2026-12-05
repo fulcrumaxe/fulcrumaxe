@@ -1,8 +1,8 @@
 /**
  * fulcrumaxe TUI
- * TypeScript/ink wrapper around the backend/server.py Python backend.
+ * TypeScript/ink wrapper around the fx_engine/server.py Python backend.
  *
- * Spawns backend/server.py as a child process, wires events into AgentFeed.
+ * Spawns fx_engine/server.py as a child process, wires events into AgentFeed.
  * Supports multi-agent tab switching via Ctrl+Left/Right (or Ctrl+1-9).
  */
 import React, { useState, useEffect, useRef, useCallback } from 'react';
@@ -32,7 +32,7 @@ interface CoordinationState {
 
 async function readBudgetAsync(): Promise<{ budgetPct: number | null; budgetWarn: boolean }> {
   try {
-    const { stdout } = await execAsync('python3 backend/budget.py status', {
+    const { stdout } = await execAsync('python3 fx_engine/budget.py status', {
       timeout: 5000,
       cwd: process.cwd(),
     });

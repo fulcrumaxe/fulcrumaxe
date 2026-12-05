@@ -33,17 +33,17 @@
  *     parity to avoid time-sensitive fixture complexity.
  *   - health_check (project.json): no project.json in test fixture; both skip.
  *   - subscription_throttle: gates.subscription_throttle=false by default; both skip.
- *   - Fleet registration (backend.fleet.concurrency.register): bash registers a real
- *     slot (requires full Python backend.fleet.concurrency module); TS uses DuckDB
+ *   - Fleet registration (fx_engine.fleet.concurrency.register): bash registers a real
+ *     slot (requires full Python fx_engine.fleet.concurrency module); TS uses DuckDB
  *     counts. Parity is on the DECISION not on registration side-effects.
  *   - Dial check (bash vs TS): DOCUMENTED DIVERGENCE — bash sources dial levels from
- *     `backend/dial_registry.py` which reads `~/.autonomous-forever-state/dial-registry.json`
+ *     `fx_engine/dial_registry.py` which reads `~/.autonomous-forever-state/dial-registry.json`
  *     (the real runtime state dir, unaffected by AF_CONTROL_PLANE_CONFIG). The TS gate
  *     reads dial levels from `config.json` (the `dials` section, which is the control-plane
  *     fixture). These two sources are always in sync in production (same defaults, dial
  *     mutations go to dial-registry.json but TS reads config.json copy), but in test
  *     isolation they diverge because we cannot override dial-registry.json path in the
- *     bash without patching backend/dial_registry.py. The dial DECISION logic is fully
+ *     bash without patching fx_engine/dial_registry.py. The dial DECISION logic is fully
  *     parity-tested at the unit level (TS checkDial() vs Python dial_registry.check()
  *     semantics are identical). The bash integration test for dial-denied uses the REAL
  *     dial-registry (which has agent.spawn=4, so dial tests run against the real state).
@@ -422,7 +422,7 @@ describe("scenario: cap-exceeded", () => {
   });
 
   it("bash cap-exceeded: bash blocks when fleet_cap exceeded via Python fleet module", () => {
-    // The bash script relies on backend.fleet.concurrency.register() for fleet cap.
+    // The bash script relies on fx_engine.fleet.concurrency.register() for fleet cap.
     // In --dry-run mode it skips registration entirely → won't test fleet cap in bash.
     // Document: bash fleet cap parity requires a running Python state dir.
     // This test verifies the bash --dry-run path exits 0 (bypasses fleet check).
@@ -500,7 +500,7 @@ describe("scenario: spec-not-ready", () => {
   });
 
   it("bash blocks spec-not-ready via discussion_cache (dry-run skips feed writes)", () => {
-    // Bash calls `python3 backend/discussion_cache.py get-body <N>` for the body.
+    // Bash calls `python3 fx_engine/discussion_cache.py get-body <N>` for the body.
     // We cannot inject a fixture body directly into the bash path without mocking
     // discussion_cache.py — so we use a non-existent discussion number (99999999)
     // which will return an empty body, causing missing sections.
@@ -549,7 +549,7 @@ describe("scenario: spec-not-ready", () => {
         `
 import sys
 sys.path.insert(0, '${REPO_ROOT}')
-from backend.discussion_status import missing_sections
+from fx_engine.discussion_status import missing_sections
 import json
 body = sys.argv[1]
 print(json.dumps(missing_sections(body)))
@@ -571,7 +571,7 @@ print(json.dumps(missing_sections(body)))
         `
 import sys
 sys.path.insert(0, '${REPO_ROOT}')
-from backend.discussion_status import missing_sections
+from fx_engine.discussion_status import missing_sections
 import json
 print(json.dumps(missing_sections(sys.argv[1])))
 `,
@@ -609,7 +609,7 @@ describe("scenario: dial-denied", () => {
   });
 
   it("bash dial check: uses real dial-registry.json (not config.json fixture)", () => {
-    // DOCUMENTED DIVERGENCE: bash sources dial levels from backend/dial_registry.py
+    // DOCUMENTED DIVERGENCE: bash sources dial levels from fx_engine/dial_registry.py
     // which reads ~/.autonomous-forever-state/dial-registry.json — the live runtime
     // state that CANNOT be overridden by AF_CONTROL_PLANE_CONFIG.
     //

@@ -229,7 +229,7 @@ def _default_store_path() -> Path:
     """
     try:
         sys.path.insert(0, str(_REPO_ROOT))
-        from backend.state_paths import PR_HEAD_BASELINES, ensure_state_dir  # type: ignore
+        from fx_engine.state_paths import PR_HEAD_BASELINES, ensure_state_dir  # type: ignore
 
         ensure_state_dir()
         return Path(PR_HEAD_BASELINES)

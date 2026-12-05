@@ -29,7 +29,7 @@ def tmp_db(tmp_path, monkeypatch):
     # so the env-var patch takes effect.
     import importlib
     import sys
-    for mod in ["backend.stats_connection", "backend.stats_writer"]:
+    for mod in ["fx_engine.stats_connection", "fx_engine.stats_writer"]:
         if mod in sys.modules:
             importlib.reload(sys.modules[mod])
     yield db
@@ -56,7 +56,7 @@ def _seed_metric_event(db_path: Path) -> None:
 
 def test_no_singleton_distinct_connections(tmp_db):
     _seed_metric_event(tmp_db)
-    from backend.stats_connection import get_read_connection
+    from fx_engine.stats_connection import get_read_connection
     conn1 = get_read_connection()
     conn2 = get_read_connection()
     # Each call must return a fresh object, not the same cached instance.
@@ -81,7 +81,7 @@ def test_writer_succeeds_after_reader_closed(tmp_db):
     import duckdb
     _seed_metric_event(tmp_db)
 
-    from backend.stats_connection import get_read_connection
+    from fx_engine.stats_connection import get_read_connection
 
     # Open a read connection, query, then close it explicitly.
     read_conn = get_read_connection()
@@ -111,7 +111,7 @@ def test_writer_succeeds_after_reader_closed(tmp_db):
 def test_read_latency_under_100ms(tmp_db):
     _seed_metric_event(tmp_db)
 
-    from backend.stats_connection import get_read_connection
+    from fx_engine.stats_connection import get_read_connection
     start = time.monotonic()
     conn = get_read_connection()
     conn.execute("SELECT MAX(ts) FROM metric_event").fetchone()

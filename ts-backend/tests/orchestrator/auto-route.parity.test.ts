@@ -2,7 +2,7 @@
  * tests/orchestrator/auto-route.parity.test.ts
  *
  * Parity tests for src/orchestrator/auto-route.ts vs
- * backend/orchestrator/auto_route.py.
+ * fx_engine/orchestrator/auto_route.py.
  *
  * Strategy:
  *   - Test shouldAutoRoute against Python should_auto_route using env var manipulation.
@@ -36,7 +36,7 @@ function pyShouldAutoRoute(role: string, sdkAutoRoute: "0" | "1" | ""): boolean 
     "python3",
     [
       "-c",
-      `from backend.orchestrator.auto_route import should_auto_route; ` +
+      `from fx_engine.orchestrator.auto_route import should_auto_route; ` +
       `print(should_auto_route(${JSON.stringify(role)}))`,
     ],
     { encoding: "utf-8", timeout: 15_000, cwd: REPO_ROOT, env }

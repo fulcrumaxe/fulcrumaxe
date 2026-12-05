@@ -55,7 +55,7 @@ echo "--- Test 1: dial down agent.spawn to 1 → spawn blocked ---"
 python3 -c "
 import sys
 sys.path.insert(0, '.')
-from backend.dial_registry import set_dial
+from fx_engine.dial_registry import set_dial
 set_dial('agent.spawn', 1, source={'kind': 'github_user', 'login': 'autonomous-agent-7'})
 print('  [test1] set agent.spawn to 1')
 "
@@ -65,7 +65,7 @@ print('  [test1] set agent.spawn to 1')
 DIAL_CHECK=$(python3 -c "
 import sys
 sys.path.insert(0, '.')
-from backend.dial_registry import check
+from fx_engine.dial_registry import check
 allowed, reason = check('agent.spawn', requested_level=2)
 print('allowed' if allowed else 'denied')
 print(reason)
@@ -115,7 +115,7 @@ echo "--- Test 2: dial up agent.spawn to 4 for-today → spawn allowed ---"
 python3 -c "
 import sys
 sys.path.insert(0, '.')
-from backend.dial_registry import set_dial
+from fx_engine.dial_registry import set_dial
 result = set_dial('agent.spawn', 4, ttl='for-today',
                   source={'kind': 'github_user', 'login': 'autonomous-agent-7'})
 print(f'  [test2] set agent.spawn to 4 for-today → level={result[\"level\"]}')
@@ -124,7 +124,7 @@ print(f'  [test2] set agent.spawn to 4 for-today → level={result[\"level\"]}')
 DIAL_CHECK2=$(python3 -c "
 import sys
 sys.path.insert(0, '.')
-from backend.dial_registry import check
+from fx_engine.dial_registry import check
 allowed, reason = check('agent.spawn', requested_level=2)
 print('allowed' if allowed else 'denied')
 print(reason)
@@ -200,7 +200,7 @@ echo "--- Test 4: for-today TTL is tomorrow's midnight (future timestamp) ---"
 TTL_CHECK=$(python3 -c "
 import sys, json
 sys.path.insert(0, '.')
-from backend.dial_registry import list_directives
+from fx_engine.dial_registry import list_directives
 from datetime import datetime, timezone, timedelta
 
 directives = list_directives()

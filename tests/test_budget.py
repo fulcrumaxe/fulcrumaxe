@@ -1,5 +1,5 @@
 """
-Tests for backend/budget.py — BudgetTracker class.
+Tests for fx_engine/budget.py — BudgetTracker class.
 """
 
 from pathlib import Path
@@ -9,8 +9,8 @@ import pytest
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from backend.blackboard import Blackboard
-from backend.budget import BudgetTracker, _DEFAULT_BUDGET
+from fx_engine.blackboard import Blackboard
+from fx_engine.budget import BudgetTracker, _DEFAULT_BUDGET
 
 
 def _make_tracker(tmp_path):

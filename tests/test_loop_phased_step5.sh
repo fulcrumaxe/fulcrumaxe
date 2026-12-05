@@ -1521,7 +1521,7 @@ fi
 # emptying it means standing up a second root: a temp tree holding a copy of
 # the script, a copy of repo-resolve.sh, and a config.json with no "repo" key —
 # a fork with no private twin. REPO_ROOT still points at the real tree so
-# backend/ resolves. The second arm is the non-vacuity proof: the same temp
+# fx_engine/ resolves. The second arm is the non-vacuity proof: the same temp
 # tree WITH a slug must reach the spawn, or the first arm would pass for the
 # uninteresting reason that the harness never got that far.
 # -----------------------------------------------------------------------

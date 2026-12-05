@@ -2,7 +2,7 @@
 # tests/test_blackboard_fixture_helper.sh — regression suite for
 # tests/lib/blackboard-fixture.sh (D#2279).
 #
-# The helper used to read backend.blackboard._DEFAULT_ROOT, a private
+# The helper used to read fx_engine.blackboard._DEFAULT_ROOT, a private
 # module attribute deleted by ae080c8a (PR #2182, 2026-08-23). That broke
 # every suite that sources it without a single assertion running. This
 # suite exists so the next time someone refactors a private attribute the
@@ -65,19 +65,19 @@ case "$OUT_A" in
 esac
 
 # -----------------------------------------------------------------------
-# (b) Equality with backend.blackboard's own resolution — this is the
+# (b) Equality with fx_engine.blackboard's own resolution — this is the
 # structural guarantee: the helper evaluates the same expression the code
 # under test evaluates, so it cannot drift from it silently.
 # -----------------------------------------------------------------------
 echo ""
-echo "=== (b) matches backend.blackboard._resolve_default_root() ==="
+echo "=== (b) matches fx_engine.blackboard._resolve_default_root() ==="
 PY_OUT="$(cd "$REAL_REPO_ROOT" && python3 -c '
 import sys
 sys.path.insert(0, ".")
-import backend.blackboard as b
+import fx_engine.blackboard as b
 print(b._resolve_default_root())
 ')/pr_state"
-assert_eq "helper output equals backend.blackboard's own resolution" "$PY_OUT" "$OUT_A"
+assert_eq "helper output equals fx_engine.blackboard's own resolution" "$PY_OUT" "$OUT_A"
 
 # -----------------------------------------------------------------------
 # (c) AUTONOMOUS_TEAM_STATE_DIR override is honoured at call time, not
@@ -97,7 +97,7 @@ if [ "$OUT_UNSET" != "$OUT_SET" ]; then
 else
   echo "  FAIL: output unchanged after unsetting override — looks frozen"; FAIL=$((FAIL + 1));
 fi
-assert_eq "unset case matches backend.blackboard's own resolution" "$PY_OUT" "$OUT_UNSET"
+assert_eq "unset case matches fx_engine.blackboard's own resolution" "$PY_OUT" "$OUT_UNSET"
 
 # -----------------------------------------------------------------------
 # (d) Guard against cross-module private attribute access ever coming
@@ -155,11 +155,11 @@ unset AUTONOMOUS_TEAM_STATE_DIR
 # -----------------------------------------------------------------------
 # (f) + (g) Resolver-value mutations (D#2138).
 #
-# Both cases mutate what the helper resolves WITHOUT touching backend/ — the
+# Both cases mutate what the helper resolves WITHOUT touching fx_engine/ — the
 # helper runs `cd "$repo_root" && python3 -c 'sys.path.insert(0, ".")'`, so
-# handing it a repo root whose own backend/state_paths.py shadows the real
-# one is enough to control the resolved value. backend/state_paths.py and
-# backend/blackboard.py stay unmodified, per D#2119's settled decision.
+# handing it a repo root whose own fx_engine/state_paths.py shadows the real
+# one is enough to control the resolved value. fx_engine/state_paths.py and
+# fx_engine/blackboard.py stay unmodified, per D#2119's settled decision.
 #
 # Case A (attribute renamed away) already failed loudly before D#2138; it is
 # pinned here so it cannot quietly stop doing so.
@@ -178,9 +178,9 @@ trap 'rm -rf "$TEST_STATE_DIR" "$MUTANT_ROOT"' EXIT
 echo ""
 echo "=== (f) Case A: resolver attribute renamed away -> loud, non-zero ==="
 CASE_A_ROOT="$MUTANT_ROOT/renamed-attribute"
-mkdir -p "$CASE_A_ROOT/backend"
-: > "$CASE_A_ROOT/backend/__init__.py"
-cat > "$CASE_A_ROOT/backend/state_paths.py" <<'PY'
+mkdir -p "$CASE_A_ROOT/fx_engine"
+: > "$CASE_A_ROOT/fx_engine/__init__.py"
+cat > "$CASE_A_ROOT/fx_engine/state_paths.py" <<'PY'
 # Mutation: the name the helper imports has been renamed away.
 BLACKBOARD_ROOT_RENAMED = "/renamed/away"
 PY
@@ -205,9 +205,9 @@ assert_contains "caller printed FATAL" "$CASE_A_CALLER_OUT" "FATAL:"
 echo ""
 echo "=== (g) Case B: resolver value is not a path -> loud, non-zero ==="
 CASE_B_ROOT="$MUTANT_ROOT/non-path-value"
-mkdir -p "$CASE_B_ROOT/backend"
-: > "$CASE_B_ROOT/backend/__init__.py"
-cat > "$CASE_B_ROOT/backend/state_paths.py" <<'PY'
+mkdir -p "$CASE_B_ROOT/fx_engine"
+: > "$CASE_B_ROOT/fx_engine/__init__.py"
+cat > "$CASE_B_ROOT/fx_engine/state_paths.py" <<'PY'
 # Mutation: the name still resolves, but to a callable rather than a path —
 # the lazy-accessor refactor D#2138 describes. print() succeeds and python3
 # exits 0, so nothing upstream of the helper's own validation notices.
@@ -266,7 +266,7 @@ esac
 PROP_EXPECTED="$(cd "$REAL_REPO_ROOT" && python3 -c '
 import sys
 sys.path.insert(0, ".")
-from backend.state_paths import BLACKBOARD_DIR
+from fx_engine.state_paths import BLACKBOARD_DIR
 print(BLACKBOARD_DIR)
 ')/pr_state"
 assert_eq "returned value equals the resolver's own answer" "$PROP_EXPECTED" "$PROP_OUT"
@@ -275,7 +275,7 @@ unset AUTONOMOUS_TEAM_STATE_DIR
 
 # -----------------------------------------------------------------------
 # Bonus: the self-naming diagnostic on failure (Spec item 10) — force a
-# resolution failure with a repo_root that has no backend/ package, and
+# resolution failure with a repo_root that has no fx_engine/ package, and
 # confirm the helper names itself in stderr rather than surfacing a bare
 # traceback, and that it still returns non-zero so callers' `|| exit 1`
 # guards keep firing.

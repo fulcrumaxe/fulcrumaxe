@@ -5,8 +5,8 @@ resolved project set and measured status (D#2317 PR-a).
 Background
 ----------
 Before this fix there were two disjoint fleet-discovery mechanisms
-(``backend.fleet.discovery.discover_projects()`` globbing
-``~/.*-state/project.json``, and ``backend.fleet.runtime.discover_running_projects()``
+(``fx_engine.fleet.discovery.discover_projects()`` globbing
+``~/.*-state/project.json``, and ``fx_engine.fleet.runtime.discover_running_projects()``
 globbing ``~/.*-state/dashboard-runtime.json``) and nothing that unioned
 them: on the operator's own host, the Fleet Projects table (fed by the
 first mechanism) and ``GET /api/fleet/projects`` (fed by the second)
@@ -17,7 +17,7 @@ Every row that WAS visible read a boolean ``ok`` that only ever meant
 surviving projects on the operator's host read ``ok`` with nothing
 listening on any advertised port.
 
-``backend.fleet.fleet_set.resolve_fleet_set()`` is the fix: one resolved
+``fx_engine.fleet.fleet_set.resolve_fleet_set()`` is the fix: one resolved
 union of both mechanisms, with a four-value ``status`` (``ok`` / ``down`` /
 ``unknown`` / ``error``) that is either measured or an honest "nothing to
 measure" — never asserted.
@@ -28,7 +28,7 @@ fleet_set.py's own source — see ``check_one_resolver_only()``, which isn't
 independently observable through behavior alone). Every other check here
 builds a real fixture ``HOME``, binds a real listening socket, and calls
 the real ``resolve_fleet_set()`` — no mocking of the TCP-connect prober.
-``backend.fleet.concurrency.count_project`` (the agents_running lookup) IS
+``fx_engine.fleet.concurrency.count_project`` (the agents_running lookup) IS
 patched to a fixed value in every fixture cycle below, for the same reason
 project-liveness-guard.py isolates ``AUTONOMOUS_FLEET_STATE_DIR``: without
 it, resolving agents_running would open (and, on a cold host, create)
@@ -101,15 +101,15 @@ def _fixture_home(fake_home: Path):
     two discovery caches on entry, restore $HOME (even on error) on exit,
     and never let agents_running resolution touch the real fleet.db.
     """
-    from backend.fleet import discovery as fleet_discovery
-    from backend.fleet import runtime as fleet_runtime
+    from fx_engine.fleet import discovery as fleet_discovery
+    from fx_engine.fleet import runtime as fleet_runtime
 
     real_home = os.environ.get("HOME")
     os.environ["HOME"] = str(fake_home)
     fleet_discovery.invalidate_cache()
     fleet_runtime.invalidate_cache()
     try:
-        with patch("backend.fleet.concurrency.count_project", return_value=0):
+        with patch("fx_engine.fleet.concurrency.count_project", return_value=0):
             yield
     finally:
         if real_home is not None:
@@ -130,7 +130,7 @@ def check_resolved_set_and_status(fake_home: Path) -> None:
       .partial-state/  runtime, one live port, one dead -> "down" (item 4)
       .probed-state/   runtime, all ports live          -> "ok" (item 2)
     """
-    from backend.fleet import fleet_set
+    from fx_engine.fleet import fleet_set
 
     alpha = fake_home / ".alpha-state"
     beta = fake_home / ".beta-state"
@@ -195,7 +195,7 @@ def check_probe_recorded_for_ok_status(fake_home: Path) -> None:
     a non-empty integer port set and returned True; the recorded call list
     is non-empty.
     """
-    from backend.fleet import fleet_set, runtime as fleet_runtime
+    from fx_engine.fleet import fleet_set, runtime as fleet_runtime
 
     live_srv, live_port = _open_listening_socket()
     try:
@@ -210,7 +210,7 @@ def check_probe_recorded_for_ok_status(fake_home: Path) -> None:
             return real_probe_ports(ports, timeout_s=timeout_s)
 
         with _fixture_home(fake_home), patch(
-            "backend.fleet.runtime._probe_ports", side_effect=_recording_probe
+            "fx_engine.fleet.runtime._probe_ports", side_effect=_recording_probe
         ):
             records = fleet_set.resolve_fleet_set()
     finally:
@@ -234,16 +234,16 @@ def check_probe_recorded_for_ok_status(fake_home: Path) -> None:
 
 def check_one_resolver_only() -> None:
     """D#2317 PR-a item 8: the module must consume
-    backend.fleet.project_name.resolve_project_name rather than re-deriving
+    fx_engine.fleet.project_name.resolve_project_name rather than re-deriving
     a second name resolver -- the one check in this file that reads source
     text rather than running code, because "no second resolver exists"
     isn't independently observable through resolve_fleet_set()'s behavior
     alone (a second resolver that happens to agree today would pass every
     behavioral check and still be the exact defect D#2314 was caused by).
     """
-    source = (REPO_ROOT / "backend" / "fleet" / "fleet_set.py").read_text()
-    if "from backend.fleet.project_name import resolve_project_name" not in source:
-        _fail("one-resolver: fleet_set.py does not import resolve_project_name from backend.fleet.project_name")
+    source = (REPO_ROOT / "fx_engine" / "fleet" / "fleet_set.py").read_text()
+    if "from fx_engine.fleet.project_name import resolve_project_name" not in source:
+        _fail("one-resolver: fleet_set.py does not import resolve_project_name from fx_engine.fleet.project_name")
     if "config.json" in source:
         _fail("one-resolver: fleet_set.py contains a 'config.json' string literal")
     if "autonomous-forever" in source:

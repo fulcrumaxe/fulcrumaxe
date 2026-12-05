@@ -42,7 +42,7 @@ CUTOFF = datetime(2026, 5, 14, 10, 25, 0, tzinfo=timezone.utc)
 
 try:
     import duckdb
-    from backend.agent_run_tracker import _db_path, _ensure_schema
+    from fx_engine.agent_run_tracker import _db_path, _ensure_schema
 except ImportError as e:
     print(f"[cleanup-pre-845-pm-dupes] ERROR: cannot import dependencies: {e}", file=sys.stderr)
     sys.exit(1)

@@ -69,9 +69,9 @@ echo "Installing Python dependencies..."
 if [ -f "requirements.txt" ]; then
     pip install -q -r requirements.txt
     ok "requirements.txt installed"
-elif [ -f "backend/requirements.txt" ]; then
-    pip install -q -r backend/requirements.txt
-    ok "backend/requirements.txt installed"
+elif [ -f "fx_engine/requirements.txt" ]; then
+    pip install -q -r fx_engine/requirements.txt
+    ok "fx_engine/requirements.txt installed"
 else
     warn "No requirements.txt found — installing pytest only"
     pip install -q pytest pytest-cov

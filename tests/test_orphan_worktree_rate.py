@@ -34,7 +34,7 @@ pytestmark = pytest.mark.skipif(not DUCKDB_AVAILABLE, reason="duckdb not install
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 REAPER_SCRIPT = REPO_ROOT / "scripts" / "reap-worktrees.sh"
-STATS_READER = REPO_ROOT / "backend" / "stats_reader.py"
+STATS_READER = REPO_ROOT / "fx_engine" / "stats_reader.py"
 
 
 # ---------------------------------------------------------------------------
@@ -45,7 +45,7 @@ def record_to(db_path: Path, metric: str, value: float, unit: str,
               tags: dict | None = None, ts: datetime | None = None) -> None:
     os.environ["STATS_DB_PATH"] = str(db_path)
     import importlib
-    import backend.stats_writer as sw
+    import fx_engine.stats_writer as sw
     importlib.reload(sw)
     sw.record(metric=metric, value=value, unit=unit, tags=tags, ts=ts)
 
@@ -77,7 +77,7 @@ class TestOrphanWorktreeRateCalc:
         db = tmp_path / "test.duckdb"
         os.environ["STATS_DB_PATH"] = str(db)
         import importlib
-        import backend.stats_writer as sw
+        import fx_engine.stats_writer as sw
         importlib.reload(sw)
         reaped = 0
         elapsed_s = 60
@@ -99,7 +99,7 @@ class TestOrphanWorktreeRateCalc:
         db = tmp_path / "test.duckdb"
         os.environ["STATS_DB_PATH"] = str(db)
         import importlib
-        import backend.stats_writer as sw
+        import fx_engine.stats_writer as sw
         importlib.reload(sw)
         reaped = 3
         elapsed_s = 3600
@@ -122,7 +122,7 @@ class TestOrphanWorktreeRateCalc:
         db = tmp_path / "test.duckdb"
         os.environ["STATS_DB_PATH"] = str(db)
         import importlib
-        import backend.stats_writer as sw
+        import fx_engine.stats_writer as sw
         importlib.reload(sw)
         reaped = 1
         elapsed_s = 1  # floor applied in script; simulate here
@@ -153,7 +153,7 @@ class TestOrphanWorktreeRateCalc:
         db = tmp_path / "unit_check.duckdb"
         os.environ["STATS_DB_PATH"] = str(db)
         import importlib
-        import backend.stats_writer as sw
+        import fx_engine.stats_writer as sw
         importlib.reload(sw)
         # Simulate a 1-second reap with 1 orphan — the worst-case value
         reaped = 1

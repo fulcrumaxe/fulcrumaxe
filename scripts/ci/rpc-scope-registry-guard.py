@@ -3,7 +3,7 @@
 
 Why this exists (D#2327 PR-a)
 ------------------------------
-`backend/rpc_project_scope.py` carries, for every RPC method, a
+`fx_engine/rpc_project_scope.py` carries, for every RPC method, a
 classification a machine reads (`SCOPED` / `GLOBAL` / `UNSCOPABLE`) and a
 justification a human reads. On `main` at dc5868b2 those two disagreed for
 `stats.loop_idle_ratio`: the entry was classified `SCOPED` while its own
@@ -182,7 +182,7 @@ def run_canary(scoped, reached_sources, known_sources) -> list[str]:
 def main() -> int:
     sys.path.insert(0, str(REPO_ROOT))
 
-    import backend.rpc_project_scope as rps
+    import fx_engine.rpc_project_scope as rps
 
     classifications = rps.all_classifications()
     if len(classifications) < rps.MIN_REGISTRY_SIZE:

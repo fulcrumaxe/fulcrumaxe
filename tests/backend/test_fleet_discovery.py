@@ -1,4 +1,4 @@
-"""Tests for backend/fleet/discovery.py.
+"""Tests for fx_engine/fleet/discovery.py.
 
 Acceptance Criteria:
 1. Happy path — 1 project: discover_projects() returns exactly one record with ok=True.
@@ -22,8 +22,8 @@ import pytest
 # Ensure repo root is in sys.path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
-from backend.fleet import discovery as fleet_discovery
-from backend.fleet.discovery import discover_projects, invalidate_cache
+from fx_engine.fleet import discovery as fleet_discovery
+from fx_engine.fleet.discovery import discover_projects, invalidate_cache
 
 
 # ---------------------------------------------------------------------------

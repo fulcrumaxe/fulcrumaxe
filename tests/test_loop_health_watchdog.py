@@ -20,7 +20,7 @@ import pytest
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from backend.blackboard import Blackboard
+from fx_engine.blackboard import Blackboard
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WATCHDOG = REPO_ROOT / "scripts" / "loop-health-watchdog.sh"

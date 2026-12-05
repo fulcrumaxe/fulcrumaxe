@@ -94,25 +94,25 @@ exec "$PRE_SPAWN_TEST_REAL_PYTHON3" "$@"
 # JSON, "{}" for an empty config, and never zero bytes).
 SITES = [
     pytest.param(
-        "backend/context_manager.py",
+        "fx_engine/context_manager.py",
         "context_manager.py prompt returned empty",
         "",
         id="context_manager",
     ),
     pytest.param(
-        "backend/agent_memory.py",
+        "fx_engine/agent_memory.py",
         "agent_memory.py returned no lessons for role",
         "",
         id="agent_memory",
     ),
     pytest.param(
-        "backend/control_plane.py",
+        "fx_engine/control_plane.py",
         "control_plane.py show returned empty config",
         "{}",
         id="control_plane",
     ),
     pytest.param(
-        "backend/agent_cards.py",
+        "fx_engine/agent_cards.py",
         "no agent card for",
         "",
         id="agent_cards",
@@ -206,7 +206,7 @@ def test_execution_failure_never_asserts_the_zero_exit_cause(tmp_path, target, w
 
 
 def test_card_check_execution_failure_is_never_reported_as_missing_card(tmp_path):
-    proc, payload = _run(tmp_path, "executor", target="backend/agent_cards.py", mode="fail", fail_msg=FAIL_MSG)
+    proc, payload = _run(tmp_path, "executor", target="fx_engine/agent_cards.py", mode="fail", fail_msg=FAIL_MSG)
     assert proc.returncode == 0, proc.stderr
     assert "no agent card for executor" not in proc.stdout
     warnings = payload.get("warnings", [])
@@ -220,7 +220,7 @@ def test_card_check_execution_failure_is_never_reported_as_missing_card(tmp_path
 
 
 def test_execution_failure_does_not_amplify_stderr(tmp_path):
-    proc, _ = _run(tmp_path, "executor", target="backend/agent_cards.py", mode="fail", fail_msg=FAIL_MSG)
+    proc, _ = _run(tmp_path, "executor", target="fx_engine/agent_cards.py", mode="fail", fail_msg=FAIL_MSG)
     assert proc.returncode == 0
     assert "Traceback" not in proc.stderr
     assert FAIL_MSG not in proc.stderr

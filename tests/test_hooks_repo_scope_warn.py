@@ -47,8 +47,8 @@ def _run_hook(command: str, *, env: dict | None = None, hook: Path | None = None
 
 class TestResolvedTarget:
     def test_warning_names_the_resolved_repo_for_this_checkout(self):
-        """The live path: warning names whatever backend._repo resolves."""
-        from backend._repo import REPO
+        """The live path: warning names whatever fx_engine._repo resolves."""
+        from fx_engine._repo import REPO
 
         proc = _run_hook("gh api graphql -f query='{ viewer { login } }'")
 
@@ -72,12 +72,12 @@ class TestResolvedTarget:
         assert "--repo someone-else/their-repo" in proc.stderr
         # The configured slug is gone from the warning, not merely joined by
         # the override.
-        from backend._repo import REPO
+        from fx_engine._repo import REPO
 
         assert REPO not in proc.stderr
 
     def test_no_slug_literal_in_the_hook_source(self):
-        from backend._repo import REPO
+        from fx_engine._repo import REPO
 
         source = _HOOK.read_text(encoding="utf-8")
         assert "autonomous-forever" not in source
@@ -88,7 +88,7 @@ class TestFailOpen:
     def test_unresolvable_repo_still_warns_and_exits_zero(self, tmp_path):
         """A hook must never fail because the resolver could not answer.
 
-        Copies the hook into a tree with no backend/ package next to it, so
+        Copies the hook into a tree with no fx_engine/ package next to it, so
         the import genuinely fails rather than being stubbed out. The hook
         should warn without naming any repo, and still exit 0.
         """

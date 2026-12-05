@@ -367,11 +367,11 @@ print('\n'.join(n.get('body', '') for n in nodes))
     # Discussion with a merge it never got. --repo scopes this get/init/set
     # to a key namespaced under the code plane, which a same-numbered row
     # from any other repo can never collide with.
-    EXISTING_PR_ENTRY=$(python3 "$REPO_ROOT/backend/pr_state.py" get "$PR" --repo "$_PR_REPO" 2>/dev/null || echo "null")
+    EXISTING_PR_ENTRY=$(python3 "$REPO_ROOT/fx_engine/pr_state.py" get "$PR" --repo "$_PR_REPO" 2>/dev/null || echo "null")
     if [[ -z "$EXISTING_PR_ENTRY" || "$EXISTING_PR_ENTRY" == "null" ]]; then
-      python3 "$REPO_ROOT/backend/pr_state.py" init "$PR" --discussion "$DISCUSSION" --repo "$_PR_REPO" >/dev/null 2>&1 || true
+      python3 "$REPO_ROOT/fx_engine/pr_state.py" init "$PR" --discussion "$DISCUSSION" --repo "$_PR_REPO" >/dev/null 2>&1 || true
     fi
-    python3 "$REPO_ROOT/backend/pr_state.py" set "$PR" --field "merged=true" --repo "$_PR_REPO" >/dev/null 2>&1 || true
+    python3 "$REPO_ROOT/fx_engine/pr_state.py" set "$PR" --field "merged=true" --repo "$_PR_REPO" >/dev/null 2>&1 || true
 
     MERGED_FOR_GUARD=$(resolve_merged_count "$DISCUSSION")
 
@@ -399,12 +399,12 @@ print('\n'.join(n.get('body', '') for n in nodes))
         planned_prs_label_clear "$_DISCUSSION_OWNER" "$_DISCUSSION_NAME" "$DISC_ID"
 
         # Update Discussion STATUS to DONE — anchored, single-marker write
-        # via backend/discussion_status.py's set-status CLI (D#2021 §4).
+        # via fx_engine/discussion_status.py's set-status CLI (D#2021 §4).
         # Replaces the old unanchored, global `sed` that rewrote every
         # occurrence of the marker token anywhere in the body.
         echo "[post-merge-hook] Updating Discussion #$DISCUSSION STATUS to DONE"
         if [[ -n "$CURRENT_BODY" ]]; then
-          UPDATED_BODY=$(printf '%s' "$CURRENT_BODY" | python3 "$REPO_ROOT/backend/discussion_status.py" set-status --stdin DONE 2>/dev/null)
+          UPDATED_BODY=$(printf '%s' "$CURRENT_BODY" | python3 "$REPO_ROOT/fx_engine/discussion_status.py" set-status --stdin DONE 2>/dev/null)
           SET_STATUS_RC=$?
           if [[ "$SET_STATUS_RC" -eq 0 && -n "$UPDATED_BODY" && "$UPDATED_BODY" != "$CURRENT_BODY" ]]; then
             ESCAPED_BODY=$(python3 -c "import json,sys; print(json.dumps(sys.argv[1]))" "$UPDATED_BODY" 2>/dev/null || echo "")
@@ -491,7 +491,7 @@ fi
 # cost_tracker or cost_formatter exits nonzero.
 if ! hook_event_has_step "cost_comment"; then
   if [[ -n "$DISCUSSION" && -n "${DISC_ID:-}" ]]; then
-    COST_JSON=$(python3 "${REPO_ROOT}/backend/cost_tracker.py" \
+    COST_JSON=$(python3 "${REPO_ROOT}/fx_engine/cost_tracker.py" \
       by-discussion --discussion "$DISCUSSION" --json 2>/dev/null || echo "")
 
     if [[ -n "$COST_JSON" && "$COST_JSON" != "null" ]]; then
@@ -506,7 +506,7 @@ except Exception:
 
       # Only post when there is actual recorded spend
       if python3 -c "import sys; sys.exit(0 if float(sys.argv[1]) > 0 else 1)" "$COST_TOTAL" 2>/dev/null; then
-        COST_MD=$(python3 "${REPO_ROOT}/backend/cost_formatter.py" <<< "$COST_JSON" 2>/dev/null || echo "")
+        COST_MD=$(python3 "${REPO_ROOT}/fx_engine/cost_formatter.py" <<< "$COST_JSON" 2>/dev/null || echo "")
 
         if [[ -n "$COST_MD" ]]; then
           ESCAPED_MD=$(python3 -c "import json,sys; print(json.dumps(sys.argv[1]))" "$COST_MD" 2>/dev/null || echo "")
@@ -664,7 +664,7 @@ if ! hook_event_has_step "quality_score"; then
 import sys
 sys.path.insert(0, '${REPO_ROOT}')
 try:
-    from backend.blackboard import get_blackboard
+    from fx_engine.blackboard import get_blackboard
     bb = get_blackboard()
     data = bb.read('quality/${PR}')
     print('yes' if data else 'no')
@@ -676,7 +676,7 @@ except Exception:
     echo "[post-merge-hook] quality_score: quality/${PR} already in blackboard — skipping scorer"
   else
     echo "[post-merge-hook] quality_score: no entry for PR #${PR} — computing now (manual-merge path)"
-    SCORE_OUT=$(python3 "${REPO_ROOT}/backend/quality_scorer.py" score --pr "${PR}" 2>&1) \
+    SCORE_OUT=$(python3 "${REPO_ROOT}/fx_engine/quality_scorer.py" score --pr "${PR}" 2>&1) \
       && SCORE_RC=0 || SCORE_RC=$?
     if [[ $SCORE_RC -eq 0 ]]; then
       echo "[post-merge-hook] quality_score: scored PR #${PR} successfully"
@@ -699,7 +699,7 @@ if ! hook_event_has_step "lessons_record"; then
 import sys
 sys.path.insert(0, '${REPO_ROOT}')
 try:
-    from backend.blackboard import get_blackboard
+    from fx_engine.blackboard import get_blackboard
     bb = get_blackboard()
     data = bb.read('quality/${PR}')
     if data:
@@ -719,7 +719,7 @@ quality = json.loads(sys.argv[2])
 repo_root = Path(sys.argv[3])
 
 sys.path.insert(0, str(repo_root))
-from backend.lessons import LessonsStore
+from fx_engine.lessons import LessonsStore
 
 store = LessonsStore()
 
@@ -954,7 +954,7 @@ if ! hook_event_has_step "stats_metrics"; then
   #
   # cost_tracker already puts a `source` field on the returned entry
   # ("agent_run" | "budget_blackboard", or the entry is absent entirely when
-  # nothing matches) — see backend/cost_tracker.py's by_discussion loop. Read
+  # nothing matches) — see fx_engine/cost_tracker.py's by_discussion loop. Read
   # it here instead of discarding it: `budget_blackboard` and "no match" are
   # a different instrument than `agent_run`, in the same USD field, and a
   # reader comparing two cost_per_merged_pr_usd rows has no way to tell them
@@ -962,7 +962,7 @@ if ! hook_event_has_step "stats_metrics"; then
   COST_USD="0"
   COST_SOURCE="none"
   if [[ -n "$DISCUSSION" ]]; then
-    COST_JSON_FOR_STATS=$(python3 "${REPO_ROOT}/backend/cost_tracker.py" \
+    COST_JSON_FOR_STATS=$(python3 "${REPO_ROOT}/fx_engine/cost_tracker.py" \
       by-discussion --discussion "$DISCUSSION" --json 2>/dev/null || echo "")
     COST_USD=$(python3 -c "
 import json, sys
@@ -1063,7 +1063,7 @@ PYEOF
   # is not measuring anything. A denominator that could distinguish a real
   # pass from a real fail exists only in the acceptance-tester's own verdict,
   # which this hook does not have access to at merge time (see D#2476 for
-  # the full writeup). Deregistered in backend/stats_writer.py so the 336
+  # the full writeup). Deregistered in fx_engine/stats_writer.py so the 336
   # pre-existing rows don't trip the freshness watchdog.
 
   # Emit metrics via a single record_many() call. record_many() opens one
@@ -1073,7 +1073,7 @@ PYEOF
   # below depending on resolver provenance (D#2282).
   python3 - <<PYEOF
 import sys, os
-sys.path.insert(0, "$REPO_ROOT/backend")
+sys.path.insert(0, "$REPO_ROOT/fx_engine")
 from stats_writer import record_many
 from stats.batch_attempt import mark_batch_attempt
 import datetime
@@ -1161,7 +1161,7 @@ else:
 # retried connection BEFORE record_many(), so it survives record_many()
 # raising later in this same invocation. This is what lets a merge with
 # zero metric_event rows be told apart from a merge whose stats step never
-# ran at all — see backend/stats/batch_attempt.py. A marker-write failure
+# ran at all — see fx_engine/stats/batch_attempt.py. A marker-write failure
 # is logged but never aborts the actual metrics write below.
 try:
     mark_batch_attempt(pr, [r["metric"] for r in rows], source="post-merge-hook")
@@ -1184,9 +1184,9 @@ fi
 
 # ── 7. Release manager — record release artifact directly ───────────────────
 if ! hook_event_has_step "release_manager_queue"; then
-  RELEASE_GATE=$(python3 "$REPO_ROOT/backend/control_plane.py" get gates.release_manager 2>/dev/null || echo "true")
+  RELEASE_GATE=$(python3 "$REPO_ROOT/fx_engine/control_plane.py" get gates.release_manager 2>/dev/null || echo "true")
   if [[ "$RELEASE_GATE" == "true" ]]; then
-    python3 "$REPO_ROOT/backend/release_manager.py" record --pr "$PR" 2>/dev/null || true
+    python3 "$REPO_ROOT/fx_engine/release_manager.py" record --pr "$PR" 2>/dev/null || true
     bash "$SCRIPT_DIR/rotate-team-log.sh" comment \
       "[$(date +%H:%M)] post-merge-hook: release record written for PR #$PR" 2>/dev/null || true
   else

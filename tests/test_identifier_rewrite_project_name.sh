@@ -121,7 +121,7 @@ assert_eq "no allowlist entry carries a third colon" "0" "$COLON_BAD"
 
 echo ""
 echo "== Item 12: rewrite didn't produce an invalid Python identifier =="
-COMPILE_OUT="$(python3 -m compileall -q "$TARGET_DIR/backend" "$TARGET_DIR/scripts" "$TARGET_DIR/hooks" 2>&1)"
+COMPILE_OUT="$(python3 -m compileall -q "$TARGET_DIR/fx_engine" "$TARGET_DIR/scripts" "$TARGET_DIR/hooks" 2>&1)"
 COMPILE_RC=$?
 assert_true "compileall exits 0" "$COMPILE_RC"
 assert_eq "compileall produces no output" "" "$COMPILE_OUT"
@@ -154,7 +154,7 @@ assert_eq "manifest.json has no old-PROJECT-name spelling" "0" "$MANIFEST_OLD_NA
 
 echo ""
 echo "== Item 16: the one genuine history site was fixed at source, not swept =="
-SERVER_PY="$REPO_ROOT/backend/server.py"
+SERVER_PY="$REPO_ROOT/fx_engine/server.py"
 LEGACY_LITERAL="$(grep -c '_LEGACY_DB_PATH = Path.home() / ".autonomous-forever" / "server.db"' "$SERVER_PY")"
 assert_eq "_LEGACY_DB_PATH literal is unchanged in our repo" "1" "$LEGACY_LITERAL"
 DOCSTRING_STALE="$(grep -c 'hardcoded to \`\`~/.autonomous-forever/server.db\`\`' "$SERVER_PY")"

@@ -1,5 +1,5 @@
 /**
- * POST /budget/init — TypeScript port of backend/routers/ops_budget.py.
+ * POST /budget/init — TypeScript port of fx_engine/routers/ops_budget.py.
  *
  * Source fidelity (D#1437 Spec P4a — parity bug fix):
  * Writes three blackboard keys to the FILE-BASED blackboard directory:
@@ -14,7 +14,7 @@
  * Bug fixed (confirmed during #1449 investigation):
  *   The original P4a implementation wrote to the SQLite `blackboard` table in
  *   state.db.  But Python's BudgetTracker uses the FILE-based Blackboard
- *   (backend/blackboard.py class Blackboard), writing to files under
+ *   (fx_engine/blackboard.py class Blackboard), writing to files under
  *   <STATE_DIR>/blackboard/.  Python's budget code never reads the SQLite keys,
  *   so P4a writes went to a store nobody reads.  This fix changes the write
  *   target to the file-based blackboard to match Python's real store.
@@ -55,14 +55,14 @@ import { checkRbac } from "../middleware/rbac-check.js";
 import { blackboardDir } from "../config/state-paths.js";
 
 // ---------------------------------------------------------------------------
-// Config defaults — mirrors _DEFAULT_BUDGET in backend/budget.py
+// Config defaults — mirrors _DEFAULT_BUDGET in fx_engine/budget.py
 // ---------------------------------------------------------------------------
 const DEFAULT_SESSION_CEILING = 5_000_000;
 const DEFAULT_PER_AGENT_CEILING = 500_000;
 const DEFAULT_WARN_THRESHOLD_PCT = 80;
 
 // ---------------------------------------------------------------------------
-// Blackboard root resolution — mirrors _resolve_default_root() in backend/blackboard.py
+// Blackboard root resolution — mirrors _resolve_default_root() in fx_engine/blackboard.py
 //
 // Priority order (same as Python):
 //   1. AUTONOMOUS_TEAM_BLACKBOARD_ROOT env var (for parity harness to redirect)
@@ -82,7 +82,7 @@ function resolveBlackboardRoot(): string {
 }
 
 // ---------------------------------------------------------------------------
-// Config loader — mirrors _load_config() in backend/budget.py
+// Config loader — mirrors _load_config() in fx_engine/budget.py
 // Reads budget defaults from .autonomous-team/config.json if available.
 // Falls back to _DEFAULT_BUDGET constants.
 // ---------------------------------------------------------------------------
@@ -133,7 +133,7 @@ function loadBudgetConfig(): BudgetConfig {
 }
 
 // ---------------------------------------------------------------------------
-// ISO timestamp helper — mirrors _now_iso() in backend/budget.py
+// ISO timestamp helper — mirrors _now_iso() in fx_engine/budget.py
 // Produces "YYYY-MM-DDTHH:MM:SS+00:00" (Python's isoformat(timespec="seconds"))
 // ---------------------------------------------------------------------------
 
@@ -143,7 +143,7 @@ function nowIso(): string {
 
 // ---------------------------------------------------------------------------
 // FileBlackboardWriter — writes blackboard entries as JSON files.
-// Mirrors the file-based Blackboard class in backend/blackboard.py.
+// Mirrors the file-based Blackboard class in fx_engine/blackboard.py.
 //
 // Key naming: forward-slash separators, e.g. "budget/session_ceiling"
 // File path:  <root>/<key>.json  (e.g. <root>/budget/session_ceiling.json)

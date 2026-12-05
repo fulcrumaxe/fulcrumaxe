@@ -125,10 +125,10 @@ assert_contains "$TARGET/.claude/commands/start-the-day.md" "start-the-day.sh" "
 
 echo ""
 echo "--- Asserting PLAN template installed ---"
-# Templates go to backend/spawn_templates/ — PLAN-template.md goes there
-assert_file "$TARGET/backend/spawn_templates/PLAN-template.md"
-assert_contains "$TARGET/backend/spawn_templates/PLAN-template.md" "{{date}}" "date placeholder"
-assert_contains "$TARGET/backend/spawn_templates/PLAN-template.md" "{{project_name}}" "project_name placeholder"
+# Templates go to fx_engine/spawn_templates/ — PLAN-template.md goes there
+assert_file "$TARGET/fx_engine/spawn_templates/PLAN-template.md"
+assert_contains "$TARGET/fx_engine/spawn_templates/PLAN-template.md" "{{date}}" "date placeholder"
+assert_contains "$TARGET/fx_engine/spawn_templates/PLAN-template.md" "{{project_name}}" "project_name placeholder"
 
 echo ""
 echo "--- Asserting CLAUDE.md Team Lead protocol ---"
@@ -397,7 +397,7 @@ python3 -c "import json,pathlib; d={'project_name':'e2e-fleet-test','version':1,
 DISCOVER_OK=$(python3 -c "
 import sys, pathlib
 sys.path.insert(0, '$REPO_ROOT')
-from backend.fleet.discovery import _read_project
+from fx_engine.fleet.discovery import _read_project
 p = pathlib.Path('$E2E_STATE_DIR/project.json')
 r = _read_project(p, '$E2E_STATE_DIR')
 print('ok' if r.get('ok') else 'fail:' + str(r.get('error','')))
@@ -455,22 +455,22 @@ assert_contains "$COLDSTART_SH" "loop-metrics.jsonl" "loop-metrics.jsonl placeho
 assert_contains "$COLDSTART_SH" "TEAM_DIR/loop-metrics.jsonl" "loop-metrics in repo .autonomous-team"
 
 echo ""
-echo "--- BUG 5: bootstrap installs a full backend/ into the target ---"
+echo "--- BUG 5: bootstrap installs a full fx_engine/ into the target ---"
 # D#1890 archived the old hand-maintained backend mirror on purpose —
-# bootstrap now derives installs from the live backend/ tree instead, so
+# bootstrap now derives installs from the live fx_engine/ tree instead, so
 # there is nothing left to assert about a separate mirror directory.
 # What's still worth checking is that the install itself is complete: the
-# target ends up with a real backend/, not a partial one.
+# target ends up with a real fx_engine/, not a partial one.
 # Key modules must be present in the installed target
 for mod in budget.py circuit_breaker.py context_manager.py discussion_cache.py agent_run.py; do
-  if [[ -f "$TARGET/backend/$mod" ]]; then
+  if [[ -f "$TARGET/fx_engine/$mod" ]]; then
     pass "installed backend: $mod present"
   else
     fail "installed backend: $mod MISSING"
   fi
 done
-# Verify bootstrap installed a complete backend/ into target
-TARGET_BACKEND_COUNT=$(find "$TARGET/backend" -name "*.py" -type f | wc -l)
+# Verify bootstrap installed a complete fx_engine/ into target
+TARGET_BACKEND_COUNT=$(find "$TARGET/fx_engine" -name "*.py" -type f | wc -l)
 if [[ "$TARGET_BACKEND_COUNT" -ge 100 ]]; then
   pass "installed backend has $TARGET_BACKEND_COUNT .py files (>= 100)"
 else
@@ -489,10 +489,10 @@ assert_contains "$PSC_SH" 'PARENT_BRANCH" != "$_DEFAULT_BRANCH' "comparison uses
 
 echo ""
 echo "--- BUG 7: fleet.concurrency registered in server.py ---"
-SERVER_PY="$REPO_ROOT/backend/server.py"
+SERVER_PY="$REPO_ROOT/fx_engine/server.py"
 assert_contains "$SERVER_PY" '"fleet.concurrency"' "fleet.concurrency registration"
 # Also assert the handler module exists
-assert_file "$REPO_ROOT/backend/rpc/fleet_concurrency.py"
+assert_file "$REPO_ROOT/fx_engine/rpc/fleet_concurrency.py"
 
 echo ""
 echo "--- BUG 8: coldstart-project.sh writes state-side project.json sentinel ---"
@@ -723,7 +723,7 @@ done
 echo ""
 echo "--- PORTABILITY: spawn templates use {{REPO}} ---"
 for tmpl_name in docs-writer.tmpl run-analyst.tmpl release-manager.tmpl security-reviewer.tmpl runbook-writer.tmpl; do
-  TMPL="$TARGET/backend/spawn_templates/$tmpl_name"
+  TMPL="$TARGET/fx_engine/spawn_templates/$tmpl_name"
   if [[ -f "$TMPL" ]]; then
     if ! grep -q "autonomous-agent-7/autonomous-forever" "$TMPL"; then
       pass "$tmpl_name has no hardcoded repo (uses {{REPO}})"
@@ -838,7 +838,7 @@ while IFS= read -r found_slug; do
   done
   "$known" || UNKNOWN_SLUGS+=("$found_slug")
 done < <(grep -rhoP '(autonomous-agent-7/[A-Za-z0-9_-]+|fulcrumaxe/fulcrumaxe(?![A-Za-z0-9_.-]))' \
-  "$REPO_ROOT/backend" "$REPO_ROOT/scripts" "$REPO_ROOT/hooks" \
+  "$REPO_ROOT/fx_engine" "$REPO_ROOT/scripts" "$REPO_ROOT/hooks" \
   "$REPO_ROOT/.claude/agents" "$REPO_ROOT/.claude/commands" 2>/dev/null | sort -u)
 
 if [[ ${#UNKNOWN_SLUGS[@]} -eq 0 ]]; then
@@ -895,7 +895,7 @@ fi
 
 echo ""
 echo "--- PORTABILITY: spawn_templates.py has _load_repo() ---"
-STPY="$REPO_ROOT/backend/spawn_templates.py"
+STPY="$REPO_ROOT/fx_engine/spawn_templates.py"
 assert_contains "$STPY" "_load_repo" "_load_repo() function present"
 assert_contains "$STPY" "project.json" "reads project.json"
 assert_contains "$STPY" "_make_repo_scope" "_make_repo_scope() present"
@@ -1059,8 +1059,8 @@ fi
 echo ""
 echo "--- I6b: gates.allow_claude_spawn present in installed config.json (D#1872 item 19b) ---"
 # Reproduced bug: bootstrap.sh wrote this template to control-plane.json,
-# but backend/control_plane.py reads config.json -- a different filename --
-# so the file it wrote was never actually read, and backend/spawn_guard.py's
+# but fx_engine/control_plane.py reads config.json -- a different filename --
+# so the file it wrote was never actually read, and fx_engine/spawn_guard.py's
 # assert_gate_present() hard-fails at server startup whenever
 # gates.allow_claude_spawn is absent, which it always was.
 assert_contains "$CP_TEMPLATE_SRC" "allow_claude_spawn" "control-plane-defaults.json.template declares allow_claude_spawn"
@@ -1074,7 +1074,7 @@ fi
 GATE_CHECK_OUT=$(cd "$TARGET" && python3 -c "
 import sys
 sys.path.insert(0, '.')
-from backend.spawn_guard import SpawnGuard
+from fx_engine.spawn_guard import SpawnGuard
 sg = SpawnGuard()
 sg.assert_gate_present()
 print('GATE_PRESENT_OK')
@@ -1095,7 +1095,7 @@ json.dump(d, open(p, 'w'))
 GATE_CHECK_MUTATED=$(cd "$TARGET" && python3 -c "
 import sys
 sys.path.insert(0, '.')
-from backend.spawn_guard import SpawnGuard
+from fx_engine.spawn_guard import SpawnGuard
 sg = SpawnGuard()
 sg.assert_gate_present()
 print('GATE_PRESENT_OK')

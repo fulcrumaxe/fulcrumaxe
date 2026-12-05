@@ -7,7 +7,7 @@
  * read a Discussion body through a 300s cache with no `--fresh` opt-in, so a PM
  * flipping STATUS to SPEC_READY could be immediately followed by a gate that still
  * saw the pre-flip body. PR #1783 fixed the Python gate sites by passing `--fresh`
- * to `backend/discussion_cache.py get-body` and treating exit code 3 (fresh fetch
+ * to `fx_engine/discussion_cache.py get-body` and treating exit code 3 (fresh fetch
  * failed, stdout holds a stale fallback) as a hard block rather than silently
  * passing the stale body through.
  *
@@ -44,7 +44,7 @@ import { readFreshBody } from "../../src/spawn/fresh-body-read.js";
 
 // ---------------------------------------------------------------------------
 // Fixture harness: a fake `python3` on PATH that stands in for
-// `backend/discussion_cache.py get-body <n> --fresh`.
+// `fx_engine/discussion_cache.py get-body <n> --fresh`.
 //
 // Behavior is selected via FRESH_BODY_TEST_MODE:
 //   live    -> prints a live body, exits 0
@@ -98,10 +98,10 @@ esac
 beforeEach(() => {
   tempDir = join(tmpdir(), `fresh-body-read-test-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`);
   repoRoot = join(tempDir, "repo");
-  mkdirSync(join(repoRoot, "backend"), { recursive: true });
+  mkdirSync(join(repoRoot, "fx_engine"), { recursive: true });
   // readFreshBody only checks existsSync() on this path before shelling out —
   // content is irrelevant because the fake python3 below ignores it too.
-  writeFileSync(join(repoRoot, "backend", "discussion_cache.py"), "# fixture placeholder\n");
+  writeFileSync(join(repoRoot, "fx_engine", "discussion_cache.py"), "# fixture placeholder\n");
 
   markerFile = join(tempDir, "argv.log");
   writeFileSync(markerFile, "");
@@ -132,12 +132,12 @@ describe("readFreshBody — argv", () => {
     expect(argvLine).toContain("--fresh");
   });
 
-  it("invokes the cache script at backend/discussion_cache.py under repoRoot", () => {
+  it("invokes the cache script at fx_engine/discussion_cache.py under repoRoot", () => {
     process.env["FRESH_BODY_TEST_MODE"] = "live";
     readFreshBody(repoRoot, 42);
 
     const argvLine = readFileSync(markerFile, "utf-8").trim();
-    expect(argvLine).toContain(join(repoRoot, "backend", "discussion_cache.py"));
+    expect(argvLine).toContain(join(repoRoot, "fx_engine", "discussion_cache.py"));
   });
 });
 
@@ -184,7 +184,7 @@ describe("readFreshBody — exit-code classification", () => {
   });
 
   it("classifies a missing cache script as unavailable without shelling out at all", () => {
-    rmSync(join(repoRoot, "backend", "discussion_cache.py"));
+    rmSync(join(repoRoot, "fx_engine", "discussion_cache.py"));
     process.env["FRESH_BODY_TEST_MODE"] = "live";
 
     const result = readFreshBody(repoRoot, 5);
@@ -241,7 +241,7 @@ describe("stale-comment regression", () => {
     );
   });
 
-  it("discussion-status.ts is untouched — it deliberately mirrors backend/discussion_status.py, which also omits --fresh", () => {
+  it("discussion-status.ts is untouched — it deliberately mirrors fx_engine/discussion_status.py, which also omits --fresh", () => {
     const thisFile = new URL(import.meta.url).pathname;
     const tsBackendRoot = join(thisFile, "..", "..", "..");
     const discussionStatusSrc = readFileSync(
@@ -250,7 +250,7 @@ describe("stale-comment regression", () => {
     );
     // Both of its get-body sites must still call get-body with no --fresh flag —
     // "fixing" them would create the exact TS/Python divergence this Discussion
-    // exists to prevent, since backend/discussion_status.py also has no --fresh.
+    // exists to prevent, since fx_engine/discussion_status.py also has no --fresh.
     expect(discussionStatusSrc).not.toContain("fresh-body-read");
     expect(discussionStatusSrc).not.toContain("--fresh");
   });

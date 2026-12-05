@@ -460,9 +460,9 @@ class TestDeliverablePrSelection:
         # D#1552's 3 genuine batch PRs must still count correctly under the
         # title-prefix rule (regression check per D#1574 verification step).
         merged_titles = [
-            "#1552: Batch A — backend/ OSS audit scan+fixes",
+            "#1552: Batch A — fx_engine/ OSS audit scan+fixes",
             "#1552: Batch B — server-mode (server.py) audit pass",
-            "#1552: Batch C — manifest + export hardening for backend/",
+            "#1552: Batch C — manifest + export hardening for fx_engine/",
         ]
         merged_count = sum(1 for t in merged_titles if is_deliverable_pr(t, 1552))
         assert merged_count == 3

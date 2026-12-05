@@ -1,4 +1,4 @@
-backend/
+fx_engine/
 scripts/
 hooks/
 .claude/agents/*.md

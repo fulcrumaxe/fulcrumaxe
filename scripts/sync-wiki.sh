@@ -20,10 +20,10 @@ if [ ! -d "$REPO_DIR/wiki" ]; then
 fi
 
 # Guard: this script's own copy path never reads $REPO_DIR's HEAD — it copies
-# files from $REPO_DIR/wiki into a throwaway clone. But backend/status_page.py,
+# files from $REPO_DIR/wiki into a throwaway clone. But fx_engine/status_page.py,
 # invoked below to generate the wiki's "Recent commits" section, runs
 # `git log --oneline -N` with no explicit ref, cwd'd at $REPO_DIR (via
-# backend/repo_root.py's main_repo_root()) — so it silently reflects whatever
+# fx_engine/repo_root.py's main_repo_root()) — so it silently reflects whatever
 # $REPO_DIR's HEAD happens to be. Verified 2026-09-09: pointing status_page.py
 # at a clone detached 5 commits back, and separately at one attached to a
 # branch cut 8 commits back, both produced a "Recent commits" list from the
@@ -78,10 +78,10 @@ cp -R "$REPO_DIR"/wiki/. "$WIKI_DIR/"
 # failure the same way post-merge-wiki.sh used to (`|| true`) so a `gh`
 # hiccup doesn't abort the sync of the hand-authored pages just copied above.
 echo "Generating status page into wiki clone..."
-python3 "$REPO_DIR/backend/status_page.py" generate --output-dir "$WIKI_DIR" 2>&1 || true
+python3 "$REPO_DIR/fx_engine/status_page.py" generate --output-dir "$WIKI_DIR" 2>&1 || true
 
 echo "Generating changelog into wiki clone..."
-python3 "$REPO_DIR/backend/changelog.py" generate --output-dir "$WIKI_DIR" 2>&1 || true
+python3 "$REPO_DIR/fx_engine/changelog.py" generate --output-dir "$WIKI_DIR" 2>&1 || true
 
 cd "$WIKI_DIR"
 git add -A

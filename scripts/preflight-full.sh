@@ -45,14 +45,14 @@ for arg in "$@"; do
 done
 
 # ── Control plane: lint_must_pass gate ────────────────────────────────────────
-LINT_GATE=$(python3 "$REPO_ROOT/backend/control_plane.py" get gates.lint_must_pass 2>/dev/null | tr -d '"' || echo "true")
+LINT_GATE=$(python3 "$REPO_ROOT/fx_engine/control_plane.py" get gates.lint_must_pass 2>/dev/null | tr -d '"' || echo "true")
 if [ "$LINT_GATE" = "false" ]; then
     echo "[INFO] lint_must_pass gate is off — skipping lint/typecheck"
     SKIP_LINT=true
 fi
 
 # ── Control plane: pr_size_max_lines ─────────────────────────────────────────
-MAX_LINES=$(python3 "$REPO_ROOT/backend/control_plane.py" get policies.executor.pr_size_max_lines 2>/dev/null | tr -d '"' || echo "2000")
+MAX_LINES=$(python3 "$REPO_ROOT/fx_engine/control_plane.py" get policies.executor.pr_size_max_lines 2>/dev/null | tr -d '"' || echo "2000")
 MAX_LINES="${MAX_LINES:-2000}"
 DIFF_LINES=$(git -C "$REPO_ROOT" diff --stat HEAD 2>/dev/null | tail -1 | grep -oE '[0-9]+ insertion' | grep -oE '[0-9]+' || echo "0")
 DIFF_LINES="${DIFF_LINES:-0}"
@@ -65,7 +65,7 @@ fi
 [ "$DIFF_LINES" -gt 0 ] && echo "[INFO] PR size: $DIFF_LINES insertion lines (limit: $MAX_LINES)"
 
 # ── Scratch state dir for pytest (D#1908 PR 3 / AC-3.14) ─────────────────────
-# backend/state_paths.py refuses to resolve a STATE_DIR-derived path under
+# fx_engine/state_paths.py refuses to resolve a STATE_DIR-derived path under
 # pytest unless AUTONOMOUS_TEAM_STATE_DIR points somewhere — otherwise a
 # forgotten export silently writes synthetic rows into the production state
 # dir. Every pytest invocation below is exported this scratch dir; nothing
@@ -238,13 +238,13 @@ check_coverage_threshold() {
         return 0
     fi
 
-    if [ ! -d "$REPO_ROOT/tests" ] || [ ! -d "$REPO_ROOT/backend" ]; then
-        pass "$CURRENT_CHECK (tests/ or backend/ not found)"
+    if [ ! -d "$REPO_ROOT/tests" ] || [ ! -d "$REPO_ROOT/fx_engine" ]; then
+        pass "$CURRENT_CHECK (tests/ or fx_engine/ not found)"
         return 0
     fi
 
     local output
-    if output=$(python3 -m pytest --cov=backend --cov-fail-under=70 "$REPO_ROOT/tests/" -q --tb=no 2>&1); then
+    if output=$(python3 -m pytest --cov=fx_engine --cov-fail-under=70 "$REPO_ROOT/tests/" -q --tb=no 2>&1); then
         pass "$CURRENT_CHECK (≥70% coverage)"
     else
         local coverage_pct

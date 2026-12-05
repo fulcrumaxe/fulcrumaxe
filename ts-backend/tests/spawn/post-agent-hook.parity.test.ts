@@ -16,17 +16,17 @@
  *
  * # What is NOT parity-tested (external side effects)
  *   agent_feed        — bash calls agent-feed-append.sh (JSONL disk append)
- *   team_substrate    — bash calls backend.agent_teams_substrate.write_task
+ *   team_substrate    — bash calls fx_engine.agent_teams_substrate.write_task
  *   budget            — bash calls record-agent-result.sh (blackboard)
- *   circuit_breaker   — bash calls backend/circuit_breaker.py
- *   kpi               — bash calls backend/kpi_engine.py compute
- *   role_verdict_metric — bash calls backend/stats_writer.py emit-verdict
+ *   circuit_breaker   — bash calls fx_engine/circuit_breaker.py
+ *   kpi               — bash calls fx_engine/kpi_engine.py compute
+ *   role_verdict_metric — bash calls fx_engine/stats_writer.py emit-verdict
  *   training_mine     — bash calls scripts/training/incremental-miner.py
  *   cost_summary      — bash sources hooks/post-agent.d/cost-summary.sh
  *   post_agent_cleanup — bash reads project.json + runs cleanup cmds
  *   worktree_registry — bash sources scripts/lib/worktree-registry.sh
- *   fleet_unregister  — bash calls backend.fleet.concurrency unregister
- *   self_observe_check — bash calls backend/control_plane.py + rotate-team-log.sh
+ *   fleet_unregister  — bash calls fx_engine.fleet.concurrency unregister
+ *   self_observe_check — bash calls fx_engine/control_plane.py + rotate-team-log.sh
  *   scope_drift_check — bash sources hooks/post-agent.d/scope-drift-check.sh
  *   anomaly_check     — bash sources hooks/post-agent.d/anomaly-check.sh
  *   reap_worktrees    — bash calls scripts/reap-worktrees.sh
@@ -55,7 +55,7 @@ import { startRun } from "../../src/spawn/agent-run-tracker.js";
 // → tests/spawn/ → tests/ → ts-backend/ → repo root
 const _thisFile = new URL(import.meta.url).pathname;
 const REPO_ROOT = join(_thisFile, "..", "..", "..", "..");
-const PY_ART = join(REPO_ROOT, "backend", "agent_run_tracker.py");
+const PY_ART = join(REPO_ROOT, "fx_engine", "agent_run_tracker.py");
 const TS_HOOK = join(REPO_ROOT, "ts-backend", "src", "spawn", "post-agent-hook.ts");
 
 // ---------------------------------------------------------------------------

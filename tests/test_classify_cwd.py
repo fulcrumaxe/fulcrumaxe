@@ -39,7 +39,7 @@ class TestClassifyCwd:
         assert classify_cwd(_MAIN_REPO) == "team_lead"
 
     def test_main_repo_subdir_is_team_lead(self) -> None:
-        assert classify_cwd(f"{_MAIN_REPO}/backend") == "team_lead"
+        assert classify_cwd(f"{_MAIN_REPO}/fx_engine") == "team_lead"
 
     def test_main_repo_deep_subdir_is_team_lead(self) -> None:
         assert classify_cwd(f"{_MAIN_REPO}/scripts/lib/helpers") == "team_lead"
@@ -60,7 +60,7 @@ class TestClassifyCwd:
         assert classify_cwd("/tmp/wt-someagent") == "worktree"
 
     def test_tmp_wt_subdir_is_worktree(self) -> None:
-        assert classify_cwd("/tmp/wt-someagent/backend") == "worktree"
+        assert classify_cwd("/tmp/wt-someagent/fx_engine") == "worktree"
 
     # -- untrusted paths --
 

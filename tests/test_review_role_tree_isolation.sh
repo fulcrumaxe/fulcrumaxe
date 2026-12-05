@@ -5,7 +5,7 @@
 #
 # D#1684's whole premise is that two review-role agents sharing one physical
 # checkout race on HEAD when each runs its own branch checkout. The fix
-# (backend/spawn_templates/acceptance-tester.tmpl STEP 0) routes acceptance-
+# (fx_engine/spawn_templates/acceptance-tester.tmpl STEP 0) routes acceptance-
 # tester through scripts/lib/verify-tree.sh's verify_tree_build instead, which
 # clones into its own destination rather than mutating shared branch state.
 # This test is the concurrency check the original filing (and Spec criterion

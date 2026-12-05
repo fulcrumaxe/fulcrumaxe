@@ -1,7 +1,7 @@
 /**
  * Per-route RBAC check helper for auth-gated routes.
  *
- * Ports backend/deps/rbac.py make_require_rbac() semantics to TypeScript.
+ * Ports fx_engine/deps/rbac.py make_require_rbac() semantics to TypeScript.
  *
  * Called at the top of each route handler that requires RBAC gating:
  *

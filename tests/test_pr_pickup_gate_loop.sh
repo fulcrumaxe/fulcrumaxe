@@ -312,7 +312,7 @@ python3 - "$REPO_ROOT" <<'PY'
 import sys
 sys.path.insert(0, f"{sys.argv[1]}/scripts/lib")
 import pr_head_baseline
-from backend._repo import CODE_REPO  # noqa: E402
+from fx_engine._repo import CODE_REPO  # noqa: E402
 key = pr_head_baseline.pr_key(CODE_REPO, 301)
 pr_head_baseline.rebaseline(key, "sha-301-approved-at", path=None)
 PY
@@ -547,7 +547,7 @@ AC2_ROW=$(python3 - "$REPO_ROOT" <<'PY'
 import sys
 sys.path.insert(0, f"{sys.argv[1]}/scripts/lib")
 import pr_head_baseline
-from backend._repo import CODE_REPO  # noqa: E402
+from fx_engine._repo import CODE_REPO  # noqa: E402
 print(pr_head_baseline.invalidation_count(pr_head_baseline.pr_key(CODE_REPO, 303)))
 PY
 )

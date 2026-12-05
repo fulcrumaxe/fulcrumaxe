@@ -6,9 +6,9 @@ Reads task files under ``<repo-path>/<epic_dir>/epic-<N>[-<slug>]/<TASK>.md``
 (``epic_dir`` defaults to ``epics``, overridable via ``task_source.epic_dir``
 in ``.autonomous-team/project.json``) and creates one Discussion per task.
 
-Frontmatter is parsed exclusively through ``backend.task_file`` — this module
+Frontmatter is parsed exclusively through ``fx_engine.task_file`` — this module
 never parses YAML itself. A file with a ``schema_version`` field is a v1 file
-(validated against ``backend.task_file.SCHEMA_V1``); one without is a legacy
+(validated against ``fx_engine.task_file.SCHEMA_V1``); one without is a legacy
 v0 file (validated against the smaller v0 field set).
 
 v1 files are imported only when ``status: ready``, never when they carry a
@@ -49,8 +49,8 @@ from typing import Any, Optional
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_REPO_ROOT))
 
-from backend import task_file  # noqa: E402
-from backend.discussion_status import extract_status_anchored  # noqa: E402
+from fx_engine import task_file  # noqa: E402
+from fx_engine.discussion_status import extract_status_anchored  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -60,7 +60,7 @@ RESERVED_TASK_STEMS = {"epic", "README"}
 DEFAULT_EPIC_DIR = "epics"
 DEFAULT_V0_STATUS_FILTER = "not-started,in_progress"
 
-# Dependency-ref grammar (mirrors backend.task_file's private regexes — kept
+# Dependency-ref grammar (mirrors fx_engine.task_file's private regexes — kept
 # separate on purpose: those are that module's internals, not a published
 # contract this script should reach into).
 _D_HASH_RE = re.compile(r"^D#\d+$")
@@ -659,7 +659,7 @@ def _cloud_spec_gate(repo_path: Path, fm: dict[str, Any], title: str, body: str)
         stable_body = re.sub(r"SINCE:\S+", "SINCE:-", body, count=1)
         code, msg, _reply = cloud_engine_gate.gate_spec_ready(str(repo_path), None, title, stable_body, key_id=key_id)
     except Exception:
-        from backend.discussion_outbox import _operate_maybe_on  # noqa: PLC0415
+        from fx_engine.discussion_outbox import _operate_maybe_on  # noqa: PLC0415
 
         if not _operate_maybe_on(repo_path):
             return None

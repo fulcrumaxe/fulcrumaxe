@@ -1,5 +1,5 @@
 /**
- * snapshot-path.test.ts — the TS resolver must agree with backend/snapshot_path.py.
+ * snapshot-path.test.ts — the TS resolver must agree with fx_engine/snapshot_path.py.
  *
  * These two files are the only places the default snapshot location is spelled
  * out. If they ever disagree, the bash and TS step-5 implementations read
@@ -24,7 +24,7 @@ import {
 const REPO_ROOT = join(dirname(new URL(import.meta.url).pathname), "..", "..", "..");
 
 function pythonResolves(env: Record<string, string>): string {
-  const r = spawnSync("python3", [join(REPO_ROOT, "backend", "snapshot_path.py")], {
+  const r = spawnSync("python3", [join(REPO_ROOT, "fx_engine", "snapshot_path.py")], {
     encoding: "utf-8",
     env: { ...process.env, ...env },
     timeout: 30_000,
@@ -67,7 +67,7 @@ describe("resolveSnapshotPath", () => {
   });
 });
 
-describe("parity with backend/snapshot_path.py", () => {
+describe("parity with fx_engine/snapshot_path.py", () => {
   const saved = { ...process.env };
   afterEach(() => {
     process.env = { ...saved };
@@ -97,7 +97,7 @@ describe("parity with backend/snapshot_path.py", () => {
   test("MAX_AGE_SECONDS matches Python", () => {
     const r = spawnSync(
       "python3",
-      ["-c", "from backend.snapshot_path import MAX_AGE_SECONDS; print(MAX_AGE_SECONDS)"],
+      ["-c", "from fx_engine.snapshot_path import MAX_AGE_SECONDS; print(MAX_AGE_SECONDS)"],
       { encoding: "utf-8", cwd: REPO_ROOT, timeout: 30_000 },
     );
     expect(Number((r.stdout ?? "").trim())).toBe(MAX_AGE_SECONDS);

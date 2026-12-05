@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # tests/test_pre_spawn_check_budget_guard.sh
 #
-# D#2063: `backend/budget.py check` PRINTS its JSON verdict to stdout AND
+# D#2063: `fx_engine/budget.py check` PRINTS its JSON verdict to stdout AND
 # separately signals exhaustion via exit 1 -- exit 1 means "the read
 # succeeded and the budget is exhausted", not "the read failed". The old
 # `scripts/pre-spawn-check.sh` line
 #
-#   BUDGET_JSON=$(python3 backend/budget.py check 2>/dev/null || echo '{"allowed":true,"remaining":0}')
+#   BUDGET_JSON=$(python3 fx_engine/budget.py check 2>/dev/null || echo '{"allowed":true,"remaining":0}')
 #
 # treated that exit 1 as a command-substitution failure, so on a real
 # exhausted budget the fallback JSON got appended *after* the real JSON that
@@ -15,7 +15,7 @@
 # the exact moment the budget said no.
 #
 # This suite runs the REAL scripts/pre-spawn-check.sh against the REAL
-# backend/budget.py (not a mock) with a scratch AUTONOMOUS_TEAM_STATE_DIR
+# fx_engine/budget.py (not a mock) with a scratch AUTONOMOUS_TEAM_STATE_DIR
 # per check, mirroring the exact commands the frozen Spec's Acceptance
 # section specifies verbatim. See tests/test_pre_spawn_check_block_events.sh
 # for the mocked-budget.py coverage of the block-event/feed-schema surface.
@@ -47,7 +47,7 @@ echo ""
 echo "--- Check 1: exhausted budget blocks the real spawn ---"
 
 STATE1=$(mktemp -d "$TMPDIR_BASE/state1-XXXXXX")
-AUTONOMOUS_TEAM_STATE_DIR="$STATE1" python3 "$REPO_ROOT/backend/budget.py" init --ceiling 1 >/dev/null
+AUTONOMOUS_TEAM_STATE_DIR="$STATE1" python3 "$REPO_ROOT/fx_engine/budget.py" init --ceiling 1 >/dev/null
 
 OUT1="$TMPDIR_BASE/out1.log"
 ERR1="$TMPDIR_BASE/err1.log"
@@ -76,7 +76,7 @@ echo ""
 echo "--- Check 2: healthy budget does not over-block ---"
 
 STATE2=$(mktemp -d "$TMPDIR_BASE/state2-XXXXXX")
-AUTONOMOUS_TEAM_STATE_DIR="$STATE2" python3 "$REPO_ROOT/backend/budget.py" init --ceiling 5000000 >/dev/null
+AUTONOMOUS_TEAM_STATE_DIR="$STATE2" python3 "$REPO_ROOT/fx_engine/budget.py" init --ceiling 5000000 >/dev/null
 
 ERR2="$TMPDIR_BASE/err2.log"
 AUTONOMOUS_TEAM_STATE_DIR="$STATE2" bash "$REPO_ROOT/scripts/pre-spawn-check.sh" \
@@ -95,12 +95,12 @@ echo ""
 # ─────────────────────────────────────────────────────────────────────────────
 # Check 3 (Spec item 3): BUDGET_JSON is valid JSON in the exhausted case.
 # This is exactly the value scripts/pre-spawn-check.sh captures internally
-# (python3 backend/budget.py check, stdout only) -- reproduced directly here
+# (python3 fx_engine/budget.py check, stdout only) -- reproduced directly here
 # against the same exhausted state dir from Check 1.
 # ─────────────────────────────────────────────────────────────────────────────
 echo "--- Check 3: BUDGET_JSON parses as valid JSON in the exhausted case ---"
 
-BUDGET_JSON_RAW=$(AUTONOMOUS_TEAM_STATE_DIR="$STATE1" python3 "$REPO_ROOT/backend/budget.py" check 2>/dev/null)
+BUDGET_JSON_RAW=$(AUTONOMOUS_TEAM_STATE_DIR="$STATE1" python3 "$REPO_ROOT/fx_engine/budget.py" check 2>/dev/null)
 echo "$BUDGET_JSON_RAW" | python3 -c 'import json,sys; json.load(sys.stdin)' 2>"$TMPDIR_BASE/check3.err"
 RC3=$?
 
@@ -136,7 +136,7 @@ old_block_start = src.index("_budget_err=$(mktemp)")
 old_block_end = src.index('rm -f "$_budget_err"') + len('rm -f "$_budget_err"')
 
 mutant = (
-    'BUDGET_JSON=$(python3 "$REPO_ROOT/backend/budget.py" check 2>/dev/null '
+    'BUDGET_JSON=$(python3 "$REPO_ROOT/fx_engine/budget.py" check 2>/dev/null '
     '|| echo \'{"allowed":true,"remaining":0}\')\n'
     'BUDGET_ALLOWED=$(echo "$BUDGET_JSON" | python3 -c "import sys,json; '
     'd=json.load(sys.stdin); print(str(d.get(\'allowed\',\'true\')).lower())" '

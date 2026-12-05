@@ -8,7 +8,7 @@ script exited 0 reporting "Indexed 0 Python files" — a silent, green,
 useless result. The exit code alone was never the signal; the count was.
 
 This test asserts the script actually indexes something from the tree it
-ships with (backend/, scripts/, hooks/).
+ships with (fx_engine/, scripts/, hooks/).
 """
 
 from __future__ import annotations
@@ -55,7 +55,7 @@ def test_indexes_more_than_zero_python_files(tmp_path):
 
 
 def test_indexes_backend_and_scripts_files(tmp_path):
-    """The index should contain real, current files from backend/ and scripts/,
+    """The index should contain real, current files from fx_engine/ and scripts/,
     not just an empty dict that happens to report a nonzero-looking shape."""
     out = tmp_path / "index.json"
     result = _run_indexer(out)
@@ -64,7 +64,7 @@ def test_indexes_backend_and_scripts_files(tmp_path):
     data = json.loads(out.read_text())
     py_paths = list(data["python"].keys())
 
-    assert any(p.startswith("backend/") for p in py_paths), py_paths[:10]
+    assert any(p.startswith("fx_engine/") for p in py_paths), py_paths[:10]
     assert any(p.startswith("scripts/") for p in py_paths), py_paths[:10]
     # This file itself should be indexed.
     assert "scripts/codebase-index.py" in py_paths

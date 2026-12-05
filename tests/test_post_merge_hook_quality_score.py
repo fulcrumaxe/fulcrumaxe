@@ -75,7 +75,7 @@ class TestQualityScorerCLI:
 
     def test_score_command_exists(self):
         """quality_scorer.py score --pr must be a valid CLI invocation."""
-        from backend.quality_scorer import _build_parser
+        from fx_engine.quality_scorer import _build_parser
         parser = _build_parser()
         args = parser.parse_args(["score", "--pr", "999"])
         assert args.command == "score"
@@ -87,16 +87,16 @@ class TestQualityScorerCLI:
         # Point state dir to a temp location so we don't pollute real db
         monkeypatch.setenv("AUTONOMOUS_TEAM_STATE_DIR", str(tmp_path))
 
-        from backend.quality_scorer import QualityScorer
+        from fx_engine.quality_scorer import QualityScorer
 
         scorer = QualityScorer(repo_root=REPO_ROOT)
 
         # Patch _fetch_pr_diff so no GH API call is made
         sample_diff = """\
-diff --git a/backend/foo.py b/backend/foo.py
+diff --git a/fx_engine/foo.py b/fx_engine/foo.py
 index 0000000..1111111 100644
---- a/backend/foo.py
-+++ b/backend/foo.py
+--- a/fx_engine/foo.py
++++ b/fx_engine/foo.py
 @@ -0,0 +1,5 @@
 +def bar():
 +    return 1
@@ -110,7 +110,7 @@ index 0000000..1111111 100644
         assert "breakdown" in result
 
         # Check it was written to the blackboard
-        from backend.blackboard import get_blackboard
+        from fx_engine.blackboard import get_blackboard
         bb = get_blackboard()
         stored = bb.read("quality/9001")
         assert stored is not None
@@ -122,8 +122,8 @@ index 0000000..1111111 100644
         scorer entirely via the BB_HAS_QUALITY check."""
         monkeypatch.setenv("AUTONOMOUS_TEAM_STATE_DIR", str(tmp_path))
 
-        from backend.quality_scorer import QualityScorer
-        from backend.blackboard import get_blackboard
+        from fx_engine.quality_scorer import QualityScorer
+        from fx_engine.blackboard import get_blackboard
 
         # Pre-populate the blackboard
         bb = get_blackboard()
@@ -158,7 +158,7 @@ class TestManualMergePath:
         """
         monkeypatch.setenv("AUTONOMOUS_TEAM_STATE_DIR", str(tmp_path))
 
-        from backend.quality_scorer import QualityScorer
+        from fx_engine.quality_scorer import QualityScorer
 
         scorer = QualityScorer(repo_root=REPO_ROOT)
         sample_diff = """\
@@ -190,7 +190,7 @@ index 000..111 100755
         the hook must NOT abort. Simulated by making _fetch_pr_diff raise."""
         monkeypatch.setenv("AUTONOMOUS_TEAM_STATE_DIR", str(tmp_path))
 
-        from backend.quality_scorer import QualityScorer
+        from fx_engine.quality_scorer import QualityScorer
 
         scorer = QualityScorer(repo_root=REPO_ROOT)
 

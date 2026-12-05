@@ -1,7 +1,7 @@
 /**
  * Spawn-origin guard middleware for the Bun+Hono server.
  *
- * Ports backend/deps/origin_guard.py to TypeScript with byte-equivalent behavior.
+ * Ports fx_engine/deps/origin_guard.py to TypeScript with byte-equivalent behavior.
  *
  * Blocks requests whose User-Agent matches HeadlessChrome, Puppeteer, or
  * Playwright (case-insensitive) and returns 403 with the exact same JSON body:
@@ -19,13 +19,13 @@
 
 import type { Context, MiddlewareHandler, Next } from "hono";
 
-// Exact same regex as backend/deps/origin_guard.py (and api.py:1767)
+// Exact same regex as fx_engine/deps/origin_guard.py (and api.py:1767)
 const TEST_UA_RE = /HeadlessChrome|Puppeteer|playwright/i;
 
 /**
  * Middleware that blocks requests from test-runner User-Agents.
  *
- * Mirrors require_not_test_origin in backend/deps/origin_guard.py exactly:
+ * Mirrors require_not_test_origin in fx_engine/deps/origin_guard.py exactly:
  * - Blocks by User-Agent matching TEST_UA_RE (case-insensitive)
  * - Does NOT block by Origin alone
  * - Bypasses when AF_ALLOW_TEST_ORIGIN_SPAWNS=1 or AF_MCP_TEST_ORIGIN=1

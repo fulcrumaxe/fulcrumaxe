@@ -216,7 +216,7 @@ def backfill_run(tmp_path_factory):
     state_dir = root / "state"
     state_dir.mkdir()
 
-    from backend.agent_run_tracker import _ensure_schema
+    from fx_engine.agent_run_tracker import _ensure_schema
 
     conn = duckdb.connect(str(db_path))
     try:

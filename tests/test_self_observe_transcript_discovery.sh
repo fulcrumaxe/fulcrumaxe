@@ -265,7 +265,7 @@ fi
 # secondary sanity check.
 echo "--- Test 7: run_analyst.py / agent_retros.py resolve via \$AGENT_REPO_ROOT, not \$REPO_ROOT ---"
 
-for f in backend/run_analyst.py backend/agent_retros.py; do
+for f in fx_engine/run_analyst.py fx_engine/agent_retros.py; do
   assert_contains "T7-shadow: generated shadow block references \$AGENT_REPO_ROOT/$f" "$SHADOW_BLOCK" "AGENT_REPO_ROOT/$f"
   assert_contains "T7-active: generated active block references \$AGENT_REPO_ROOT/$f" "$ACTIVE_BLOCK" "AGENT_REPO_ROOT/$f"
   assert_not_contains "T7-shadow: generated shadow block does NOT hardcode caller's \$REPO_ROOT/$f" "$SHADOW_BLOCK" "$REPO_ROOT/$f"
@@ -284,8 +284,8 @@ done
 # caller's environment happens to leave in an unset var).
 SHADOW_AGENT_ROOT_ASSIGN_LINE=$(echo "$SHADOW_FENCE_FOR_T6B" | grep -nE '^\s*AGENT_REPO_ROOT=.*git rev-parse --show-toplevel' | head -1 | cut -d: -f1)
 ACTIVE_AGENT_ROOT_ASSIGN_LINE=$(echo "$ACTIVE_FENCE_FOR_T6B" | grep -nE '^\s*AGENT_REPO_ROOT=.*git rev-parse --show-toplevel' | head -1 | cut -d: -f1)
-SHADOW_AGENT_ROOT_USE_LINE=$(echo "$SHADOW_FENCE_FOR_T6B" | grep -nF 'AGENT_REPO_ROOT/backend/run_analyst.py' | head -1 | cut -d: -f1)
-ACTIVE_AGENT_ROOT_USE_LINE=$(echo "$ACTIVE_FENCE_FOR_T6B" | grep -nF 'AGENT_REPO_ROOT/backend/run_analyst.py' | head -1 | cut -d: -f1)
+SHADOW_AGENT_ROOT_USE_LINE=$(echo "$SHADOW_FENCE_FOR_T6B" | grep -nF 'AGENT_REPO_ROOT/fx_engine/run_analyst.py' | head -1 | cut -d: -f1)
+ACTIVE_AGENT_ROOT_USE_LINE=$(echo "$ACTIVE_FENCE_FOR_T6B" | grep -nF 'AGENT_REPO_ROOT/fx_engine/run_analyst.py' | head -1 | cut -d: -f1)
 
 if [[ -n "$SHADOW_AGENT_ROOT_ASSIGN_LINE" && -n "$SHADOW_AGENT_ROOT_USE_LINE" && "$SHADOW_AGENT_ROOT_ASSIGN_LINE" -lt "$SHADOW_AGENT_ROOT_USE_LINE" ]]; then
   pass "T7b-shadow: AGENT_REPO_ROOT= (via git rev-parse --show-toplevel) precedes its use"
@@ -299,13 +299,13 @@ else
   fail "T7b-active: AGENT_REPO_ROOT= (via git rev-parse --show-toplevel) precedes its use" "assign_line=$ACTIVE_AGENT_ROOT_ASSIGN_LINE use_line=$ACTIVE_AGENT_ROOT_USE_LINE"
 fi
 
-# backend/budget.py is only referenced in the active variant (the BUDGET_PCT
+# fx_engine/budget.py is only referenced in the active variant (the BUDGET_PCT
 # check) — shadow mode never calls it.
-assert_contains "T7-active: generated active block interpolates \$REPO_ROOT/backend/budget.py" "$ACTIVE_BLOCK" "$REPO_ROOT/backend/budget.py"
-if [[ -f "$REPO_ROOT/backend/budget.py" ]]; then
-  pass "T7: backend/budget.py exists on disk"
+assert_contains "T7-active: generated active block interpolates \$REPO_ROOT/fx_engine/budget.py" "$ACTIVE_BLOCK" "$REPO_ROOT/fx_engine/budget.py"
+if [[ -f "$REPO_ROOT/fx_engine/budget.py" ]]; then
+  pass "T7: fx_engine/budget.py exists on disk"
 else
-  fail "T7: backend/budget.py exists on disk" "not found at $REPO_ROOT/backend/budget.py"
+  fail "T7: fx_engine/budget.py exists on disk" "not found at $REPO_ROOT/fx_engine/budget.py"
 fi
 
 # ── Test 8: the interpolated slug directory is real and the full glob resolves ─
@@ -430,7 +430,7 @@ BROKEN_ROOT="/nonexistent/broken/root/for/d1876/test"
 FAKE_TRANSCRIPT=$(mktemp)
 echo '{}' > "$FAKE_TRANSCRIPT"
 
-if BROKEN_OUT=$(python3 "$BROKEN_ROOT/backend/run_analyst.py" --single-transcript "$FAKE_TRANSCRIPT" 2>&1); then
+if BROKEN_OUT=$(python3 "$BROKEN_ROOT/fx_engine/run_analyst.py" --single-transcript "$FAKE_TRANSCRIPT" 2>&1); then
   fail "T11a: broken root fails loudly (not silently)" "python3 unexpectedly succeeded: $BROKEN_OUT"
 else
   if [[ "$BROKEN_OUT" != "[]" && -n "$BROKEN_OUT" ]]; then
@@ -442,7 +442,7 @@ fi
 
 EMPTY_TRANSCRIPT=$(mktemp)
 : > "$EMPTY_TRANSCRIPT"
-if HEALTHY_OUT=$(python3 "$REPO_ROOT/backend/run_analyst.py" --single-transcript "$EMPTY_TRANSCRIPT" 2>&1); then
+if HEALTHY_OUT=$(python3 "$REPO_ROOT/fx_engine/run_analyst.py" --single-transcript "$EMPTY_TRANSCRIPT" 2>&1); then
   if echo "$HEALTHY_OUT" | python3 -c "import json,sys; json.load(sys.stdin)" >/dev/null 2>&1; then
     pass "T11b: healthy root with zero findings returns valid JSON (legitimate empty result)"
   else

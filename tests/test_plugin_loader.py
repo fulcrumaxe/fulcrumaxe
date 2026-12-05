@@ -1,5 +1,5 @@
 """
-Tests for backend/plugin_loader.py -- PluginLoader class and PluginDef dataclass.
+Tests for fx_engine/plugin_loader.py -- PluginLoader class and PluginDef dataclass.
 
 Also covers integration with AgentCards so plugin agents appear alongside built-ins.
 """
@@ -15,8 +15,8 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from backend.plugin_loader import BUILTIN_ROLES, PluginDef, PluginLoader
-from backend.agent_cards import AgentCards, AgentNotFoundError
+from fx_engine.plugin_loader import BUILTIN_ROLES, PluginDef, PluginLoader
+from fx_engine.agent_cards import AgentCards, AgentNotFoundError
 
 
 # ---------------------------------------------------------------------------

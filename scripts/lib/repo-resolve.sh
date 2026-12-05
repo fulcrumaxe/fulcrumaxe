@@ -69,11 +69,11 @@ _resolve_repo() {
 #
 # Precedence: the new keys are checked BEFORE AUTONOMOUS_TEAM_REPO, matching
 # _resolve_repo's own documented order above (config.json first, env second).
-# backend/_repo.py documents the reverse — env is "highest priority" there — so
+# fx_engine/_repo.py documents the reverse — env is "highest priority" there — so
 # its accessors check the env var first instead. That asymmetry is deliberate:
 # each accessor obeys the resolver it lives in, because silently changing which
 # lever an operator can trust is worse than the inconsistency. See
-# backend/_repo_planes.py's module docstring for the full reasoning.
+# fx_engine/_repo_planes.py's module docstring for the full reasoning.
 #
 # The asymmetry between the two accessors is deliberate:
 #

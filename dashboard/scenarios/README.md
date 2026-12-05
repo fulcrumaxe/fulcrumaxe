@@ -131,14 +131,14 @@ Until then, the runner exits with a helpful message when invoked without `--dry-
 ## AF_MCP_TEST_ORIGIN env-var contract
 
 When running live scenarios, Chrome's UA matches `HeadlessChrome` and the Origin is
-`http://localhost:5173`. The backend's `_reject_test_origin_spawn` guard in `backend/api.py`
+`http://localhost:5173`. The backend's `_reject_test_origin_spawn` guard in `fx_engine/api.py`
 would block any spawn request from such a UA/Origin pair by default (HTTP 403).
 
 To allow MCP-driven scenarios through cleanly, set `AF_MCP_TEST_ORIGIN=1` on the backend
-process before starting `backend/api.py`:
+process before starting `fx_engine/api.py`:
 
 ```bash
-AF_MCP_TEST_ORIGIN=1 python3 backend/api.py
+AF_MCP_TEST_ORIGIN=1 python3 fx_engine/api.py
 ```
 
 **Important security notes:**

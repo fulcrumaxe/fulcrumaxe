@@ -37,7 +37,7 @@ CODE_REPO="$(_require_code_repo "start-the-day")" || exit 1
 
 # Export AUTONOMOUS_TEAM_STATE_DIR from .autonomous-team/project.json's
 # state_dir field, if the caller's shell hasn't already set it. Without this,
-# every python3 backend/*.py call below (and the EXT default further down)
+# every python3 fx_engine/*.py call below (and the EXT default further down)
 # falls through to the ~/.autonomous-forever-state/ default regardless of what
 # an adopter configured — the exact hardcoded-identity gap this script must
 # not have (D#2598).
@@ -309,7 +309,7 @@ fi # end muse-mode else (main path above unchanged)
 # running it before the sync would silently stop catching this cause at all.
 echo ""
 echo "## 1b. Working-tree divergence check"
-DIVERGENCE_JSON=$(python3 backend/repo_divergence.py check --repo-root "$REPO_ROOT")
+DIVERGENCE_JSON=$(python3 fx_engine/repo_divergence.py check --repo-root "$REPO_ROOT")
 DIVERGENCE_RC=$?
 echo "$DIVERGENCE_JSON"
 if [[ $DIVERGENCE_RC -ne 0 ]]; then
@@ -418,9 +418,9 @@ fi
 # 3. Expected gate values — flip to true if unset/false
 GATES_FLIPPED=()
 for gate in phased_orchestration phased_code_review live_run_analyst release_manager docs_writer; do
-  v=$(python3 backend/control_plane.py get "gates.$gate" 2>/dev/null | tr -d '"' || echo "")
+  v=$(python3 fx_engine/control_plane.py get "gates.$gate" 2>/dev/null | tr -d '"' || echo "")
   if [ "$v" != "true" ]; then
-    if python3 backend/control_plane.py set "gates.$gate" true >/dev/null 2>&1; then
+    if python3 fx_engine/control_plane.py set "gates.$gate" true >/dev/null 2>&1; then
       GATES_FLIPPED+=("$gate")
     else
       SELFHEAL_WARNS+=("could not set gates.$gate=true")
@@ -435,7 +435,7 @@ fi
 
 # 4. Dashboard ports — start if any are unbound (one call starts all four).
 # dashboard/ (the Vite frontend + SSE bridge) is not part of BOOTSTRAP_PATHS
-# (loop-bootstrap/bootstrap.sh only ships backend/, scripts/, hooks/ and the
+# (loop-bootstrap/bootstrap.sh only ships fx_engine/, scripts/, hooks/ and the
 # agent/command role files) — it never lands in a freshly-bootstrapped
 # adopter project. Detect that up front and skip with a message rather than
 # backgrounding a start-dashboard.sh run that can only fail there.
@@ -609,27 +609,27 @@ if [[ "$SKIP_SWEEPS" == "true" ]]; then
 else
   echo ""
   echo "  Budget:"
-  python3 backend/budget.py status 2>/dev/null \
+  python3 fx_engine/budget.py status 2>/dev/null \
     | python3 -c "import json,sys; d=json.load(sys.stdin); print(f'    spent: {d.get(\"spent\")} / {d.get(\"ceiling\")} ({len(d.get(\"agents\",[]))} agents)')" \
     2>/dev/null || echo "    (budget.py failed)"
 
   echo ""
   echo "  Subscription:"
-  python3 backend/subscription_usage.py 2>/dev/null | sed 's/^/    /' || echo "    (subscription_usage.py failed)"
-  python3 backend/subscription_usage.py --weekly 2>/dev/null | head -3 | sed 's/^/    /' || true
+  python3 fx_engine/subscription_usage.py 2>/dev/null | sed 's/^/    /' || echo "    (subscription_usage.py failed)"
+  python3 fx_engine/subscription_usage.py --weekly 2>/dev/null | head -3 | sed 's/^/    /' || true
 
   echo ""
   echo "  Self-observe gate:"
-  echo -n "    "; python3 backend/control_plane.py get gates.self_observe_enforcement 2>/dev/null || echo "(unset)"
+  echo -n "    "; python3 fx_engine/control_plane.py get gates.self_observe_enforcement 2>/dev/null || echo "(unset)"
 
   echo ""
   echo "  Path A gates:"
-  echo -n "    phased_orchestration: "; python3 backend/control_plane.py get gates.phased_orchestration 2>/dev/null || echo "(unset)"
-  echo -n "    phased_code_review: "; python3 backend/control_plane.py get gates.phased_code_review 2>/dev/null || echo "(unset)"
+  echo -n "    phased_orchestration: "; python3 fx_engine/control_plane.py get gates.phased_orchestration 2>/dev/null || echo "(unset)"
+  echo -n "    phased_code_review: "; python3 fx_engine/control_plane.py get gates.phased_code_review 2>/dev/null || echo "(unset)"
 
   # D#2271: CI-gate-decline streak — merges since the last verified CI pass.
-  # Silent when 0 (nothing to say); backend/gate_streak.py owns the logic.
-  GATE_STREAK_LINE=$(python3 backend/gate_streak.py --render 2>/dev/null || true)
+  # Silent when 0 (nothing to say); fx_engine/gate_streak.py owns the logic.
+  GATE_STREAK_LINE=$(python3 fx_engine/gate_streak.py --render 2>/dev/null || true)
   if [ -n "$GATE_STREAK_LINE" ]; then
     echo ""
     echo "$GATE_STREAK_LINE"
@@ -693,7 +693,7 @@ except Exception as e:
     | python3 -c '
 import json, sys
 sys.path.insert(0, sys.argv[1])
-from backend.blocked_by import partition_spec_ready
+from fx_engine.blocked_by import partition_spec_ready
 data = json.load(sys.stdin)
 repo = data.get("data", {}).get("repository") or {}
 if repo.get("hasDiscussionsEnabled") is False:
@@ -714,7 +714,7 @@ import sys
 sys.path.insert(0, '${REPO_ROOT}')
 _VERB_LABELS = {1: 'ask', 2: 'propose-confirm', 3: 'propose-timeout', 4: 'announce', 5: 'act'}
 try:
-    from backend.dial_registry import list_directives
+    from fx_engine.dial_registry import list_directives
     from datetime import datetime, timezone
     directives = list_directives()
     for d in directives:

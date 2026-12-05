@@ -2,8 +2,8 @@
 # scripts/start-dashboard.sh — single-command dashboard launcher
 #
 # Boots all four required services:
-#   1. backend/api.py      → REST API
-#   2. backend/server.py   → JSON-RPC / HTTP adapter
+#   1. fx_engine/api.py      → REST API
+#   2. fx_engine/server.py   → JSON-RPC / HTTP adapter
 #   3. dashboard/server.py → SSE bridge
 #   4. Vite dev server     → React frontend
 #
@@ -111,7 +111,7 @@ log "state-dir source: $_STATE_DIR_SOURCE"
 
 # Repo-side runtime file (for backward compatibility — /api/config reads this)
 RUNTIME_FILE="$PROJECT_ROOT/.autonomous-team/dashboard-runtime.json"
-# State-dir runtime file (for fleet discovery — scanned by backend/fleet/runtime.py).
+# State-dir runtime file (for fleet discovery — scanned by fx_engine/fleet/runtime.py).
 # AF_DASHBOARD_STATE_RUNTIME_FILE is a dedicated override for WHERE this copy
 # lands, independent of STATE_DIR's own value (D#2267). STATE_DIR itself must
 # stay untouched here -- it feeds the "State dir:" log line
@@ -173,7 +173,7 @@ _pid_is_or_descends_from() {
 # "start-dashboard.sh run twice without an intervening stop": the second run
 # finds its own still-alive first-run services occupying every port and
 # refuses the same way, rather than silently restarting on top of them.
-for _pair in "backend/api.py:$API_PORT" "backend/server.py:$RPC_PORT" "dashboard/server.py:$SSE_PORT" "Vite dev server:$VITE_PORT"; do
+for _pair in "fx_engine/api.py:$API_PORT" "fx_engine/server.py:$RPC_PORT" "dashboard/server.py:$SSE_PORT" "Vite dev server:$VITE_PORT"; do
   _svc_name="${_pair%%:*}"
   _svc_port="${_pair##*:}"
   _pids="$(_port_owner_pids "$_svc_port")"
@@ -188,10 +188,10 @@ for _pair in "backend/api.py:$API_PORT" "backend/server.py:$RPC_PORT" "dashboard
 done
 unset _pair _svc_name _svc_port _pids _first_pid _cmd
 
-# ---- Start backend/api.py (REST API) ----------------------------------------
+# ---- Start fx_engine/api.py (REST API) ----------------------------------------
 
-log "Starting backend/api.py on port $API_PORT..."
-nohup python3 "$REPO_ROOT/backend/api.py" --host 127.0.0.1 --port "$API_PORT" \
+log "Starting fx_engine/api.py on port $API_PORT..."
+nohup python3 "$REPO_ROOT/fx_engine/api.py" --host 127.0.0.1 --port "$API_PORT" \
   > "$LOG_DIR/api.log" 2>&1 &
 API_PID=$!
 echo $API_PID > "$PID_DIR/dashboard-api.pid"
@@ -220,16 +220,16 @@ wait_for_port_owned() {
 }
 
 # Wait for REST API to be up
-wait_for_port_owned "backend/api.py" $API_PORT $API_PID || {
-  log "backend/api.py failed to start. Check $LOG_DIR/api.log"
+wait_for_port_owned "fx_engine/api.py" $API_PORT $API_PID || {
+  log "fx_engine/api.py failed to start. Check $LOG_DIR/api.log"
   exit 1
 }
-log "backend/api.py ready (PID $API_PID)"
+log "fx_engine/api.py ready (PID $API_PID)"
 
-# ---- Start backend/server.py (JSON-RPC HTTP adapter) -----------------------
+# ---- Start fx_engine/server.py (JSON-RPC HTTP adapter) -----------------------
 
-log "Starting backend/server.py --http $RPC_PORT..."
-nohup env PYTHONPATH="$REPO_ROOT" python3 -m backend.server --http "$RPC_PORT" \
+log "Starting fx_engine/server.py --http $RPC_PORT..."
+nohup env PYTHONPATH="$REPO_ROOT" python3 -m fx_engine.server --http "$RPC_PORT" \
   > "$LOG_DIR/server.log" 2>&1 &
 SERVER_PID=$!
 echo $SERVER_PID > "$PID_DIR/dashboard-server.pid"
@@ -237,11 +237,11 @@ echo $SERVER_PID > "$PID_DIR/dashboard-server.pid"
 # Wait for RPC server to bind its port. wait_for_port_owned checks via `ss`
 # (port-bind + ownership), not curl — the RPC server requires auth, and a
 # curl probe would see a 401, which curl -sf treats as failure.
-wait_for_port_owned "backend/server.py" $RPC_PORT $SERVER_PID || {
-  log "backend/server.py failed to start. Check $LOG_DIR/server.log"
+wait_for_port_owned "fx_engine/server.py" $RPC_PORT $SERVER_PID || {
+  log "fx_engine/server.py failed to start. Check $LOG_DIR/server.log"
   exit 1
 }
-log "backend/server.py ready (PID $SERVER_PID)"
+log "fx_engine/server.py ready (PID $SERVER_PID)"
 
 # ---- Start dashboard/server.py (SSE bridge) ---------------------------------
 

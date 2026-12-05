@@ -245,7 +245,7 @@ fi
 # prose-only mention both short-circuit before any ref resolution, so these stay
 # deterministic offline. Ref resolution itself (PR/Discussion states, not-found,
 # timeout, batching) is covered against mocks in
-# backend/tests/test_discussion_status.py.
+# fx_engine/tests/test_discussion_status.py.
 echo ""
 echo "== BLOCKED-BY gate (D#1755) =="
 

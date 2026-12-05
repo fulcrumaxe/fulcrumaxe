@@ -34,7 +34,7 @@ emit_metric() {
   STATS_DB_PATH="" \
   python3 -c "
 import sys, os
-sys.path.insert(0, '${REPO_ROOT}/backend')
+sys.path.insert(0, '${REPO_ROOT}/fx_engine')
 import stats_writer
 import json
 
@@ -58,8 +58,8 @@ print('[hourly-stats] recorded ${metric}=${value} ${unit}')
 # observable — no rows. This row is emitted every single run regardless of
 # what the metrics below find, so its own age (via the freshness watchdog,
 # which ages any metric_event row by MAX(ts) — see
-# backend/stats_freshness_watchdog.py and registered_metrics() in
-# backend/stats_writer.py) is the liveness signal. Do NOT make this
+# fx_engine/stats_freshness_watchdog.py and registered_metrics() in
+# fx_engine/stats_writer.py) is the liveness signal. Do NOT make this
 # conditional on any of the three metrics below having a value — that would
 # silently reintroduce the exact ambiguity this row exists to remove.
 emit_metric "spawn_hourly_stats_heartbeat" "1" "count" "{}"
@@ -110,7 +110,7 @@ fi
 if [[ -n "$WASTED_RATIO" ]]; then
   STATS_DB_PATH="" python3 -c "
 import sys, os
-sys.path.insert(0, '${REPO_ROOT}/backend')
+sys.path.insert(0, '${REPO_ROOT}/fx_engine')
 import stats_writer
 stats_writer.record(
     metric='wasted_tokens_ratio',
@@ -190,7 +190,7 @@ fi
 if [[ -n "$IMPERSONATION_RATE" ]]; then
   STATS_DB_PATH="" python3 -c "
 import sys, os
-sys.path.insert(0, '${REPO_ROOT}/backend')
+sys.path.insert(0, '${REPO_ROOT}/fx_engine')
 import stats_writer
 stats_writer.record(
     metric='impersonation_rate',
@@ -241,7 +241,7 @@ print(count if reports_seen > 0 else '')
 if [[ -n "$VIOLATION_COUNT" ]]; then
   STATS_DB_PATH="" python3 -c "
 import sys, os
-sys.path.insert(0, '${REPO_ROOT}/backend')
+sys.path.insert(0, '${REPO_ROOT}/fx_engine')
 import stats_writer
 stats_writer.record(
     metric='hard_rule_violation_count',

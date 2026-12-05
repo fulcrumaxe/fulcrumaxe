@@ -22,8 +22,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from backend.subscription_usage import team_lead_usage, _TEAM_LEAD_PROJECT_DIR_NAME
-from backend.stats_writer import record_loop_iter, _ensure_loop_metrics_schema
+from fx_engine.subscription_usage import team_lead_usage, _TEAM_LEAD_PROJECT_DIR_NAME
+from fx_engine.stats_writer import record_loop_iter, _ensure_loop_metrics_schema
 
 
 # ---------------------------------------------------------------------------
@@ -214,7 +214,7 @@ class TestTokensPerIterCalculation:
         except ImportError:
             pytest.skip("duckdb not installed")
 
-        with patch("backend.stats_writer._db_path", return_value=db_path):
+        with patch("fx_engine.stats_writer._db_path", return_value=db_path):
             record_loop_iter(
                 duration_s=30.0,
                 team_lead_input_tokens=1000,
@@ -252,7 +252,7 @@ class TestTokensPerIterCalculation:
         except ImportError:
             pytest.skip("duckdb not installed")
 
-        with patch("backend.stats_writer._db_path", return_value=db_path):
+        with patch("fx_engine.stats_writer._db_path", return_value=db_path):
             record_loop_iter(
                 duration_s=10.0,
                 team_lead_input_tokens=0,

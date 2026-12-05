@@ -94,12 +94,12 @@ describe("both keys absent — the accessors are inert", () => {
 });
 
 describe("AUTONOMOUS_TEAM_REPO is not a lever here", () => {
-  // backend/_repo.py treats AUTONOMOUS_TEAM_REPO as the highest-priority
+  // fx_engine/_repo.py treats AUTONOMOUS_TEAM_REPO as the highest-priority
   // override, so it is tempting to describe it as a system-wide revert. It is
   // not: this resolver has never read that variable at any precedence, and
   // config.json outranks the environment here anyway (frozen under D#1632).
   // Pinned executably so the claim cannot drift back into prose. The Python
-  // half is backend/tests/test_repo_planes.py's precedence section.
+  // half is fx_engine/tests/test_repo_planes.py's precedence section.
 
   it("ignores AUTONOMOUS_TEAM_REPO entirely", () => {
     const saved = process.env["AUTONOMOUS_TEAM_REPO"];

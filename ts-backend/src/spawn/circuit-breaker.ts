@@ -1,7 +1,7 @@
 /**
  * spawn/circuit-breaker.ts — Agent failure circuit breaker.
  *
- * Mirrors backend/circuit_breaker.py 1:1.
+ * Mirrors fx_engine/circuit_breaker.py 1:1.
  *
  * Tracks consecutive agent failures per Discussion in the blackboard under the
  * `failures/` namespace. After 3 consecutive failures the circuit opens and
@@ -94,9 +94,9 @@ function _bbRoot(): string {
 // History file path
 // ---------------------------------------------------------------------------
 
-// Mirrors backend/circuit_breaker.py's _history_file() (D#2478): resolves
+// Mirrors fx_engine/circuit_breaker.py's _history_file() (D#2478): resolves
 // through the shared state-dir SSOT (config/state-paths.ts) every call, same
-// as Python resolves through backend/state_paths.py every call. This used to
+// as Python resolves through fx_engine/state_paths.py every call. This used to
 // be a module-relative guess (repoRoot/.autonomous-team/...) that only landed
 // on the real state file because .autonomous-team/ in the main checkout is a
 // symlink into STATE_DIR — a worktree or CI checkout has no such symlink, so

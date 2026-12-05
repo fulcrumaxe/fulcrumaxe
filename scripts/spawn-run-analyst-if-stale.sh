@@ -13,7 +13,7 @@ GATE_KEY="gates.run_analyst_periodic"
 MAX_AGE_SECONDS=86400  # 24 hours
 
 # Check gate
-GATE=$(python3 "${REPO_ROOT}/backend/control_plane.py" get "${GATE_KEY}" 2>/dev/null || echo "false")
+GATE=$(python3 "${REPO_ROOT}/fx_engine/control_plane.py" get "${GATE_KEY}" 2>/dev/null || echo "false")
 if [[ "${GATE}" != "true" ]]; then
   echo "spawn-run-analyst-if-stale: gate ${GATE_KEY}=false -- skipping"
   exit 0
@@ -33,4 +33,4 @@ if [[ -n "${LATEST}" ]]; then
 fi
 
 echo "spawn-run-analyst-if-stale: running analysis (report stale or missing)"
-python3 "${REPO_ROOT}/backend/run_analyst.py" "$@"
+python3 "${REPO_ROOT}/fx_engine/run_analyst.py" "$@"

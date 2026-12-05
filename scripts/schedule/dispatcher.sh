@@ -91,7 +91,7 @@ team_log() {
 }
 
 # ── Control plane gate check ──────────────────────────────────────────────────
-GATE_VAL=$(python3 "$REPO_ROOT/backend/control_plane.py" get gates.scheduled_jobs 2>/dev/null | tr -d '"' || echo "false")
+GATE_VAL=$(python3 "$REPO_ROOT/fx_engine/control_plane.py" get gates.scheduled_jobs 2>/dev/null | tr -d '"' || echo "false")
 if [[ "$GATE_VAL" != "true" ]]; then
     TS_NOW="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     run_log_line "dispatcher" "$TS_NOW" "$TS_NOW" 0 "gate_off"
@@ -221,7 +221,7 @@ run_job() {
     # Check token_ceiling budget before forking
     if [[ "$token_ceiling" -gt 0 ]]; then
         local budget_spent
-        budget_spent=$(python3 "$REPO_ROOT/backend/budget.py" status 2>/dev/null \
+        budget_spent=$(python3 "$REPO_ROOT/fx_engine/budget.py" status 2>/dev/null \
             | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('spent',0))" 2>/dev/null || echo "0")
         if [[ "$budget_spent" -ge "$token_ceiling" ]]; then
             local ts_end

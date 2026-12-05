@@ -186,9 +186,9 @@ make_repo() {
   # Second arg overrides the slug the stubs are written with, so a fixture
   # can be built for an owner other than this repo's.
   local slug="${2:-$SLUG}"
-  mkdir -p "$dir/backend/fleet" "$dir/ts-backend/src/config" "$dir/tui/src" \
+  mkdir -p "$dir/fx_engine/fleet" "$dir/ts-backend/src/config" "$dir/tui/src" \
            "$dir/loop-bootstrap" "$dir/scripts" "$dir/dashboard_tui/readers"
-  printf '#     "repo": "%s",\n' "$slug"                                        > "$dir/backend/fleet/runtime.py"
+  printf '#     "repo": "%s",\n' "$slug"                                        > "$dir/fx_engine/fleet/runtime.py"
   printf '\n\nexport const DEFAULT_REPO = "%s";\n' "$slug"                       > "$dir/ts-backend/src/config/repo.ts"
   printf '\nGH_REPO: "%s",\n' "$slug"                                            > "$dir/tui/src/backend.ts"
   printf 'x = "gh api graphql --repo %s"\n' "$slug"                              > "$dir/tui/src/index.tsx"

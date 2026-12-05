@@ -5,15 +5,15 @@
 # verification gate; exit 1 otherwise.
 #
 # Triggers (any one match → exit 0):
-#   - backend/api.py
-#   - backend/server.py
-#   - backend/rpc/**
-#   - backend/*.py  (any Python file directly under backend/)
+#   - fx_engine/api.py
+#   - fx_engine/server.py
+#   - fx_engine/rpc/**
+#   - fx_engine/*.py  (any Python file directly under fx_engine/)
 #   - scripts/*.sh  (any shell script directly under scripts/)
 #   - .autonomous-team/schemas/**
 #
 # Used by code-reviewer to decide whether to classify the Spec's verification
-# substance (backend/spec_verification_substance.py) and emit
+# substance (fx_engine/spec_verification_substance.py) and emit
 # `verification_substance` in AGENT_OUTPUT — classification only as of
 # D#2008's sixth review round; nothing here triggers command execution
 # (see archive/run-backend-verification-2026-08-20/README.md).
@@ -43,17 +43,17 @@ PR="${1:?Usage: check-pr-cli-touched.sh <PR_NUMBER>}"
 CHANGED=$(gh pr diff --name-only "$PR" --repo "$_REPO")
 
 # Direct backend entry points
-if echo "$CHANGED" | grep -qE '^backend/(api|server)\.py$'; then
+if echo "$CHANGED" | grep -qE '^fx_engine/(api|server)\.py$'; then
   exit 0
 fi
 
-# All Python files directly under backend/ (CLI entry points, argparse, click)
-if echo "$CHANGED" | grep -qE '^backend/[^/]+\.py$'; then
+# All Python files directly under fx_engine/ (CLI entry points, argparse, click)
+if echo "$CHANGED" | grep -qE '^fx_engine/[^/]+\.py$'; then
   exit 0
 fi
 
 # RPC handlers
-if echo "$CHANGED" | grep -qE '^backend/rpc/'; then
+if echo "$CHANGED" | grep -qE '^fx_engine/rpc/'; then
   exit 0
 fi
 

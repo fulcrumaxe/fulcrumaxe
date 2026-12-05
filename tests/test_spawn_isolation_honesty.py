@@ -4,7 +4,7 @@ Every rendered role body used to hardcode "You are running inside a
 sandboxed git worktree." — a static sentence that is wrong for any
 non-isolated spawn, which was every panel spawn measured on D#2078. The
 fix collapsed the 17 duplicated copies into one fragment
-(backend/spawn_templates/fragments/hard-stop-no-claude.md) that asserts
+(fx_engine/spawn_templates/fragments/hard-stop-no-claude.md) that asserts
 nothing about isolation state and instead tells the agent how to check
 its own root at runtime.
 
@@ -19,7 +19,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from backend.spawn_templates import render_body, KNOWN_ROLES
+from fx_engine.spawn_templates import render_body, KNOWN_ROLES
 
 _ISOLATION_CLAIM_RE = re.compile(
     r"(?i)sandboxed git worktree|you are (running )?(inside|in) a sandboxed"
@@ -62,7 +62,7 @@ def test_hard_stop_block_is_a_single_fragment_not_reinlined():
     Mutation that must turn this red: re-inline the HARD STOP block into
     any one template instead of using the include directive.
     """
-    templates_dir = Path(__file__).resolve().parents[1] / "backend" / "spawn_templates"
+    templates_dir = Path(__file__).resolve().parents[1] / "fx_engine" / "spawn_templates"
     tmpl_files = sorted(templates_dir.glob("*.tmpl"))
 
     inlined = [

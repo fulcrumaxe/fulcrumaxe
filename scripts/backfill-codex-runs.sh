@@ -48,4 +48,4 @@ fi
 cd "$REPO_ROOT"
 
 # shellcheck disable=SC2086
-python3 -m backend.codex_run_backfill --parent-log "$PARENT_LOG" $DB_ARG $DISCUSSION_ARG
+python3 -m fx_engine.codex_run_backfill --parent-log "$PARENT_LOG" $DB_ARG $DISCUSSION_ARG

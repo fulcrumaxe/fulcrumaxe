@@ -20,7 +20,7 @@ from pathlib import Path
 
 import pytest
 
-from backend.tui_tester_consistency import (
+from fx_engine.tui_tester_consistency import (
     INVARIANTS,
     Invariant,
     Violation,

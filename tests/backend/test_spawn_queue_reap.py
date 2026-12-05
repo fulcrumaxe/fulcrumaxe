@@ -18,7 +18,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from backend.spawn_queue import SpawnQueue, _DEFAULT_TTL_SECONDS
+from fx_engine.spawn_queue import SpawnQueue, _DEFAULT_TTL_SECONDS
 
 
 # ---------------------------------------------------------------------------
@@ -456,7 +456,7 @@ def test_concurrent_reap_and_dequeue(tmp_path):
 
 
 def test_failed_history_cap(tmp_path):
-    from backend.spawn_queue import _MAX_HISTORY
+    from fx_engine.spawn_queue import _MAX_HISTORY
 
     q = _make_queue(tmp_path)
     # Fill failed list to just under cap.

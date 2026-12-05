@@ -1,5 +1,5 @@
 """
-Tests for API key authentication in backend/api.py.
+Tests for API key authentication in fx_engine/api.py.
 
 Uses http.server's test client pattern -- spins up a real ThreadingHTTPServer
 on a random port for each test, which avoids mocking the HTTP stack.
@@ -18,7 +18,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from backend.api import _Handler
+from fx_engine.api import _Handler
 
 
 # ---------------------------------------------------------------------------
@@ -152,7 +152,7 @@ class TestAuthEnabled:
 def test_require_auth_exits_when_no_env_var(monkeypatch):
     """main() with --require-auth must exit(1) if AF_API_AUTH_KEY is not set."""
     monkeypatch.delenv("AF_API_AUTH_KEY", raising=False)
-    from backend.api import main
+    from fx_engine.api import main
     with pytest.raises(SystemExit) as exc_info:
         main(["--require-auth"])
     assert exc_info.value.code == 1

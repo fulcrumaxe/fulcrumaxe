@@ -1,5 +1,5 @@
 [run]
-source = backend
+source = fx_engine
 branch = True
 omit =
     */test_*
@@ -25,4 +25,4 @@ directory = htmlcov
 
 [paths]
 source =
-    backend/
+    fx_engine/

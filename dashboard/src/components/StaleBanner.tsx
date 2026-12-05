@@ -6,7 +6,7 @@ interface FreshnessRow {
   metric_name: string
   last_ts: string
   age_seconds: number
-  /** False for a one-shot metric with no live writer — see backend/stats/freshness.py. */
+  /** False for a one-shot metric with no live writer — see fx_engine/stats/freshness.py. */
   monitored?: boolean
 }
 

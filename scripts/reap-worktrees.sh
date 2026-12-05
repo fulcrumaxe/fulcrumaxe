@@ -173,7 +173,7 @@ if [[ -n "$SUMMARY_LINE" ]]; then
 import sys
 sys.path.insert(0, '${REPO_ROOT}')
 try:
-    from backend.stats_writer import record
+    from fx_engine.stats_writer import record
     reaped = int('${_REAPED}')
     elapsed_s = int('${_ELAPSED_S}')
     elapsed_h = elapsed_s / 3600.0

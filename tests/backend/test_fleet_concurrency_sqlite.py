@@ -19,7 +19,7 @@ import pytest
 @pytest.fixture(autouse=True)
 def isolated_fleet_dir(tmp_path, monkeypatch):
     """Redirect fleet state to a temp directory for each test."""
-    import backend.fleet.concurrency as fc
+    import fx_engine.fleet.concurrency as fc
 
     monkeypatch.setattr(fc, "FLEET_STATE_DIR", tmp_path)
     monkeypatch.setattr(fc, "FLEET_DB_PATH", tmp_path / "fleet.db")
@@ -30,7 +30,7 @@ def isolated_fleet_dir(tmp_path, monkeypatch):
 # ── Basic register / unregister / count ───────────────────────────────────────
 
 def test_register_and_count():
-    from backend.fleet.concurrency import register, count_fleet, count_project
+    from fx_engine.fleet.concurrency import register, count_fleet, count_project
 
     ok = register("af", "agent-1", "executor")
     assert ok is True
@@ -41,7 +41,7 @@ def test_register_and_count():
 
 def test_register_duplicate_is_idempotent():
     """Inserting the same (project, agent_id) twice should not raise and count stays 1."""
-    from backend.fleet.concurrency import register, count_fleet
+    from fx_engine.fleet.concurrency import register, count_fleet
 
     register("af", "agent-1", "executor")
     register("af", "agent-1", "executor")  # INSERT OR IGNORE
@@ -49,7 +49,7 @@ def test_register_duplicate_is_idempotent():
 
 
 def test_unregister_removes_row():
-    from backend.fleet.concurrency import register, unregister, count_fleet
+    from fx_engine.fleet.concurrency import register, unregister, count_fleet
 
     register("af", "agent-1", "executor")
     unregister("af", "agent-1")
@@ -57,14 +57,14 @@ def test_unregister_removes_row():
 
 
 def test_unregister_nonexistent_is_noop():
-    from backend.fleet.concurrency import unregister, count_fleet
+    from fx_engine.fleet.concurrency import unregister, count_fleet
 
     unregister("af", "ghost-agent")  # must not raise
     assert count_fleet() == 0
 
 
 def test_multiple_projects():
-    from backend.fleet.concurrency import register, count_fleet, count_project
+    from fx_engine.fleet.concurrency import register, count_fleet, count_project
 
     register("af", "agent-1", "executor")
     register("af", "agent-2", "code-reviewer")
@@ -78,7 +78,7 @@ def test_multiple_projects():
 # ── Fleet cap enforcement ──────────────────────────────────────────────────────
 
 def test_fleet_cap_default(isolated_fleet_dir):
-    from backend.fleet.concurrency import fleet_cap
+    from fx_engine.fleet.concurrency import fleet_cap
     assert fleet_cap() == 8
 
 
@@ -86,7 +86,7 @@ def test_fleet_cap_from_config(isolated_fleet_dir):
     config = isolated_fleet_dir / "config.json"
     config.write_text(json.dumps({"fleet_cap": 3}))
 
-    from backend.fleet.concurrency import fleet_cap
+    from fx_engine.fleet.concurrency import fleet_cap
     assert fleet_cap() == 3
 
 
@@ -95,7 +95,7 @@ def test_register_denied_when_cap_reached(isolated_fleet_dir):
     config = isolated_fleet_dir / "config.json"
     config.write_text(json.dumps({"fleet_cap": 2}))
 
-    from backend.fleet.concurrency import register
+    from fx_engine.fleet.concurrency import register
 
     assert register("af", "agent-1", "executor") is True
     assert register("af", "agent-2", "executor") is True
@@ -107,7 +107,7 @@ def test_slot_freed_after_unregister_allows_new_register(isolated_fleet_dir):
     config = isolated_fleet_dir / "config.json"
     config.write_text(json.dumps({"fleet_cap": 1}))
 
-    from backend.fleet.concurrency import register, unregister
+    from fx_engine.fleet.concurrency import register, unregister
 
     assert register("af", "agent-1", "executor") is True
     assert register("af", "agent-2", "executor") is False  # cap reached
@@ -123,7 +123,7 @@ def test_cross_project_cap(isolated_fleet_dir):
     config = isolated_fleet_dir / "config.json"
     config.write_text(json.dumps({"fleet_cap": 8}))
 
-    from backend.fleet.concurrency import register, count_fleet
+    from fx_engine.fleet.concurrency import register, count_fleet
 
     # Register 3 mock agents in projectb
     for i in range(3):
@@ -144,7 +144,7 @@ def test_cross_project_cap(isolated_fleet_dir):
 
 def test_kill_all_count_zero(isolated_fleet_dir):
     """After unregistering all agents, count_fleet() returns 0."""
-    from backend.fleet.concurrency import register, unregister, count_fleet
+    from fx_engine.fleet.concurrency import register, unregister, count_fleet
 
     register("projectb", "projectb-1", "executor")
     register("af", "af-1", "executor")
@@ -164,7 +164,7 @@ def test_concurrent_register_no_double_allocation(isolated_fleet_dir):
     config = isolated_fleet_dir / "config.json"
     config.write_text(json.dumps({"fleet_cap": 3}))
 
-    from backend.fleet.concurrency import register, count_fleet
+    from fx_engine.fleet.concurrency import register, count_fleet
 
     results: list[bool] = []
     lock = threading.Lock()
@@ -189,7 +189,7 @@ def test_concurrent_register_at_full_cap_all_denied(isolated_fleet_dir):
     config = isolated_fleet_dir / "config.json"
     config.write_text(json.dumps({"fleet_cap": 1}))
 
-    from backend.fleet.concurrency import register, count_fleet
+    from fx_engine.fleet.concurrency import register, count_fleet
 
     # Fill the fleet
     assert register("af", "seed-agent", "executor") is True
@@ -216,7 +216,7 @@ def test_concurrent_register_at_full_cap_all_denied(isolated_fleet_dir):
 # ── list_agents ────────────────────────────────────────────────────────────────
 
 def test_list_agents_returns_correct_rows():
-    from backend.fleet.concurrency import register, list_agents
+    from fx_engine.fleet.concurrency import register, list_agents
 
     register("af", "agent-1", "executor")
     register("projectb", "agent-2", "code-reviewer")
@@ -235,13 +235,13 @@ def test_fleet_cap_falls_back_on_malformed_config(isolated_fleet_dir):
     config = isolated_fleet_dir / "config.json"
     config.write_text("NOT JSON {{{")
 
-    from backend.fleet.concurrency import fleet_cap, DEFAULT_FLEET_CAP
+    from fx_engine.fleet.concurrency import fleet_cap, DEFAULT_FLEET_CAP
     assert fleet_cap() == DEFAULT_FLEET_CAP
 
 
 def test_fleet_cap_falls_back_when_config_missing(isolated_fleet_dir):
     # Config not yet created
-    from backend.fleet.concurrency import fleet_cap, DEFAULT_FLEET_CAP
+    from fx_engine.fleet.concurrency import fleet_cap, DEFAULT_FLEET_CAP
     assert fleet_cap() == DEFAULT_FLEET_CAP
 
 
@@ -254,7 +254,7 @@ def test_event_id_roundtrip_no_worktree_id():
     pre-spawn-check uses EVENT_ID_ARG; post-agent-hook uses TASK_EVENT_ID (same value).
     Both must resolve to the same agent_id so the DELETE matches the INSERT.
     """
-    from backend.fleet.concurrency import register, unregister, count_fleet
+    from fx_engine.fleet.concurrency import register, unregister, count_fleet
 
     event_id = "evt-abc123"
     project = "af"

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tests/test_project_root_sh.sh -- scripts/lib/project-root.sh against
-# backend/project_paths.py: both layouts, agreement with the Python accessor,
+# fx_engine/project_paths.py: both layouts, agreement with the Python accessor,
 # env-immunity of the trust root, and one converted script end to end.
 # Run: bash tests/test_project_root_sh.sh
 set -uo pipefail
@@ -14,9 +14,9 @@ check() { # name want got
 }
 
 copy_engine() { # dir
-  mkdir -p "$1/scripts/lib" "$1/backend"
+  mkdir -p "$1/scripts/lib" "$1/fx_engine"
   cp "$ROOT/scripts/lib/fx-paths.sh" "$ROOT/scripts/lib/project-root.sh" "$1/scripts/lib/"
-  cp "$ROOT"/backend/*.py "$1/backend/"
+  cp "$ROOT"/fx_engine/*.py "$1/fx_engine/"
 }
 git_init() { git -C "$1" init -q; git -C "$1" -c user.email=a@b -c user.name=t commit -q --allow-empty -m i; }
 
@@ -39,7 +39,7 @@ sh_root() { # lib cwd [env...]
 py_root() { # engine cwd [env...]
   local eng="$1" cwd="$2"; shift 2
   (cd "$cwd" && env -u FX_LAYOUT -u FX_PROJECT_ROOT -u FX_ENGINE_DIR GIT_CEILING_DIRECTORIES="$T" "$@" \
-    python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from backend import project_paths as p; print(p.root())' "$eng" 2>/dev/null)
+    python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from fx_engine import project_paths as p; print(p.root())' "$eng" 2>/dev/null)
 }
 
 # --- project root: shell answers what Python answers --------------------
@@ -73,7 +73,7 @@ trusted() { # lib cwd [env...]
 }
 py_trusted() { # engine cwd [env...]
   local eng="$1" cwd="$2"; shift 2
-  (cd "$cwd" && env "$@" python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from backend import project_paths as p; print(p.trusted_main_root())' "$eng" 2>/dev/null)
+  (cd "$cwd" && env "$@" python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from fx_engine import project_paths as p; print(p.trusted_main_root())' "$eng" 2>/dev/null)
 }
 base="$(trusted "$L1" "$L1")"
 check "l1 trusted is the engine checkout" "$L1" "$base"

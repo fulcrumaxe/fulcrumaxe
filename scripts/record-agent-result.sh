@@ -14,8 +14,8 @@
 #     [--tags "type-error,import-error"]
 #
 # Records:
-#   1. Agent memory lesson (backend/agent_memory.py record)
-#   2. Budget spend entry  (backend/budget.py spend --model)
+#   1. Agent memory lesson (fx_engine/agent_memory.py record)
+#   2. Budget spend entry  (fx_engine/budget.py spend --model)
 #
 # All parameters except --discussion, --role, and --verdict are optional.
 
@@ -87,7 +87,7 @@ fi
 
 # 1. Record memory lesson
 echo "[record-agent-result] Recording memory lesson: role=${ROLE} type=${LESSON_TYPE} discussion=${DISCUSSION}"
-python3 "$REPO_ROOT/backend/agent_memory.py" record \
+python3 "$REPO_ROOT/fx_engine/agent_memory.py" record \
   --discussion "$DISCUSSION" \
   --role "$ROLE" \
   --type "$LESSON_TYPE" \
@@ -102,7 +102,7 @@ SPEND_ARGS=("$AGENT_ID" "$ROLE" "$INPUT_TOKENS" "$OUTPUT_TOKENS" --discussion "$
 [[ -n "$PR" ]]                                          && SPEND_ARGS+=(--pr "$PR")
 [[ "${CACHE_READ_TOKENS:-0}" -gt 0 ]] 2>/dev/null       && SPEND_ARGS+=(--cache-read-tokens "$CACHE_READ_TOKENS")
 [[ "${CACHE_WRITE_TOKENS:-0}" -gt 0 ]] 2>/dev/null      && SPEND_ARGS+=(--cache-write-tokens "$CACHE_WRITE_TOKENS")
-python3 "$REPO_ROOT/backend/budget.py" spend "${SPEND_ARGS[@]}" \
+python3 "$REPO_ROOT/fx_engine/budget.py" spend "${SPEND_ARGS[@]}" \
   || echo "[record-agent-result] Warning: budget spend failed (non-fatal)" >&2
 
 echo "[record-agent-result] Done."

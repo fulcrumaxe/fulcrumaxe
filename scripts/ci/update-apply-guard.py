@@ -52,7 +52,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
-from backend import fx_paths  # noqa: E402
+from fx_engine import fx_paths  # noqa: E402
 
 ENGINE_DIR = Path(fx_paths.engine_dir())
 UPDATE_APPLY = ENGINE_DIR / "scripts" / "update-apply.sh"
@@ -115,9 +115,9 @@ git -C "$TARGET" rev-parse --git-dir >/dev/null 2>&1 || { echo "ERROR: $TARGET i
 
 ENGINE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-mkdir -p "$TARGET/scripts" "$TARGET/backend" "$TARGET/.autonomous-team"
+mkdir -p "$TARGET/scripts" "$TARGET/fx_engine" "$TARGET/.autonomous-team"
 cp "$ENGINE_ROOT/scripts/engine-new-tool.sh" "$TARGET/scripts/engine-new-tool.sh"
-cp "$ENGINE_ROOT/backend/engine_payload.py" "$TARGET/backend/engine_payload.py"
+cp "$ENGINE_ROOT/fx_engine/engine_payload.py" "$TARGET/fx_engine/engine_payload.py"
 
 for f in config.json project.json agent-profiles.json; do
   if [[ ! -f "$TARGET/.autonomous-team/$f" ]]; then
@@ -190,12 +190,12 @@ def make_engine(root: Path, payload: str) -> Path:
     engine = root / "engine"
     (engine / "loop-bootstrap").mkdir(parents=True)
     (engine / "scripts").mkdir()
-    (engine / "backend").mkdir()
+    (engine / "fx_engine").mkdir()
     bs = engine / "loop-bootstrap" / "bootstrap.sh"
     bs.write_text(FIXTURE_BOOTSTRAP)
     bs.chmod(bs.stat().st_mode | stat.S_IXUSR)
     (engine / "scripts" / "engine-new-tool.sh").write_text(f"# {payload}\n")
-    (engine / "backend" / "engine_payload.py").write_text(f"PAYLOAD = {payload!r}\n")
+    (engine / "fx_engine" / "engine_payload.py").write_text(f"PAYLOAD = {payload!r}\n")
     (engine / ".claude" / "agents").mkdir(parents=True)
     (engine / ".claude" / "agents" / "example.md").write_text(f"# agent definition {payload}\n")
     git("init", "-q", cwd=engine)
@@ -458,7 +458,7 @@ def main() -> int:
             check(result.returncode == 0, "the second apply exits 0")
             check((project / "scripts" / "engine-new-tool.sh").exists(),
                   "the second apply installs the engine's new file")
-            check((project / "backend" / "engine_payload.py").read_text() == "PAYLOAD = 'v2'\n",
+            check((project / "fx_engine" / "engine_payload.py").read_text() == "PAYLOAD = 'v2'\n",
                   "the second apply overwrites an existing file with the engine's content")
             check(not (project / MARKER_REL).exists(),
                   "a successful apply consumes the preview marker")

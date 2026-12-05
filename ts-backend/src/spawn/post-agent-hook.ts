@@ -35,16 +35,16 @@
  *   - bash scripts/rotate-team-log.sh comment "..." (GitHub issue comment)
  *   - bash scripts/agent-feed-append.sh ...        (JSONL append)
  *   - bash scripts/record-agent-result.sh ...      (blackboard budget write)
- *   - python3 backend/circuit_breaker.py ...       (circuit breaker state)
- *   - python3 backend/quality_scorer.py ...        (quality score)
- *   - python3 backend/kpi_engine.py compute        (KPI refresh)
- *   - python3 backend/stats_writer.py emit-verdict (role verdict metric)
+ *   - python3 fx_engine/circuit_breaker.py ...       (circuit breaker state)
+ *   - python3 fx_engine/quality_scorer.py ...        (quality score)
+ *   - python3 fx_engine/kpi_engine.py compute        (KPI refresh)
+ *   - python3 fx_engine/stats_writer.py emit-verdict (role verdict metric)
  *   - python3 scripts/training/incremental-miner.py (training miner)
- *   - python3 backend/control_plane.py get ...     (gate reads)
+ *   - python3 fx_engine/control_plane.py get ...     (gate reads)
  *   - bash scripts/reap-worktrees.sh               (worktree reaper)
  *   - bash scripts/hooks/post-agent.d/*.sh         (feature modules)
  *   - git reset / symbolic-ref                     (branch contamination recovery)
- *   - python3 -m backend.fleet.concurrency ...     (fleet slot release)
+ *   - python3 -m fx_engine.fleet.concurrency ...     (fleet slot release)
  *
  * These side effects are reproduced faithfully in the implementation but are
  * mocked or skipped in the parity test — the parity test focuses on
@@ -263,7 +263,7 @@ async function stepAgentFeed(args: PostAgentHookArgs): Promise<void> {
 
 /**
  * Step 0b: team_substrate — write task record completion.
- * Mirrors bash step "team_substrate" (calls backend.agent_teams_substrate.write_task via python3).
+ * Mirrors bash step "team_substrate" (calls fx_engine.agent_teams_substrate.write_task via python3).
  * Non-fatal.
  */
 async function stepTeamSubstrate(args: PostAgentHookArgs): Promise<void> {
@@ -279,7 +279,7 @@ async function stepTeamSubstrate(args: PostAgentHookArgs): Promise<void> {
     `import sys, os\n` +
     `sys.path.insert(0, sys.argv[1])\n` +
     `try:\n` +
-    `    from backend.agent_teams_substrate import write_task\n` +
+    `    from fx_engine.agent_teams_substrate import write_task\n` +
     `    disc = sys.argv[3] or None\n` +
     `    pr   = sys.argv[4] or None\n` +
     `    write_task(sys.argv[2], {'status': sys.argv[5], 'discussion': disc, 'pr': pr})\n` +
@@ -322,7 +322,7 @@ async function stepBudget(args: PostAgentHookArgs): Promise<void> {
 
 /**
  * Step 2: circuit_breaker — record failure or reset on pass/done.
- * Mirrors bash step "circuit_breaker" (calls backend/circuit_breaker.py).
+ * Mirrors bash step "circuit_breaker" (calls fx_engine/circuit_breaker.py).
  * Non-fatal.
  */
 async function stepCircuitBreaker(args: PostAgentHookArgs): Promise<void> {
@@ -337,7 +337,7 @@ async function stepCircuitBreaker(args: PostAgentHookArgs): Promise<void> {
         `[post-agent-hook] Circuit breaker: recording failure for Discussion #${args.discussion}\n`
       );
       cbArgs = [
-        "python3", join(root, "backend", "circuit_breaker.py"),
+        "python3", join(root, "fx_engine", "circuit_breaker.py"),
         "record", args.discussion, args.role, args.verdict,
       ];
       break;
@@ -347,7 +347,7 @@ async function stepCircuitBreaker(args: PostAgentHookArgs): Promise<void> {
         `[post-agent-hook] Circuit breaker: resetting Discussion #${args.discussion}\n`
       );
       cbArgs = [
-        "python3", join(root, "backend", "circuit_breaker.py"),
+        "python3", join(root, "fx_engine", "circuit_breaker.py"),
         "reset", args.discussion,
       ];
       break;
@@ -375,7 +375,7 @@ async function stepKpi(args: PostAgentHookArgs): Promise<void> {
   if (args.role === "code-reviewer" && args.verdict === "pass" && args.pr) {
     process.stdout.write(`[post-agent-hook] Running quality scorer for PR #${args.pr}\n`);
     const scorerArgs = [
-      "python3", join(root, "backend", "quality_scorer.py"),
+      "python3", join(root, "fx_engine", "quality_scorer.py"),
       "score", "--pr", args.pr,
     ];
     if (args.discussion) scorerArgs.push("--discussion", args.discussion);
@@ -387,7 +387,7 @@ async function stepKpi(args: PostAgentHookArgs): Promise<void> {
 
   process.stdout.write("[post-agent-hook] Refreshing KPI snapshot\n");
   const { exitCode } = await runShell(
-    ["python3", join(root, "backend", "kpi_engine.py"), "compute"],
+    ["python3", join(root, "fx_engine", "kpi_engine.py"), "compute"],
     "kpi_engine"
   );
   if (exitCode !== 0) {
@@ -408,7 +408,7 @@ function stepAudit(args: PostAgentHookArgs): void {
 
 /**
  * Step 4b: role_verdict_metric — emit raw role_verdict event for success rate aggregation.
- * Mirrors bash step "role_verdict_metric" (calls backend/stats_writer.py emit-verdict).
+ * Mirrors bash step "role_verdict_metric" (calls fx_engine/stats_writer.py emit-verdict).
  * Non-fatal. Skips on unknown/empty role or verdict.
  */
 async function stepRoleVerdictMetric(args: PostAgentHookArgs): Promise<void> {
@@ -421,7 +421,7 @@ async function stepRoleVerdictMetric(args: PostAgentHookArgs): Promise<void> {
 
   await runShell(
     [
-      "python3", join(repoRoot(), "backend", "stats_writer.py"),
+      "python3", join(repoRoot(), "fx_engine", "stats_writer.py"),
       "emit-verdict", "--role", args.role, "--verdict", args.verdict,
     ],
     "stats_writer emit-verdict"
@@ -432,7 +432,7 @@ async function stepRoleVerdictMetric(args: PostAgentHookArgs): Promise<void> {
 /**
  * Step 4c: complete_run — update agent_run row in DuckDB.
  * This is the PRIMARY parity-tested step. Uses completeRun() from agent-run-tracker.ts.
- * Mirrors bash step "complete_run" (calls backend/agent_run_tracker.py complete).
+ * Mirrors bash step "complete_run" (calls fx_engine/agent_run_tracker.py complete).
  * Non-fatal.
  */
 export async function stepCompleteRun(args: PostAgentHookArgs): Promise<void> {
@@ -525,7 +525,7 @@ async function stepTrainingMine(_args: PostAgentHookArgs): Promise<void> {
 
   // Training threshold trigger — gated behind gates.training_triggers
   const { stdout: gateOut } = await runShell(
-    ["python3", join(root, "backend", "control_plane.py"), "get", "gates.training_triggers"],
+    ["python3", join(root, "fx_engine", "control_plane.py"), "get", "gates.training_triggers"],
     "control_plane gates.training_triggers"
   );
   const trainGate = gateOut.trim().replace(/"/g, "");
@@ -669,7 +669,7 @@ async function stepWorktreeRegistry(args: PostAgentHookArgs): Promise<void> {
 
 /**
  * Fleet concurrency unregister — release the fleet slot.
- * Mirrors bash inline python3 -m backend.fleet.concurrency unregister.
+ * Mirrors bash inline python3 -m fx_engine.fleet.concurrency unregister.
  * Non-fatal.
  */
 async function stepFleetUnregister(args: PostAgentHookArgs): Promise<void> {
@@ -697,7 +697,7 @@ async function stepFleetUnregister(args: PostAgentHookArgs): Promise<void> {
   }
 
   await runShell(
-    ["python3", "-m", "backend.fleet.concurrency", "unregister", projectName, agentId],
+    ["python3", "-m", "fx_engine.fleet.concurrency", "unregister", projectName, agentId],
     "fleet.concurrency unregister"
   );
 }
@@ -711,7 +711,7 @@ async function stepSelfObserveCheck(args: PostAgentHookArgs): Promise<void> {
   const root = repoRoot();
 
   const { stdout } = await runShell(
-    ["python3", join(root, "backend", "control_plane.py"), "get", "gates.self_observe_enforcement"],
+    ["python3", join(root, "fx_engine", "control_plane.py"), "get", "gates.self_observe_enforcement"],
     "control_plane self_observe"
   );
   const enforcement = stdout.trim().replace(/"/g, "") || "shadow";

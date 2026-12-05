@@ -81,7 +81,7 @@ echo "Test 5: Claude-only directives stripped/rewritten (needles live in the rea
 # first; a source that stops containing a needle fails loudly here instead
 # of passing vacuously below.
 CARD_SRC="$REPO_ROOT/.claude/agents/executor.md"
-TMPL_SRC="$REPO_ROOT/backend/spawn_templates/executor.tmpl"
+TMPL_SRC="$REPO_ROOT/fx_engine/spawn_templates/executor.tmpl"
 for raw in 'autonomous-agent-7/fulcrumaxe' 'repository(owner:"autonomous-agent-7", name:"fulcrumaxe")'; do
   if grep -q -F "$raw" "$CARD_SRC"; then
     pass "needle is live in role card: '$raw'"

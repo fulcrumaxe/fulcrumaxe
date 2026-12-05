@@ -124,7 +124,7 @@ line.
    If the diff touches any .py, .ts, .tsx, .sh, or other code files, run the test suite:
      pytest <changed_test_paths> -q
      # OR for the full backend suite:
-     pytest backend/tests/ -q
+     pytest fx_engine/tests/ -q
    Include the output in your review. If pre-existing failures exist, note them but do NOT
    let them block the verdict on new code — new code must not introduce NEW failures.
    IMPORTANT: A synthetic test pass in fixtures != feature works. Run the real suite.
@@ -314,7 +314,7 @@ Before running security trigger detection, check:
 
 ```bash
 # Gate: security_review — if false, skip security trigger detection entirely
-SEC_GATE=$(python3 backend/control_plane.py get gates.security_review 2>/dev/null || echo "true")
+SEC_GATE=$(python3 fx_engine/control_plane.py get gates.security_review 2>/dev/null || echo "true")
 if [ "$SEC_GATE" = "false" ]; then
   echo "security_review gate is off — skipping security trigger detection"
   # Do not check for security-sensitive file patterns or keywords
@@ -322,7 +322,7 @@ if [ "$SEC_GATE" = "false" ]; then
 fi
 
 # Policy: max_review_rounds — escalate to team-lead after this many needs-fix cycles
-MAX_ROUNDS=$(python3 backend/control_plane.py get policies.code_reviewer.max_review_rounds 2>/dev/null | tr -d '"' || echo 2)
+MAX_ROUNDS=$(python3 fx_engine/control_plane.py get policies.code_reviewer.max_review_rounds 2>/dev/null | tr -d '"' || echo 2)
 # Track current round via PR label count or loop variable passed in spawn context
 # If current_round >= MAX_ROUNDS: include escalation note in review output
 ```
@@ -365,4 +365,4 @@ to attach to later.
 
 Result is included in AGENT_OUTPUT as `tests_run: [{command, exit_code, duration_seconds}, ...]`.
 - Any failing test suite → verdict `needs-fix`, not `pass`.
-- Empty `tests_run` when PR touches `backend/`, `tests/`, `dashboard/`, or `tui/` → treated as `needs-fix`.
+- Empty `tests_run` when PR touches `fx_engine/`, `tests/`, `dashboard/`, or `tui/` → treated as `needs-fix`.

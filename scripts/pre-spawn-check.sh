@@ -149,12 +149,12 @@ if [[ -z "$ROLE" ]]; then
 fi
 
 # ── Role allowlist gate (D#1622 Batch C1) ────────────────────────────────────
-# Consult backend/role_allowlist.py::is_role_active against this project's own
+# Consult fx_engine/role_allowlist.py::is_role_active against this project's own
 # config.json `active_roles` allowlist. Absent/empty allowlist = allow all
 # (backward compatible -- this repo's own config.json has no active_roles key
 # today). ROLE_ALLOWLIST_OVERRIDE=1 bypasses the block.
 if [[ "${ROLE_ALLOWLIST_OVERRIDE:-}" != "1" ]]; then
-  _ROLE_ACTIVE=$(python3 "$REPO_ROOT/backend/role_allowlist.py" check "$ROLE" "$TRUSTED_ROOT/.autonomous-team/config.json" 2>/dev/null || echo "true")
+  _ROLE_ACTIVE=$(python3 "$REPO_ROOT/fx_engine/role_allowlist.py" check "$ROLE" "$TRUSTED_ROOT/.autonomous-team/config.json" 2>/dev/null || echo "true")
   if [[ "$_ROLE_ACTIVE" == "false" ]]; then
     echo "ERROR: role '$ROLE' is not in this project's active_roles allowlist. Set ROLE_ALLOWLIST_OVERRIDE=1 to bypass." >&2
     if [[ "$DRY_RUN" != "1" ]]; then
@@ -334,7 +334,7 @@ fi
 #      a WARNING that shows up, not a silent fallback like the bug this
 #      fixes.
 _budget_err=$(mktemp)
-BUDGET_JSON=$(python3 "$REPO_ROOT/backend/budget.py" check 2>"$_budget_err")
+BUDGET_JSON=$(python3 "$REPO_ROOT/fx_engine/budget.py" check 2>"$_budget_err")
 _budget_rc=$?
 BUDGET_ALLOWED=$(echo "$BUDGET_JSON" | python3 -c "import sys,json; d=json.load(sys.stdin); print(str(d.get('allowed','true')).lower())" 2>/dev/null)
 _budget_parse_rc=$?
@@ -369,7 +369,7 @@ fi
 # role from starting a run it cannot finish.
 # Dry-run: reads cap but does not block or write team-log.
 _ROLE_SLUG="${ROLE//-/_}"
-ROLE_TOKEN_CAP=$(python3 "$REPO_ROOT/backend/control_plane.py" get "policies.${ROLE}.token_cap" 2>/dev/null | tr -d '"' || echo "")
+ROLE_TOKEN_CAP=$(python3 "$REPO_ROOT/fx_engine/control_plane.py" get "policies.${ROLE}.token_cap" 2>/dev/null | tr -d '"' || echo "")
 # Normalize: treat "null" / empty / non-numeric as "no cap set"
 if [[ -n "$ROLE_TOKEN_CAP" && "$ROLE_TOKEN_CAP" != "null" ]] && python3 -c "int('$ROLE_TOKEN_CAP')" 2>/dev/null; then
   if [[ "$DRY_RUN" != "1" ]]; then
@@ -389,11 +389,11 @@ fi
 # ── 1.5. Subscription throttle check (soft block — new spawns deferred) ─────
 # Only active when gates.subscription_throttle == true. When off, skipped entirely
 # so API-mode users see no behavior change. Dry-run skips the block and team-log write.
-SUB_GATE=$(python3 "$REPO_ROOT/backend/control_plane.py" get gates.subscription_throttle 2>/dev/null | tr -d '"' || echo "false")
+SUB_GATE=$(python3 "$REPO_ROOT/fx_engine/control_plane.py" get gates.subscription_throttle 2>/dev/null | tr -d '"' || echo "false")
 if [[ "$SUB_GATE" == "true" && "$DRY_RUN" != "1" ]]; then
-  SUB_JSON=$(python3 "$REPO_ROOT/backend/subscription_usage.py" --json 2>/dev/null || echo '{"percent":0,"plan":"unknown"}')
+  SUB_JSON=$(python3 "$REPO_ROOT/fx_engine/subscription_usage.py" --json 2>/dev/null || echo '{"percent":0,"plan":"unknown"}')
   SUB_PCT=$(echo "$SUB_JSON" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('percent',0))" 2>/dev/null || echo "0")
-  TARGET_PCT=$(python3 "$REPO_ROOT/backend/control_plane.py" get policies.subscription.target_percent 2>/dev/null | tr -d '"' || echo "80")
+  TARGET_PCT=$(python3 "$REPO_ROOT/fx_engine/control_plane.py" get policies.subscription.target_percent 2>/dev/null | tr -d '"' || echo "80")
   TARGET_PCT="${TARGET_PCT:-80}"
   # Compare as floats
   OVER_QUOTA=$(python3 -c "import sys; print('true' if float('${SUB_PCT}') >= float('${TARGET_PCT}') else 'false')" 2>/dev/null || echo "false")
@@ -420,7 +420,7 @@ fi
 # ── 2. Circuit breaker check (hard block if >= 3 failures) ──────────────────
 # In dry-run mode: read status but do not block or write team-log
 if [[ -n "$DISCUSSION" ]]; then
-  CIRCUIT_FAILURES=$(python3 "$REPO_ROOT/backend/circuit_breaker.py" status "$DISCUSSION" 2>/dev/null || echo "0")
+  CIRCUIT_FAILURES=$(python3 "$REPO_ROOT/fx_engine/circuit_breaker.py" status "$DISCUSSION" 2>/dev/null || echo "0")
 else
   CIRCUIT_FAILURES=0
 fi
@@ -498,7 +498,7 @@ except Exception:
 import json, sys, time
 sys.path.insert(0, sys.argv[1])
 try:
-    from backend.blackboard import get_blackboard
+    from fx_engine.blackboard import get_blackboard
     bb = get_blackboard()
     entry = bb.read_entry(sys.argv[2])
     if entry is None:
@@ -563,7 +563,7 @@ except Exception as e:
 import json, sys
 sys.path.insert(0, sys.argv[1])
 try:
-    from backend.blackboard import get_blackboard
+    from fx_engine.blackboard import get_blackboard
     bb = get_blackboard()
     bb.write(sys.argv[2], {'exit_code': int(sys.argv[3]), 'result': sys.argv[4],
                             'command': sys.argv[5]}, updated_by='pre-spawn-check')
@@ -588,7 +588,7 @@ fi
 # ── 2.6. Dial check — refuse spawn if operation class dial is too low ─────────
 # Derives the operation class from what the spawn will touch (unless
 # --operation-class override was given, which always wins — an honest caller
-# should not be second-guessed). See backend/dial_operation_class.py for the
+# should not be second-guessed). See fx_engine/dial_operation_class.py for the
 # derivation rule and its rationale.
 #
 # Every class except sandbox.modify is checked at requested_level=2
@@ -597,7 +597,7 @@ fi
 # Team Lead. This part is unchanged.
 #
 # sandbox.modify is a deliberate exception (D#1805 round 2, security review).
-# Its ceiling is hardcoded to 1 (backend/dial_registry.py _CEILINGS) and can
+# Its ceiling is hardcoded to 1 (fx_engine/dial_registry.py _CEILINGS) and can
 # never be raised — no operator, allowlisted source, or config edit reaches
 # it. Checking it at requested_level=2 like every other class would make the
 # deny permanent for the one caller who is honest about touching hooks/ via
@@ -628,7 +628,7 @@ else
 import sys
 sys.path.insert(0, sys.argv[1])
 try:
-    from backend.dial_operation_class import derive_class
+    from fx_engine.dial_operation_class import derive_class
     print(derive_class(sys.argv[2], sys.argv[3]))
 except Exception:
     print('agent.spawn')
@@ -652,7 +652,7 @@ if [[ -n "$_DIAL_CLASS" ]]; then
 import sys
 sys.path.insert(0, sys.argv[1])
 try:
-    from backend.dial_registry import check
+    from fx_engine.dial_registry import check
     allowed, reason = check(sys.argv[2], requested_level=int(sys.argv[3]))
     import json
     print(json.dumps({'allowed': allowed, 'reason': reason}))
@@ -698,7 +698,7 @@ except Exception as e:
       _AUDIT_ERR=$(python3 -c "
 import sys
 sys.path.insert(0, sys.argv[1])
-from backend.dial_registry import _append_audit, _read_last_audit_hash, _now_iso
+from fx_engine.dial_registry import _append_audit, _read_last_audit_hash, _now_iso
 _append_audit({
     'kind': 'dial_sandbox_modify_fired',
     'prev_hash': _read_last_audit_hash(),
@@ -847,7 +847,7 @@ _load_context() {
   local _ctx_err _ctx_rc
 
   _ctx_err=$(mktemp)
-  PROJECT_CONTEXT=$(python3 "$REPO_ROOT/backend/context_manager.py" prompt 2>"$_ctx_err")
+  PROJECT_CONTEXT=$(python3 "$REPO_ROOT/fx_engine/context_manager.py" prompt 2>"$_ctx_err")
   _ctx_rc=$?
   if [[ $_ctx_rc -ne 0 ]]; then
     WARNINGS+=("context_manager.py prompt could not run (exit $_ctx_rc): $(tail -1 "$_ctx_err")")
@@ -857,7 +857,7 @@ _load_context() {
   rm -f "$_ctx_err"
 
   _ctx_err=$(mktemp)
-  AGENT_MEMORY=$(python3 "$REPO_ROOT/backend/agent_memory.py" query --role "$ROLE" --limit 5 2>"$_ctx_err")
+  AGENT_MEMORY=$(python3 "$REPO_ROOT/fx_engine/agent_memory.py" query --role "$ROLE" --limit 5 2>"$_ctx_err")
   _ctx_rc=$?
   if [[ $_ctx_rc -ne 0 ]]; then
     WARNINGS+=("agent_memory.py query could not run for role $ROLE (exit $_ctx_rc): $(tail -1 "$_ctx_err")")
@@ -867,7 +867,7 @@ _load_context() {
   rm -f "$_ctx_err"
 
   _ctx_err=$(mktemp)
-  GATE_CONTEXT=$(python3 "$REPO_ROOT/backend/control_plane.py" show 2>"$_ctx_err")
+  GATE_CONTEXT=$(python3 "$REPO_ROOT/fx_engine/control_plane.py" show 2>"$_ctx_err")
   _ctx_rc=$?
   if [[ $_ctx_rc -ne 0 ]]; then
     WARNINGS+=("control_plane.py show could not run (exit $_ctx_rc): $(tail -1 "$_ctx_err")")
@@ -878,7 +878,7 @@ _load_context() {
   rm -f "$_ctx_err"
 
   _ctx_err=$(mktemp)
-  CARD_CHECK=$(python3 "$REPO_ROOT/backend/agent_cards.py" show "$ROLE" 2>"$_ctx_err")
+  CARD_CHECK=$(python3 "$REPO_ROOT/fx_engine/agent_cards.py" show "$ROLE" 2>"$_ctx_err")
   _ctx_rc=$?
   if [[ $_ctx_rc -ne 0 ]]; then
     WARNINGS+=("agent card check could not run for $ROLE (exit $_ctx_rc): $(tail -1 "$_ctx_err")")
@@ -898,7 +898,7 @@ _load_context() {
   # checked here.
   #
   # D#2097: replaces the old cumulative-directory-count-vs-8 cap. That 8 was
-  # actually the fleet concurrency cap (backend/fleet/concurrency.py
+  # actually the fleet concurrency cap (fx_engine/fleet/concurrency.py
   # DEFAULT_FLEET_CAP), copied onto an unrelated disk metric, and it never
   # blocked a spawn in its life (D#2059 removed its `exit 1`; nothing replaced
   # it, so it just logged a team-log line claiming the spawn was held back,
@@ -923,7 +923,7 @@ _load_context() {
   # Decisions (full argument in D#2450):
   #   1. Policy key — FIXED below. Was hardcoded to policies.executor.max_concurrent
   #      for every role. Confirmed this was not an intentional "executor cap as
-  #      global": _DEFAULT_POLICIES in backend/control_plane.py already ships
+  #      global": _DEFAULT_POLICIES in fx_engine/control_plane.py already ships
   #      "code-reviewer" its own max_concurrent=4 default that this gate never read
   #      (dead data on the bash side — only the TS gate honored it). Now reads
   #      policies.<role>.max_concurrent, FALLING BACK to
@@ -936,8 +936,8 @@ _load_context() {
   #      Settings-page "Max Concurrent Agents" slider, which every spawn used
   #      to be measured against regardless of role) and left them capped by
   #      nothing but the fleet-wide 8. Executor spawns keep reading the exact
-  #      key the Settings-page slider writes to (backend/api.py:3892,
-  #      backend/routers/ops_control.py:78/136) either way. code-reviewer is
+  #      key the Settings-page slider writes to (fx_engine/api.py:3892,
+  #      fx_engine/routers/ops_control.py:78/136) either way. code-reviewer is
   #      the only role whose *effective* cap actually changes here: it now
   #      enforces its own default of 4 instead of inheriting whatever the
   #      executor slider happens to be set to. See the effective-cap table in
@@ -958,7 +958,7 @@ _load_context() {
   #      round picked fleet.db via count_project_capped as the intended
   #      target — it's the store the real bash spawn lane's live register()
   #      already mutates, and the store the operator-facing Fleet tile
-  #      already reads (backend/rpc/fleet_concurrency.py, D#2323) — but a PR-b
+  #      already reads (fx_engine/rpc/fleet_concurrency.py, D#2323) — but a PR-b
   #      reviewer host-verified that fleet.db is currently EMPTY of the
   #      population this decision assumed: `SELECT COUNT(*) FROM agents`
   #      returned 0 against 39 live worktrees and 7 open agent_run rows on the
@@ -974,7 +974,7 @@ _load_context() {
   #      whole decision.
   #   5. Fleet-wide cap — same status as row 4, same reason: fleet.db reads 0
   #      right now, so count_fleet_capped() (added in PR-b, additive, exposed
-  #      via `python3 -m backend.fleet.concurrency count_fleet_capped` for
+  #      via `python3 -m fx_engine.fleet.concurrency count_fleet_capped` for
   #      whenever row 4 actually lands) is not yet wired into ts-backend's
   #      fleet-wide check. ts-backend's compiled-in FLEET_CAP_DEFAULT=8 over
   #      agent_run rows (no agent-tool- exclusion) is unchanged from before
@@ -989,26 +989,26 @@ _load_context() {
   # Skipped in dry-run and no-register modes (same guards as fleet cap check).
   if [[ "$DRY_RUN" != "1" && "${NO_REGISTER:-}" != "1" ]]; then
     # D#2314 D1: resolve the fleet.db project-name key through the one shared
-    # resolver backend/api.py's read side also calls (backend/fleet/project_name.py).
+    # resolver fx_engine/api.py's read side also calls (fx_engine/fleet/project_name.py).
     # A silent default fallback here is exactly what caused every real spawn to
     # register under a name the dashboard never queried. A loud failure is
     # acceptable; a silent mis-key is not.
     # PYTHONPATH="$REPO_ROOT" is required here (D#2314): this script never
-    # `cd`s, and `-m` resolves the `backend` package off cwd/PYTHONPATH, not
+    # `cd`s, and `-m` resolves the `fx_engine` package off cwd/PYTHONPATH, not
     # off this script's own location — invoked from outside $REPO_ROOT this
     # raised ModuleNotFoundError, turning a resolvable project into a
-    # hard-blocked spawn. Every `python3 -m backend...` call in this file has
+    # hard-blocked spawn. Every `python3 -m fx_engine...` call in this file has
     # the same cwd dependency and now carries this same prefix — see the
     # `register` call further down, whose failure branch does
     # blocked_reason=fleet_cap_exceeded on every real spawn, which is what
     # made this worth fixing everywhere rather than just at the two sites
     # first flagged.
-    if ! _PROJECT_NAME_EARLY=$(PYTHONPATH="$REPO_ROOT" python3 -m backend.fleet.project_name "$PROJECT_ROOT" 2>&1); then
+    if ! _PROJECT_NAME_EARLY=$(PYTHONPATH="$REPO_ROOT" python3 -m fx_engine.fleet.project_name "$PROJECT_ROOT" 2>&1); then
       echo "ERROR: pre-spawn-check: could not resolve fleet project name: $_PROJECT_NAME_EARLY" >&2
       _engine_spawn_blocked other
       exit 1
     fi
-    _PER_PROJECT_CAP=$(python3 "$REPO_ROOT/backend/control_plane.py" get "policies.${ROLE}.max_concurrent" 2>/dev/null | tr -d '"' || echo "")
+    _PER_PROJECT_CAP=$(python3 "$REPO_ROOT/fx_engine/control_plane.py" get "policies.${ROLE}.max_concurrent" 2>/dev/null | tr -d '"' || echo "")
     if [[ -z "$_PER_PROJECT_CAP" || "$_PER_PROJECT_CAP" == "null" ]] && [[ "${PRE_SPAWN_ROLE_CAP_NO_FALLBACK:-0}" != "1" ]]; then
       # D#2450 needs-fix round: the role has no max_concurrent of its own —
       # fall back to policies.executor.max_concurrent (the Settings-page
@@ -1023,7 +1023,7 @@ _load_context() {
       # THIS script end-to-end in both the fixed and pre-fix shape and prove
       # the test still catches the original regression — never set in
       # production. Unset (the default) is unchanged production behavior.
-      _PER_PROJECT_CAP=$(python3 "$REPO_ROOT/backend/control_plane.py" get "policies.executor.max_concurrent" 2>/dev/null | tr -d '"' || echo "")
+      _PER_PROJECT_CAP=$(python3 "$REPO_ROOT/fx_engine/control_plane.py" get "policies.executor.max_concurrent" 2>/dev/null | tr -d '"' || echo "")
     fi
     # Normalize: treat empty / null / non-numeric as "no per-project cap configured"
     if [[ -n "$_PER_PROJECT_CAP" && "$_PER_PROJECT_CAP" != "null" ]] && python3 -c "int('$_PER_PROJECT_CAP')" 2>/dev/null; then
@@ -1034,7 +1034,7 @@ _load_context() {
       # PR and had the identical cwd-dependency gap the project_name calls
       # above were fixed for — measured from /tmp it silently returned "0"
       # via the `|| echo "0"` fallback, disabling the per-project cap.
-      _ACTIVE_PROJECT=$(PYTHONPATH="$REPO_ROOT" python3 -m backend.fleet.concurrency count_project_capped "$_PROJECT_NAME_EARLY" 2>/dev/null || echo "0")
+      _ACTIVE_PROJECT=$(PYTHONPATH="$REPO_ROOT" python3 -m fx_engine.fleet.concurrency count_project_capped "$_PROJECT_NAME_EARLY" 2>/dev/null || echo "0")
       _OVER_PER_PROJECT=$(python3 -c "print('true' if int('${_ACTIVE_PROJECT}') >= int('${_PER_PROJECT_CAP}') else 'false')" 2>/dev/null || echo "false")
       if [[ "$_OVER_PER_PROJECT" == "true" ]]; then
         bash "$SCRIPT_DIR/rotate-team-log.sh" comment \
@@ -1048,12 +1048,12 @@ _load_context() {
   fi
 
   # Fleet cap check — cross-project hard block.
-  # Calls backend.fleet.concurrency.register(); exits 1 with blocked_reason fleet_cap_exceeded on deny.
+  # Calls fx_engine.fleet.concurrency.register(); exits 1 with blocked_reason fleet_cap_exceeded on deny.
   # Guard on DRY_RUN or NO_REGISTER: neither should register slots (they would never be freed).
   # --no-register (alias --dry-run-fleet) is for smoke-test / prompt-assembly-inspection only.
   if [[ "$DRY_RUN" != "1" && "${NO_REGISTER:-}" != "1" ]]; then
     # Same resolver as the per-project cap check above — see D#2314 D1/S3 notes there.
-    if ! _PROJECT_NAME=$(PYTHONPATH="$REPO_ROOT" python3 -m backend.fleet.project_name "$PROJECT_ROOT" 2>&1); then
+    if ! _PROJECT_NAME=$(PYTHONPATH="$REPO_ROOT" python3 -m fx_engine.fleet.project_name "$PROJECT_ROOT" 2>&1); then
       echo "ERROR: pre-spawn-check: could not resolve fleet project name: $_PROJECT_NAME" >&2
       _engine_spawn_blocked other
       exit 1
@@ -1085,7 +1085,7 @@ _load_context() {
     # command substitution — there is no call depth at which "$$" names a
     # process that is still alive by the time anything checks. Every row
     # registered this way was therefore already dead by
-    # backend/fleet/concurrency.py's reap_stale() pid-liveness definition
+    # fx_engine/fleet/concurrency.py's reap_stale() pid-liveness definition
     # (60s grace, then reap-if-/proc/<pid>-absent), so the very next
     # register() call on the host — from any project, any role — reaped it,
     # regardless of whether the agent it described was still running.
@@ -1104,7 +1104,7 @@ _load_context() {
     # harness process, so its immediate parent PID equals $CLAUDE_PID) — see
     # that file's docstring. $CLAUDE_PID stays alive for the life of the
     # calling session, so a row registered under it is correctly read as
-    # "alive" by backend/fleet/concurrency.py's active_agents() for as long
+    # "alive" by fx_engine/fleet/concurrency.py's active_agents() for as long
     # as the session that spawned it is running, and is only ever reaped
     # once that session actually ends.
     #
@@ -1116,7 +1116,7 @@ _load_context() {
     # by design) until this script's caller supplies a real pid — the same
     # honest "no live pid available" posture the legacy rows always had,
     # rather than a fabricated pid that merely looks more plausible.
-    if ! PYTHONPATH="$REPO_ROOT" python3 -m backend.fleet.concurrency register "$_PROJECT_NAME" "$_AGENT_ID" "$ROLE" "${CLAUDE_PID:-0}" 2>/dev/null; then
+    if ! PYTHONPATH="$REPO_ROOT" python3 -m fx_engine.fleet.concurrency register "$_PROJECT_NAME" "$_AGENT_ID" "$ROLE" "${CLAUDE_PID:-0}" 2>/dev/null; then
       echo "ERROR: blocked_reason=fleet_cap_exceeded — fleet agent cap reached, spawn of $ROLE blocked." >&2
       _engine_spawn_blocked other
       exit 1
@@ -1131,9 +1131,9 @@ elif ! hook_event_has_step "context_load"; then
   hook_event_mark_step "context_load"
 else
   # Resume: re-load context for JSON output
-  PROJECT_CONTEXT=$(python3 "$REPO_ROOT/backend/context_manager.py" prompt 2>/dev/null || echo "")
-  AGENT_MEMORY=$(python3 "$REPO_ROOT/backend/agent_memory.py" query --role "$ROLE" --limit 5 2>/dev/null || echo "")
-  GATE_CONTEXT=$(python3 "$REPO_ROOT/backend/control_plane.py" show 2>/dev/null || echo "{}")
+  PROJECT_CONTEXT=$(python3 "$REPO_ROOT/fx_engine/context_manager.py" prompt 2>/dev/null || echo "")
+  AGENT_MEMORY=$(python3 "$REPO_ROOT/fx_engine/agent_memory.py" query --role "$ROLE" --limit 5 2>/dev/null || echo "")
+  GATE_CONTEXT=$(python3 "$REPO_ROOT/fx_engine/control_plane.py" show 2>/dev/null || echo "{}")
 fi
 
 # ── 4. Require --event-id (hard error if missing) ─────────────────────────────
@@ -1168,7 +1168,7 @@ if [[ "$ROLE" == "executor" ]]; then
     # (D#1778). Split into a separate read + rc check because "cmd | ... ||
     # echo ''" under `pipefail` swallows exit code 3 along with any other
     # pipeline failure — there is no way to bolt an rc check onto that idiom.
-    _LESSONS_DISC_BODY=$(python3 "$REPO_ROOT/backend/discussion_cache.py" get-body "$DISCUSSION" --fresh 2>/dev/null)
+    _LESSONS_DISC_BODY=$(python3 "$REPO_ROOT/fx_engine/discussion_cache.py" get-body "$DISCUSSION" --fresh 2>/dev/null)
     _LESSONS_DISC_BODY_RC=$?
     if [[ $_LESSONS_DISC_BODY_RC -eq 3 ]]; then
       echo "WARN: could not get a live read of Discussion #$DISCUSSION for lessons injection (GraphQL fetch failed) — using a stale cached body; lessons hints may reference the previous Spec revision." >&2
@@ -1187,7 +1187,7 @@ if [[ "$ROLE" == "executor" ]]; then
 import sys, json
 sys.path.insert(0, '${REPO_ROOT}')
 try:
-    from backend.lessons import LessonsStore
+    from fx_engine.lessons import LessonsStore
     store = LessonsStore()
     files_raw = sys.argv[1] if len(sys.argv) > 1 else ''
     globs = [f.strip() for f in files_raw.split(',') if f.strip()]

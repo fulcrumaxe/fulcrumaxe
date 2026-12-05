@@ -125,7 +125,7 @@ DENIED_GLOB="*.env*"
 # pattern, that this project ships no example environment file at all. That is
 # a decision worth making on purpose or not at all.
 #
-# The carve-out is an EXACT BASENAME match, not a suffix match. `backend/.env.example`
+# The carve-out is an EXACT BASENAME match, not a suffix match. `fx_engine/.env.example`
 # is allowed because its basename is `.env.example`; `prod.env.example` and
 # `.env.example.bak` are still denied, because a suffix rule would let any
 # file be smuggled through by renaming it. Both directions are in the
@@ -158,7 +158,7 @@ denied_reason() {
 # discriminates. The MUST_ALLOW set is chosen to be adversarial rather than
 # decorative: "scripts/trainingwheels.sh" and "docs/archived-notes.md" both
 # start with a denied prefix's text and are separated from it only by the
-# trailing slash, and "backend/environment.py" contains "env" but not ".env".
+# trailing slash, and "fx_engine/environment.py" contains "env" but not ".env".
 # A prefix rule that lost its slash, or a glob that decayed to a bare "env"
 # substring, would over-block and this catches that direction too.
 # ---------------------------------------------------------------------------
@@ -170,7 +170,7 @@ MUST_DENY=(
   "scripts/gemma-sandbox/loop.sh"
   "gemma-sandbox/loop.sh"
   ".env"
-  "backend/.env.local"
+  "fx_engine/.env.local"
   "config/.envs/keys.txt"
   "prod.env.example"
   ".env.example.bak"
@@ -182,10 +182,10 @@ MUST_ALLOW=(
   "scripts/trainingwheels.sh"
   "scripts/serve.sh"
   "docs/archived-notes.md"
-  "backend/environment.py"
+  "fx_engine/environment.py"
   "autonomous-team-notes.md"
   ".env.example"
-  "backend/.env.example"
+  "fx_engine/.env.example"
 )
 
 self_test() {

@@ -1,23 +1,23 @@
 #!/usr/bin/env python3
-"""state-dir-resolver-guard.py — keep backend/state_paths.py the ONLY module
+"""state-dir-resolver-guard.py — keep fx_engine/state_paths.py the ONLY module
 that turns AUTONOMOUS_TEAM_STATE_DIR into a filesystem path (D#2183).
 
 Background
 ----------
 D#2183 set out to fix the two readers named in its filing and found four —
-backend/worktree_state_watcher.py (the worst — it also bypassed the pytest
-sandbox guard), backend/corpus_drift/claims/dial_directive_emission.py and
+fx_engine/worktree_state_watcher.py (the worst — it also bypassed the pytest
+sandbox guard), fx_engine/corpus_drift/claims/dial_directive_emission.py and
 its byte-identical clone scripts/corpus-drift-audit.py, and scripts/
 coldstart-interview/seed-backlog.py (a different shape, falling back to the
 relative literal ".autonomous-team"). Writing THIS guard and running it
 against the repo found three more the Discussion's own re-measurement had
-missed: backend/orchestrator/cost_verification.py, credit_tracker.py and
+missed: fx_engine/orchestrator/cost_verification.py, credit_tracker.py and
 sdk_status.py — proof of the Discussion's own point, that a line-oriented
 count keeps drifting and a lint answers it once. None of the seven
 validated a relative or set-but-empty value the way state_paths does, so
 the same input raised in one module and silently "succeeded" (into the
-wrong directory) in another. Two modules, backend/_repo.py and
-backend/_repo_planes.py, read the variable directly ON PURPOSE —
+wrong directory) in another. Two modules, fx_engine/_repo.py and
+fx_engine/_repo_planes.py, read the variable directly ON PURPOSE —
 state_paths itself raises under pytest when the variable is unset, and
 repo-slug resolution must stay importable everywhere, including at
 collection time.
@@ -39,7 +39,7 @@ and is never flagged on its own.
 
 One structural exemption, found while writing this guard: a function that
 both reads AND writes the variable (save the old value, set a new one,
-restore the old value on exit — see backend/rpc_project_scope.py's
+restore the old value on exit — see fx_engine/rpc_project_scope.py's
 ``_EnvScope`` context manager) is an override utility, not a resolver, so a
 read is excluded when a write to the same key exists in the SAME immediate
 function scope. This is deliberately narrow — a read in one function paired
@@ -84,12 +84,12 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 TARGET_VAR = "AUTONOMOUS_TEAM_STATE_DIR"
 DEFAULT_ALLOWLIST = REPO_ROOT / "scripts" / "fixtures" / "allowed_state_dir_resolvers.txt"
-SCAN_DIRS = ("backend", "scripts")
+SCAN_DIRS = ("fx_engine", "scripts")
 EXCLUDE_DIR_NAMES = {"archive"}
 # The canonical resolver itself is the one file allowed to read the
 # variable without an allowlist entry — it is what every other file in
 # EXCLUDE_FILES below is required to route through instead.
-EXCLUDE_FILES = {"backend/state_paths.py"}
+EXCLUDE_FILES = {"fx_engine/state_paths.py"}
 
 _BANNED_REASON_SUBSTRINGS = [
     "todo",
@@ -317,7 +317,7 @@ def main(argv: list[str] | None = None) -> int:
         line_list = ", ".join(str(n) for n in lines)
         _fail(
             f"{path}: reads {TARGET_VAR} directly at line(s) {line_list} — "
-            f"route through backend.state_paths or add an allowlist entry with a reason"
+            f"route through fx_engine.state_paths or add an allowlist entry with a reason"
         )
 
     for (path, literal), seen in sorted(allow_seen.items()):
@@ -334,7 +334,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     print(
-        f"OK: {TARGET_VAR} resolved only by backend.state_paths.py "
+        f"OK: {TARGET_VAR} resolved only by fx_engine.state_paths.py "
         f"({len(allow_entries)} allowlisted reader(s), reasons recorded)"
     )
     return 0

@@ -1,7 +1,7 @@
 """tests/test_health_metrics_freshness.py
 
 Asserts that every metric watched by the freshness checker has a corresponding
-writer registration in backend/stats_writer.registered_metrics().
+writer registration in fx_engine/stats_writer.registered_metrics().
 
 The freshness checker (stats_freshness_watchdog.py) dynamically scans ALL
 distinct metric names stored in the DuckDB stats database.  If a metric row
@@ -27,7 +27,7 @@ import pytest
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _REPO_ROOT)
 
-from backend.stats_writer import registered_metrics  # noqa: E402
+from fx_engine.stats_writer import registered_metrics  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -178,7 +178,7 @@ class TestRegisteredMetricsCoversAllWatched:
             pytest.skip("duckdb not installed")
 
         # Resolve the real DB path using the same priority order as stats_writer
-        from backend.stats_writer import _db_path  # noqa: PLC0415
+        from fx_engine.stats_writer import _db_path  # noqa: PLC0415
         db_path = _db_path()
         if not db_path.exists():
             pytest.skip(f"stats.duckdb not found at {db_path}")
@@ -197,7 +197,7 @@ class TestRegisteredMetricsCoversAllWatched:
         assert count == 0, (
             f"Found {count} dead-metric row(s) in {db_path} for "
             f"{sorted(DEAD_METRICS)}. Run the migration to clean them up:\n"
-            f"  python3 backend/migrations/001_drop_dead_metrics.py"
+            f"  python3 fx_engine/migrations/001_drop_dead_metrics.py"
         )
 
 
@@ -223,7 +223,7 @@ class TestAcceptanceCriteriaPassRateRetired:
 
     def test_is_not_monitored(self) -> None:
         """Same treatment as the existing unmonitored precedent, bootstrap_ping."""
-        from backend.stats.freshness import is_monitored  # noqa: PLC0415
+        from fx_engine.stats.freshness import is_monitored  # noqa: PLC0415
 
         assert is_monitored("acceptance_criteria_pass_rate") is False
         assert is_monitored("bootstrap_ping") is False
@@ -235,8 +235,8 @@ class TestAcceptanceCriteriaPassRateRetired:
         does (30 days old — far past any staleness threshold) and asserts
         ``monitored_rows()`` drops it, so ``warn_stale()`` never sees it.
         """
-        from backend.stats.freshness import is_monitored  # noqa: PLC0415
-        from backend.stats_freshness_watchdog import monitored_rows  # noqa: PLC0415
+        from fx_engine.stats.freshness import is_monitored  # noqa: PLC0415
+        from fx_engine.stats_freshness_watchdog import monitored_rows  # noqa: PLC0415
 
         rows = [
             {

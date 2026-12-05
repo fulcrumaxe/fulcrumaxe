@@ -143,7 +143,7 @@ ported:
   `body.includes("STATUS:SPEC_READY")` in `src/loop/loop-phased-step5.ts:807,850`. A body
   quoting the marker in prose or a code fence reads as SPEC_READY to TS.
 - **D#1755 (`BLOCKED-BY:`).** TS has no equivalent of `extract_blocked_by()` or
-  `backend/blocked_by.py`, so a Discussion whose Spec is finished-but-blocked reads as
+  `fx_engine/blocked_by.py`, so a Discussion whose Spec is finished-but-blocked reads as
   plainly spawnable there.
 
 Both make the TS readers **fail open** relative to Python. That is contained only because TS
@@ -171,12 +171,12 @@ describe; instead it renders a "resolve your own root" prompt block tagged with 
 three reasons — `pr_amend` (`:1008`, `:1012`), `pr_resolution_failed` (the `--pr` head-sha
 lookup itself failed), or `agent_tool_provisions` (`:1034`, the canonical
 `--isolation worktree` fresh-spawn case with no `--pr` at all) — so
-`backend/prompt_builder.py` can explain how to reach the PR's head content from
+`fx_engine/prompt_builder.py` can explain how to reach the PR's head content from
 whatever tree the Agent tool's own `isolation="worktree"` actually provisions. Bash's
 reasoning: nothing ever ran in the auto-provisioned tree (the CC lane never `cd`s there),
 so provisioning one purely to describe it was waste. `scripts/lib/pr-tree.sh` itself is
 unchanged — it still backs `scripts/lib/pr-dependents.sh` and
-`backend/spawn_templates/docs-writer.tmpl`.
+`fx_engine/spawn_templates/docs-writer.tmpl`.
 
 The substance of this caveat is unchanged even though its bash-side description was
 stale: `ts-backend/src/spawn/spawn-agent.ts`'s `assemblePrompt()` still sets

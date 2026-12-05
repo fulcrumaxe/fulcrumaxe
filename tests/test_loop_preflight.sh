@@ -18,7 +18,7 @@
 # structurally cannot recur regardless of what a given host's limit is.
 #
 # All fixtures run against a synthetic fixture repo (a temp dir with stub
-# backend/*.py CLIs) rather than the real backend/, because:
+# fx_engine/*.py CLIs) rather than the real fx_engine/, because:
 #   - the real budget.py's `init` subcommand unconditionally resets
 #     session_spent to 0 on every call (pre-existing behavior, out of scope
 #     for this PR) — that makes "budget already exhausted when preflight
@@ -28,7 +28,7 @@
 #   - the real registry.py requires live GitHub sync to reach an oversized
 #     payload, and we need a payload we can size deterministically and scale
 #     past this host's real argv ceiling.
-# The real end-to-end proof (unmodified backend/, real GitHub-synced
+# The real end-to-end proof (unmodified fx_engine/, real GitHub-synced
 # registry, real config gate) was reproduced by hand once, before any code
 # change, and is recorded in the PR body — this suite is the repeatable
 # regression harness.
@@ -57,22 +57,22 @@ echo "=== test_loop_preflight ==="
 #                                 harness at either the fixed script or a
 #                                 deliberately-mutated one for the mutation
 #                                 proof)
-#   backend/budget.py          — stub: init=no-op; status=prints $BUDGET_JSON_FIXTURE
-#   backend/registry.py        — stub: sync=no-op; show=prints a fixture
+#   fx_engine/budget.py          — stub: init=no-op; status=prints $BUDGET_JSON_FIXTURE
+#   fx_engine/registry.py        — stub: sync=no-op; show=prints a fixture
 #                                 payload sized $REG_FIXTURE_BYTES, or fails
 #                                 if $REG_SHOW_SHOULD_FAIL=1
-#   backend/control_plane.py   — stub: show=prints {"gates":{"loop_enabled":$GATE_LOOP_ENABLED}}
-#   backend/context_manager.py — stub: show=no-op
+#   fx_engine/control_plane.py   — stub: show=prints {"gates":{"loop_enabled":$GATE_LOOP_ENABLED}}
+#   fx_engine/context_manager.py — stub: show=no-op
 #
 # The stub CLIs read their behavior from env vars so each test case can
 # reconfigure them without regenerating the fixture tree.
 build_fixture() {
   local fixture_dir="$1" script_src="$2"
-  mkdir -p "$fixture_dir/scripts" "$fixture_dir/backend"
+  mkdir -p "$fixture_dir/scripts" "$fixture_dir/fx_engine"
   cp "$script_src" "$fixture_dir/scripts/loop-preflight.sh"
   chmod +x "$fixture_dir/scripts/loop-preflight.sh"
 
-  cat > "$fixture_dir/backend/budget.py" << 'BUDGET_EOF'
+  cat > "$fixture_dir/fx_engine/budget.py" << 'BUDGET_EOF'
 #!/usr/bin/env python3
 import os, sys
 cmd = sys.argv[1] if len(sys.argv) > 1 else ""
@@ -94,7 +94,7 @@ elif cmd == "status":
 sys.exit(1)
 BUDGET_EOF
 
-  cat > "$fixture_dir/backend/control_plane.py" << 'CP_EOF'
+  cat > "$fixture_dir/fx_engine/control_plane.py" << 'CP_EOF'
 #!/usr/bin/env python3
 import os, sys
 cmd = sys.argv[1] if len(sys.argv) > 1 else ""
@@ -108,7 +108,7 @@ if cmd == "show":
 sys.exit(1)
 CP_EOF
 
-  cat > "$fixture_dir/backend/context_manager.py" << 'CTX_EOF'
+  cat > "$fixture_dir/fx_engine/context_manager.py" << 'CTX_EOF'
 #!/usr/bin/env python3
 import sys
 cmd = sys.argv[1] if len(sys.argv) > 1 else ""
@@ -120,10 +120,10 @@ CTX_EOF
 
   # registry.py is generated per-test (needs to embed a byte count and a
   # known discussion list), see write_registry_stub() below.
-  chmod +x "$fixture_dir/backend/budget.py" "$fixture_dir/backend/control_plane.py" "$fixture_dir/backend/context_manager.py"
+  chmod +x "$fixture_dir/fx_engine/budget.py" "$fixture_dir/fx_engine/control_plane.py" "$fixture_dir/fx_engine/context_manager.py"
 }
 
-# Writes backend/registry.py into the fixture. $2 = target payload byte size
+# Writes fx_engine/registry.py into the fixture. $2 = target payload byte size
 # for `show` (padded via a filler field); $3 = 1 to make `show`/`queue-summary`
 # fail outright (simulating a genuine producer failure, for the F2
 # mislabeling check).
@@ -140,7 +140,7 @@ CTX_EOF
 # too), so registry.total / bucket counts stay identical either way.
 write_registry_stub() {
   local fixture_dir="$1" target_bytes="$2" should_fail="$3"
-  python3 - "$fixture_dir/backend/registry.py" "$target_bytes" "$should_fail" << 'PYEOF'
+  python3 - "$fixture_dir/fx_engine/registry.py" "$target_bytes" "$should_fail" << 'PYEOF'
 import sys
 
 out_path, target_bytes, should_fail = sys.argv[1], int(sys.argv[2]), sys.argv[3]
@@ -414,16 +414,16 @@ print(json.dumps(errs))
 }
 
 # Step 1: Initialize budget (idempotent)
-if INIT_OUT=$(python3 backend/budget.py init 2>&1); then
+if INIT_OUT=$(python3 fx_engine/budget.py init 2>&1); then
   : # success
 else
   add_error "budget.py init failed: $INIT_OUT"
 fi
 
 # Step 2: Sync registry with latest Discussion state
-if SYNC_OUT=$(python3 backend/registry.py sync 2>&1); then
+if SYNC_OUT=$(python3 fx_engine/registry.py sync 2>&1); then
   # Use 'show' to get JSON, then extract a compact summary
-  if RAW_REG=$(python3 backend/registry.py show 2>/dev/null); then
+  if RAW_REG=$(python3 fx_engine/registry.py show 2>/dev/null); then
     REGISTRY_JSON=$(python3 -c "
 import json, sys
 data = json.loads(sys.argv[1])
@@ -448,10 +448,10 @@ else
 fi
 
 # Step 2.5: Warm up context manager cache (ensures context file exists before agents read it)
-python3 backend/context_manager.py show > /dev/null 2>&1 || add_error "context_manager warmup failed"
+python3 fx_engine/context_manager.py show > /dev/null 2>&1 || add_error "context_manager warmup failed"
 
 # Step 3: Read feature gate states via control_plane show
-if CP_OUT=$(python3 backend/control_plane.py show 2>/dev/null); then
+if CP_OUT=$(python3 fx_engine/control_plane.py show 2>/dev/null); then
   GATES_JSON=$(python3 -c "
 import json, sys
 data = json.loads(sys.argv[1])
@@ -462,7 +462,7 @@ else
 fi
 
 # Step 4: Get current budget status
-if BUDGET_OUT=$(python3 backend/budget.py status 2>/dev/null); then
+if BUDGET_OUT=$(python3 fx_engine/budget.py status 2>/dev/null); then
   BUDGET_JSON=$(python3 -c "
 import json, sys
 data = json.loads(sys.argv[1])

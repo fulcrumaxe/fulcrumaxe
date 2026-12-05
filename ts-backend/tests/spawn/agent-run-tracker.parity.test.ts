@@ -2,7 +2,7 @@
  * tests/spawn/agent-run-tracker.parity.test.ts
  *
  * Parity test: runs sequences of start/complete/reconcile against BOTH the
- * Python CLI (backend/agent_run_tracker.py) and the TS implementation
+ * Python CLI (fx_engine/agent_run_tracker.py) and the TS implementation
  * (src/spawn/agent-run-tracker.ts), each in a separate temp state dir,
  * then asserts the resulting agent_run table rows are equivalent.
  *
@@ -26,7 +26,7 @@ import { startRun, completeRun } from "../../src/spawn/agent-run-tracker.js";
 const _thisFile = new URL(import.meta.url).pathname;
 const REPO_ROOT = join(_thisFile, "..", "..", "..", "..");
 const TS_ENTRY = join(REPO_ROOT, "ts-backend", "src", "spawn", "agent-run-tracker.ts");
-const PY_ENTRY = join(REPO_ROOT, "backend", "agent_run_tracker.py");
+const PY_ENTRY = join(REPO_ROOT, "fx_engine", "agent_run_tracker.py");
 
 function makeTempDir(label: string): string {
   const dir = join(tmpdir(), `art-parity-${label}-${Date.now()}-${Math.random().toString(36).slice(2)}`);
@@ -51,7 +51,7 @@ async function runProcess(
   return { exitCode: proc.exitCode ?? 0, stdout, stderr };
 }
 
-// Use STATS_DB_PATH directly — avoids the backend.state_paths ImportError
+// Use STATS_DB_PATH directly — avoids the fx_engine.state_paths ImportError
 // that occurs when running Python via an absolute path (no repo root in sys.path).
 // Both Python and TS resolve STATS_DB_PATH first (before AUTONOMOUS_TEAM_STATE_DIR),
 // so this is the most reliable override for tests.

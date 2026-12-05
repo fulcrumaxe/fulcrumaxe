@@ -20,10 +20,10 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from backend.blackboard import Blackboard
-import backend.circuit_breaker as cb
-import backend.agent_retros as ar
-from backend.prompt_builder import SpawnPrompt, _build_previous_attempt_context
+from fx_engine.blackboard import Blackboard
+import fx_engine.circuit_breaker as cb
+import fx_engine.agent_retros as ar
+from fx_engine.prompt_builder import SpawnPrompt, _build_previous_attempt_context
 
 
 # ---------------------------------------------------------------------------
@@ -339,7 +339,7 @@ class TestBuildPreviousAttemptContext:
         real_import = builtins.__import__
 
         def mock_import(name, *args, **kwargs):
-            if name == "backend.circuit_breaker":
+            if name == "fx_engine.circuit_breaker":
                 raise ImportError("simulated import failure")
             return real_import(name, *args, **kwargs)
 
@@ -347,7 +347,7 @@ class TestBuildPreviousAttemptContext:
             # Re-import to pick up mock — call directly with fresh module context
             result = _build_previous_attempt_context(42)
         # Should not raise; returns empty string (import inside function body)
-        # Note: since _build_previous_attempt_context uses 'from backend...' inside,
+        # Note: since _build_previous_attempt_context uses 'from fx_engine...' inside,
         # and the module is already cached, we test the None-discussion path for safety.
         result = _build_previous_attempt_context(None)
         assert result == ""

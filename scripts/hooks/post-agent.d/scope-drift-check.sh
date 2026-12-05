@@ -14,7 +14,7 @@ if [[ "$ROLE" == "executor" && "$VERDICT" == "done" && -n "${PR:-}" && -n "${DIS
   echo "[post-agent-hook] scope_drift_check: executor PR #$PR D#$DISCUSSION"
 
   # Get declared file list from Spec (empty → skip)
-  SPEC_FILES=$(python3 "$REPO_ROOT/backend/spec_file_list.py" "$DISCUSSION" 2>/dev/null || true)
+  SPEC_FILES=$(python3 "$REPO_ROOT/fx_engine/spec_file_list.py" "$DISCUSSION" 2>/dev/null || true)
 
   if [[ -n "$SPEC_FILES" ]]; then
     # Get files committed in the PR

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # inject-context.sh — emit project context block for agent prompts.
 #
-# Calls `python backend/context_manager.py prompt`, caches the result for 5
+# Calls `python fx_engine/context_manager.py prompt`, caches the result for 5
 # minutes in /tmp/af-project-context.txt, and prints the block to stdout.
 # Exits 0 even when context_manager.py fails — context injection is best-effort.
 #
@@ -31,7 +31,7 @@ if [ -f "$CACHE" ]; then
   fi
 fi
 
-context=$(python3 "$REPO_DIR/backend/context_manager.py" prompt 2>/dev/null || true)
+context=$(python3 "$REPO_DIR/fx_engine/context_manager.py" prompt 2>/dev/null || true)
 
 if [ -n "$context" ]; then
   printf '%s' "$context" > "$CACHE"

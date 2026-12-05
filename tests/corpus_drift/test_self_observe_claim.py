@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from tests.corpus_drift.conftest import write_transcript, _make_assistant_text_turn
-from backend.corpus_drift.claims.self_observe import evaluate
+from fx_engine.corpus_drift.claims.self_observe import evaluate
 
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
@@ -35,7 +35,7 @@ _ENVELOPE_WITHOUT = (
 
 
 def _patch_glob(monkeypatch, paths: list[str]) -> None:
-    import backend.corpus_drift.claims.self_observe as _m
+    import fx_engine.corpus_drift.claims.self_observe as _m
     monkeypatch.setattr(_m.glob, "glob", lambda pattern: paths)
     monkeypatch.setattr(_m.os.path, "getmtime", lambda p: 9_999_999_999.0)
 
@@ -179,7 +179,7 @@ class TestSelfObserveEdgeCases:
 
         _patch_glob(monkeypatch, transcripts)
         # Pass retros_path=None; the evaluate fn resolves it from env/defaults which won't exist in tmp
-        import backend.corpus_drift.claims.self_observe as _m
+        import fx_engine.corpus_drift.claims.self_observe as _m
         monkeypatch.setenv("AUTONOMOUS_TEAM_STATE_DIR", "/nonexistent-state-dir")
         result = evaluate(runs=[], transcripts_dir=None, window_days=30, retros_path=None)
         assert result.score == pytest.approx(1.0)

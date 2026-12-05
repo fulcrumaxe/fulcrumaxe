@@ -9,7 +9,7 @@
 # finishes in seconds and never mutates the real checkout. The one exception
 # is deliberate (item 14 below): the regression this file exists to guard
 # against is specifically about THIS repo's own tests/test_fleet_register_hook.py
-# and backend/repo_root.py, so that one check runs pytest against a real clone
+# and fx_engine/repo_root.py, so that one check runs pytest against a real clone
 # and a real archive extraction of the checkout this test lives in.
 
 set -uo pipefail
@@ -205,7 +205,7 @@ else
     # scripts/lib/repo-resolve.sh's own header), so a bare clone of a
     # code-plane commit never has them — a bare `git clone` (verify_tree_build
     # included) only ever checks out TRACKED content. Without either file,
-    # backend/spawn_templates.py raises at import (it needs SOME resolvable
+    # fx_engine/spawn_templates.py raises at import (it needs SOME resolvable
     # repo slug), so pytest fails to even COLLECT — a different failure than
     # anything tree_capability_assert checks for: the tree itself has real
     # git metadata, real history, and the right commit. This is a

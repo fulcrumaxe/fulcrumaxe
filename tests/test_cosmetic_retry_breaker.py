@@ -665,13 +665,13 @@ def _failing_ring(base_cmd: str, variants: list[str]) -> list[dict]:
     (
         # Agent retried python3 ... 3 times; all normalize to the same command.
         "a00e50f477f95a133",
-        "python3 backend/control_plane.py get gates.lint_must_pass",
+        "python3 fx_engine/control_plane.py get gates.lint_must_pass",
         [
-            "python3 backend/control_plane.py get gates.lint_must_pass 2>&1",
-            f"cd {FIXTURE_HOME} && python3 backend/control_plane.py get gates.lint_must_pass",
+            "python3 fx_engine/control_plane.py get gates.lint_must_pass 2>&1",
+            f"cd {FIXTURE_HOME} && python3 fx_engine/control_plane.py get gates.lint_must_pass",
         ],
         # Next attempt is another cosmetic variant → still normalizes to same
-        "python3 backend/control_plane.py get gates.lint_must_pass 2>&1",
+        "python3 fx_engine/control_plane.py get gates.lint_must_pass 2>&1",
     ),
     (
         # Agent retried ls 3 times with cosmetic variants

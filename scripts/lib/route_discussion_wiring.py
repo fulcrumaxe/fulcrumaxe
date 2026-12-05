@@ -41,7 +41,7 @@ _REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 def _project_paths():
     if str(_REPO_ROOT) not in sys.path:
         sys.path.insert(0, str(_REPO_ROOT))
-    from backend import project_paths  # noqa: PLC0415
+    from fx_engine import project_paths  # noqa: PLC0415
 
     return project_paths
 
@@ -199,7 +199,7 @@ def _gate_enabled() -> bool:
     """Return True if gates.cost_aware_router is enabled (default: True)."""
     try:
         result = subprocess.run(
-            [sys.executable, str(Path(_project_paths().fx_paths.engine_dir()) / "backend" / "control_plane.py"),
+            [sys.executable, str(Path(_project_paths().fx_paths.engine_dir()) / "fx_engine" / "control_plane.py"),
              "get", "gates.cost_aware_router"],
             capture_output=True,
             text=True,

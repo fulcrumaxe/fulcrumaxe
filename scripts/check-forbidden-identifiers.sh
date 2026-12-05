@@ -34,7 +34,7 @@
 #      touches a file which already contained one for unrelated reasons.
 #   2. The whole tree is not clean, and this PR cannot make it clean.
 #      Outside archive/ and open-source/, the proprietary-project pattern
-#      still matches 26 tracked files (backend/, dashboard/, scripts/,
+#      still matches 26 tracked files (fx_engine/, dashboard/, scripts/,
 #      wiki/) — docstring and comment examples that export.sh's rewrite
 #      pass fixed on the way out. D#2348 PR-b fixed the `tests/` half; the
 #      rest is a follow-up remediation, not this gate's job. A whole-tree

@@ -1,5 +1,5 @@
 /**
- * /health route — TypeScript port of backend/routers/health.py GET /health.
+ * /health route — TypeScript port of fx_engine/routers/health.py GET /health.
  *
  * Source fidelity (D#1437 Spec, P0 DoD #6):
  * Reads the same loop-metrics.jsonl the Python handler reads via get_loop_metrics().
@@ -40,7 +40,7 @@ interface LoopMetricsEntry {
 }
 
 // ---------------------------------------------------------------------------
-// Loop metrics reader — mirrors backend/health_monitor.py get_loop_metrics()
+// Loop metrics reader — mirrors fx_engine/health_monitor.py get_loop_metrics()
 // ---------------------------------------------------------------------------
 
 const REPO_ROOT = join(import.meta.dir, "..", "..", "..");

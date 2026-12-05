@@ -763,7 +763,7 @@ echo "=== Arbitrary-username coverage (D#2018) ==="
 # --- A third username, neither agent nor jp. ---
 d="$(new_fixture)"
 write_allowlist "$d" "# nothing allowlisted"
-printf 'CHECKOUT = "/home/thirduser/checkout/backend"\n' > "$d/app.py"
+printf 'CHECKOUT = "/home/thirduser/checkout/fx_engine"\n' > "$d/app.py"
 init_repo "$d"
 run_check "$d"
 if [[ "$RC" -eq 1 ]] && echo "$OUT" | grep -q "app.py:1 contains a hardcoded checkout path"; then
@@ -778,7 +778,7 @@ rm -rf "$d"
 #     "runner"). ---
 d="$(new_fixture)"
 write_allowlist "$d" "# nothing allowlisted"
-printf 'CHECKOUT = "/home/runner/checkout/backend"\n' > "$d/app.py"
+printf 'CHECKOUT = "/home/runner/checkout/fx_engine"\n' > "$d/app.py"
 init_repo "$d"
 run_check "$d"
 if [[ "$RC" -eq 1 ]] && echo "$OUT" | grep -q "app.py:1 contains a hardcoded checkout path"; then
@@ -791,7 +791,7 @@ rm -rf "$d"
 # --- The macOS home shape. ---
 d="$(new_fixture)"
 write_allowlist "$d" "# nothing allowlisted"
-printf 'CHECKOUT = "/Users/thirduser/checkout/backend"\n' > "$d/app.py"
+printf 'CHECKOUT = "/Users/thirduser/checkout/fx_engine"\n' > "$d/app.py"
 init_repo "$d"
 run_check "$d"
 if [[ "$RC" -eq 1 ]] && echo "$OUT" | grep -q "app.py:1 contains a hardcoded checkout path"; then
@@ -831,7 +831,7 @@ PYEOF
 
 d="$(new_fixture)"
 write_allowlist "$d" "# nothing allowlisted"
-printf 'CHECKOUT = "/home/thirduser/checkout/backend"\n' > "$d/app.py"
+printf 'CHECKOUT = "/home/thirduser/checkout/fx_engine"\n' > "$d/app.py"
 init_repo "$d"
 mutate_check_py "$d" "$mutate8_script"
 run_check "$d"
@@ -844,7 +844,7 @@ rm -rf "$d"
 
 d="$(new_fixture)"
 write_allowlist "$d" "# nothing allowlisted"
-printf 'CHECKOUT = "/home/runner/checkout/backend"\n' > "$d/app.py"
+printf 'CHECKOUT = "/home/runner/checkout/fx_engine"\n' > "$d/app.py"
 init_repo "$d"
 mutate_check_py "$d" "$mutate8_script"
 run_check "$d"
@@ -857,7 +857,7 @@ rm -rf "$d"
 
 d="$(new_fixture)"
 write_allowlist "$d" "# nothing allowlisted"
-printf 'CHECKOUT = "/Users/thirduser/checkout/backend"\n' > "$d/app.py"
+printf 'CHECKOUT = "/Users/thirduser/checkout/fx_engine"\n' > "$d/app.py"
 init_repo "$d"
 mutate_check_py "$d" "$mutate8_script"
 run_check "$d"
@@ -876,7 +876,7 @@ echo "=== Slug-mangled checkout paths (D#2017) ==="
 # "/home/agent/autonomous-forever" becomes "-home-agent-autonomous-forever".
 # Both existing pattern components key on "/" as a separator, so the
 # mangled form evaded the guard entirely — found live at
-# backend/tests/fixtures/prompt_golden_executor.txt:335.
+# fx_engine/tests/fixtures/prompt_golden_executor.txt:335.
 
 # --- The exact reproduction literal from the Discussion, under a fixture
 #     whose own basename is "autonomous-forever" (not the suite's usual
@@ -969,7 +969,7 @@ echo "=== Real GitHub Actions checkout layout (D#2040) ==="
 # per acceptance item 2, not a simplified stand-in.
 d="$(new_fixture)"
 write_allowlist "$d" "# nothing allowlisted"
-printf 'CHECKOUT = "/home/runner/work/checkout/checkout/backend/x.py"\n' > "$d/app.py"
+printf 'CHECKOUT = "/home/runner/work/checkout/checkout/fx_engine/x.py"\n' > "$d/app.py"
 init_repo "$d"
 run_check "$d"
 if [[ "$RC" -eq 1 ]] && echo "$OUT" | grep -q "app.py:1 contains a hardcoded checkout path"; then
@@ -984,11 +984,11 @@ rm -rf "$d"
 #     widened pattern isn't simply matching everything. ---
 d="$(new_fixture)"
 write_allowlist "$d" "# nothing allowlisted"
-printf 'IMPORT_PATH = "backend/x.py"\n' > "$d/app.py"
+printf 'IMPORT_PATH = "fx_engine/x.py"\n' > "$d/app.py"
 init_repo "$d"
 run_check "$d"
 if [[ "$RC" -eq 0 ]]; then
-  pass "correct in-repo relative path (backend/x.py) is not flagged"
+  pass "correct in-repo relative path (fx_engine/x.py) is not flagged"
 else
   fail "correct in-repo relative path should not be flagged ($OUT)"
 fi
@@ -1011,7 +1011,7 @@ mkdir -p "$d/$(dirname "$CHECK_REL")/lib" "$d/$(dirname "$ALLOWLIST_REL")"
 cp "$CHECK_SRC" "$d/$CHECK_REL"
 cp "$REPO_ROOT/scripts/lib/repo-root-resolve.sh" "$d/scripts/lib/repo-root-resolve.sh"
 write_allowlist "$d" "# nothing allowlisted"
-printf 'PATH_LITERAL = "%s/backend/x.py"\n' "$d" > "$d/app.py"
+printf 'PATH_LITERAL = "%s/fx_engine/x.py"\n' "$d" > "$d/app.py"
 init_repo "$d"
 run_check "$d"
 if [[ "$RC" -eq 1 ]] && echo "$OUT" | grep -q "app.py:1 contains a hardcoded checkout path"; then

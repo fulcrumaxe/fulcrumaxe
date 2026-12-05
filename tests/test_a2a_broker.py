@@ -1,5 +1,5 @@
 """
-Tests for backend/a2a_broker.py
+Tests for fx_engine/a2a_broker.py
 
 Covers:
 - Schema validation (missing fields, oversize body, unknown kind)
@@ -26,7 +26,7 @@ from pathlib import Path
 
 import pytest
 
-# Ensure backend/ is importable
+# Ensure fx_engine/ is importable
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 # D#1810 round 3: this used to unconditionally set
@@ -56,14 +56,14 @@ def broker(tmp_path, monkeypatch):
     monkeypatch.setenv("AUTONOMOUS_TEAM_STATE_DIR", str(tmp_path))
 
     # Reload module to pick up env var
-    if "backend.a2a_broker" in sys.modules:
-        del sys.modules["backend.a2a_broker"]
-    if "backend" in sys.modules:
+    if "fx_engine.a2a_broker" in sys.modules:
+        del sys.modules["fx_engine.a2a_broker"]
+    if "fx_engine" in sys.modules:
         # Don't del backend — it breaks other imports
         pass
 
     import importlib
-    import backend.a2a_broker as broker_mod
+    import fx_engine.a2a_broker as broker_mod
     importlib.reload(broker_mod)
 
     # Reset in-process state
@@ -397,7 +397,7 @@ class TestPersistenceReplay:
         })
 
         # Simulate reload: clear in-memory inbox and reload from JSONL
-        import backend.a2a_broker as bmod
+        import fx_engine.a2a_broker as bmod
         with bmod._inboxes_lock:
             bmod._inboxes.pop("recipient", None)
             bmod._messages_by_id.clear()
@@ -465,12 +465,12 @@ class TestRPCHandlers:
 
     def test_a2a_tail_empty(self, tmp_path, monkeypatch):
         monkeypatch.setenv("AUTONOMOUS_TEAM_STATE_DIR", str(tmp_path))
-        if "backend.rpc.a2a_tail" in sys.modules:
-            del sys.modules["backend.rpc.a2a_tail"]
-        if "backend.state_paths" in sys.modules:
-            del sys.modules["backend.state_paths"]
+        if "fx_engine.rpc.a2a_tail" in sys.modules:
+            del sys.modules["fx_engine.rpc.a2a_tail"]
+        if "fx_engine.state_paths" in sys.modules:
+            del sys.modules["fx_engine.state_paths"]
         import importlib
-        import backend.rpc.a2a_tail as tail_mod
+        import fx_engine.rpc.a2a_tail as tail_mod
         importlib.reload(tail_mod)
         result = tail_mod.handle({})
         assert result["count"] == 0
@@ -479,10 +479,10 @@ class TestRPCHandlers:
     def test_a2a_active_broker_down(self, monkeypatch):
         """a2a_active.handle returns empty result when broker is unreachable."""
         monkeypatch.setenv("A2A_PORT", "19999")  # nothing listening
-        if "backend.rpc.a2a_active" in sys.modules:
-            del sys.modules["backend.rpc.a2a_active"]
+        if "fx_engine.rpc.a2a_active" in sys.modules:
+            del sys.modules["fx_engine.rpc.a2a_active"]
         import importlib
-        import backend.rpc.a2a_active as active_mod
+        import fx_engine.rpc.a2a_active as active_mod
         importlib.reload(active_mod)
         result = active_mod.handle({})
         assert result["count"] == 0

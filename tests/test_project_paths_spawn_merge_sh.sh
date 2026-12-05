@@ -59,7 +59,7 @@ done
 copy_engine() { # dir
   mkdir -p "$1/scripts/lib"
   cp "$ROOT"/scripts/lib/*.sh "$1/scripts/lib/"
-  mkdir -p "$1/backend"; cp "$ROOT"/backend/*.py "$1/backend/"
+  mkdir -p "$1/fx_engine"; cp "$ROOT"/fx_engine/*.py "$1/fx_engine/"
 }
 git_init() { git -C "$1" init -q; git -C "$1" -c user.email=a@b -c user.name=t commit -q --allow-empty -m i; }
 registry() { # engine cwd [env...] -> registry path the library will use

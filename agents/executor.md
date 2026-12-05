@@ -477,14 +477,14 @@ Before running preflight and creating a PR, check these gates:
 
 ```bash
 # Gate: lint_must_pass — if false, skip lint/typecheck steps in preflight
-LINT_GATE=$(python3 backend/control_plane.py get gates.lint_must_pass 2>/dev/null || echo "true")
+LINT_GATE=$(python3 fx_engine/control_plane.py get gates.lint_must_pass 2>/dev/null || echo "true")
 if [ "$LINT_GATE" = "false" ]; then
   echo "lint_must_pass gate is off — skipping lint checks in preflight"
   # Run only non-lint preflight checks (build, import validation)
 fi
 
 # Policy: pr_size_max_lines — refuse to create a PR exceeding this line count
-MAX_LINES=$(python3 backend/control_plane.py get policies.executor.pr_size_max_lines 2>/dev/null | tr -d '"' || echo 2000)
+MAX_LINES=$(python3 fx_engine/control_plane.py get policies.executor.pr_size_max_lines 2>/dev/null | tr -d '"' || echo 2000)
 DIFF_LINES=$(git diff --stat HEAD | tail -1 | grep -oE '[0-9]+ insertion' | grep -oE '[0-9]+' || echo 0)
 if [ "$DIFF_LINES" -gt "$MAX_LINES" ] 2>/dev/null; then
   echo "ERROR: PR diff ($DIFF_LINES lines) exceeds pr_size_max_lines ($MAX_LINES). Split the work into smaller PRs."

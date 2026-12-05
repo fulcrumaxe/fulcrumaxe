@@ -74,9 +74,9 @@ _log "Proof directory: $PROOF_DIR"
 # Phase 1: Start Python backend API
 # ---------------------------------------------------------------------------
 _log "Phase 1: Starting Python backend API on port 18099..."
-BACKEND_PY="$REPO_ROOT/backend/api.py"
+BACKEND_PY="$REPO_ROOT/fx_engine/api.py"
 if [[ ! -f "$BACKEND_PY" ]]; then
-  _fail "backend/api.py not found — skipping API startup"
+  _fail "fx_engine/api.py not found — skipping API startup"
 else
   cd "$REPO_ROOT"
   python3 "$BACKEND_PY" --port 18099 &

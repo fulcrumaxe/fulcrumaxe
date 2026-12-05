@@ -25,7 +25,7 @@
 # {{REPO}}->{{CODE_REPO}} sweep would be a regression, not a fix, so this test
 # also pins that Discussion-plane call to make sure it is never swept.
 #
-# Every check here asserts on backend.spawn_templates.render_body()'s
+# Every check here asserts on fx_engine.spawn_templates.render_body()'s
 # RENDERED OUTPUT, never on template source text: the template is the input,
 # the rendered command is what actually reaches `gh`. A source-text grep
 # would also miss the two sites (docs-writer.tmpl, runbook-writer.tmpl,
@@ -55,7 +55,7 @@ from pathlib import Path
 REPO_ROOT = Path(sys.argv[1])
 sys.path.insert(0, str(REPO_ROOT))
 
-from backend import spawn_templates as st  # noqa: E402
+from fx_engine import spawn_templates as st  # noqa: E402
 
 DISCUSSION = "disc-org/disc-repo"
 CODE = "code-org/code-repo"
@@ -153,7 +153,7 @@ for role, anchor in DISCUSSION_PLANE_SITES:
 # `gh pr ...` or `gh api repos/...` may still pair with the literal
 # `--repo {{REPO}}` placeholder. Source-text based (not rendered), so it
 # covers templates/sites this Discussion's enumeration did not name.
-tmpl_dir = REPO_ROOT / "backend" / "spawn_templates"
+tmpl_dir = REPO_ROOT / "fx_engine" / "spawn_templates"
 tmpl_files = sorted(tmpl_dir.glob("*.tmpl"))
 invocation_re = re.compile(r"(^|[`$(\s])gh pr\b|(^|[`$(\s])gh api repos/")
 sweep_hits = 0

@@ -12,7 +12,7 @@ AC5: corpus-drift-audit wiki_dir resolves to main repo wiki/ from any cwd.
 
 These ACs predate D#1997 and still hold; what changed underneath them is the
 seam. The module used to call subprocess.run directly with no cwd=, so these
-tests patched `backend.repo_root.subprocess.run`. It now routes every git call
+tests patched `fx_engine.repo_root.subprocess.run`. It now routes every git call
 through the `_git` helper (which anchors at a path and applies a timeout), so
 the patches target `_git`. Patching subprocess.run would still "work" in the
 sense of not erroring — a MagicMock's .returncode compares unequal to 0, so
@@ -29,7 +29,7 @@ from unittest.mock import patch
 
 import pytest
 
-from backend import repo_root
+from fx_engine import repo_root
 
 
 @pytest.fixture(autouse=True)
@@ -56,7 +56,7 @@ def _no_env_override(monkeypatch):
 
 def test_main_repo_root_has_git_dir():
     """main_repo_root() returns a path with a .git directory (main checkout)."""
-    from backend.repo_root import main_repo_root
+    from fx_engine.repo_root import main_repo_root
 
     root = main_repo_root()
     git_path = root / ".git"
@@ -183,7 +183,7 @@ def test_status_page_default_output_not_in_worktree():
     """status_page._default_output() must not live inside a linked tree path."""
     # Reload to pick up any module-level mutations
     import importlib
-    import backend.status_page as sp
+    import fx_engine.status_page as sp
     importlib.reload(sp)
 
     out = sp._default_output()
@@ -207,7 +207,7 @@ def test_status_page_default_output_not_in_worktree():
 
 def test_corpus_drift_audit_wiki_dir_not_in_worktree():
     """wiki_dir inside corpus-drift-audit must resolve to the main repo wiki/."""
-    from backend.repo_root import main_repo_root
+    from fx_engine.repo_root import main_repo_root
 
     wiki_dir = main_repo_root() / "wiki"
     wiki_dir_str = str(wiki_dir)

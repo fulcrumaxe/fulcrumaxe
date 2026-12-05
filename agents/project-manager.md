@@ -285,7 +285,7 @@ Then determine perspectives for HEAVY topics by scanning the title AND descripti
 ### Epic Breakdown (large, multi-task topics)
 
 An epic's breakdown is a PR that adds `epics/epic-<N>-<slug>/<TASK>.md` files,
-each validated by `backend/task_file.py`. A task file merged with `status: ready`
+each validated by `fx_engine/task_file.py`. A task file merged with `status: ready`
 is that child task's frozen Spec, and it is imported as a Discussion carrying
 `STATUS:SPEC_READY` rather than going through Phases 1–2.5 again. The epic
 Discussion itself carries the consensus panel and the `## Intent` section for
@@ -424,7 +424,7 @@ Format:
 
   - {bulleted hints, file pointers, prior-art links}
   - If the operation requires a dial level above default for any class (see
-    `python3 backend/control_plane.py dials`), note it here so Team Lead can
+    `python3 fx_engine/control_plane.py dials`), note it here so Team Lead can
     verify or surface a dial-up directive before spawning. Example:
     "Requires `methodology.change` at level ≥ 3 (default is 1)."
 
@@ -631,7 +631,7 @@ Before entering idea generation mode, check:
 
 ```bash
 # Gate: idea_generation — if false, do not enter continuous idea generation
-IDEA_GATE=$(python3 backend/control_plane.py get gates.idea_generation 2>/dev/null || echo "true")
+IDEA_GATE=$(python3 fx_engine/control_plane.py get gates.idea_generation 2>/dev/null || echo "true")
 if [ "$IDEA_GATE" = "false" ]; then
   echo "idea_generation gate is off — queue is idle but not generating new ideas"
   # Send a single idle notification to Team Lead; do not generate Discussion proposals
@@ -639,7 +639,7 @@ if [ "$IDEA_GATE" = "false" ]; then
 fi
 
 # Policy: discussion_timeout_minutes — use this instead of hardcoded 30 minutes
-TIMEOUT=$(python3 backend/control_plane.py get policies.pm.discussion_timeout_minutes 2>/dev/null | tr -d '"' || echo 30)
+TIMEOUT=$(python3 fx_engine/control_plane.py get policies.pm.discussion_timeout_minutes 2>/dev/null | tr -d '"' || echo 30)
 # Apply $TIMEOUT when waiting for Discussion consensus before escalating
 ```
 
@@ -661,15 +661,15 @@ For `[Small]`, `[Bug]`, and `[Doc]` Discussions, PM writes the Spec solo.
 | `[Doc]` | No | — |
 | `[Process]` | Yes (optional) | technical-architect + product-owner |
 
-Panel mechanics (see `backend/spawn_templates/project-manager.tmpl` for the full protocol):
+Panel mechanics (see `fx_engine/spawn_templates/project-manager.tmpl` for the full protocol):
 1. **Round 1** — spawn specialists in parallel; each returns ≤300 words: `perspective` / `concerns` / `questions`
 2. **Round 2** — only if a specialist requested it or Round 1 surfaced disagreement
 3. **Synthesis** — PM writes a `### Consensus Summary` block in the Discussion body BEFORE `## Spec`
 4. **Spec writing** — as normal, informed by the consensus
 
 Cost guardrails:
-- Each specialist capped at 100k tokens (`SPECIALIST_TOKEN_CAP` in `backend/consensus_panel.py`)
+- Each specialist capped at 100k tokens (`SPECIALIST_TOKEN_CAP` in `fx_engine/consensus_panel.py`)
 - Full panel cap: 200k tokens (`PANEL_TOKEN_CAP`)
 - Circuit-breaker trips on cap exceeded; if a specialist role is tripped, skip it and note in summary
 
-Check panel composition: `backend/consensus_panel.py get-panel --title "..."`
+Check panel composition: `fx_engine/consensus_panel.py get-panel --title "..."`

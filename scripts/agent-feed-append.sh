@@ -153,7 +153,7 @@ sys.path.insert(0, os.path.join(os.path.dirname('$SCRIPT_DIR'), ''))
 # Resolve REPO_ROOT for path references in agent_feed
 os.chdir('$REPO_ROOT')
 sys.path.insert(0, '$REPO_ROOT')
-from backend.agent_feed import append
+from fx_engine.agent_feed import append
 data = json.loads(sys.stdin.read())
 append(data)
 " <<< "$EVENT_JSON" 2>"$_APPEND_ERR_FILE"

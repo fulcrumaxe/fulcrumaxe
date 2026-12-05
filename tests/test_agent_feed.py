@@ -1,4 +1,4 @@
-"""Tests for backend/agent_feed.py"""
+"""Tests for fx_engine/agent_feed.py"""
 import json
 import os
 import tempfile
@@ -21,7 +21,7 @@ def tmp_feed(tmp_path, monkeypatch):
     archive_dir = tmp_path / "archive" / "agent-feed"
     archive_dir.mkdir(parents=True)
 
-    import backend.agent_feed as af
+    import fx_engine.agent_feed as af
     monkeypatch.setattr(af, "_team_dir", lambda: team_dir)
     monkeypatch.setattr(af, "_feed_path", lambda: team_dir / "agent-feed.jsonl")
     monkeypatch.setattr(af, "_archive_dir", lambda: archive_dir)
@@ -214,7 +214,7 @@ class TestRotate:
         yesterday = (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
         today_ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
-        import backend.agent_feed as af
+        import fx_engine.agent_feed as af
         # Write directly to feed file to bypass validation path injection
         feed = af._feed_path()
         feed.write_text(

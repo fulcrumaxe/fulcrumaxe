@@ -36,11 +36,11 @@ from testsupport.fixture_paths import FIXTURE_MAIN_REPO
 # imports hooks.sandbox_rules, covers both.
 os.environ.setdefault("SANDBOX_MAIN_REPO_ROOT", FIXTURE_MAIN_REPO)
 
-from backend.blackboard import Blackboard
-from backend.budget import BudgetTracker
-from backend.context_manager import ProjectContext
-from backend.workflow_runner import WorkflowRunner
-from backend.agent_cards import AgentCards
+from fx_engine.blackboard import Blackboard
+from fx_engine.budget import BudgetTracker
+from fx_engine.context_manager import ProjectContext
+from fx_engine.workflow_runner import WorkflowRunner
+from fx_engine.agent_cards import AgentCards
 
 
 @pytest.fixture

@@ -1,5 +1,5 @@
 /**
- * spawn/loop-runs.ts — Mirrors backend/loop_runs.py 1:1.
+ * spawn/loop-runs.ts — Mirrors fx_engine/loop_runs.py 1:1.
  *
  * Per-iteration loop run recorder + tail CLI.
  *
@@ -327,7 +327,7 @@ export function cmdTail(opts: {
 
 /**
  * Return path of the most recent loop-run JSON with non-zero exit_code, or null.
- * Mirrors backend/loop_runs.latest_failing_run_path() exactly.
+ * Mirrors fx_engine/loop_runs.latest_failing_run_path() exactly.
  */
 export function latestFailingRunPath(repoRootOverride?: string): string | null {
   const dir = runsDir(repoRootOverride);

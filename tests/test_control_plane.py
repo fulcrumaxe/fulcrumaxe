@@ -1,5 +1,5 @@
 """
-Tests for backend/control_plane.py — ControlPlane class.
+Tests for fx_engine/control_plane.py — ControlPlane class.
 
 Uses a temp config.json path so the real .autonomous-team/config.json is never touched.
 """
@@ -13,7 +13,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from backend.control_plane import (  # noqa: E402
+from fx_engine.control_plane import (  # noqa: E402
     ControlPlane,
     _DEFAULT_GATES,
     _GATE_TYPES,
@@ -214,7 +214,7 @@ def test_self_observe_enforcement_is_in_gate_types():
 def test_set_self_observe_enforcement_emits_no_schema_warning(tmp_path, caplog):
     cp_instance = ControlPlane(config_path=tmp_path / "config.json")
     cp_instance.load()
-    with caplog.at_level(logging.WARNING, logger="backend.control_plane"):
+    with caplog.at_level(logging.WARNING, logger="fx_engine.control_plane"):
         cp_instance.set("gates.self_observe_enforcement", "advisory")
     schema_warnings = [
         r for r in caplog.records
@@ -228,7 +228,7 @@ def test_set_self_observe_enforcement_emits_no_schema_warning(tmp_path, caplog):
 def test_set_bool_gate_emits_no_schema_warning(tmp_path, caplog):
     cp_instance = ControlPlane(config_path=tmp_path / "config.json")
     cp_instance.load()
-    with caplog.at_level(logging.WARNING, logger="backend.control_plane"):
+    with caplog.at_level(logging.WARNING, logger="fx_engine.control_plane"):
         cp_instance.set("gates.auto_merge", False)
         cp_instance.set("gates.security_review", True)
         cp_instance.set("gates.idea_generation", False)
@@ -246,7 +246,7 @@ def test_cli_set_invalid_enum_returns_nonzero(tmp_path, monkeypatch, capsys):
     cp_instance = ControlPlane(config_path=tmp_path / "config.json")
     cp_instance.load()
 
-    from backend.control_plane import main as cp_main  # noqa: PLC0415
+    from fx_engine.control_plane import main as cp_main  # noqa: PLC0415
 
     result = cp_main(["set", "gates.self_observe_enforcement", "invalid_value"])
     assert result == 1
@@ -259,7 +259,7 @@ def test_cli_set_valid_enum_succeeds(tmp_path, monkeypatch):
     cp_instance = ControlPlane(config_path=tmp_path / "config.json")
     cp_instance.load()
 
-    from backend.control_plane import main as cp_main  # noqa: PLC0415
+    from fx_engine.control_plane import main as cp_main  # noqa: PLC0415
 
     result = cp_main(["set", "gates.self_observe_enforcement", "enforced"])
     assert result == 0

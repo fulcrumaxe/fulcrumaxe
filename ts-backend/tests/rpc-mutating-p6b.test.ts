@@ -542,7 +542,7 @@ sys.path.insert(0, ${JSON.stringify(worktreeRoot)})
 import os
 os.environ["AUTONOMOUS_TEAM_STATE_DIR"] = ${JSON.stringify(stateDir)}
 
-from backend.rpc.dial_control import handle_set
+from fx_engine.rpc.dial_control import handle_set
 params = ${JSON.stringify(params)}
 try:
     result = handle_set(params)
@@ -584,10 +584,10 @@ sys.path.insert(0, ${JSON.stringify(worktreeRoot)})
 
 # Clear any cached backend modules so they reload with the new env var
 for k in list(sys.modules.keys()):
-    if "backend" in k:
+    if "fx_engine" in k:
         del sys.modules[k]
 
-from backend.rpc.auth_retry_counter import handle_record
+from fx_engine.rpc.auth_retry_counter import handle_record
 result = handle_record({})
 print(json.dumps(result))
 `;
@@ -623,11 +623,11 @@ from pathlib import Path
 sys.path.insert(0, ${JSON.stringify(worktreeRoot)})
 
 # Monkey-patch the fleet state dir
-import backend.rpc.fleet_discovery_ack as fda
+import fx_engine.rpc.fleet_discovery_ack as fda
 fda._FLEET_STATE_DIR = Path(${JSON.stringify(fleetDir)})
 fda._KNOWN_JSON = fda._FLEET_STATE_DIR / "known.json"
 
-from backend.rpc.fleet_discovery_ack import handle
+from fx_engine.rpc.fleet_discovery_ack import handle
 params = ${JSON.stringify(params)}
 result = handle(params)
 print(json.dumps(result))

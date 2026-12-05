@@ -58,12 +58,12 @@ sys.path.insert(0, str(_REPO_ROOT))
 
 
 def _unregister_one() -> None:
-    from backend.fleet.project_name import resolve_project_name  # noqa: PLC0415
+    from fx_engine.fleet.project_name import resolve_project_name  # noqa: PLC0415
     project_name = resolve_project_name(_REPO_ROOT)
     if not project_name:
         return
 
-    from backend.fleet.concurrency import (  # noqa: PLC0415
+    from fx_engine.fleet.concurrency import (  # noqa: PLC0415
         AGENT_TOOL_ID_PREFIX,
         list_agents,
         unregister,

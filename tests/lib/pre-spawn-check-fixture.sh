@@ -6,7 +6,7 @@
 # The problem this solves
 # ------------------------
 # scripts/pre-spawn-check.sh, scripts/agent-feed-append.sh, and
-# backend/agent_feed.py each resolve their own REPO_ROOT / _REPO_ROOT from
+# fx_engine/agent_feed.py each resolve their own REPO_ROOT / _REPO_ROOT from
 # their own invoked-file location (SCRIPT_DIR/.. or __file__.parent.parent),
 # with no env override. Invoking the real, in-place copies of these files
 # means every one of them resolves the SAME live
@@ -48,7 +48,7 @@ make_workspace() {
   local ws
   ws=$(mktemp -d "$TMPDIR_BASE/ws-XXXXXX")
   mkdir -p "$ws/.autonomous-team"
-  mkdir -p "$ws/backend"
+  mkdir -p "$ws/fx_engine"
   mkdir -p "$ws/scripts"
   echo "$ws"
 }
@@ -56,8 +56,8 @@ make_workspace() {
 # install_sandbox <ws> — copy pre-spawn-check.sh and everything it
 # unconditionally sources/execs into $ws, so that when it runs from there
 # its own SCRIPT_DIR/REPO_ROOT resolve inside $ws instead of the real
-# checkout. backend/*.py mocks a caller places at $ws/backend then take
-# effect, because pre-spawn-check.sh reaches them via "$REPO_ROOT/backend/...".
+# checkout. fx_engine/*.py mocks a caller places at $ws/fx_engine then take
+# effect, because pre-spawn-check.sh reaches them via "$REPO_ROOT/fx_engine/...".
 #
 # rotate-team-log.sh is stubbed (not copied) so callers can assert on the
 # text handed to it without touching a real team-log issue.
@@ -72,7 +72,7 @@ install_sandbox() {
   cp "$SCRIPTS_DIR/lib/fx-paths.sh" "$SCRIPTS_DIR/lib/project-root.sh" "$ws/scripts/lib/"
   cp "$SCRIPTS_DIR/lib/hook-event.sh" "$ws/scripts/lib/hook-event.sh"
   cp "$SCRIPTS_DIR/lib/worktree-disk-guard.sh" "$ws/scripts/lib/worktree-disk-guard.sh"
-  cp "$REPO_ROOT/backend/agent_feed.py" "$ws/backend/agent_feed.py"
+  cp "$REPO_ROOT/fx_engine/agent_feed.py" "$ws/fx_engine/agent_feed.py"
 
   cat > "$ws/scripts/rotate-team-log.sh" << 'STUBEOF'
 #!/usr/bin/env bash
@@ -94,7 +94,7 @@ STUBEOF
 
 # run_psc_sandboxed <ws> [args...] — run the sandboxed pre-spawn-check.sh.
 # Always passes --no-register (skips the fleet/per-project concurrency
-# sections, which need real backend.fleet.* modules this sandbox does not
+# sections, which need real fx_engine.fleet.* modules this sandbox does not
 # provide) and a unique --event-id (required once DRY_RUN is off). Captures
 # stdout/stderr/exit code into $ws/psc.*.
 run_psc_sandboxed() {

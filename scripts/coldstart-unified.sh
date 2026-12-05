@@ -2,13 +2,13 @@
 # scripts/coldstart-unified.sh — the one-command onboarding front door (D#1872).
 #
 # Runs loop-bootstrap/bootstrap.sh's POPULATION (23 agent definitions,
-# CLAUDE.md, backend/, .claude/commands/) followed by scripts/coldstart.sh's
+# CLAUDE.md, fx_engine/, .claude/commands/) followed by scripts/coldstart.sh's
 # PROVISIONING (state dir, deps, labels, sandbox hook, HALT/interview, seed)
 # against the same target repo, in that order.
 #
 # The order is measured, not assumed (D#1872 item 1): running provisioning
 # before population leaves the target repo with only a state dir and a
-# project.json -- no agents, no CLAUDE.md, no backend/ -- while still
+# project.json -- no agents, no CLAUDE.md, no fx_engine/ -- while still
 # exiting 0 and reaching the interview HALT. That is the reported defect
 # this script exists to close. Step 2 below asserts population actually
 # happened before provisioning runs, so reversing the two calls in this
@@ -247,8 +247,8 @@ if [[ ! -d "$TARGET_PATH/.claude/agents" ]] || [[ -z "$(ls -A "$TARGET_PATH/.cla
   echo "ERROR: ordering gate failed — $TARGET_PATH/.claude/agents is missing or empty after the population step." >&2
   ORDER_GATE_FAIL=true
 fi
-if [[ ! -d "$TARGET_PATH/backend" ]]; then
-  echo "ERROR: ordering gate failed — $TARGET_PATH/backend is missing after the population step." >&2
+if [[ ! -d "$TARGET_PATH/fx_engine" ]]; then
+  echo "ERROR: ordering gate failed — $TARGET_PATH/fx_engine is missing after the population step." >&2
   ORDER_GATE_FAIL=true
 fi
 if [[ "$ORDER_GATE_FAIL" == "true" ]]; then
@@ -256,11 +256,11 @@ if [[ "$ORDER_GATE_FAIL" == "true" ]]; then
   echo "Population did not complete before provisioning was about to start." >&2
   echo "This is the exact failure D#1872 measured for provision-before-populate:" >&2
   echo "coldstart.sh alone exits 0 but leaves the repo with a state dir and" >&2
-  echo "project.json and nothing else — no agents, no CLAUDE.md, no backend/." >&2
+  echo "project.json and nothing else — no agents, no CLAUDE.md, no fx_engine/." >&2
   echo "Re-run this script; do not run scripts/coldstart.sh directly first." >&2
   exit 1
 fi
-echo "=== coldstart-unified: ordering gate passed — CLAUDE.md, .claude/agents/, backend/ all present ==="
+echo "=== coldstart-unified: ordering gate passed — CLAUDE.md, .claude/agents/, fx_engine/ all present ==="
 echo ""
 
 # ---------------------------------------------------------------------------

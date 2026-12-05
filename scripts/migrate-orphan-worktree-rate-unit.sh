@@ -47,7 +47,7 @@ except ImportError:
     print('ERROR: duckdb not installed — run: pip install duckdb', file=sys.stderr)
     sys.exit(1)
 
-from backend import state_paths as _state_paths
+from fx_engine import state_paths as _state_paths
 
 # Build list of candidate DB paths:
 # 1. Primary project DB

@@ -50,7 +50,7 @@ dashboard/dist/
 # `git add -A`, invisible to `git status --untracked-files=no`.
 #
 # Leading slash on every entry so they anchor to the repo root and cannot match
-# a nested path: `blackboard` unanchored would also swallow backend/blackboard.py.
+# a nested path: `blackboard` unanchored would also swallow fx_engine/blackboard.py.
 /state.db
 /state.db-shm
 /state.db-wal
@@ -196,7 +196,7 @@ ts-backend/parity-report.json
 # created — `git add` exits 1 and `git add -A` skips it SILENTLY, so a retired
 # file would land tracked with its README quietly missing. The pre-existing
 # narrow entry for the state-db residue is restored below instead, which is
-# also what keeps backend/tui_tester_helpers.py's
+# also what keeps fx_engine/tui_tester_helpers.py's
 # archive/tui-tester-quarantine-<date> writer behaving exactly as it did before.
 # ---------------------------------------------------------------------------
 /wiki/

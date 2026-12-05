@@ -44,7 +44,7 @@ class TestFleetCapPythonGate:
     """Test the Python-level gate that pre-spawn-check.sh calls."""
 
     def test_allow_when_fleet_has_room(self, tmp_path, monkeypatch):
-        import backend.fleet.concurrency as fc
+        import fx_engine.fleet.concurrency as fc
 
         monkeypatch.setattr(fc, "FLEET_STATE_DIR", tmp_path)
         monkeypatch.setattr(fc, "FLEET_DB_PATH", tmp_path / "fleet.db")
@@ -62,7 +62,7 @@ class TestFleetCapPythonGate:
         assert ok is True
 
     def test_deny_when_fleet_at_cap(self, tmp_path, monkeypatch):
-        import backend.fleet.concurrency as fc
+        import fx_engine.fleet.concurrency as fc
 
         monkeypatch.setattr(fc, "FLEET_STATE_DIR", tmp_path)
         monkeypatch.setattr(fc, "FLEET_DB_PATH", tmp_path / "fleet.db")
@@ -81,7 +81,7 @@ class TestFleetCapPythonGate:
 
     def test_mixed_project_cap(self, tmp_path, monkeypatch):
         """3 in projectb + 5 in af = 8; next from af denied."""
-        import backend.fleet.concurrency as fc
+        import fx_engine.fleet.concurrency as fc
 
         monkeypatch.setattr(fc, "FLEET_STATE_DIR", tmp_path)
         monkeypatch.setattr(fc, "FLEET_DB_PATH", tmp_path / "fleet.db")
@@ -101,13 +101,13 @@ class TestFleetCapPythonGate:
 # ── CLI exit-code gate (simulates what pre-spawn-check.sh calls) ──────────────
 
 class TestFleetCapCLI:
-    """Test the CLI mode: python3 -m backend.fleet.concurrency register ..."""
+    """Test the CLI mode: python3 -m fx_engine.fleet.concurrency register ..."""
 
     def _run_cli(self, fleet_dir: Path, *args: str) -> subprocess.CompletedProcess:
         env = os.environ.copy()
         env["AUTONOMOUS_FLEET_STATE_DIR"] = str(fleet_dir)
         return subprocess.run(
-            [sys.executable, "-m", "backend.fleet.concurrency", *args],
+            [sys.executable, "-m", "fx_engine.fleet.concurrency", *args],
             capture_output=True,
             text=True,
             env=env,

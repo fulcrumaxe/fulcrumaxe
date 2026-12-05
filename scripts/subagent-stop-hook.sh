@@ -307,7 +307,7 @@ POST_HOOK_ARGS=(
 # fabrication detector's sources_count/claimed_artifact to see, so
 # check_impossible_sources always evaluated sources_count=0 here regardless
 # of what the envelope actually claimed. SOURCES_COUNT/CLAIMED_ARTIFACT are
-# subagent_payload.py's own extraction (backend.envelope_check's
+# subagent_payload.py's own extraction (fx_engine.envelope_check's
 # extract_sources_count/extract_claimed_artifact run on the PARSED
 # envelope), not raw prose, and always forwarded — SOURCES_COUNT is never
 # empty except in the total-parse-failure fallback (matching FILES/PR/etc

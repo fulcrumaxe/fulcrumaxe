@@ -1,7 +1,7 @@
 /**
  * orchestrator/hook-runner.ts — Lifecycle hook runner for SDK-routed agents.
  *
- * Mirrors backend/orchestrator/hook_runner.py 1:1.
+ * Mirrors fx_engine/orchestrator/hook_runner.py 1:1.
  *
  * Calls existing hook scripts at agent lifecycle points, since Claude Code's
  * harness no longer drives them for SDK-routed agents.

@@ -1,4 +1,4 @@
-"""Tests for backend/subscription_usage.py
+"""Tests for fx_engine/subscription_usage.py
 
 Covers:
   - empty / missing project dir → 0%
@@ -21,7 +21,7 @@ import pytest
 
 # Adjust import path
 import sys
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "fx_engine"))
 
 import subscription_usage as su
 

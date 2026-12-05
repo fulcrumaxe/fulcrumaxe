@@ -29,7 +29,7 @@ def isolated_db(tmp_path):
 def _emit(role: str, verdict: str) -> None:
     """Thin wrapper that ensures unique timestamps to avoid PK dedup."""
     global _seq
-    from backend.stats_writer import emit_verdict  # noqa: PLC0415
+    from fx_engine.stats_writer import emit_verdict  # noqa: PLC0415
     now = datetime.now(timezone.utc) + timedelta(milliseconds=_seq)
     _seq += 1
     emit_verdict(role, verdict, ts=now)
@@ -37,7 +37,7 @@ def _emit(role: str, verdict: str) -> None:
 
 def test_role_success_rate_basic(isolated_db):
     """Simulates 10 post-agent-hook invocations across 4 roles."""
-    from backend.stats_writer import role_success_rate_24h  # noqa: PLC0415
+    from fx_engine.stats_writer import role_success_rate_24h  # noqa: PLC0415
 
     # executor: 3x done, 1x fail  → sample_size=4 → N/A (< 5)
     _emit("executor", "done")
@@ -90,7 +90,7 @@ def test_role_success_rate_basic(isolated_db):
 
 def test_sort_order(isolated_db):
     """Rows with a rate come first (lowest first); None rows are last."""
-    from backend.stats_writer import role_success_rate_24h  # noqa: PLC0415
+    from fx_engine.stats_writer import role_success_rate_24h  # noqa: PLC0415
 
     # role-a: 5/5 done → 100%
     for _ in range(5):
@@ -116,7 +116,7 @@ def test_sort_order(isolated_db):
 
 def test_empty_db(isolated_db):
     """No data returns empty list without error."""
-    from backend.stats_writer import role_success_rate_24h  # noqa: PLC0415
+    from fx_engine.stats_writer import role_success_rate_24h  # noqa: PLC0415
     assert role_success_rate_24h() == []
 
 
@@ -127,7 +127,7 @@ def test_emit_verdict_cli(isolated_db):
 
     result = subprocess.run(
         [
-            sys.executable, "backend/stats_writer.py", "emit-verdict",
+            sys.executable, "fx_engine/stats_writer.py", "emit-verdict",
             "--role", "executor", "--verdict", "done",
         ],
         env={**os.environ, "STATS_DB_PATH": str(isolated_db)},

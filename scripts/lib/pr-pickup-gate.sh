@@ -32,7 +32,7 @@ _PR_PICKUP_GATE_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # D#2422: resolved once, the same way sweep-stuck-prs.sh resolves its own
 # $REPO — via repo-resolve.sh's bash-side resolver, not pr_intake_gate.py's
-# internal default (which reads a *different* file, backend._repo.py's
+# internal default (which reads a *different* file, fx_engine._repo.py's
 # project.json, at a different precedence order). Both callers of
 # `check-pr` share one on-disk PR-head-baseline store keyed by repo slug
 # (pr_head_baseline.pr_key()); if this caller and the sweeper resolved to

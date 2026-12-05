@@ -53,7 +53,7 @@ detect_panel_needed() {
 get_panel_specialists() {
   local title="$1"
   local repo_root="${REPO_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
-  python3 "$repo_root/backend/consensus_panel.py" get-panel --title "$title" 2>/dev/null \
+  python3 "$repo_root/fx_engine/consensus_panel.py" get-panel --title "$title" 2>/dev/null \
     | python3 -c "
 import json, sys
 try:
@@ -119,7 +119,7 @@ print(d['data']['repository']['discussion']['body'])
   new_body=$(python3 -c "
 import sys
 sys.path.insert(0, '$repo_root')
-from backend.discussion_status import set_status
+from fx_engine.discussion_status import set_status
 body = sys.stdin.read()
 print(set_status(body, '$new_status'), end='')
 " <<<"$current_body" 2>/dev/null) || return 1

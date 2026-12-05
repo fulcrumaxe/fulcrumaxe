@@ -22,7 +22,7 @@ def tracker(tmp_path, monkeypatch):
     monkeypatch.setenv("STATS_DB_PATH", db)
     # Re-import so module-level _db_path() sees the env var
     import importlib
-    import backend.agent_run_tracker as art
+    import fx_engine.agent_run_tracker as art
     importlib.reload(art)
     return art
 
@@ -188,7 +188,7 @@ class TestStartRun:
         """start_run does not raise even if DB path is unwritable."""
         monkeypatch.setenv("STATS_DB_PATH", "/nonexistent_dir/stats.duckdb")
         import importlib
-        import backend.agent_run_tracker as art
+        import fx_engine.agent_run_tracker as art
         importlib.reload(art)
         # Should not raise — the exception is swallowed
         art.start_run(agent_id="no-raise", role="executor")
@@ -307,7 +307,7 @@ class TestCompleteRun:
         """complete_run does not raise if DB is unwritable."""
         monkeypatch.setenv("STATS_DB_PATH", "/nonexistent_dir/stats.duckdb")
         import importlib
-        import backend.agent_run_tracker as art
+        import fx_engine.agent_run_tracker as art
         importlib.reload(art)
         art.complete_run(agent_id="no-raise", verdict="done")
 
@@ -358,7 +358,7 @@ class TestBackfill:
         ]
         audit_path = self._make_audit(tmp_path, entries)
 
-        import backend.agent_run_tracker as art
+        import fx_engine.agent_run_tracker as art
         n = art.backfill(audit_path=audit_path, db_path=db_path)
         assert n >= 1
 
@@ -395,7 +395,7 @@ class TestBackfill:
         ]
         audit_path = self._make_audit(tmp_path, entries)
 
-        import backend.agent_run_tracker as art
+        import fx_engine.agent_run_tracker as art
         art.backfill(audit_path=audit_path, db_path=db_path)
         art.backfill(audit_path=audit_path, db_path=db_path)
 
@@ -408,7 +408,7 @@ class TestBackfill:
 
     def test_backfill_tolerates_empty_audit(self, tracker, tmp_path):
         """backfill with an empty audit file returns 0 without raising."""
-        import backend.agent_run_tracker as art
+        import fx_engine.agent_run_tracker as art
         db_path = Path(os.environ["STATS_DB_PATH"])
         audit_path = tmp_path / "empty.jsonl"
         audit_path.write_text("")
@@ -417,7 +417,7 @@ class TestBackfill:
 
     def test_backfill_tolerates_missing_audit(self, tracker, tmp_path):
         """backfill with a non-existent audit path returns 0 without raising."""
-        import backend.agent_run_tracker as art
+        import fx_engine.agent_run_tracker as art
         db_path = Path(os.environ["STATS_DB_PATH"])
         audit_path = tmp_path / "nonexistent.jsonl"
         n = art.backfill(audit_path=audit_path, db_path=db_path)
@@ -438,7 +438,7 @@ class TestBackfill:
         ]
         audit_path = self._make_audit(tmp_path, entries)
 
-        import backend.agent_run_tracker as art
+        import fx_engine.agent_run_tracker as art
         n = art.backfill(audit_path=audit_path, db_path=db_path)
         assert n == 0
 
@@ -472,7 +472,7 @@ class TestBackfill:
         ]
         audit_path = self._make_audit(tmp_path, entries)
 
-        import backend.agent_run_tracker as art
+        import fx_engine.agent_run_tracker as art
         art.backfill(audit_path=audit_path, db_path=db_path)
 
         conn = duckdb.connect(str(db_path))
@@ -496,7 +496,7 @@ class TestCLI:
         """CLI 'start' command inserts a row."""
         import duckdb
         db = os.environ["STATS_DB_PATH"]
-        import backend.agent_run_tracker as art
+        import fx_engine.agent_run_tracker as art
         rc = art.main([
             "start",
             "--agent-id", "cli-start-1",
@@ -516,7 +516,7 @@ class TestCLI:
         """CLI 'complete' command updates a row."""
         import duckdb
         db = os.environ["STATS_DB_PATH"]
-        import backend.agent_run_tracker as art
+        import fx_engine.agent_run_tracker as art
         art.main(["start", "--agent-id", "cli-comp-1", "--role", "executor"])
         rc = art.main([
             "complete",
@@ -542,7 +542,7 @@ class TestCLI:
         db_path = os.environ["STATS_DB_PATH"]
         audit_path = tmp_path / "audit.jsonl"
         audit_path.write_text("")
-        import backend.agent_run_tracker as art
+        import fx_engine.agent_run_tracker as art
         rc = art.main([
             "backfill",
             "--audit-path", str(audit_path),
@@ -552,7 +552,7 @@ class TestCLI:
 
     def test_no_command_prints_help(self, tracker, capsys):
         """Calling main with no subcommand returns exit code 1."""
-        import backend.agent_run_tracker as art
+        import fx_engine.agent_run_tracker as art
         rc = art.main([])
         assert rc == 1
 
@@ -636,32 +636,32 @@ class TestTokenValidation:
 
     def test_valid_zero(self, tracker):
         """Zero is a valid token count."""
-        import backend.agent_run_tracker as art
+        import fx_engine.agent_run_tracker as art
         assert art._validate_token_count(0, "output_tok") == 0
 
     def test_valid_positive(self, tracker):
         """Positive ints pass through unchanged."""
-        import backend.agent_run_tracker as art
+        import fx_engine.agent_run_tracker as art
         assert art._validate_token_count(5000, "input_tok") == 5000
 
     def test_none_passes_through(self, tracker):
         """None is returned as-is (means not provided)."""
-        import backend.agent_run_tracker as art
+        import fx_engine.agent_run_tracker as art
         assert art._validate_token_count(None, "output_tok") is None
 
     def test_negative_rejected(self, tracker):
         """Negative values are rejected and None is returned."""
-        import backend.agent_run_tracker as art
+        import fx_engine.agent_run_tracker as art
         assert art._validate_token_count(-1, "output_tok") is None
 
     def test_float_rejected(self, tracker):
         """Float values are rejected (not an int)."""
-        import backend.agent_run_tracker as art
+        import fx_engine.agent_run_tracker as art
         assert art._validate_token_count(3.14, "input_tok") is None
 
     def test_string_rejected(self, tracker):
         """String values are rejected."""
-        import backend.agent_run_tracker as art
+        import fx_engine.agent_run_tracker as art
         assert art._validate_token_count("500", "output_tok") is None
 
     def test_negative_token_not_stored(self, tracker):

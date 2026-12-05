@@ -1,11 +1,11 @@
 /**
  * config/project-repo-slug.ts — resolve a *named project's* GitHub repo
- * slug and checkout root, mirroring backend/project_repo_slug.py's
+ * slug and checkout root, mirroring fx_engine/project_repo_slug.py's
  * resolve_project_repo_slug() (D#2540, porting D#2518/D#2327's contract).
  *
  * Why this exists
  * ----------------
- * backend/rpc/stats_dora.py (and, before it, stats_weekly_velocity.py /
+ * fx_engine/rpc/stats_dora.py (and, before it, stats_weekly_velocity.py /
  * stats_cost_per_outcome.py) each need the same answer: given a project
  * *name*, what GitHub repo does it talk about, and where does its own
  * .autonomous-team/ live? Two copies of that decision is exactly the shape
@@ -14,7 +14,7 @@
  *
  * Scope, precisely — what this mirrors and what it does not
  * -----------------------------------------------------------
- * Python's resolver is backend/state_paths.py's for_project(), which has
+ * Python's resolver is fx_engine/state_paths.py's for_project(), which has
  * FOUR resolution steps for state_dir: (0) this *server process's own*
  * STATE_DIR when its dashboard-runtime.json declares the requested
  * project, (1) ~/.<name>-state/dashboard-runtime.json, (2)
@@ -22,19 +22,19 @@
  * itself. Step 0 exists to find an adopter whose state dir sits outside
  * $HOME without a marker file planted there — it depends on Python's own
  * server process ever having been configured to serve that project
- * (backend/state_paths.py's AUTONOMOUS_TEAM_STATE_DIR machinery), which
+ * (fx_engine/state_paths.py's AUTONOMOUS_TEAM_STATE_DIR machinery), which
  * ts-backend has no runtime equivalent of (config/state-paths.ts resolves
  * only *this* checkout's own state dir, never a per-project one). This
  * file ports steps 1-3 — the home-anchored convention every project
  * resolves through in the common case, and the one the parity fixture
- * below (and backend/tests/test_rpc_project_scope.py's
+ * below (and fx_engine/tests/test_rpc_project_scope.py's
  * `_write_project_layout()`) actually exercises. A project whose state dir
  * was relocated AND is only discoverable via step 0 is out of scope here;
  * that is a real, narrower gap than the one this Discussion closes, not a
  * silent one — recorded in ts-backend/PARITY-CAVEATS.md.
  *
  * Same charset GitHub itself allows in an owner or repo name — matches
- * backend/project_repo_slug.py's _SLUG_RE exactly (CWE-88 guard: both
+ * fx_engine/project_repo_slug.py's _SLUG_RE exactly (CWE-88 guard: both
  * callers hand this value straight to a `gh --repo` argv, so an
  * unvalidated slug must never reach it).
  */
@@ -45,13 +45,13 @@ import { dirname, join } from "node:path";
 
 const SLUG_RE = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/;
 
-// Same charset backend/state_paths.py's _PROJECT_NAME_RE validates a
+// Same charset fx_engine/state_paths.py's _PROJECT_NAME_RE validates a
 // project name against before building any path from it (CWE-22 guard).
 const PROJECT_NAME_RE = /^[A-Za-z0-9._-]+$/;
 
 /**
  * carries UnresolvableProjectError's rpc_code — Python's own class (in
- * backend/rpc_project_scope.py) carries `rpc_code = -32001` so both JSON-RPC
+ * fx_engine/rpc_project_scope.py) carries `rpc_code = -32001` so both JSON-RPC
  * dispatch sites surface it as a non-null error rather than a 500 or a
  * silent empty body; ts-backend/src/routes/rpc.ts reads the same
  * `rpc_code` property off a thrown Error (see rpc/loop.ts's
@@ -105,7 +105,7 @@ function projectsHome(): string {
 }
 
 /**
- * Resolve steps 1-3 of backend/state_paths.py's for_project() for *name*.
+ * Resolve steps 1-3 of fx_engine/state_paths.py's for_project() for *name*.
  * Never throws — any I/O or parse failure is treated the same as "not
  * found" (Python's for_project() only guards the two JSON reads with
  * `except (OSError, ValueError): pass`; this mirrors that fail-soft shape).
@@ -145,7 +145,7 @@ function resolveProjectPaths(name: string): ResolvedProjectPaths | null {
  * — a *named* project that resolves to nothing must be declined
  * (UnresolvableProjectError), never served the serving checkout's own repo.
  *
- * Mirrors backend/project_repo_slug.py:38's resolve_project_repo_slug().
+ * Mirrors fx_engine/project_repo_slug.py:38's resolve_project_repo_slug().
  * Never raises.
  */
 export function resolveProjectRepoSlug(project: string | null | undefined): string | null {
@@ -163,7 +163,7 @@ export function resolveProjectRepoSlug(project: string | null | undefined): stri
 
 /**
  * The named project's own checkout root — mirrors
- * `state_dir.parent / project` in backend/rpc/stats_dora.py's handle(),
+ * `state_dir.parent / project` in fx_engine/rpc/stats_dora.py's handle(),
  * the same convention Python's kpi.history/kpi.cycle_time handlers already
  * use for per-project scoping. Used to scope local file reads (releases
  * dir, registry.json) to *this* project's own `.autonomous-team/` instead

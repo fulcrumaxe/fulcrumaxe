@@ -54,7 +54,7 @@ class TestClassifyAgentSpawn:
         assert "agent_spawn_in_untrusted_cwd" in d.reason
 
     def test_worktree_subdir_also_blocked(self) -> None:
-        d = classify_agent_spawn(f"{_WT_CWD}/backend", {"task_prompt": "..."})
+        d = classify_agent_spawn(f"{_WT_CWD}/fx_engine", {"task_prompt": "..."})
         assert d.allow is False
         assert "agent_spawn_in_worktree" in d.reason
 

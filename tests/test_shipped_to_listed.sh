@@ -125,20 +125,20 @@ echo "$out" | grep -qF "stale GENERATED_PATHS entry 'nonexistent-generated/'" &&
 echo
 echo "=== Duplicate-declaration guard: a GENERATED_PATHS entry redundant with PATHS hard-fails ==="
 read -r manifest4 export_dir4 < <(make_case '<!-- PATHS_START -->
-backend/
+fx_engine/
 <!-- PATHS_END -->
 
 <!-- GENERATED_PATHS_START -->
-backend/
+fx_engine/
 <!-- GENERATED_PATHS_END -->')
-mkdir -p "$export_dir4/backend"
-echo x > "$export_dir4/backend/main.py"
+mkdir -p "$export_dir4/fx_engine"
+echo x > "$export_dir4/fx_engine/main.py"
 if out=$(run_check "$export_dir4" "$manifest4" 2>&1); then
   fail "a GENERATED_PATHS entry duplicating a PATHS entry should hard-fail"
 else
   pass "redundant GENERATED_PATHS entry hard-fails"
 fi
-echo "$out" | grep -qF "redundant with PATHS entry 'backend/'" && pass "FAIL line names the redundant entry" || fail "redundant entry not named: $out"
+echo "$out" | grep -qF "redundant with PATHS entry 'fx_engine/'" && pass "FAIL line names the redundant entry" || fail "redundant entry not named: $out"
 
 echo
 echo "=== Duplicate-declaration guard also catches a nested GENERATED_PATHS dir inside a listed PATHS dir ==="

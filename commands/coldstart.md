@@ -22,7 +22,7 @@ The reliable signal doesn't touch the shell. Claude Code substitutes the `CLAUDE
 
 **This only works if you got here by invoking the command — not by reading the file.** Substitution happens when Claude Code *loads* `/coldstart` into context, not when something merely `cat`s or greps this file off disk. If you (or an agent orienting itself) read `coldstart.md` directly from the filesystem instead of running the command, the marker line above will always show the literal, unsubstituted text — indistinguishable from the real "no plugin in play" case below — even on a machine where the plugin *is* installed. Seeing the literal placeholder is evidence of "not a plugin" **only** when you reached this text by invocation; if you reached it by reading the file, it tells you nothing, and falling back to a clone search from that reading would reproduce the exact D#2214 bug this fix exists to close. (Confirmed live during D#2214 verification: reading the file off disk first showed the literal placeholder and would have sent the agent down the wrong branch had it trusted that reading.)
 
-- If the marker line above now shows an absolute filesystem path — not the literal text `CLAUDE_PLUGIN_ROOT` — you're running as the installed plugin (`/fulcrumaxe:coldstart`). That path *is* `ENGINE_ROOT`; copy it verbatim, don't re-derive it. `loop-bootstrap/`, `scripts/`, and `backend/` all ship inside the plugin, at that path. Before proceeding, sanity-check it — this is the hard-error check D#2214 asked for, and it must refuse rather than fall back to a search:
+- If the marker line above now shows an absolute filesystem path — not the literal text `CLAUDE_PLUGIN_ROOT` — you're running as the installed plugin (`/fulcrumaxe:coldstart`). That path *is* `ENGINE_ROOT`; copy it verbatim, don't re-derive it. `loop-bootstrap/`, `scripts/`, and `fx_engine/` all ship inside the plugin, at that path. Before proceeding, sanity-check it — this is the hard-error check D#2214 asked for, and it must refuse rather than fall back to a search:
 
   ```bash
   # ENGINE_ROOT is the literal path the marker line resolved to above — paste it in, don't re-read an env var:
@@ -32,8 +32,8 @@ The reliable signal doesn't touch the shell. Claude Code substitutes the `CLAUDE
   # init workflow, which lands under ~/.claude/skills/<name>/ with no /plugins/
   # segment at all and still resolves and loads correctly. Assert the tree IS the
   # engine instead, regardless of where it happens to sit on disk:
-  if [ ! -f "$ENGINE_ROOT/loop-bootstrap/bootstrap.sh" ] || [ ! -d "$ENGINE_ROOT/scripts" ] || [ ! -d "$ENGINE_ROOT/backend" ]; then
-    echo "ERROR (D#2214 guard): running as the installed plugin (/fulcrumaxe:coldstart) but '$ENGINE_ROOT' is missing loop-bootstrap/bootstrap.sh, scripts/, or backend/ — it does not look like the fulcrumaxe engine tree. This is the exact failure mode D#2214 filed: a wrong-but-plausible ENGINE_ROOT silently bypassing the plugin in favor of something else on disk. Stop here and report it to the user — do not fall back to searching the filesystem for an engine clone." >&2
+  if [ ! -f "$ENGINE_ROOT/loop-bootstrap/bootstrap.sh" ] || [ ! -d "$ENGINE_ROOT/scripts" ] || [ ! -d "$ENGINE_ROOT/fx_engine" ]; then
+    echo "ERROR (D#2214 guard): running as the installed plugin (/fulcrumaxe:coldstart) but '$ENGINE_ROOT' is missing loop-bootstrap/bootstrap.sh, scripts/, or fx_engine/ — it does not look like the fulcrumaxe engine tree. This is the exact failure mode D#2214 filed: a wrong-but-plausible ENGINE_ROOT silently bypassing the plugin in favor of something else on disk. Stop here and report it to the user — do not fall back to searching the filesystem for an engine clone." >&2
     exit 1
   fi
   ```
@@ -46,8 +46,8 @@ The reliable signal doesn't touch the shell. Claude Code substitutes the `CLAUDE
   # ENGINE_ROOT is the literal path `git rev-parse --show-toplevel` (or your cwd) resolved to:
   ENGINE_ROOT='<paste the resolved clone root path here>'
   # Same content check as the plugin branch — assert the tree IS the engine:
-  if [ ! -f "$ENGINE_ROOT/loop-bootstrap/bootstrap.sh" ] || [ ! -d "$ENGINE_ROOT/scripts" ] || [ ! -d "$ENGINE_ROOT/backend" ]; then
-    echo "ERROR: '$ENGINE_ROOT' does not look like the fulcrumaxe engine tree — missing loop-bootstrap/bootstrap.sh, scripts/, or backend/. Stop here and report it to the user — do not run coldstart-unified.sh from a tree that hasn't been verified to be the engine." >&2
+  if [ ! -f "$ENGINE_ROOT/loop-bootstrap/bootstrap.sh" ] || [ ! -d "$ENGINE_ROOT/scripts" ] || [ ! -d "$ENGINE_ROOT/fx_engine" ]; then
+    echo "ERROR: '$ENGINE_ROOT' does not look like the fulcrumaxe engine tree — missing loop-bootstrap/bootstrap.sh, scripts/, or fx_engine/. Stop here and report it to the user — do not run coldstart-unified.sh from a tree that hasn't been verified to be the engine." >&2
     exit 1
   fi
   # And that it isn't the target repo you're about to set up — a bare
@@ -65,7 +65,7 @@ Every path below is written relative to `ENGINE_ROOT`.
 
 ## What this does — and why order matters
 
-`$ENGINE_ROOT/loop-bootstrap/bootstrap.sh` **populates** a repo (23 agent definitions, `CLAUDE.md`, `.claude/commands/`, `backend/`). `$ENGINE_ROOT/scripts/coldstart.sh` **provisions** the environment around it (state dir, dependencies, merge-gate labels, sandbox hook, HALT/interview, seed). Neither is sufficient alone — running provisioning first leaves a repo with a state dir and a `project.json` and nothing else: no agents, no `CLAUDE.md`, no `backend/`, even though the script itself exits 0. Population must run first. This is measured, not assumed (D#1872).
+`$ENGINE_ROOT/loop-bootstrap/bootstrap.sh` **populates** a repo (23 agent definitions, `CLAUDE.md`, `.claude/commands/`, `fx_engine/`). `$ENGINE_ROOT/scripts/coldstart.sh` **provisions** the environment around it (state dir, dependencies, merge-gate labels, sandbox hook, HALT/interview, seed). Neither is sufficient alone — running provisioning first leaves a repo with a state dir and a `project.json` and nothing else: no agents, no `CLAUDE.md`, no `fx_engine/`, even though the script itself exits 0. Population must run first. This is measured, not assumed (D#1872).
 
 `loop-bootstrap/` ships in the engine clone, the open-source export, and the installed plugin alike — all three are `ENGINE_ROOT` candidates above, so there's no case where this command finds itself without it.
 

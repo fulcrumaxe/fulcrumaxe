@@ -338,7 +338,7 @@ def _advance_marker(*, marker: str, new_sha: str, repo_dir: Path, branch: str, p
     """
     old_sha = _read_ref(marker, repo_dir)
     _git(["update-ref", marker, new_sha], repo_dir)
-    from backend.audit_trail import get_audit_trail  # noqa: PLC0415 — call-time, not import-time (D#1810)
+    from fx_engine.audit_trail import get_audit_trail  # noqa: PLC0415 — call-time, not import-time (D#1810)
 
     get_audit_trail().emit(
         source="engine_sync",
@@ -1355,8 +1355,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--remote", default="code-plane")
     parser.add_argument("--remote-branch", default="main")
     parser.add_argument("--engine-remote", default="origin")
-    parser.add_argument("--engine-repo", default=None, help="engine repo slug (default: backend._repo.DISCUSSION_REPO)")
-    parser.add_argument("--code-repo", default=None, help="code plane slug (default: backend._repo.CODE_REPO)")
+    parser.add_argument("--engine-repo", default=None, help="engine repo slug (default: fx_engine._repo.DISCUSSION_REPO)")
+    parser.add_argument("--code-repo", default=None, help="code plane slug (default: fx_engine._repo.CODE_REPO)")
     parser.add_argument("--repo-dir", default=str(REPO_ROOT))
     parser.add_argument("--state-dir", default=None)
     parser.add_argument("--local-ref", default="main")
@@ -1400,8 +1400,8 @@ def _default_state_dir() -> Path:
     """Resolve the state dir this sync tool writes its own bookkeeping to.
 
     ENGINE_SYNC_STATE_DIR is a legacy per-tool override and wins outright,
-    same precedence as STATS_DB_PATH in backend.state_paths._stats_db().
-    Otherwise delegates to backend.state_paths (D#2183) rather than
+    same precedence as STATS_DB_PATH in fx_engine.state_paths._stats_db().
+    Otherwise delegates to fx_engine.state_paths (D#2183) rather than
     re-reading AUTONOMOUS_TEAM_STATE_DIR itself — the old `if env:` form
     here neither validated a relative value nor raised under pytest with
     the variable unset, both of which state_paths does.
@@ -1409,12 +1409,12 @@ def _default_state_dir() -> Path:
     env = os.environ.get("ENGINE_SYNC_STATE_DIR")
     if env:
         return Path(env)
-    from backend.state_paths import STATE_DIR  # noqa: PLC0415 — call-time, not import-time (D#1810)
+    from fx_engine.state_paths import STATE_DIR  # noqa: PLC0415 — call-time, not import-time (D#1810)
     return STATE_DIR
 
 
 def _resolve_engine_repo() -> str:
-    from backend._repo import DISCUSSION_REPO  # noqa: PLC0415
+    from fx_engine._repo import DISCUSSION_REPO  # noqa: PLC0415
 
     return DISCUSSION_REPO
 

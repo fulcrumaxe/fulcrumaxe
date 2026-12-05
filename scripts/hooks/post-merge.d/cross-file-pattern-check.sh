@@ -42,7 +42,7 @@ if [[ -z "$PR" ]]; then
 fi
 
 # ── 1. Control plane gate ─────────────────────────────────────────────────────
-GATE=$(python3 "$ENGINE_ROOT/backend/control_plane.py" get gates.cross_file_pattern_check 2>/dev/null || echo "false")
+GATE=$(python3 "$ENGINE_ROOT/fx_engine/control_plane.py" get gates.cross_file_pattern_check 2>/dev/null || echo "false")
 if [[ "$GATE" != "true" ]]; then
   echo "[cross-file-pattern-check] gate=off — skipping (set gates.cross_file_pattern_check=true to enable)"
   exit 0

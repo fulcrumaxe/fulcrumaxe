@@ -39,15 +39,15 @@ class TestSelectSdkBackendLoginCredential:
         mock_agent_runner_instance = MagicMock(name="ClaudeAgentSDKRunnerInstance")
         mock_agent_runner_cls = MagicMock(return_value=mock_agent_runner_instance)
 
-        import backend.orchestrator.dispatch as dispatch_mod
+        import fx_engine.orchestrator.dispatch as dispatch_mod
 
         # Patch detect_sdk_credential to simulate login-only scenario
         # (bypasses actual file-system path for isolation)
         with patch(
-            "backend.orchestrator.agent_sdk_runner.detect_sdk_credential",
+            "fx_engine.orchestrator.agent_sdk_runner.detect_sdk_credential",
             return_value="login",
         ), patch.dict("sys.modules", {
-            "backend.orchestrator.agent_sdk_runner": MagicMock(
+            "fx_engine.orchestrator.agent_sdk_runner": MagicMock(
                 detect_sdk_credential=MagicMock(return_value="login"),
                 ClaudeAgentSDKRunner=mock_agent_runner_cls,
             ),
@@ -64,7 +64,7 @@ class TestSelectSdkBackendLoginCredential:
 
         This proves the full dispatcher path picks sdk with only a login present.
         """
-        from backend.orchestrator.dispatch import route
+        from fx_engine.orchestrator.dispatch import route
 
         spec = {
             "role": "docs-writer",
@@ -93,11 +93,11 @@ class TestSelectSdkBackendLoginCredential:
 
         mock_hook = MagicMock()
 
-        with patch("backend.orchestrator.dispatch.CreditTracker", return_value=mock_tracker), \
-             patch("backend.orchestrator.dispatch.HookRunner", return_value=mock_hook), \
-             patch("backend.orchestrator.dispatch._SHADOW_MODE", "default"), \
+        with patch("fx_engine.orchestrator.dispatch.CreditTracker", return_value=mock_tracker), \
+             patch("fx_engine.orchestrator.dispatch.HookRunner", return_value=mock_hook), \
+             patch("fx_engine.orchestrator.dispatch._SHADOW_MODE", "default"), \
              patch(
-                 "backend.orchestrator.dispatch._select_sdk_backend",
+                 "fx_engine.orchestrator.dispatch._select_sdk_backend",
                  return_value=mock_runner_instance,
              ):
             result = route(spec)
@@ -117,11 +117,11 @@ class TestSelectSdkBackendLoginCredential:
         mock_sdk_runner_instance = MagicMock(name="SDKRunnerInstance")
         mock_sdk_runner_cls = MagicMock(return_value=mock_sdk_runner_instance)
 
-        import backend.orchestrator.dispatch as dispatch_mod
+        import fx_engine.orchestrator.dispatch as dispatch_mod
 
         with patch.object(dispatch_mod, "SDKRunner", mock_sdk_runner_cls), \
              patch.dict("sys.modules", {
-                 "backend.orchestrator.agent_sdk_runner": MagicMock(
+                 "fx_engine.orchestrator.agent_sdk_runner": MagicMock(
                      detect_sdk_credential=MagicMock(return_value="api_key"),
                      ClaudeAgentSDKRunner=MagicMock(),
                  ),
@@ -136,10 +136,10 @@ class TestSelectSdkBackendLoginCredential:
         monkeypatch.delenv("CLAUDE_CODE_OAUTH_TOKEN", raising=False)
         monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
 
-        import backend.orchestrator.dispatch as dispatch_mod
+        import fx_engine.orchestrator.dispatch as dispatch_mod
 
         with patch.dict("sys.modules", {
-            "backend.orchestrator.agent_sdk_runner": MagicMock(
+            "fx_engine.orchestrator.agent_sdk_runner": MagicMock(
                 detect_sdk_credential=MagicMock(return_value=None),
                 ClaudeAgentSDKRunner=MagicMock(),
             ),
@@ -164,10 +164,10 @@ class TestCredentialPrecedenceInSelector:
         mock_agent_runner_instance = MagicMock()
         mock_agent_runner_cls = MagicMock(return_value=mock_agent_runner_instance)
 
-        import backend.orchestrator.dispatch as dispatch_mod
+        import fx_engine.orchestrator.dispatch as dispatch_mod
 
         with patch.dict("sys.modules", {
-            "backend.orchestrator.agent_sdk_runner": MagicMock(
+            "fx_engine.orchestrator.agent_sdk_runner": MagicMock(
                 detect_sdk_credential=MagicMock(return_value="oauth_token"),
                 ClaudeAgentSDKRunner=mock_agent_runner_cls,
             ),
@@ -188,11 +188,11 @@ class TestCredentialPrecedenceInSelector:
         mock_sdk_runner_instance = MagicMock()
         mock_sdk_runner_cls.return_value = mock_sdk_runner_instance
 
-        import backend.orchestrator.dispatch as dispatch_mod
+        import fx_engine.orchestrator.dispatch as dispatch_mod
 
         with patch.object(dispatch_mod, "SDKRunner", mock_sdk_runner_cls), \
              patch.dict("sys.modules", {
-                 "backend.orchestrator.agent_sdk_runner": MagicMock(
+                 "fx_engine.orchestrator.agent_sdk_runner": MagicMock(
                      detect_sdk_credential=MagicMock(return_value="api_key"),
                      ClaudeAgentSDKRunner=MagicMock(),
                  ),

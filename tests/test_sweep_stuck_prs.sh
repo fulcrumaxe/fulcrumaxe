@@ -32,14 +32,14 @@ setup() {
   TEST_DIR=$(mktemp -d)
   mkdir -p "$TEST_DIR/.autonomous-team"
   mkdir -p "$TEST_DIR/scripts/lib"
-  mkdir -p "$TEST_DIR/backend"
+  mkdir -p "$TEST_DIR/fx_engine"
 
   # Copy real helper scripts into test area
   cp "$REPO_ROOT/scripts/lib/stuck-pr-detect.sh" "$TEST_DIR/scripts/lib/"
   cp "$REPO_ROOT/scripts/lib/gh-label.sh"        "$TEST_DIR/scripts/lib/"
   cp "$REPO_ROOT/scripts/lib/fx-paths.sh" "$REPO_ROOT/scripts/lib/project-root.sh" "$TEST_DIR/scripts/lib/"
   cp "$REPO_ROOT/scripts/sweep-stuck-prs.sh"     "$TEST_DIR/scripts/"
-  cp "$REPO_ROOT/backend/spawn_queue.py"          "$TEST_DIR/backend/"
+  cp "$REPO_ROOT/fx_engine/spawn_queue.py"          "$TEST_DIR/fx_engine/"
 
   # D#2444 AC-5: the drift-guard test drives scripts/lib/pr-pickup-gate.sh's
   # pr_pickup_blocked/_ppg_gate_hint side by side with this sweeper, against
@@ -67,7 +67,7 @@ JSON
   # gate before enqueuing a respawn. SYMLINK rather than copy: the module
   # resolves its own repo root from Path(__file__).resolve(), which follows
   # the link back to the real checkout, so its imports (external_intake_gate,
-  # pr_head_baseline, backend._repo, ...) resolve without copying half the
+  # pr_head_baseline, fx_engine._repo, ...) resolve without copying half the
   # tree into the fixture. Only the shell script under test runs from $TEST_DIR.
   ln -sf "$REPO_ROOT/scripts/lib/pr_intake_gate.py" "$TEST_DIR/scripts/lib/"
 
@@ -204,7 +204,7 @@ test_one_stuck_pr_first_encounter() {
   # Stub spawn_queue.py to record what was enqueued. Result file lives
   # under this test's own $TEST_DIR, not a fixed /tmp name (D#2254).
   ENQUEUE_RESULT="$TEST_DIR/test-enqueue-result.json"
-  cat > "$TEST_DIR/backend/spawn_queue.py" <<PY
+  cat > "$TEST_DIR/fx_engine/spawn_queue.py" <<PY
 #!/usr/bin/env python3
 import sys, json
 args = sys.argv[1:]
@@ -264,7 +264,7 @@ test_second_encounter_increments_counter() {
   echo '{"99":{"count":1,"last_respawn":"2026-05-10T05:00:00+00:00"}}' > "$RESPAWNS_FILE"
 
   # Stub spawn_queue.py
-  cat > "$TEST_DIR/backend/spawn_queue.py" <<'PY'
+  cat > "$TEST_DIR/fx_engine/spawn_queue.py" <<'PY'
 #!/usr/bin/env python3
 import sys
 if sys.argv[1:] and sys.argv[1] == "enqueue":
@@ -307,7 +307,7 @@ test_third_encounter_escalates() {
   # a concurrently-running copy of this suite can't clobber it (D#2254).
   ENQUEUE_CALLED=0
   ENQUEUE_MARKER="$TEST_DIR/unexpected-enqueue.txt"
-  cat > "$TEST_DIR/backend/spawn_queue.py" <<PY
+  cat > "$TEST_DIR/fx_engine/spawn_queue.py" <<PY
 #!/usr/bin/env python3
 import sys
 if sys.argv[1:] and sys.argv[1] == "enqueue":
@@ -391,7 +391,7 @@ test_untrusted_author_pr_is_not_respawned() {
   export MOCK_PR_AUTHOR="drive-by-stranger"
 
   ENQUEUE_MARKER="$TEST_DIR/unexpected-enqueue.txt"
-  cat > "$TEST_DIR/backend/spawn_queue.py" <<PY
+  cat > "$TEST_DIR/fx_engine/spawn_queue.py" <<PY
 #!/usr/bin/env python3
 import sys
 if sys.argv[1:] and sys.argv[1] == "enqueue":
@@ -567,7 +567,7 @@ _assert_hint_equal() {
 # The seeded key must be computed the same way _hint_via_pickup_gate and
 # _hint_via_sweeper now resolve it (D#2422: both pinned to the fixture's own
 # $TEST_DIR/.autonomous-team/config.json via repo-resolve.sh), not by
-# importing backend._repo.CODE_REPO directly here. That import resolves
+# importing fx_engine._repo.CODE_REPO directly here. That import resolves
 # relative to $REPO_ROOT (the real checkout pr_intake_gate.py's __file__
 # follows its symlink back to) rather than $TEST_DIR, so it used to land on
 # the real checkout's own git-origin fallback — the same value check-pr's

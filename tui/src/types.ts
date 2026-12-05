@@ -1,5 +1,5 @@
 /**
- * Protocol event types from backend/server.py.
+ * Protocol event types from fx_engine/server.py.
  * Each event arrives as a single JSON line on stdout.
  */
 

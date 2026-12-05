@@ -58,11 +58,11 @@ is_mutation() {
 
 if is_mutation "$@"; then
   # Consult external.system dial — minimum level 2 required for GitHub mutations.
-  DIAL_RESULT=$(python3 "$REPO_ROOT/backend/dial_registry.py" check external.system 2 2>/dev/null || true)
+  DIAL_RESULT=$(python3 "$REPO_ROOT/fx_engine/dial_registry.py" check external.system 2 2>/dev/null || true)
   # dial_registry.py check prints "allowed" or "denied: <reason>"
   if [[ "$DIAL_RESULT" != "allowed" ]]; then
     echo "gh-api-dial: blocked — external.system dial check failed: $DIAL_RESULT" >&2
-    echo "Use: python3 backend/dial_registry.py set external.system 2 --source '{\"kind\":\"operator\"}'" >&2
+    echo "Use: python3 fx_engine/dial_registry.py set external.system 2 --source '{\"kind\":\"operator\"}'" >&2
     exit 1
   fi
 fi

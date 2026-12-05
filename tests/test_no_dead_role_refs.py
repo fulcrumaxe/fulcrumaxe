@@ -40,7 +40,7 @@ from testsupport.git_tracked import git_tracked_files
 # test_no_dead_team_lead_address.py's SCAN_DIRS (D#2139 prior art).
 SCAN_DIRS = [
     REPO_ROOT / ".claude" / "agents",
-    REPO_ROOT / "backend" / "spawn_templates",
+    REPO_ROOT / "fx_engine" / "spawn_templates",
     REPO_ROOT / ".autonomous-team",
 ]
 SCAN_SUFFIXES = {".md", ".tmpl", ".json"}
@@ -97,7 +97,7 @@ def _iter_scanned_files():
 
 def test_no_dead_impl_coordinator_references():
     """Zero occurrences of impl-coordinator, in any spelling, case-insensitively,
-    across .claude/agents/, .autonomous-team/, and backend/spawn_templates/
+    across .claude/agents/, .autonomous-team/, and fx_engine/spawn_templates/
     (excluding dated PLAN-*.md historical records)."""
     hits = []
     for path in _iter_scanned_files():

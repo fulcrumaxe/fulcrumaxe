@@ -24,11 +24,11 @@ TMPDIR_BASE=$(mktemp -d)
 cleanup() { rm -rf "$TMPDIR_BASE"; }
 trap cleanup EXIT
 
-# ── Build a minimal workspace with mock backend scripts ───────────────────────
+# ── Build a minimal workspace with mock fx_engine scripts ───────────────────────
 make_ws() {
   local ws
   ws=$(mktemp -d "$TMPDIR_BASE/ws-XXXXXX")
-  mkdir -p "$ws/backend" "$ws/scripts/lib" "$ws/.autonomous-team"
+  mkdir -p "$ws/fx_engine" "$ws/scripts/lib" "$ws/.autonomous-team"
 
   # Minimal config so control_plane.py doesn't error
   cp "$REPO_ROOT/.autonomous-team/config.json" "$ws/.autonomous-team/config.json" 2>/dev/null || \
@@ -62,7 +62,7 @@ PYEOF
   # Copy backend Python modules needed by pre-spawn-check
   for mod in budget.py control_plane.py circuit_breaker.py context_manager.py \
               agent_memory.py agent_cards.py lessons.py state_paths.py; do
-    cp "$REPO_ROOT/backend/$mod" "$ws/backend/" 2>/dev/null || true
+    cp "$REPO_ROOT/fx_engine/$mod" "$ws/fx_engine/" 2>/dev/null || true
   done
 
   echo "$ws"
@@ -71,7 +71,7 @@ PYEOF
 # ── Mock budget.py: returns remaining=30000 (below 50000 cap) ─────────────────
 mock_budget_low() {
   local ws="$1"
-  cat > "$ws/backend/budget.py" <<'EOF'
+  cat > "$ws/fx_engine/budget.py" <<'EOF'
 import sys, json
 if __name__ == "__main__" and len(sys.argv) > 1 and sys.argv[1] == "check":
     print(json.dumps({"allowed": True, "remaining": 30000}))
@@ -85,7 +85,7 @@ EOF
 # ── Mock budget.py: returns remaining=100000 (above 50000 cap) ────────────────
 mock_budget_high() {
   local ws="$1"
-  cat > "$ws/backend/budget.py" <<'EOF'
+  cat > "$ws/fx_engine/budget.py" <<'EOF'
 import sys, json
 if __name__ == "__main__":
     print(json.dumps({"allowed": True, "remaining": 100000}))
@@ -95,7 +95,7 @@ EOF
 # ── Mock control_plane.py: returns 50000 for policies.researcher.token_cap ────
 mock_control_plane() {
   local ws="$1"
-  cat > "$ws/backend/control_plane.py" <<'PYEOF'
+  cat > "$ws/fx_engine/control_plane.py" <<'PYEOF'
 import sys, json
 if __name__ == "__main__":
     args = sys.argv[1:]
@@ -116,7 +116,7 @@ PYEOF
 stub_optional_modules() {
   local ws="$1"
   for mod in context_manager agent_memory agent_cards lessons circuit_breaker; do
-    cat > "$ws/backend/${mod}.py" <<'EOF'
+    cat > "$ws/fx_engine/${mod}.py" <<'EOF'
 import sys, json
 if __name__ == "__main__":
     print(json.dumps([]))
@@ -201,7 +201,7 @@ EOF
 
 # --no-register: this test is about the token_cap gate (line ~346), not the
 # fleet-wide/per-project registration gates further down (~line 904), which
-# resolve backend.fleet.project_name against $REPO_ROOT — a real backend
+# resolve fx_engine.fleet.project_name against $REPO_ROOT — a real backend
 # package this scratch fixture never carries. Skipping registration is a
 # real, documented pre-spawn-check.sh flag (--no-register / --dry-run-fleet),
 # not a test-only workaround.

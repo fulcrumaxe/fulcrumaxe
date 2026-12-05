@@ -94,8 +94,8 @@
 #   Command: pytest tests/test_foo.py::test_bar -q
 #
 #   ```diff
-#   --- a/backend/foo.py
-#   +++ b/backend/foo.py
+#   --- a/fx_engine/foo.py
+#   +++ b/fx_engine/foo.py
 #   @@ -12,7 +12,7 @@
 #   -    return all(c.ok for c in candidates)
 #   +    return any(c.ok for c in candidates)

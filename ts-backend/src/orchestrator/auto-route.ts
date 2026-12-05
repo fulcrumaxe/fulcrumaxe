@@ -1,7 +1,7 @@
 /**
  * orchestrator/auto-route.ts — SDK_AUTO_ROUTE gate for eligible roles.
  *
- * Mirrors backend/orchestrator/auto_route.py 1:1.
+ * Mirrors fx_engine/orchestrator/auto_route.py 1:1.
  *
  * When the environment variable SDK_AUTO_ROUTE=1 is set, spawns of offload-eligible
  * low-stakes roles are automatically treated as sdkEligible=true — so they use the

@@ -80,7 +80,7 @@ OTHER_SHA="2222222222222222222222222222222222222222"
 
 # A clean, otherwise-passing receipt: one real suite ran, nothing partial,
 # runner copy outside the tree.
-GOOD_ROUTING='[{"file":"backend/foo.py","suite":"pytest"}]'
+GOOD_ROUTING='[{"file":"fx_engine/foo.py","suite":"pytest"}]'
 GOOD_TESTS_RUN='[{"command":"pytest","exit_code":0,"duration_seconds":5}]'
 GOOD_RECEIPT="$(_build_receipt "$GOOD_SHA" "/tmp/pr-head-tree" "/tmp/op/scripts/run-pr-tests.sh" "$GOOD_ROUTING" "$GOOD_TESTS_RUN" false)"
 

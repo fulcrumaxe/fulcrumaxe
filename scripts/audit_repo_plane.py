@@ -23,7 +23,7 @@ before it was handed to a detector:
   "correct", when it is correct at one call site and wrong at another.
 * A sweep written for bash reported a total for a codebase where the Python
   surface — modules importing the undifferentiated ``REPO`` from
-  ``backend._repo`` and spending it on ``gh pr`` — had never been measured at
+  ``fx_engine._repo`` and spending it on ``gh pr`` — had never been measured at
   all.
 
 So this detector is:
@@ -89,7 +89,7 @@ SKIP_DIRS = {
 # --------------------------------------------------------------------------
 CODE = "code"
 DISCUSSION = "discussion"
-# _resolve_repo / backend._repo.REPO name neither plane. Today they equal the
+# _resolve_repo / fx_engine._repo.REPO name neither plane. Today they equal the
 # code plane's value; after the flip they follow the Discussion plane, because
 # both read the same "repo" key the Discussion plane falls back to. Spending
 # one on a code-plane call is the defect this detector exists to find.
@@ -667,7 +667,7 @@ def scan_python(path: Path, source: str, root: Path | None = None) -> list[Findi
     except SyntaxError:
         return []
 
-    # Which plane-carrying names this module imported from backend._repo.
+    # Which plane-carrying names this module imported from fx_engine._repo.
     imported: dict[str, str] = {}
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and (node.module or "").endswith("_repo"):
@@ -1222,10 +1222,10 @@ FIXTURES: list[Fixture] = [
     ),
     Fixture(
         name="python_argv_list",
-        provenance="backend/red_main_check.py:295-297 before this change",
+        provenance="fx_engine/red_main_check.py:295-297 before this change",
         language="python",
         source=(
-            "from backend._repo import REPO\n"
+            "from fx_engine._repo import REPO\n"
             "import subprocess\n"
             "subprocess.run(\n"
             '    ["gh", "pr", "list", "--state", "open",\n'
@@ -1239,7 +1239,7 @@ FIXTURES: list[Fixture] = [
         provenance="the `gh api repos/{REPO}/pulls/N` spelling",
         language="python",
         source=(
-            "from backend._repo import REPO\n"
+            "from fx_engine._repo import REPO\n"
             "import subprocess\n"
             'subprocess.run(["gh", "api", f"repos/{REPO}/pulls/1"])\n'
         ),
@@ -1276,7 +1276,7 @@ NEGATIVE_FIXTURES: list[Fixture] = [
         provenance="a module that imports CODE_REPO",
         language="python",
         source=(
-            "from backend._repo import CODE_REPO\n"
+            "from fx_engine._repo import CODE_REPO\n"
             "import subprocess\n"
             'subprocess.run(["gh", "pr", "view", "1", "--repo", CODE_REPO])\n'
         ),
@@ -1423,7 +1423,7 @@ def load_baseline(path: Path = BASELINE_PATH) -> dict[str, int]:
 #
 # LIMIT OF THIS GATE — and it is sharper than "there is a corner we miss".
 #
-# This reads the two in-repo files. backend/_repo_planes.py:_project_json_field
+# This reads the two in-repo files. fx_engine/_repo_planes.py:_project_json_field
 # reads the state-dir project.json FIRST and the repo-root one second, so for
 # Python the source this gate CANNOT see OUTRANKS both sources it can. An
 # operator who sets "code_repo" in <STATE_DIR>/project.json has cut Python over

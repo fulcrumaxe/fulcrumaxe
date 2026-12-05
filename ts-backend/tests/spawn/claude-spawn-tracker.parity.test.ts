@@ -1,7 +1,7 @@
 /**
  * tests/spawn/claude-spawn-tracker.parity.test.ts
  *
- * Parity tests: runs CLI sequences against BOTH Python (backend/claude_spawn_tracker.py)
+ * Parity tests: runs CLI sequences against BOTH Python (fx_engine/claude_spawn_tracker.py)
  * and TS (src/spawn/claude-spawn-tracker.ts), each backed by a separate temp blackboard
  * dir, then asserts identical resulting blackboard state / stdout / exit codes.
  *
@@ -21,7 +21,7 @@ import { record, reset, getState, SpawnBlocked } from "../../src/spawn/claude-sp
 const _thisFile = new URL(import.meta.url).pathname;
 const REPO_ROOT = join(_thisFile, "..", "..", "..", "..");
 const TS_ENTRY = join(REPO_ROOT, "ts-backend", "src", "spawn", "claude-spawn-tracker.ts");
-const PY_ENTRY = join(REPO_ROOT, "backend", "claude_spawn_tracker.py");
+const PY_ENTRY = join(REPO_ROOT, "fx_engine", "claude_spawn_tracker.py");
 
 // ---------------------------------------------------------------------------
 // Helpers

@@ -99,7 +99,7 @@ for pr in prs:
 # what keeps this off the legacy unnamespaced key — see the file header.
 _dmc_pr_state_matches() {
   local disc="$1" plane_repo="$2"
-  python3 "$_DMC_REPO_ROOT/backend/pr_state.py" list --discussion "$disc" --repo "$plane_repo" 2>/dev/null \
+  python3 "$_DMC_REPO_ROOT/fx_engine/pr_state.py" list --discussion "$disc" --repo "$plane_repo" 2>/dev/null \
     | python3 -c "
 import json, sys
 

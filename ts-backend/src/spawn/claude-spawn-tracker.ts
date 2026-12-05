@@ -1,5 +1,5 @@
 /**
- * spawn/claude-spawn-tracker.ts — Mirrors backend/claude_spawn_tracker.py 1:1.
+ * spawn/claude-spawn-tracker.ts — Mirrors fx_engine/claude_spawn_tracker.py 1:1.
  *
  * Repo-wide Claude Code subprocess spawn budget + circuit breaker.
  *
@@ -290,7 +290,7 @@ export class SpawnBlocked extends Error {
  * Increments rolling-window counters and checks thresholds.
  * Throws SpawnBlocked if the breaker is currently tripped.
  *
- * Mirrors backend/claude_spawn_tracker.record() exactly.
+ * Mirrors fx_engine/claude_spawn_tracker.record() exactly.
  */
 export function record(
   source: string,
@@ -381,7 +381,7 @@ export function record(
 
 /**
  * Return true if the spawn breaker is currently tripped.
- * Mirrors backend/claude_spawn_tracker.is_tripped() exactly.
+ * Mirrors fx_engine/claude_spawn_tracker.is_tripped() exactly.
  */
 export function isTripped(): boolean {
   const cfg = loadConfig();
@@ -391,7 +391,7 @@ export function isTripped(): boolean {
 
 /**
  * Return current state dict: counts, spend, tripped flag, trip metadata.
- * Mirrors backend/claude_spawn_tracker.get_state() exactly.
+ * Mirrors fx_engine/claude_spawn_tracker.get_state() exactly.
  */
 export interface SpawnState {
   tripped: boolean;
@@ -454,7 +454,7 @@ export function getState(): SpawnState {
 
 /**
  * Manual reset — clears tripped state, meta, and dashboard banner.
- * Mirrors backend/claude_spawn_tracker.reset() exactly.
+ * Mirrors fx_engine/claude_spawn_tracker.reset() exactly.
  */
 export function reset(): void {
   doReset();
@@ -462,7 +462,7 @@ export function reset(): void {
 
 /**
  * Check and apply auto-reset if idle. Returns true if reset was applied.
- * Mirrors backend/claude_spawn_tracker.check_auto_reset() exactly.
+ * Mirrors fx_engine/claude_spawn_tracker.check_auto_reset() exactly.
  */
 export function checkAutoReset(): boolean {
   const before = Boolean(bbRead(_TRIPPED_KEY));

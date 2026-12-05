@@ -352,8 +352,8 @@ assert_blocked "D#439: spawn-agent.sh fragment blocked" \
   "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"bash scripts/spawn-agent.sh --role executor\"},\"cwd\":\"$WT_CLAUDE\"}" \
   "claude_spawn_forbidden"
 
-assert_blocked "D#439: backend/trigger.py fragment blocked" \
-  "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"python3 backend/trigger.py\"},\"cwd\":\"$WT_CLAUDE\"}" \
+assert_blocked "D#439: fx_engine/trigger.py fragment blocked" \
+  "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"python3 fx_engine/trigger.py\"},\"cwd\":\"$WT_CLAUDE\"}" \
   "claude_spawn_forbidden"
 
 # Verify negative: grep claude CLAUDE.md must NOT be blocked
@@ -368,14 +368,14 @@ assert_allowed "D#439: grep claude CLAUDE.md allowed (negative corpus)" \
 # ---------------------------------------------------------------------------
 
 # Criterion 1: the five harmless rows from the filing now ALLOW.
-assert_allowed "D#2058 c1: grep -n legacy_lane backend/trigger.py (read, not run)" \
-  "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"grep -n legacy_lane backend/trigger.py\"},\"cwd\":\"$WT_CLAUDE\"}"
+assert_allowed "D#2058 c1: grep -n legacy_lane fx_engine/trigger.py (read, not run)" \
+  "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"grep -n legacy_lane fx_engine/trigger.py\"},\"cwd\":\"$WT_CLAUDE\"}"
 
 assert_allowed "D#2058 c1/c11: cat run-loop-iteration.sh (read, not run)" \
   "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"cat run-loop-iteration.sh\"},\"cwd\":\"$WT_CLAUDE\"}"
 
-assert_allowed "D#2058 c1: gh pr edit --body mentioning backend/trigger.py (prose)" \
-  "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"gh pr edit 1 --body 'this fixes backend/trigger.py'\"},\"cwd\":\"$WT_CLAUDE\"}"
+assert_allowed "D#2058 c1: gh pr edit --body mentioning fx_engine/trigger.py (prose)" \
+  "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"gh pr edit 1 --body 'this fixes fx_engine/trigger.py'\"},\"cwd\":\"$WT_CLAUDE\"}"
 
 assert_allowed "D#2058 c1: git log -- run-loop-iteration.sh (read, not run)" \
   "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"git log --oneline -- run-loop-iteration.sh\"},\"cwd\":\"$WT_CLAUDE\"}"
@@ -388,8 +388,8 @@ assert_blocked "D#2058 c1: bash run-loop-iteration.sh (genuine runaway)" \
   "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"bash run-loop-iteration.sh\"},\"cwd\":\"$WT_CLAUDE\"}" \
   "claude_spawn_forbidden"
 
-assert_blocked "D#2058 c1: python3 backend/trigger.py 'go' (genuine runaway)" \
-  "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"python3 backend/trigger.py 'go'\"},\"cwd\":\"$WT_CLAUDE\"}" \
+assert_blocked "D#2058 c1: python3 fx_engine/trigger.py 'go' (genuine runaway)" \
+  "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"python3 fx_engine/trigger.py 'go'\"},\"cwd\":\"$WT_CLAUDE\"}" \
   "claude_spawn_forbidden"
 
 # Criterion 2: every interpreter/sourcing/chained spelling still refuses.
@@ -418,7 +418,7 @@ assert_blocked "D#2058 c2: chained with && after an unrelated command" \
   "claude_spawn_forbidden"
 
 assert_blocked "D#2058 c2: chained with ; after an unrelated command" \
-  "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"ls; python3 backend/trigger.py\"},\"cwd\":\"$WT_CLAUDE\"}" \
+  "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"ls; python3 fx_engine/trigger.py\"},\"cwd\":\"$WT_CLAUDE\"}" \
   "claude_spawn_forbidden"
 
 # ---------------------------------------------------------------------------
@@ -451,15 +451,15 @@ assert_blocked "D#2058 fc1: xargs bash run-loop-iteration.sh" \
   "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"xargs bash run-loop-iteration.sh\"},\"cwd\":\"$WT_CLAUDE\"}" \
   "claude_spawn_forbidden"
 
-assert_blocked "D#2058 fc1: python3 backend/trigger.py wrapped in timeout" \
-  "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"timeout 300 python3 backend/trigger.py\"},\"cwd\":\"$WT_CLAUDE\"}" \
+assert_blocked "D#2058 fc1: python3 fx_engine/trigger.py wrapped in timeout" \
+  "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"timeout 300 python3 fx_engine/trigger.py\"},\"cwd\":\"$WT_CLAUDE\"}" \
   "claude_spawn_forbidden"
 
 assert_allowed "D#2058 fc1: timeout 60 cat run-loop-iteration.sh (wrapped READ, must stay allowed)" \
   "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"timeout 60 cat run-loop-iteration.sh\"},\"cwd\":\"$WT_CLAUDE\"}"
 
 assert_allowed "D#2058 fc1: timeout --kill-after=5s 600 pytest ... (mandated bounded form over a harmless command)" \
-  "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"timeout --kill-after=5s 600 pytest backend/tests/test_foo.py\"},\"cwd\":\"$WT_CLAUDE\"}"
+  "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"timeout --kill-after=5s 600 pytest fx_engine/tests/test_foo.py\"},\"cwd\":\"$WT_CLAUDE\"}"
 
 # Verify the structured block event is written to the daily blocks file
 D439_CMD='claude -p "Run ONE /loop iteration..."'
@@ -921,7 +921,7 @@ assert not (isinstance(role, str) and re.match(r'^agent-[0-9a-f]+\$', role)), f'
     FAIL=$((FAIL + 1))
   fi
 
-  # 2. role is either a real role name (from _KNOWN_ROLES — backend/
+  # 2. role is either a real role name (from _KNOWN_ROLES — fx_engine/
   #    agent_run_tracker.py; duplicated here since the fixture only copies
   #    hooks/*.py) or null with worktree_id + role_source. The pre-fix
   #    defect aliased the worktree id itself as role, which is neither.

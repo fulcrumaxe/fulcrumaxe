@@ -1,7 +1,7 @@
 /**
  * orchestrator/offload-policy.ts — SDK selective-offload routing policy.
  *
- * Mirrors backend/orchestrator/offload_policy.py 1:1.
+ * Mirrors fx_engine/orchestrator/offload_policy.py 1:1.
  *
  * The SDK is an OFFLOAD LANE, not a replacement for Claude Code.
  *

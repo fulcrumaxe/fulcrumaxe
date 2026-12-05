@@ -12,7 +12,7 @@
 #   - the detached-HEAD and non-main-branch premise checks (conditional on
 #     what's actually in scripts/sync-wiki.sh, not assumed from a different
 #     script — see the guard's comment there). Both were found, by running
-#     the real generator (backend/status_page.py) against a detached and a
+#     the real generator (fx_engine/status_page.py) against a detached and a
 #     non-main checkout, to silently produce a "Recent commits" section from
 #     the wrong point in history. Each condition gets its own test here: the
 #     warning fires, distinctly, and the sync still completes and content
@@ -78,7 +78,7 @@ new_bare() {
 # carrying scripts/sync-wiki.sh (the shipping file, copied as-is — not a
 # heredoc, so this test exercises the code that actually ships, the same
 # reason tests/test_auto_pull_recover.sh gives) and one hand-authored wiki
-# page. backend/status_page.py and backend/changelog.py are deliberately
+# page. fx_engine/status_page.py and fx_engine/changelog.py are deliberately
 # absent by default: sync-wiki.sh already tolerates that (`|| true`), and the
 # guard under test here lives in sync-wiki.sh itself, not in the generators.
 new_source_fixture() {
@@ -103,9 +103,9 @@ new_source_fixture "$SRC1"
 # A slow stub generator widens the clone -> push window so the competing push
 # below reliably lands inside it. This is a test-only fixture file dropped
 # into the throwaway source checkout above — it never touches the real
-# backend/status_page.py.
-mkdir -p "$SRC1/backend"
-cat > "$SRC1/backend/status_page.py" <<'PYEOF'
+# fx_engine/status_page.py.
+mkdir -p "$SRC1/fx_engine"
+cat > "$SRC1/fx_engine/status_page.py" <<'PYEOF'
 import sys
 import time
 time.sleep(3)

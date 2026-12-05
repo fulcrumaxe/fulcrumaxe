@@ -97,17 +97,17 @@ else:
 " 2>/dev/null || echo "{}"
 }
 
-# ── Fixtures: mock backend scripts ────────────────────────────────────────────
+# ── Fixtures: mock fx_engine scripts ────────────────────────────────────────────
 
 make_budget_mock() {
   local ws="$1" allowed="$2" remaining="${3:-0}"
   # D#2063: the real `budget.py check` PRINTS its JSON verdict to stdout AND
-  # exits 1 to signal exhaustion (see backend/budget.py:476-481) -- exit 1
+  # exits 1 to signal exhaustion (see fx_engine/budget.py:476-481) -- exit 1
   # there means "read succeeded, budget exhausted", not "the read failed".
   # This mock mirrors that exact print-then-exit-1 shape on allowed=False;
   # a mock that only printed and always exited 0 (the old shape of this
   # fixture) never exercised the bug D#2063 fixed at all.
-  cat > "$ws/backend/budget.py" << PYEOF
+  cat > "$ws/fx_engine/budget.py" << PYEOF
 #!/usr/bin/env python3
 import json, sys
 if len(sys.argv) > 1 and sys.argv[1] == 'check':
@@ -118,12 +118,12 @@ elif len(sys.argv) > 1 and sys.argv[1] == 'status':
 else:
     pass
 PYEOF
-  chmod +x "$ws/backend/budget.py"
+  chmod +x "$ws/fx_engine/budget.py"
 }
 
 make_circuit_mock() {
   local ws="$1" failures="$2"
-  cat > "$ws/backend/circuit_breaker.py" << PYEOF
+  cat > "$ws/fx_engine/circuit_breaker.py" << PYEOF
 #!/usr/bin/env python3
 import sys
 if len(sys.argv) > 1 and sys.argv[1] == 'status':
@@ -131,7 +131,7 @@ if len(sys.argv) > 1 and sys.argv[1] == 'status':
 else:
     pass
 PYEOF
-  chmod +x "$ws/backend/circuit_breaker.py"
+  chmod +x "$ws/fx_engine/circuit_breaker.py"
 }
 
 make_control_plane_mock() {
@@ -139,7 +139,7 @@ make_control_plane_mock() {
   local sub_throttle="${2:-false}"
   local sub_pct="${3:-0}"
   local target_pct="${4:-80}"
-  cat > "$ws/backend/control_plane.py" << PYEOF
+  cat > "$ws/fx_engine/control_plane.py" << PYEOF
 #!/usr/bin/env python3
 import sys, json
 key = sys.argv[2] if len(sys.argv) > 2 else ''
@@ -154,17 +154,17 @@ elif key == 'gates.human_approval_before_merge':
 else:
     print('{}')
 PYEOF
-  chmod +x "$ws/backend/control_plane.py"
+  chmod +x "$ws/fx_engine/control_plane.py"
 }
 
 make_subscription_mock() {
   local ws="$1" pct="$2"
-  cat > "$ws/backend/subscription_usage.py" << PYEOF
+  cat > "$ws/fx_engine/subscription_usage.py" << PYEOF
 #!/usr/bin/env python3
 import json, sys
 print(json.dumps({"percent": $pct, "plan": "pro"}))
 PYEOF
-  chmod +x "$ws/backend/subscription_usage.py"
+  chmod +x "$ws/fx_engine/subscription_usage.py"
 }
 
 echo "=== test_pre_spawn_check_block_events ==="
@@ -532,13 +532,13 @@ echo "--- AC9: budget.py unreadable (crash) stays open, but loud ---"
 
 make_broken_budget_mock() {
   local ws="$1"
-  cat > "$ws/backend/budget.py" << 'PYEOF'
+  cat > "$ws/fx_engine/budget.py" << 'PYEOF'
 #!/usr/bin/env python3
 import sys
 sys.stderr.write("Traceback (most recent call last):\nLockTimeout: could not acquire lock within 5s\n")
 sys.exit(1)
 PYEOF
-  chmod +x "$ws/backend/budget.py"
+  chmod +x "$ws/fx_engine/budget.py"
 }
 
 ws9=$(make_workspace)

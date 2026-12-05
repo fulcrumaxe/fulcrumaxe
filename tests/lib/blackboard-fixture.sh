@@ -3,7 +3,7 @@
 # that the code under test will actually read, regardless of whether
 # AUTONOMOUS_TEAM_STATE_DIR is exported. (D#2119)
 #
-# backend/blackboard.py's _resolve_default_root() picks one of two roots:
+# fx_engine/blackboard.py's _resolve_default_root() picks one of two roots:
 #   1. AUTONOMOUS_TEAM_STATE_DIR set  -> <STATE_DIR>/blackboard
 #   2. unset                          -> ~/.autonomous-forever-state/blackboard
 #
@@ -14,14 +14,14 @@
 #
 # This helper asks the real resolver instead of reimplementing its
 # precedence a second time in bash (that second copy is the bug D#2119 is
-# about). It shells out to the public backend/state_paths.py API once per
+# about). It shells out to the public fx_engine/state_paths.py API once per
 # suite — callers should resolve it into a variable at suite setup, not once
 # per fixture write, since each call is a python3 spawn.
 #
 # BLACKBOARD_DIR is resolved at call time via PEP 562 module __getattr__
-# (backend/state_paths.py), so it tracks an AUTONOMOUS_TEAM_STATE_DIR
-# override rather than freezing it. backend/blackboard.py's own
-# _resolve_default_root() is literally `from backend.state_paths import
+# (fx_engine/state_paths.py), so it tracks an AUTONOMOUS_TEAM_STATE_DIR
+# override rather than freezing it. fx_engine/blackboard.py's own
+# _resolve_default_root() is literally `from fx_engine.state_paths import
 # BLACKBOARD_DIR; return BLACKBOARD_DIR` — this helper evaluates the same
 # expression the code under test evaluates, not a parallel reimplementation.
 #
@@ -35,10 +35,10 @@ blackboard_pr_state_dir() {
   root="$(cd "$repo_root" && python3 -c '
 import sys
 sys.path.insert(0, ".")
-from backend.state_paths import BLACKBOARD_DIR
+from fx_engine.state_paths import BLACKBOARD_DIR
 print(BLACKBOARD_DIR)
 ' 2>&1)" || {
-    printf 'tests/lib/blackboard-fixture.sh: could not resolve the blackboard root via backend.state_paths.BLACKBOARD_DIR from %s\n%s\n' "$repo_root" "$root" >&2
+    printf 'tests/lib/blackboard-fixture.sh: could not resolve the blackboard root via fx_engine.state_paths.BLACKBOARD_DIR from %s\n%s\n' "$repo_root" "$root" >&2
     return 1
   }
   # python3 exiting 0 is not enough. BLACKBOARD_DIR is resolved lazily, so if
@@ -60,7 +60,7 @@ print(BLACKBOARD_DIR)
   case "$root" in
     /*) ;;
     *)
-      printf 'tests/lib/blackboard-fixture.sh: backend.state_paths.BLACKBOARD_DIR resolved to a value that is not a non-empty absolute path (from %s); refusing to build a fixture directory from it: %s\n' "$repo_root" "$root" >&2
+      printf 'tests/lib/blackboard-fixture.sh: fx_engine.state_paths.BLACKBOARD_DIR resolved to a value that is not a non-empty absolute path (from %s); refusing to build a fixture directory from it: %s\n' "$repo_root" "$root" >&2
       return 1
       ;;
   esac
@@ -77,7 +77,7 @@ print(BLACKBOARD_DIR)
 # substitute for it — SIGKILL never runs a trap, so only redirecting the
 # state dir closes the hole on every exit path, clean or crashed.
 #
-# Because blackboard_pr_state_dir() and backend/blackboard.py's own
+# Because blackboard_pr_state_dir() and fx_engine/blackboard.py's own
 # _resolve_default_root() both resolve BLACKBOARD_DIR at call time (no
 # import-time freeze anywhere in the chain), calling this *before*
 # resolving BB_PR_STATE_DIR is the only ordering requirement — reader and

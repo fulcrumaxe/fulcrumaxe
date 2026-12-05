@@ -13,7 +13,7 @@
 # about the MATERIALISED TREE ITSELF rather than which remote it came from:
 #
 #   FM-1 no git metadata     — a `git archive HEAD | tar -x` extraction has
-#                               no .git. backend/repo_root.py resolves
+#                               no .git. fx_engine/repo_root.py resolves
 #                               through `git rev-parse --show-toplevel`; with
 #                               no git dir the hook subprocess classifies its
 #                               cwd differently from the in-process fixture,

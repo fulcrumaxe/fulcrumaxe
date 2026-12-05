@@ -1,7 +1,7 @@
 /**
  * Default-deny auth middleware — P1 full implementation.
  *
- * Ports backend/deps/auth.py to TypeScript with exact behavioral parity.
+ * Ports fx_engine/deps/auth.py to TypeScript with exact behavioral parity.
  *
  * Security properties (all required by the security-expert):
  *   1. Default-deny: any non-public route without a valid token → 401/403
@@ -26,7 +26,7 @@ import type { Context, MiddlewareHandler, Next } from "hono";
 
 // ---------------------------------------------------------------------------
 // Public route allowlist — exact matches.
-// Must stay in sync with backend/deps/auth.py PUBLIC_ROUTES.
+// Must stay in sync with fx_engine/deps/auth.py PUBLIC_ROUTES.
 // ---------------------------------------------------------------------------
 export const PUBLIC_ROUTES: ReadonlySet<string> = new Set([
   "/health",
@@ -45,7 +45,7 @@ export const PUBLIC_ROUTES: ReadonlySet<string> = new Set([
 ]);
 
 // ---------------------------------------------------------------------------
-// Public route prefixes — startswith semantics (Python backend/deps/auth.py).
+// Public route prefixes — startswith semantics (Python fx_engine/deps/auth.py).
 // IMPORTANT: prefix "/api/config" matches "/api/config", "/api/config/foo",
 //            and "/api/configEVIL" — path.startsWith(prefix) is a raw string
 //            check (no path-component boundary), identical to Python's
@@ -69,7 +69,7 @@ export const PUBLIC_PREFIXES: readonly string[] = [
 
 /**
  * Return true when path is a public route (no auth required).
- * Mirrors Python _is_public() in backend/deps/auth.py exactly.
+ * Mirrors Python _is_public() in fx_engine/deps/auth.py exactly.
  */
 export function isPublic(path: string): boolean {
   if (PUBLIC_ROUTES.has(path)) return true;
@@ -117,7 +117,7 @@ export function timingSafeTokenEqual(a: string, b: string): boolean {
  * We therefore also treat the exact value "Bearer" as an empty-credential
  * Bearer token (i.e. return "") to match Python's 403 outcome.
  *
- * Mirrors Python _extract_bearer() in backend/deps/auth.py.
+ * Mirrors Python _extract_bearer() in fx_engine/deps/auth.py.
  */
 export function extractBearer(authHeader: string): string | null {
   if (authHeader.startsWith("Bearer ")) {
@@ -138,7 +138,7 @@ export function extractBearer(authHeader: string): string | null {
 /**
  * Default-deny auth middleware — request #1 gate.
  *
- * Mirrors Python DefaultDenyMiddleware.dispatch() in backend/deps/auth.py.
+ * Mirrors Python DefaultDenyMiddleware.dispatch() in fx_engine/deps/auth.py.
  * Response bodies are byte-equivalent to the Python implementation.
  */
 export const defaultDenyMiddleware: MiddlewareHandler = async (

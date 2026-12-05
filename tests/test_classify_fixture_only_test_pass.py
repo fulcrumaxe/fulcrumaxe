@@ -1,7 +1,7 @@
 """tests/test_classify_fixture_only_test_pass.py
 
 Tests for classify_fixture_only_test_pass
-(backend/classifiers/fixture_only_test_pass.py).
+(fx_engine/classifiers/fixture_only_test_pass.py).
 
 ACs from D#655 PR-b:
   AC1 — positive: test file with only mocks → ≥1 finding, severity=medium,
@@ -22,9 +22,9 @@ from pathlib import Path
 
 _REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_REPO))
-sys.path.insert(0, str(_REPO / "backend"))
+sys.path.insert(0, str(_REPO / "fx_engine"))
 
-from backend.classifiers.fixture_only_test_pass import classify_fixture_only_test_pass  # noqa: E402
+from fx_engine.classifiers.fixture_only_test_pass import classify_fixture_only_test_pass  # noqa: E402
 import run_analyst  # noqa: E402
 from testsupport.fixture_paths import FIXTURE_MAIN_REPO  # noqa: E402
 
@@ -158,7 +158,7 @@ def test_test_file_with_subprocess_no_finding():
 
 def test_non_test_file_no_finding():
     """Write to a non-test file with mocks does not fire."""
-    turns = [_write_turn("backend/my_module.py", _FIXTURE_ONLY_CONTENT)]
+    turns = [_write_turn("fx_engine/my_module.py", _FIXTURE_ONLY_CONTENT)]
     findings = _run(turns)
     assert findings == [], f"expected no findings, got {findings}"
 

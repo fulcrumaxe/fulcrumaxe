@@ -169,7 +169,7 @@ fi
 # on this host (verified: ModuleNotFoundError), so there is no per-test bound
 # available for it — without the ignore every run dies on the outer timeout
 # and produces no record at all.
-PATH_SCOPE_ARGV="python3 -m pytest tests/ backend/tests/ --ignore=archive/ --ignore=tests/test_next_work.py -q --tb=no -p no:cacheprovider"
+PATH_SCOPE_ARGV="python3 -m pytest tests/ fx_engine/tests/ --ignore=archive/ --ignore=tests/test_next_work.py -q --tb=no -p no:cacheprovider"
 
 T0=$(date +%s)
 if [ -n "${PYTEST_BASELINE_TEST_ARGV:-}" ]; then
@@ -178,7 +178,7 @@ if [ -n "${PYTEST_BASELINE_TEST_ARGV:-}" ]; then
   EXIT_CODE=$?
 else
   timeout --kill-after=5s "$CAP" env AUTONOMOUS_TEAM_STATE_DIR="$STATE_DIR" \
-    python3 -m pytest tests/ backend/tests/ \
+    python3 -m pytest tests/ fx_engine/tests/ \
     --ignore=archive/ --ignore=tests/test_next_work.py \
     -q --tb=no -p no:cacheprovider --junit-xml="$JUNIT_XML"
   EXIT_CODE=$?

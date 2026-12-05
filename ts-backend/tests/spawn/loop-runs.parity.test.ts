@@ -1,7 +1,7 @@
 /**
  * tests/spawn/loop-runs.parity.test.ts
  *
- * Parity tests: runs CLI sequences against BOTH Python (backend/loop_runs.py)
+ * Parity tests: runs CLI sequences against BOTH Python (fx_engine/loop_runs.py)
  * and TS (src/spawn/loop-runs.ts), then asserts identical resulting JSON shapes,
  * stdout patterns, and exit codes.
  *
@@ -28,7 +28,7 @@ import { cmdStart, cmdFinish, cmdTail, latestFailingRunPath, runsDir } from "../
 const _thisFile = new URL(import.meta.url).pathname;
 const REPO_ROOT = join(_thisFile, "..", "..", "..", "..");
 const TS_ENTRY = join(REPO_ROOT, "ts-backend", "src", "spawn", "loop-runs.ts");
-const PY_ENTRY = join(REPO_ROOT, "backend", "loop_runs.py");
+const PY_ENTRY = join(REPO_ROOT, "fx_engine", "loop_runs.py");
 
 // ---------------------------------------------------------------------------
 // Helpers

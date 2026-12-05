@@ -17,7 +17,7 @@
 #      to a path computed from this file's own location.
 #
 # SOURCES_COUNT / CLAIMED_ARTIFACT (D#1791 PR 3) are subagent_payload.py's
-# own extraction — backend.envelope_check's extract_sources_count /
+# own extraction — fx_engine.envelope_check's extract_sources_count /
 # extract_claimed_artifact run there on the PARSED last_assistant_message
 # envelope, then threaded through scripts/subagent-stop-hook.sh — so on the
 # default SubagentStop path this hook no longer has to re-derive them from
@@ -50,7 +50,7 @@ else
   # Discussion-comment artifact out of CONTENT, when present. Parses only
   # the fenced AGENT_OUTPUT JSON block (or, failing that, the whole of
   # CONTENT as a JSON object) and hands the PARSED dict to
-  # backend.envelope_check's own extract_sources_count /
+  # fx_engine.envelope_check's own extract_sources_count /
   # extract_claimed_artifact — never scans raw surrounding prose. Scanning
   # raw text would let an envelope that merely *mentions* a comment
   # permalink, without asserting it as a machine-readable field, trigger a
@@ -67,7 +67,7 @@ raw = sys.argv[1] if len(sys.argv) > 1 else ""
 repo_root = sys.argv[2] if len(sys.argv) > 2 else ""
 if repo_root and repo_root not in sys.path:
     sys.path.insert(0, repo_root)
-from backend.envelope_check import extract_claimed_artifact, extract_sources_count  # noqa: E402
+from fx_engine.envelope_check import extract_claimed_artifact, extract_sources_count  # noqa: E402
 
 count = 0
 artifact = ""
@@ -99,4 +99,4 @@ _EC_ARGS=(--tool-uses "$TOOL_USES" --sources-count "$_EC_SOURCES_COUNT" --json -
           --role "$ROLE" --discussion "$DISCUSSION" --pr "$PR")
 [[ -n "$_EC_ARTIFACT" ]] && _EC_ARGS+=(--claimed-artifact "$_EC_ARTIFACT")
 
-python3 "$REPO_ROOT/backend/envelope_check.py" "${_EC_ARGS[@]}" || true
+python3 "$REPO_ROOT/fx_engine/envelope_check.py" "${_EC_ARGS[@]}" || true

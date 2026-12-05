@@ -44,7 +44,7 @@ build_large_list() {
     for i in $(seq 1 3000); do
         printf 'some/fairly/deeply/nested/fake/path/dir_%05d/file_%05d.txt\n' "$i" "$i"
     done
-    printf 'backend/_synthetic_target_2394.py\n'
+    printf 'fx_engine/_synthetic_target_2394.py\n'
 }
 
 LIST_BYTES=$(build_large_list | wc -c)
@@ -71,7 +71,7 @@ else
     t_fail "get_changed_python_files returned $RC on a >128KiB diff"
 fi
 
-if printf '%s\n' "$FILES" | grep -qx 'backend/_synthetic_target_2394.py'; then
+if printf '%s\n' "$FILES" | grep -qx 'fx_engine/_synthetic_target_2394.py'; then
     t_ok "modified .py file is present in the result (not silently dropped)"
 else
     t_fail "modified .py file MISSING from result: [$FILES]"
@@ -135,10 +135,10 @@ fi
 echo ""
 echo "--- AC4: small-diff behaviour is unchanged ---"
 
-get_changed_files() { printf 'backend/foo.py\nbackend/bar.txt\nfrontend/app.tsx\n'; }
+get_changed_files() { printf 'fx_engine/foo.py\nfx_engine/bar.txt\nfrontend/app.tsx\n'; }
 FILES4=$(get_changed_python_files)
 RC4=$?
-if [ "$RC4" -eq 0 ] && [ "$FILES4" = "backend/foo.py" ]; then
+if [ "$RC4" -eq 0 ] && [ "$FILES4" = "fx_engine/foo.py" ]; then
     t_ok "small diff still returns exactly the changed .py file"
 else
     t_fail "small diff behaviour changed: rc=$RC4 files=[$FILES4]"

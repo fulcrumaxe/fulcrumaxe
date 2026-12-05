@@ -40,7 +40,7 @@ Produce `wiki/design-notes/<discussion-id>.md` containing exactly four sections:
 
 Before doing anything, check the ux_designer gate:
 
-    UX_GATE=$(python3 backend/control_plane.py get gates.ux_designer 2>/dev/null || echo "true")
+    UX_GATE=$(python3 fx_engine/control_plane.py get gates.ux_designer 2>/dev/null || echo "true")
     if [ "$UX_GATE" = "false" ]; then
       bash scripts/rotate-team-log.sh comment "[$(date +%H:%M)] ux-designer: gate off -- skipping"
       exit 0

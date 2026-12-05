@@ -1,5 +1,5 @@
 """
-Tests for backend/context_manager.py — ProjectContext class.
+Tests for fx_engine/context_manager.py — ProjectContext class.
 """
 
 from pathlib import Path
@@ -9,7 +9,7 @@ import pytest
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from backend.context_manager import ProjectContext
+from fx_engine.context_manager import ProjectContext
 
 
 def test_load_empty(ctx):

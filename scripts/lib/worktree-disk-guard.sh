@@ -4,7 +4,7 @@
 # Replaces the old worktree-cap check in scripts/pre-spawn-check.sh, which compared a
 # cumulative, monotonically-growing on-disk directory count (worktree-registry.sh's
 # count-disk) against the literal 8. That 8 was never a disk number: it is
-# backend/fleet/concurrency.py's DEFAULT_FLEET_CAP (max 4 executors + max 4 other
+# fx_engine/fleet/concurrency.py's DEFAULT_FLEET_CAP (max 4 executors + max 4 other
 # agents, bottlenecked on state.db/GH API/preflight -- see
 # feedback_concurrency_caps.md), copied onto an unrelated cumulative count. Measured
 # 2026-09-07: 43 worktree directories at ~50MB each (~2.1G) against 104G free (88%) on

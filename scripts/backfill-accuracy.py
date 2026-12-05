@@ -45,8 +45,8 @@ def _load_repo() -> str:
     review — project.json used to shadow config.json here).
 
     D#2443: this was a fourth, unpatched copy of the resolution order —
-    backend/_repo.py, backend/spawn_templates.py and
-    backend/fleet/project_name.py all gained a third "read origin from
+    fx_engine/_repo.py, fx_engine/spawn_templates.py and
+    fx_engine/fleet/project_name.py all gained a third "read origin from
     .git/config" fallback step under D#2340 (so a clone of the open-source
     export, which ships no .autonomous-team/, still resolves a slug); this
     script never did, despite its own docstring claiming to match
@@ -75,7 +75,7 @@ def _load_repo() -> str:
     # plain `git clone` of the open-source export, neither of which ships
     # .autonomous-team/. Never raises and never shells out.
     sys.path.insert(0, str(repo_root))
-    from backend._repo_remote import repo_slug_from_git_config  # noqa: PLC0415
+    from fx_engine._repo_remote import repo_slug_from_git_config  # noqa: PLC0415
 
     repo = repo_slug_from_git_config(repo_root)
     if repo:

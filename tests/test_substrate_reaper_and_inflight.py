@@ -20,8 +20,8 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import backend.agent_teams_substrate as ats
-import backend.team_status as ts_mod
+import fx_engine.agent_teams_substrate as ats
+import fx_engine.team_status as ts_mod
 
 
 # ---------------------------------------------------------------------------

@@ -1,5 +1,5 @@
 """
-Tests for backend/cost_tracker.py — per-Discussion cost aggregation.
+Tests for fx_engine/cost_tracker.py — per-Discussion cost aggregation.
 
 Covers Discussion #401 acceptance criteria:
 - agent_breakdown and pr_breakdown on per-Discussion entries
@@ -17,9 +17,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from backend.blackboard import Blackboard
-from backend.budget import BudgetTracker
-from backend.cost_tracker import CostTracker
+from fx_engine.blackboard import Blackboard
+from fx_engine.budget import BudgetTracker
+from fx_engine.cost_tracker import CostTracker
 
 
 # ---------------------------------------------------------------------------
@@ -161,10 +161,10 @@ def test_per_discussion_cli_alias(tmp_path, monkeypatch):
 
     import io
     from contextlib import redirect_stdout
-    from backend.cost_tracker import main
+    from fx_engine.cost_tracker import main
 
     # Monkey-patch CostTracker to use the temp blackboard
-    import backend.cost_tracker as _ct_mod
+    import fx_engine.cost_tracker as _ct_mod
     orig_cls = _ct_mod.CostTracker
     _ct_mod.CostTracker = lambda: ct  # type: ignore[assignment]
     try:
@@ -183,10 +183,10 @@ def test_per_discussion_cli_alias(tmp_path, monkeypatch):
 def test_per_discussion_missing(tmp_path):
     import io
     from contextlib import redirect_stdout
-    from backend.cost_tracker import main
+    from fx_engine.cost_tracker import main
 
     ct = _make_tracker(tmp_path)
-    import backend.cost_tracker as _ct_mod
+    import fx_engine.cost_tracker as _ct_mod
     orig_cls = _ct_mod.CostTracker
     _ct_mod.CostTracker = lambda: ct  # type: ignore[assignment]
     try:
@@ -216,8 +216,8 @@ def test_top_sorted_desc(tmp_path):
     ct = CostTracker(bb=bb)
     import io
     from contextlib import redirect_stdout
-    from backend.cost_tracker import main
-    import backend.cost_tracker as _ct_mod
+    from fx_engine.cost_tracker import main
+    import fx_engine.cost_tracker as _ct_mod
     orig_cls = _ct_mod.CostTracker
     _ct_mod.CostTracker = lambda: ct  # type: ignore[assignment]
     try:
@@ -244,8 +244,8 @@ def test_top_respects_limit(tmp_path):
     ct = CostTracker(bb=bb)
     import io
     from contextlib import redirect_stdout
-    from backend.cost_tracker import main
-    import backend.cost_tracker as _ct_mod
+    from fx_engine.cost_tracker import main
+    import fx_engine.cost_tracker as _ct_mod
     orig_cls = _ct_mod.CostTracker
     _ct_mod.CostTracker = lambda: ct  # type: ignore[assignment]
     try:
@@ -270,8 +270,8 @@ def test_top_excludes_unattributed(tmp_path):
     ct = CostTracker(bb=bb)
     import io
     from contextlib import redirect_stdout
-    from backend.cost_tracker import main
-    import backend.cost_tracker as _ct_mod
+    from fx_engine.cost_tracker import main
+    import fx_engine.cost_tracker as _ct_mod
     orig_cls = _ct_mod.CostTracker
     _ct_mod.CostTracker = lambda: ct  # type: ignore[assignment]
     try:

@@ -52,13 +52,13 @@ fail() { echo "  FAIL: $1 -- $2"; FAIL=$((FAIL + 1)); }
 
 # Throwaway copy of the script with a stubbed gh + python3 on PATH.
 #
-# flaky_sentinel isolation: run_suite() calls `python3 backend/flaky_sentinel.py`
+# flaky_sentinel isolation: run_suite() calls `python3 fx_engine/flaky_sentinel.py`
 # via a bare relative path, which resolves against the process's real cwd (the
-# actual repo), not $TEST_DIR — a stub file dropped in $TEST_DIR/backend/ is
+# actual repo), not $TEST_DIR — a stub file dropped in $TEST_DIR/fx_engine/ is
 # never reached. flaky_sentinel.py itself supports FLAKY_HISTORY_PATH as a
-# test-isolation override (see backend/flaky_sentinel.py:_history_path), so
+# test-isolation override (see fx_engine/flaky_sentinel.py:_history_path), so
 # run_script() exports that instead of trying to shadow the script. Do not
-# reintroduce a $TEST_DIR/backend/flaky_sentinel.py stub — it would be dead
+# reintroduce a $TEST_DIR/fx_engine/flaky_sentinel.py stub — it would be dead
 # code that looks like isolation but isn't.
 setup() {
   TEST_DIR=$(mktemp -d)
@@ -168,7 +168,7 @@ run_script_bounded() {
 
 # Real production flaky-history.jsonl, resolved the same way flaky_sentinel.py
 # resolves it (STATE_DIR, absent any FLAKY_HISTORY_PATH override).
-REAL_FLAKY_HISTORY="$("$REAL_PYTHON3" -c 'from backend import state_paths; print(state_paths.STATE_DIR / "flaky-history.jsonl")' 2>/dev/null || echo "")"
+REAL_FLAKY_HISTORY="$("$REAL_PYTHON3" -c 'from fx_engine import state_paths; print(state_paths.STATE_DIR / "flaky-history.jsonl")' 2>/dev/null || echo "")"
 real_flaky_history_rows() {
   [ -n "$REAL_FLAKY_HISTORY" ] && [ -f "$REAL_FLAKY_HISTORY" ] && wc -l < "$REAL_FLAKY_HISTORY" || echo 0
 }
@@ -281,7 +281,7 @@ print("ok")
 
 test_item2_pytest_state_dir_and_no_timeout() {
   setup
-  GH_FILES="backend/foo.py"; FAKE_PYTEST_SLEEP=0; FAKE_PYTEST_EXIT=0
+  GH_FILES="fx_engine/foo.py"; FAKE_PYTEST_SLEEP=0; FAKE_PYTEST_EXIT=0
 
   local out
   out=$(run_script 4242)
@@ -321,7 +321,7 @@ test_item3_pytest_bound_reports_timeout() {
   # bounded test_d2177_item4/5's pytest arm at 1s instead of the 900s
   # default their comments assume.
   local FAKE_PYTEST_SLEEP RUN_PR_TESTS_PYTEST_TIMEOUT
-  GH_FILES="backend/foo.py"; FAKE_PYTEST_SLEEP=3; FAKE_PYTEST_EXIT=0
+  GH_FILES="fx_engine/foo.py"; FAKE_PYTEST_SLEEP=3; FAKE_PYTEST_EXIT=0
   RUN_PR_TESTS_PYTEST_TIMEOUT=1
 
   local out rc
@@ -481,7 +481,7 @@ FIXEOF
 test_d2177_item2_python_routing_preserved() {
   setup
   local f
-  for f in tests/test_agent_feed.py tests/backend/test_cors_dynamic.py tests/integration/test_full_stack.py backend/server.py; do
+  for f in tests/test_agent_feed.py tests/backend/test_cors_dynamic.py tests/integration/test_full_stack.py fx_engine/server.py; do
     GH_FILES="$f"
     local out suite pytest_cmd
     out=$(run_script 8002)
@@ -542,7 +542,7 @@ test_d2177_item4_termination_emits_completed_results() {
 echo "fixture merge gate"
 exit 0
 FIXEOF
-  GH_FILES=$'tests/test_merge_gate.sh\nbackend/server.py'
+  GH_FILES=$'tests/test_merge_gate.sh\nfx_engine/server.py'
   FAKE_PYTEST_SLEEP=60
 
   local out parse cmd_exit
@@ -573,7 +573,7 @@ test_d2177_item5_partial_flag_distinguishes_killed_from_complete() {
 #!/usr/bin/env bash
 exit 0
 FIXEOF
-  GH_FILES=$'tests/test_merge_gate.sh\nbackend/server.py'
+  GH_FILES=$'tests/test_merge_gate.sh\nfx_engine/server.py'
   FAKE_PYTEST_SLEEP=60
   local killed_out killed_partial
   killed_out=$(run_script_bounded 6 8005)
@@ -659,7 +659,7 @@ test_d2177_item7_no_double_counting_orphan_triage() {
 test_d2177_regression_bound_reaches_forked_grandchild() {
   setup
   local GH_FILES FAKE_PYTEST_FORK_SLEEP RUN_PR_TESTS_PYTEST_TIMEOUT FAKE_PYTEST_SLEEP
-  GH_FILES="backend/foo.py"
+  GH_FILES="fx_engine/foo.py"
   FAKE_PYTEST_FORK_SLEEP=8
   RUN_PR_TESTS_PYTEST_TIMEOUT=2
   FAKE_PYTEST_SLEEP=0
@@ -693,31 +693,31 @@ test_d2177_item10_nongoal_comment_preserved() {
   fi
 }
 
-# D#2634 item 1: a diff of only backend/prompt_builder.py must run the e2e
+# D#2634 item 1: a diff of only fx_engine/prompt_builder.py must run the e2e
 # suite in addition to pytest, and pytest's routing label must stay "pytest".
 test_d2634_item1_prompt_builder_routes_to_pytest_and_e2e() {
   setup
   # Explicit, not inherited: a prior test in this file sets FAKE_PYTEST_SLEEP
   # as a plain (non-local) global and never resets it, so it would otherwise
   # leak a 60s sleep into every pytest invocation from here on.
-  GH_FILES="backend/prompt_builder.py"
+  GH_FILES="fx_engine/prompt_builder.py"
   FAKE_PYTEST_SLEEP=0
   FAKE_PYTEST_EXIT=0
   local out suite e2e_cmd pytest_cmd
   out=$(run_script 9101)
 
-  suite=$(routing_field "$out" "backend/prompt_builder.py" "suite")
+  suite=$(routing_field "$out" "fx_engine/prompt_builder.py" "suite")
   if [ "$suite" = "pytest" ]; then
-    pass "d2634 item1: backend/prompt_builder.py's routing label stays pytest"
+    pass "d2634 item1: fx_engine/prompt_builder.py's routing label stays pytest"
   else
-    fail "d2634 item1: backend/prompt_builder.py's routing label stays pytest" "got: $suite"
+    fail "d2634 item1: fx_engine/prompt_builder.py's routing label stays pytest" "got: $suite"
   fi
 
   e2e_cmd=$(tests_run_field "$out" "bash tests/test_spawn_agent_pr_amend_e2e.sh" "command")
   if [ "$e2e_cmd" != "__MISSING__" ]; then
-    pass "d2634 item1: backend/prompt_builder.py-only diff runs the pr_amend e2e suite"
+    pass "d2634 item1: fx_engine/prompt_builder.py-only diff runs the pr_amend e2e suite"
   else
-    fail "d2634 item1: backend/prompt_builder.py-only diff runs the pr_amend e2e suite" "no tests_run entry for it"
+    fail "d2634 item1: fx_engine/prompt_builder.py-only diff runs the pr_amend e2e suite" "no tests_run entry for it"
   fi
 
   pytest_cmd=$(tests_run_field "$out" "pytest" "command")
@@ -729,7 +729,7 @@ test_d2634_item1_prompt_builder_routes_to_pytest_and_e2e() {
   teardown
 }
 
-# D#2634 item 2: the same must hold for backend/spawn_payload.py and
+# D#2634 item 2: the same must hold for fx_engine/spawn_payload.py and
 # scripts/spawn-agent.sh, each changed alone -- "the same" meaning the e2e
 # suite runs, and any suite that already ran for that file before this
 # change (pytest for spawn_payload.py, pr-plane for spawn-agent.sh, per the
@@ -739,28 +739,28 @@ test_d2634_item1_prompt_builder_routes_to_pytest_and_e2e() {
 # claims it.
 test_d2634_item2_spawn_payload_and_spawn_agent_route_to_e2e() {
   setup
-  GH_FILES="backend/spawn_payload.py"
+  GH_FILES="fx_engine/spawn_payload.py"
   FAKE_PYTEST_SLEEP=0
   FAKE_PYTEST_EXIT=0
   local out suite e2e_cmd pytest_cmd
   out=$(run_script 9102)
-  suite=$(routing_field "$out" "backend/spawn_payload.py" "suite")
+  suite=$(routing_field "$out" "fx_engine/spawn_payload.py" "suite")
   if [ "$suite" = "pytest" ]; then
-    pass "d2634 item2: backend/spawn_payload.py's routing label stays pytest"
+    pass "d2634 item2: fx_engine/spawn_payload.py's routing label stays pytest"
   else
-    fail "d2634 item2: backend/spawn_payload.py's routing label stays pytest" "got: $suite"
+    fail "d2634 item2: fx_engine/spawn_payload.py's routing label stays pytest" "got: $suite"
   fi
   e2e_cmd=$(tests_run_field "$out" "bash tests/test_spawn_agent_pr_amend_e2e.sh" "command")
   if [ "$e2e_cmd" != "__MISSING__" ]; then
-    pass "d2634 item2: backend/spawn_payload.py-only diff runs the pr_amend e2e suite"
+    pass "d2634 item2: fx_engine/spawn_payload.py-only diff runs the pr_amend e2e suite"
   else
-    fail "d2634 item2: backend/spawn_payload.py-only diff runs the pr_amend e2e suite" "no tests_run entry for it"
+    fail "d2634 item2: fx_engine/spawn_payload.py-only diff runs the pr_amend e2e suite" "no tests_run entry for it"
   fi
   pytest_cmd=$(tests_run_field "$out" "pytest" "command")
   if [ "$pytest_cmd" != "__MISSING__" ]; then
-    pass "d2634 item2: pytest still runs for backend/spawn_payload.py"
+    pass "d2634 item2: pytest still runs for fx_engine/spawn_payload.py"
   else
-    fail "d2634 item2: pytest still runs for backend/spawn_payload.py" "no tests_run entry for pytest"
+    fail "d2634 item2: pytest still runs for fx_engine/spawn_payload.py" "no tests_run entry for pytest"
   fi
   teardown
 
@@ -783,16 +783,16 @@ test_d2634_item2_spawn_payload_and_spawn_agent_route_to_e2e() {
 }
 
 # D#2634 item 3: a template-only diff must not route to the e2e suite. Templates
-# still get pytest coverage via the backend/* arm (PM decision: no template
+# still get pytest coverage via the fx_engine/* arm (PM decision: no template
 # carries the PR_AMEND_ROUTE block, so pytest already covers them).
 test_d2634_item3_template_only_does_not_route_to_e2e() {
   setup
-  GH_FILES="backend/spawn_templates/code-reviewer.tmpl"
+  GH_FILES="fx_engine/spawn_templates/code-reviewer.tmpl"
   FAKE_PYTEST_SLEEP=0
   FAKE_PYTEST_EXIT=0
   local out suite e2e_count
   out=$(run_script 9104)
-  suite=$(routing_field "$out" "backend/spawn_templates/code-reviewer.tmpl" "suite")
+  suite=$(routing_field "$out" "fx_engine/spawn_templates/code-reviewer.tmpl" "suite")
   if [ "$suite" = "pytest" ]; then
     pass "d2634 item3: a template-only diff still routes to pytest"
   else
@@ -826,16 +826,16 @@ test_d2634_item4_mutation_deleting_arm_turns_item1_red() {
     "$TEST_DIR/scripts/run-pr-tests.sh" > "$TEST_DIR/scripts/run-pr-tests-mutant.sh"
   chmod +x "$TEST_DIR/scripts/run-pr-tests-mutant.sh"
 
-  GH_FILES="backend/prompt_builder.py"
+  GH_FILES="fx_engine/prompt_builder.py"
   FAKE_PYTEST_SLEEP=0
   FAKE_PYTEST_EXIT=0
   local out e2e_cmd
   out=$( ( _run_script_env; bash "$TEST_DIR/scripts/run-pr-tests-mutant.sh" 9105 --pr-head-sha "$TEST_TREE_SHA" ) 2>"$TEST_DIR/stderr.log" )
   e2e_cmd=$(tests_run_field "$out" "bash tests/test_spawn_agent_pr_amend_e2e.sh" "command")
   if [ "$e2e_cmd" = "__MISSING__" ]; then
-    pass "d2634 item4: with the arm neutered, backend/prompt_builder.py no longer routes to the e2e suite (item1's assertion goes red on this mutant)"
+    pass "d2634 item4: with the arm neutered, fx_engine/prompt_builder.py no longer routes to the e2e suite (item1's assertion goes red on this mutant)"
   else
-    fail "d2634 item4: with the arm neutered, backend/prompt_builder.py no longer routes to the e2e suite (item1's assertion goes red on this mutant)" "e2e suite still ran: $e2e_cmd"
+    fail "d2634 item4: with the arm neutered, fx_engine/prompt_builder.py no longer routes to the e2e suite (item1's assertion goes red on this mutant)" "e2e suite still ran: $e2e_cmd"
   fi
   teardown
 }

@@ -1,5 +1,5 @@
 """
-Tests for backend/agent_retry.py.
+Tests for fx_engine/agent_retry.py.
 
 Covers: retry decisions, delay math, blackboard tracking, policy loading, clear.
 Uses an isolated Blackboard (tmp_path) patched into the module-level _bb.
@@ -14,9 +14,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from backend.blackboard import Blackboard
-import backend.agent_retry as ar
-from backend.agent_retry import (
+from fx_engine.blackboard import Blackboard
+import fx_engine.agent_retry as ar
+from fx_engine.agent_retry import (
     RetryPolicy,
     RetryDecision,
     should_retry,
@@ -125,7 +125,7 @@ def test_delay_with_custom_backoff_factor():
 
 def test_load_retry_policy_returns_defaults_when_no_config(tmp_path):
     non_existent = tmp_path / "config.json"
-    with patch("backend.agent_retry._DEFAULT_CONFIG_PATH", non_existent):
+    with patch("fx_engine.agent_retry._DEFAULT_CONFIG_PATH", non_existent):
         policy = load_retry_policy("executor")
     assert policy.max_retries == RetryPolicy.max_retries
     assert policy.base_delay_seconds == RetryPolicy.base_delay_seconds
@@ -148,7 +148,7 @@ def test_load_retry_policy_reads_from_config(tmp_path):
     }
     config_path = tmp_path / "config.json"
     config_path.write_text(json.dumps(config))
-    with patch("backend.agent_retry._DEFAULT_CONFIG_PATH", config_path):
+    with patch("fx_engine.agent_retry._DEFAULT_CONFIG_PATH", config_path):
         policy = load_retry_policy("executor")
     assert policy.max_retries == 5
     assert policy.base_delay_seconds == pytest.approx(10.0)
@@ -160,7 +160,7 @@ def test_load_retry_policy_falls_back_for_missing_role(tmp_path):
     config = {"policies": {"project-manager": {}}}
     config_path = tmp_path / "config.json"
     config_path.write_text(json.dumps(config))
-    with patch("backend.agent_retry._DEFAULT_CONFIG_PATH", config_path):
+    with patch("fx_engine.agent_retry._DEFAULT_CONFIG_PATH", config_path):
         policy = load_retry_policy("executor")
     # no executor entry → all defaults
     assert policy.max_retries == RetryPolicy.max_retries
@@ -170,7 +170,7 @@ def test_load_retry_policy_partial_overrides(tmp_path):
     config = {"policies": {"executor": {"retry": {"max_retries": 4}}}}
     config_path = tmp_path / "config.json"
     config_path.write_text(json.dumps(config))
-    with patch("backend.agent_retry._DEFAULT_CONFIG_PATH", config_path):
+    with patch("fx_engine.agent_retry._DEFAULT_CONFIG_PATH", config_path):
         policy = load_retry_policy("executor")
     assert policy.max_retries == 4
     assert policy.base_delay_seconds == RetryPolicy.base_delay_seconds
@@ -179,7 +179,7 @@ def test_load_retry_policy_partial_overrides(tmp_path):
 def test_load_retry_policy_handles_corrupt_json(tmp_path):
     config_path = tmp_path / "config.json"
     config_path.write_text("{not valid json}")
-    with patch("backend.agent_retry._DEFAULT_CONFIG_PATH", config_path):
+    with patch("fx_engine.agent_retry._DEFAULT_CONFIG_PATH", config_path):
         policy = load_retry_policy("executor")
     assert policy.max_retries == RetryPolicy.max_retries
 

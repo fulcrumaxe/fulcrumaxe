@@ -1,4 +1,4 @@
-"""test_classifier_counts.py — tests for backend/stats/classifier_counts.py.
+"""test_classifier_counts.py — tests for fx_engine/stats/classifier_counts.py.
 
 Tests:
   - Returns empty list when retros file does not exist
@@ -21,7 +21,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from backend.stats.classifier_counts import top_classifiers
+from fx_engine.stats.classifier_counts import top_classifiers
 
 
 def _write_retros(tmp_path: Path, entries: list[dict]) -> Path:

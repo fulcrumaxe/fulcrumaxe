@@ -1,5 +1,5 @@
 /**
- * cost-tracker.ts — Mirrors backend/cost_tracker.py 1:1.
+ * cost-tracker.ts — Mirrors fx_engine/cost_tracker.py 1:1.
  *
  * Cost tracking module — maps token usage to dollar amounts per model.
  *

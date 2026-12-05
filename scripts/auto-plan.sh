@@ -170,7 +170,7 @@ spec_ready_backlog() {
   items=$(echo "$out" | python3 -c '
 import json, sys
 sys.path.insert(0, sys.argv[1])
-from backend.blocked_by import partition_spec_ready
+from fx_engine.blocked_by import partition_spec_ready
 data = json.load(sys.stdin)
 nodes = data.get("data", {}).get("repository", {}).get("discussions", {}).get("nodes", [])
 ready, blocked = partition_spec_ready(nodes)

@@ -22,7 +22,7 @@
 #     slug string in .autonomous-team/config.json, which the mock `gh` never
 #     acts on (it matches on "timeline" appearing in the call, not on repo).
 #
-# HARD RULE: never invoke claude, claude -p, spawn-agent.sh, backend/trigger.py,
+# HARD RULE: never invoke claude, claude -p, spawn-agent.sh, fx_engine/trigger.py,
 # or /loop here. This suite uses synthetic timeline JSON and a scratch
 # DuckDB — no real GitHub network calls, no writes to the real
 # .autonomous-team/ state or ~/.autonomous-forever-state/.
@@ -108,7 +108,7 @@ export PATH="$MOCKBIN:$PATH"
 
 # -----------------------------------------------------------------------
 # Seed helper — writes one agent_run row into the scratch DuckDB via the
-# same schema backend/agent_run_tracker.py creates, with an explicit
+# same schema fx_engine/agent_run_tracker.py creates, with an explicit
 # start_ts/end_ts (start_run() itself always stamps "now", which is no use
 # for building a fixture with fixed windows).
 # -----------------------------------------------------------------------
@@ -121,8 +121,8 @@ from datetime import datetime
 sys.path.insert(0, os.environ["SEED_REPO_ROOT"])
 
 import duckdb  # noqa: E402
-from backend import state_paths  # noqa: E402
-from backend.agent_run_tracker import _ensure_schema  # noqa: E402
+from fx_engine import state_paths  # noqa: E402
+from fx_engine.agent_run_tracker import _ensure_schema  # noqa: E402
 
 db = state_paths.STATS_DB
 db.parent.mkdir(parents=True, exist_ok=True)
@@ -372,7 +372,7 @@ if grep -nE 'gh (pr|issue) (edit|merge|close)|--add-label|--remove-label|addLabe
 else
   pass "Test 11: no label-write call"
 fi
-if grep -nE 'spawn-agent|backend/trigger|claude -p|Agent\(' "$SWEEP_SCRIPT" >/dev/null 2>&1; then
+if grep -nE 'spawn-agent|fx_engine/trigger|claude -p|Agent\(' "$SWEEP_SCRIPT" >/dev/null 2>&1; then
   fail "Test 11: no spawn call" "found a forbidden spawn reference"
 else
   pass "Test 11: no spawn call"

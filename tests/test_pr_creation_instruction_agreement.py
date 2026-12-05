@@ -47,7 +47,7 @@ def _iter_instruction_surface_files() -> list[Path]:
     for pattern in ("*.md",):
         files.extend((_REPO / ".claude" / "commands").glob(pattern))
         files.extend((_REPO / ".claude" / "agents").glob(pattern))
-    files.extend((_REPO / "backend" / "spawn_templates").glob("*.tmpl"))
+    files.extend((_REPO / "fx_engine" / "spawn_templates").glob("*.tmpl"))
     files.extend(_REPO.rglob("fragments/*.md"))
     claude_md = _REPO / "CLAUDE.md"
     if claude_md.is_file():

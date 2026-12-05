@@ -137,7 +137,7 @@ Identify stale wiki pages and CHANGELOG entries caused by this PR, edit them in 
 
 Before spawning, Team Lead checks:
 ```bash
-DOCS_GATE=$(python3 backend/control_plane.py get gates.docs_writer 2>/dev/null || echo "true")
+DOCS_GATE=$(python3 fx_engine/control_plane.py get gates.docs_writer 2>/dev/null || echo "true")
 if [ "$DOCS_GATE" = "false" ]; then
   echo "docs_writer gate is off — skipping docs-writer spawn"
 fi
@@ -154,7 +154,7 @@ Spawn docs-writer when the PR diff touches ANY of:
 - `dashboard/src/pages/**`
 - `dashboard/src/components/**` (text/label changes)
 - `tui/src/**` (user-facing strings)
-- `backend/api.py` (route additions or removals)
+- `fx_engine/api.py` (route additions or removals)
 - `README.md`
 - PR body mentions a CLI flag change or new command
 
@@ -175,7 +175,7 @@ Spawn docs-writer when the PR diff touches ANY of:
 
 - Write like a developer explaining something to a new teammate
 - Prefer deletion to addition — remove stale content rather than adding caveats
-- Use concrete examples: `python3 backend/control_plane.py get gates.docs_writer`
+- Use concrete examples: `python3 fx_engine/control_plane.py get gates.docs_writer`
 - No marketing voice, no aspirational descriptions of features that are not shipped
 - If asked to document a half-baked feature, add "**Note: experimental**" to the heading
 
@@ -209,14 +209,14 @@ Omit `tokens_used` if you cannot read your own token count.
 
 `gates.docs_writer` (default `true`) — controls whether Team Lead spawns a docs-writer
 alongside code-reviewer when the PR diff touches user-facing surfaces (`wiki/**`, 
-`dashboard/src/pages/**`, `backend/api.py`, `README.md`, etc.).
+`dashboard/src/pages/**`, `fx_engine/api.py`, `README.md`, etc.).
 
 ```bash
 # Disable docs-writer spawns (e.g. during high-throughput periods):
-python3 backend/control_plane.py set gates.docs_writer false
+python3 fx_engine/control_plane.py set gates.docs_writer false
 # Re-enable:
-python3 backend/control_plane.py set gates.docs_writer true
+python3 fx_engine/control_plane.py set gates.docs_writer true
 ```
 
-Spawn template: `backend/spawn_templates/docs-writer.tmpl`.
+Spawn template: `fx_engine/spawn_templates/docs-writer.tmpl`.
 Persona: `.autonomous-team/personas/docs-writer.json` (Ren).

@@ -1,4 +1,4 @@
-"""Tests for the first-party classifier in backend/spec_external_docs.py.
+"""Tests for the first-party classifier in fx_engine/spec_external_docs.py.
 
 Covers the fix for the external_docs gate false-positiving on first-party
 modules that live in this repo but aren't hand-entered in the allowlist
@@ -20,12 +20,12 @@ from pathlib import Path
 import pytest
 
 # Ensure the repo root is importable regardless of how pytest is invoked,
-# same pattern as backend/tests/test_spec_external_docs.py.
+# same pattern as fx_engine/tests/test_spec_external_docs.py.
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from backend.spec_external_docs import _extract_python_externals  # noqa: E402
+from fx_engine.spec_external_docs import _extract_python_externals  # noqa: E402
 
 
 # ---------------------------------------------------------------------------
@@ -66,7 +66,7 @@ class TestControlStillFlagsExternal:
 # so a criterion written over it would pass without checking anything.
 # ---------------------------------------------------------------------------
 
-_PER_FEATURE_DIRS = ("backend/rpc", "backend/stats", "scripts/lib")
+_PER_FEATURE_DIRS = ("fx_engine/rpc", "fx_engine/stats", "scripts/lib")
 
 # scripts/lib/cross-file-detector.py has a hyphen in its basename. A hyphen
 # is not a valid character in a Python identifier, so `import
@@ -140,7 +140,7 @@ class TestStructuralNotEnumerated:
 
 class TestNewFileNeedsNoAllowlistEntry:
     def test_freshly_created_module_resolves_without_allowlist_change(self):
-        probe = _REPO_ROOT / "backend" / "rpc" / "_tmp_d1804_probe.py"
+        probe = _REPO_ROOT / "fx_engine" / "rpc" / "_tmp_d1804_probe.py"
         assert not probe.exists(), "stale probe file left over from a previous run"
         probe.write_text("# throwaway probe for D#1804 structural first-party test\n")
         try:
@@ -148,7 +148,7 @@ class TestNewFileNeedsNoAllowlistEntry:
                 [
                     sys.executable,
                     "-c",
-                    "from backend.spec_external_docs import _extract_python_externals as f; "
+                    "from fx_engine.spec_external_docs import _extract_python_externals as f; "
                     "print(f('import _tmp_d1804_probe'))",
                 ],
                 cwd=str(_REPO_ROOT),
@@ -169,15 +169,15 @@ class TestNewFileNeedsNoAllowlistEntry:
 
 class TestAllowlistShrinkStillResolves:
     def test_removed_allowlist_names_still_resolve_via_tree(self):
-        for name in ("backend", "scripts", "hooks", "testsupport"):
+        for name in ("fx_engine", "scripts", "hooks", "testsupport"):
             assert _extract_python_externals(f"import {name}") == []
 
     def test_allowlist_no_longer_lists_first_party_package_names(self):
-        allowlist_path = _REPO_ROOT / "backend" / "spec_external_docs_allowlist.txt"
+        allowlist_path = _REPO_ROOT / "fx_engine" / "spec_external_docs_allowlist.txt"
         lines = {
             line.strip()
             for line in allowlist_path.read_text(encoding="utf-8").splitlines()
             if line.strip() and not line.strip().startswith("#")
         }
-        for name in ("backend", "scripts", "hooks", "testsupport"):
+        for name in ("fx_engine", "scripts", "hooks", "testsupport"):
             assert name not in lines, f"{name} should have been removed from the allowlist"

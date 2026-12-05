@@ -16,7 +16,7 @@
  *     must render distinguishably from "no rows have ever been written for
  *     this metric".
  *
- * PARITY NOTE: RETIRED_METRICS mirrors backend/stats/metric_order.py's
+ * PARITY NOTE: RETIRED_METRICS mirrors fx_engine/stats/metric_order.py's
  * RETIRED_METRICS dict (Python is the canonical source). Update both
  * together, same convention as METRIC_ORDER in StatsPage.tsx.
  */

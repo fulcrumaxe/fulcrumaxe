@@ -89,7 +89,7 @@ _check_and_clean_lockfile() {
 
 # --- Helper: detect and recover from a previous crash ---
 _recover_from_crash() {
-  MARKER=$(python3 backend/blackboard.py read loop/crash_marker 2>/dev/null || true)
+  MARKER=$(python3 fx_engine/blackboard.py read loop/crash_marker 2>/dev/null || true)
   if [ -z "$MARKER" ] || [ "$MARKER" = "null" ]; then return; fi
   MARKER_PID=$(echo "$MARKER" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('pid',''))" 2>/dev/null || true)
   if [ -n "$MARKER_PID" ] && ! kill -0 "$MARKER_PID" 2>/dev/null; then
@@ -99,7 +99,7 @@ _recover_from_crash() {
         "[$(date +%H:%M)] crash-recovery: previous iteration (PID $MARKER_PID) crashed — cleaning up stale state" \
         --repo "$GH_REPO" 2>/dev/null || true
     fi
-    python3 backend/blackboard.py delete loop/crash_marker 2>/dev/null || true
+    python3 fx_engine/blackboard.py delete loop/crash_marker 2>/dev/null || true
   fi
 }
 
@@ -159,14 +159,14 @@ STDERR_LOG=$(mktemp)
 START_TS=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 
 # --- Record loop-run start (loop_runs.py) ---
-LOOP_RUN_FILE=$(python3 backend/loop_runs.py start 2>/dev/null || true)
+LOOP_RUN_FILE=$(python3 fx_engine/loop_runs.py start 2>/dev/null || true)
 
 # --- Set crash marker in blackboard (cleared by EXIT trap on any exit) ---
-python3 backend/blackboard.py write loop/crash_marker \
+python3 fx_engine/blackboard.py write loop/crash_marker \
   "{\"pid\": $$, \"started_at\": \"$START_TS\"}" 2>/dev/null || true
 
 # EXIT trap: kill process group, remove lockfile and temp files, clear crash marker
-trap 'kill -- -$$ 2>/dev/null; rm -f "$LOCK" "$STDERR_LOG"; python3 backend/blackboard.py delete loop/crash_marker 2>/dev/null || true' EXIT
+trap 'kill -- -$$ 2>/dev/null; rm -f "$LOCK" "$STDERR_LOG"; python3 fx_engine/blackboard.py delete loop/crash_marker 2>/dev/null || true' EXIT
 
 echo "[$(date +%H:%M:%S)] ════ Loop iteration start ════" >> "$LOG"
 
@@ -358,7 +358,7 @@ echo "[$(date +%H:%M:%S)] ════ Loop iteration end ════" >> "$LOG
 
 # --- Finalise loop-run record (exit code, duration, stderr) ---
 if [ -n "${LOOP_RUN_FILE:-}" ]; then
-  python3 backend/loop_runs.py finish \
+  python3 fx_engine/loop_runs.py finish \
     --file "$LOOP_RUN_FILE" \
     --exit "$EXIT_CODE" \
     --stderr "$STDERR_LOG" 2>/dev/null || true

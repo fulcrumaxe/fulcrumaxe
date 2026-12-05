@@ -1,5 +1,5 @@
 """
-Tests for backend/blackboard.py — Blackboard class.
+Tests for fx_engine/blackboard.py — Blackboard class.
 """
 
 import threading
@@ -10,7 +10,7 @@ import pytest
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from backend.blackboard import Blackboard
+from fx_engine.blackboard import Blackboard
 
 
 def test_write_and_read(bb):

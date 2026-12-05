@@ -125,8 +125,8 @@ fi
 
 if [[ "$STALE" == "true" ]]; then
   if [[ "$DRY_RUN" == "true" ]]; then
-    log "STALE — $REASON — dry-run: would run: python3 $REPO_ROOT/backend/trigger.py 'run /loop iteration'"
-    echo "DRY-RUN trigger: python3 $REPO_ROOT/backend/trigger.py 'run /loop iteration'"
+    log "STALE — $REASON — dry-run: would run: python3 $REPO_ROOT/fx_engine/trigger.py 'run /loop iteration'"
+    echo "DRY-RUN trigger: python3 $REPO_ROOT/fx_engine/trigger.py 'run /loop iteration'"
   else
     # ── Safeguard 2: Cooldown ─────────────────────────────────────────────
     NOW_EPOCH=$(date +%s)
@@ -153,7 +153,7 @@ if [[ "$STALE" == "true" ]]; then
     printf '%d\n' "$NOW_EPOCH" > "$LAST_FIRE_FILE"
 
     log "STALE — $REASON — triggering loop restart fire_count=$FIRE_COUNT"
-    python3 "$REPO_ROOT/backend/trigger.py" "run /loop iteration" 2>&1 | while IFS= read -r line; do
+    python3 "$REPO_ROOT/fx_engine/trigger.py" "run /loop iteration" 2>&1 | while IFS= read -r line; do
       log "trigger: $line"
     done || log "ERROR — trigger.py exited non-zero"
   fi

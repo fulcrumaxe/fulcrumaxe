@@ -1,6 +1,6 @@
 """tests/test_backend_repo_py.py
 
-Tests for backend/_repo.py resolution order:
+Tests for fx_engine/_repo.py resolution order:
   1. AUTONOMOUS_TEAM_REPO env var wins (highest priority)
   2. <AUTONOMOUS_TEAM_STATE_DIR>/project.json "repo" field
   3. Repo-root .autonomous-team/project.json "repo" field — this repo
@@ -10,7 +10,7 @@ Tests for backend/_repo.py resolution order:
      forked adopter with none of the above configured gets an actionable
      error instead of silently inheriting this project's own repo slug.
 
-Steps 2/3 both go through backend._repo._read_project_json(), so tests that
+Steps 2/3 both go through fx_engine._repo._read_project_json(), so tests that
 need to reach step 4 monkeypatch that function directly rather than trying
 to hide the real, committed .autonomous-team/project.json (its path is
 derived from Path(__file__), not overridable via env).
@@ -30,7 +30,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
 def _reload_repo_module(monkeypatch, env: dict[str, str | None]) -> object:
-    """Reload backend._repo with the given env vars applied."""
+    """Reload fx_engine._repo with the given env vars applied."""
     # Apply env overrides (None value means delete the var)
     for key, val in env.items():
         if val is None:
@@ -40,10 +40,10 @@ def _reload_repo_module(monkeypatch, env: dict[str, str | None]) -> object:
 
     # Force fresh import so module-level REPO is re-evaluated
     for mod_name in list(sys.modules):
-        if "_repo" in mod_name and "backend" in mod_name:
+        if "_repo" in mod_name and "fx_engine" in mod_name:
             del sys.modules[mod_name]
 
-    import backend._repo as repo_mod
+    import fx_engine._repo as repo_mod
     importlib.reload(repo_mod)
     return repo_mod
 
@@ -191,10 +191,10 @@ class TestNoResolutionRaises:
         monkeypatch.setenv("AUTONOMOUS_TEAM_STATE_DIR", "/nonexistent-no-json-here")
 
         for mod_name in list(sys.modules):
-            if "_repo" in mod_name and "backend" in mod_name:
+            if "_repo" in mod_name and "fx_engine" in mod_name:
                 del sys.modules[mod_name]
 
-        import backend._repo as repo_mod
+        import fx_engine._repo as repo_mod
         importlib.reload(repo_mod)
 
         # Bypass steps 2 and 3 (both call _read_project_json) so step 4 fires.

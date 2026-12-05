@@ -5,7 +5,7 @@ number when 5+ discussions have both estimated_hours and actual_hours.
 """
 
 import pytest
-from backend.kpi_engine import compute_estimation_metrics
+from fx_engine.kpi_engine import compute_estimation_metrics
 
 
 def _discussion(est: float, act: float) -> dict:

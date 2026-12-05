@@ -3,7 +3,7 @@
 
 Background
 ----------
-`Makefile:lint` has run `ruff check backend/ tests/ scripts/ || exit 1` for a
+`Makefile:lint` has run `ruff check fx_engine/ tests/ scripts/ || exit 1` for a
 while. It is red — 1,071 findings on ruff 0.15.22 as of this guard landing —
 and nothing in CI, preflight, or any hook ever invokes it. A reviewer found a
 genuinely dead local (`scripts/audit_repo_plane.py:962`, an `idents` list
@@ -25,7 +25,7 @@ lowers, never quietly keeps an allowance nobody re-earned.
 
 Scope
 -----
-Exactly `backend/ tests/ scripts/`, matching the Makefile's `lint` target, so
+Exactly `fx_engine/ tests/ scripts/`, matching the Makefile's `lint` target, so
 there is one number rather than two that can drift apart. Python outside that
 scope (`hooks/`, `dashboard/`, `testsupport/`, root `conftest.py`,
 `loop-bootstrap/`, `ts-backend/`'s Python test generators) is NOT covered by
@@ -79,9 +79,9 @@ REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 RUFF_TOML = REPO_ROOT / "ruff.toml"
 BASELINE_PATH = REPO_ROOT / "scripts" / "ruff-known-findings.txt"
 
-# Must match Makefile:lint's `ruff check backend/ tests/ scripts/` exactly —
+# Must match Makefile:lint's `ruff check fx_engine/ tests/ scripts/` exactly —
 # see the module docstring on why one scope, not two.
-SCOPE = ("backend/", "tests/", "scripts/")
+SCOPE = ("fx_engine/", "tests/", "scripts/")
 
 LEDGER_MARKER = "RUFF-RATCHET-V1"
 

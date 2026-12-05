@@ -19,7 +19,7 @@ from unittest.mock import patch
 
 import pytest
 
-from backend.orchestrator.parity_harness import (
+from fx_engine.orchestrator.parity_harness import (
     ParityDiff,
     ParityLiveGuardError,
     ParityReport,
@@ -28,7 +28,7 @@ from backend.orchestrator.parity_harness import (
     compare_run,
     parity_report,
 )
-from backend.orchestrator.sdk_runner import RunResult, SpawnSpec
+from fx_engine.orchestrator.sdk_runner import RunResult, SpawnSpec
 
 
 # ---------------------------------------------------------------------------
@@ -367,7 +367,7 @@ class TestLiveGuard:
             # Patch Path.home() to return a path with no .anthropic/credentials
             fake_creds = MagicMock()
             fake_creds.exists.return_value = False
-            with patch("backend.orchestrator.parity_harness.Path") as mock_path_cls:
+            with patch("fx_engine.orchestrator.parity_harness.Path") as mock_path_cls:
                 mock_path_cls.home.return_value.__truediv__.return_value.__truediv__.return_value = fake_creds
                 with pytest.raises(ParityLiveGuardError, match="ANTHROPIC_API_KEY"):
                     _check_live_opt_in()

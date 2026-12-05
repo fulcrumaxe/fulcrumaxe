@@ -1,5 +1,5 @@
 """
-Tests for backend/loop_runs.py.
+Tests for fx_engine/loop_runs.py.
 
 Covers all six acceptance criteria:
 1. finish() writes a complete JSON with required fields
@@ -20,7 +20,7 @@ import pytest
 # Make sure repo root is in sys.path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
-from backend import loop_runs
+from fx_engine import loop_runs
 
 
 # ---------------------------------------------------------------------------

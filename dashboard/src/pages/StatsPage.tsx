@@ -18,7 +18,7 @@ import { formatMetricCoverageLabel } from './stats/perMergeMetricCatalog'
 // All known metric names — Phase 1 (4) + Phase 2 (3 confirmed per-merge, plus 4 pre-existing)
 // Phase 3 adds loop-health metrics; this list defines sort order for display.
 //
-// PARITY NOTE: This list is duplicated in backend/stats/metric_order.py (Python).
+// PARITY NOTE: This list is duplicated in fx_engine/stats/metric_order.py (Python).
 // If you add or reorder entries here, update that file too (and vice versa).
 const METRIC_ORDER = [
   'loop_iteration_duration_seconds',
@@ -27,7 +27,7 @@ const METRIC_ORDER = [
   'spec_to_first_pr_latency_seconds',
   'reviewer_acceptance_latency_seconds',
   // 'acceptance_criteria_pass_rate' intentionally removed (D#2476): its
-  // writer was retired, not repaired — see backend/stats/metric_order.py.
+  // writer was retired, not repaired — see fx_engine/stats/metric_order.py.
   'cost_per_merged_pr_usd',
   'cost_attribution_unresolved_count',
   'pr_file_conflict_score',

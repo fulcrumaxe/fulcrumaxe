@@ -86,8 +86,8 @@ def _entry(offset_days: int, tokens: int) -> dict:
 
 
 def check_window_excludes_stale_entries(tmp: Path) -> None:
-    from backend.fleet.cost_summary import read_cost_summary
-    from backend.fleet.cost_window import WINDOW_DAYS, today_utc, window_dates
+    from fx_engine.fleet.cost_summary import read_cost_summary
+    from fx_engine.fleet.cost_window import WINDOW_DAYS, today_utc, window_dates
 
     state_dir = tmp / ".window-state"
     old_tokens = 1_000_000
@@ -122,8 +122,8 @@ def check_window_excludes_stale_entries(tmp: Path) -> None:
 
 
 def check_writer_prunes_by_date(tmp: Path) -> None:
-    from backend.fleet.cost_summary import update_cost_summary
-    from backend.fleet.cost_window import today_utc, window_dates
+    from fx_engine.fleet.cost_summary import update_cost_summary
+    from fx_engine.fleet.cost_window import today_utc, window_dates
 
     state_dir = tmp / ".sparse-state"
     # 20 sparse entries spanning 60 days. `entries[-7:]` would have kept the
@@ -147,7 +147,7 @@ def check_writer_prunes_by_date(tmp: Path) -> None:
 
 
 def check_handler_over_resolved_set(tmp: Path) -> None:
-    from backend.rpc import fleet_cost
+    from fx_engine.rpc import fleet_cost
 
     # A runtime-only project: no project.json, so the old discover_projects()
     # path could never have seen it — which is the shape of the one project
@@ -167,7 +167,7 @@ def check_handler_over_resolved_set(tmp: Path) -> None:
          "status": "error", "error": "JSON parse error"},
     ]
 
-    with patch("backend.fleet.fleet_set.resolve_fleet_set", return_value=resolved):
+    with patch("fx_engine.fleet.fleet_set.resolve_fleet_set", return_value=resolved):
         result = fleet_cost.handle({})
 
     by_name = {p["name"]: p for p in result.get("per_project", [])}
@@ -207,13 +207,13 @@ def check_handler_over_resolved_set(tmp: Path) -> None:
 def check_all_stale_reports_no_totals(tmp: Path) -> None:
     """A fleet where nothing landed in the window reports no totals at all —
     the case that used to print `0` on the busiest day on record."""
-    from backend.rpc import fleet_cost
+    from fx_engine.rpc import fleet_cost
 
     stale = tmp / ".everything-stale-state"
     _seed(stale, [_entry(45, 1_000_000)])
     resolved = [{"name": "stale", "state_dir": str(stale), "status": "unknown"}]
 
-    with patch("backend.fleet.fleet_set.resolve_fleet_set", return_value=resolved):
+    with patch("fx_engine.fleet.fleet_set.resolve_fleet_set", return_value=resolved):
         result = fleet_cost.handle({})
 
     for key in ("total_today_utc", "total_7d", "projected_eod"):
@@ -225,13 +225,13 @@ def check_measured_zero_is_still_reported(tmp: Path) -> None:
     """A project with in-window entries but none dated today HAS been
     measured at zero for today — that number must survive, or the fix
     swaps one lie for another."""
-    from backend.rpc import fleet_cost
+    from fx_engine.rpc import fleet_cost
 
     quiet = tmp / ".quiet-state"
     _seed(quiet, [_entry(2, 5_000)])
     resolved = [{"name": "quiet", "state_dir": str(quiet), "status": "ok"}]
 
-    with patch("backend.fleet.fleet_set.resolve_fleet_set", return_value=resolved):
+    with patch("fx_engine.fleet.fleet_set.resolve_fleet_set", return_value=resolved):
         result = fleet_cost.handle({})
 
     if result.get("total_today_utc") != 0:
@@ -249,8 +249,8 @@ def check_measured_zero_is_still_reported(tmp: Path) -> None:
 
 
 def check_no_field_claims_24h(tmp: Path) -> None:
-    from backend.fleet.cost_summary import read_cost_summary, update_cost_summary
-    from backend.rpc import fleet_cost
+    from fx_engine.fleet.cost_summary import read_cost_summary, update_cost_summary
+    from fx_engine.rpc import fleet_cost
 
     state_dir = tmp / ".naming-state"
     update_cost_summary(state_dir, input_tokens=10, output_tokens=1)
@@ -261,7 +261,7 @@ def check_no_field_claims_24h(tmp: Path) -> None:
         _fail(f"item 6: read_cost_summary still carries {lying!r} for a calendar-day-to-date value")
 
     resolved = [{"name": "naming", "state_dir": str(state_dir), "status": "ok"}]
-    with patch("backend.fleet.fleet_set.resolve_fleet_set", return_value=resolved):
+    with patch("fx_engine.fleet.fleet_set.resolve_fleet_set", return_value=resolved):
         result = fleet_cost.handle({})
 
     lying = [k for k in result if "24h" in k]

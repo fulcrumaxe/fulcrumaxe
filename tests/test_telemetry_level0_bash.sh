@@ -113,7 +113,7 @@ assert_file_absent "no id file was minted by the send path" "$SCRATCH_STATE_DIR/
 echo ""
 echo "== Sanity: gate on, install id present -> PR-a still makes no network call =="
 # PR-a has no payload/send logic yet, and scripts/lib/telemetry.sh does not
-# call backend/telemetry_report.py's maybe_send() seam at all (confirmed by
+# call fx_engine/telemetry_report.py's maybe_send() seam at all (confirmed by
 # tracing telemetry.sh's exit paths during D#2565 review) — this documents
 # current behaviour without claiming it satisfies an AC that belongs to
 # PR-b. Wiring the seam in, and distinguishing "network unreachable"
