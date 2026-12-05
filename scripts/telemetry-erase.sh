@@ -11,7 +11,8 @@
 
 set -uo pipefail
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$(dirname "${BASH_SOURCE[0]}")/lib/fx-paths.sh" || exit 1
+REPO_ROOT="$FX_ENGINE_DIR"
 
 DRY_RUN=false
 for arg in "$@"; do

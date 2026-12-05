@@ -1,32 +1,42 @@
-l1	l1	-	real	1 l1 l1
-l1_nested	l1/sub/deep	-	real	1 l1 l1
-l1_explicit	l1x	-	real	1 l1x l1x
-l1_nokey	nokey	-	real	1 nokey nokey
-l2	l2	-	real	2 l2 l2/.fulcrumaxe/engine
-l2_nested	l2/sub/deep	-	real	2 l2 l2/.fulcrumaxe/engine
+l1	l1	-	real	1 l1 @E
+l1_nested	l1/sub/deep	-	real	1 l1 @E
+l1_explicit	l1x	-	real	1 l1x @E
+l1_nokey	nokey	-	real	1 nokey @E
+l2	l2	-	l2	2 l2 l2/.fulcrumaxe/engine
+l2_nested	l2/sub/deep	-	l2	2 l2 l2/.fulcrumaxe/engine
 l2_symlinked_lib	l2/sub/deep	-	link	2 l2 l2/.fulcrumaxe/engine
-l1_symlinked_lib	l1	-	link	1 l1 l1
-l2_missing_dir	l2miss	-	real	ERR
-bad_value_3	bad3	-	real	ERR
-bad_value_string	badstr	-	real	ERR
-bad_value_bool	badbool	-	real	ERR
-bad_value_float	badfloat	-	real	ERR
-bad_value_null	badnull	-	real	ERR
-not_an_object	badlist	-	real	ERR
-malformed_json	malformed	-	real	ERR
-outside_git	nogit/sub	-	real	ERR
-env_root_outside_git	nogit	FX_PROJECT_ROOT=@D/l2	real	2 l2 l2/.fulcrumaxe/engine
-env_root_not_a_dir	l1	FX_PROJECT_ROOT=@D/nope	real	ERR
-env_layout_wins	l2	FX_LAYOUT=1	real	1 l2 l2
-env_layout2_without_dir	l1	FX_LAYOUT=2	real	ERR
-env_layout_bad	l1	FX_LAYOUT=3	real	ERR
-env_layout_beats_bad_file	bad3	FX_LAYOUT=1	real	1 bad3 bad3
-env_layout_empty_is_unset	l2	FX_LAYOUT=	real	2 l2 l2/.fulcrumaxe/engine
+l1_symlinked_lib	l1	-	link	1 l1 l2/.fulcrumaxe/engine
+l2_with_foreign_engine_refused	l2	-	real	- - @E REQ_ERR
+l2_missing_dir	l2miss	-	real	- - @E REQ_ERR
+bad_value_3	bad3	-	real	- - @E REQ_ERR
+bad_value_string	badstr	-	real	- - @E REQ_ERR
+bad_value_bool	badbool	-	real	- - @E REQ_ERR
+bad_value_float	badfloat	-	real	- - @E REQ_ERR
+bad_value_null	badnull	-	real	- - @E REQ_ERR
+not_an_object	badlist	-	real	- - @E REQ_ERR
+malformed_json	malformed	-	real	- - @E REQ_ERR
+outside_git_has_no_root	nogit/sub	-	real	- - @E REQ_ERR
+outside_git_engine_from_lib	nogit/sub	-	l2	- - l2/.fulcrumaxe/engine REQ_ERR
+outside_git_layout_env	nogit	FX_LAYOUT=2	real	2 - @E REQ_ERR
+outside_git_engine_env	nogit	FX_ENGINE_DIR=@D/l2	real	- - l2 REQ_ERR
+foreign_git_cwd_layout1	l1/sub	-	real	1 l1 @E
+env_root_outside_git	nogit	FX_PROJECT_ROOT=@D/l2	l2	2 l2 l2/.fulcrumaxe/engine
+env_root_not_a_dir	l1	FX_PROJECT_ROOT=@D/nope	real	- - @E REQ_ERR
+env_layout_wins	l2	FX_LAYOUT=1	real	1 l2 @E
+env_layout2_without_dir	l1	FX_LAYOUT=2	real	- - @E REQ_ERR
+env_layout_bad	l1	FX_LAYOUT=3	real	- - @E REQ_ERR
+env_layout_beats_bad_file	bad3	FX_LAYOUT=1	real	1 bad3 @E
+env_layout_empty_is_unset	l2	FX_LAYOUT=	l2	2 l2 l2/.fulcrumaxe/engine
 env_engine_dir	l1	FX_ENGINE_DIR=@D/l2	real	1 l1 l2
-env_engine_dir_layout2	l2miss	FX_ENGINE_DIR=@D/l2/.fulcrumaxe/engine	real	2 l2miss l2/.fulcrumaxe/engine
+env_engine_dir_layout2	l2	FX_ENGINE_DIR=@D/l2/.fulcrumaxe/engine	real	2 l2 l2/.fulcrumaxe/engine
+env_engine_dir_layout2_mismatch	l2	FX_ENGINE_DIR=@D/l1	real	- - l1 REQ_ERR
 env_engine_dir_layout2_gone	l2miss	FX_ENGINE_DIR=@D/nope	real	ERR
-env_all_three	nogit	FX_PROJECT_ROOT=@D/l1 FX_LAYOUT=2 FX_ENGINE_DIR=@D/l2/.fulcrumaxe/engine	real	2 l1 l2/.fulcrumaxe/engine
-trailing_space_dir	sp@SP/sub	-	real	1 sp@SP sp@SP
-non_utf8_dir	u8_@FF/sub	-	real	1 u8_@FF u8_@FF
-l2_engine_symlink	l2link	-	real	2 l2link l2link_target
-l2_engine_symlink_dangling	l2dangling	-	real	ERR
+env_all_three	nogit	FX_PROJECT_ROOT=@D/l2 FX_LAYOUT=2 FX_ENGINE_DIR=@D/l2/.fulcrumaxe/engine	real	2 l2 l2/.fulcrumaxe/engine
+env_all_three_mismatch	nogit	FX_PROJECT_ROOT=@D/l1 FX_LAYOUT=2 FX_ENGINE_DIR=@D/l2/.fulcrumaxe/engine	real	- - l2/.fulcrumaxe/engine REQ_ERR
+trailing_space_dir	sp@SP/sub	-	real	1 sp@SP @E
+non_utf8_dir	u8_@FF/sub	-	real	1 u8_@FF @E
+l2_engine_symlink	l2link	-	l2link	2 l2link l2link_target
+l2_engine_symlink_dangling	l2dangling	-	real	- - @E REQ_ERR
+bad_json_engine_only_still_works	malformed	-	real	- - @E REQ_ERR
+layout2_missing_dir_engine_only_still_works	l2miss	-	real	- - @E REQ_ERR
+env_engine_dir_not_a_dir_is_fatal	l1	FX_ENGINE_DIR=@D/nope	real	ERR

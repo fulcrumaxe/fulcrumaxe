@@ -16,7 +16,8 @@
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+source "$SCRIPT_DIR/lib/fx-paths.sh" || exit 1
+REPO_ROOT="$FX_ENGINE_DIR"
 source "$SCRIPT_DIR/lib/repo-resolve.sh"
 _REPO="$(_resolve_repo)"
 _REPO_OWNER="${_REPO%%/*}"
