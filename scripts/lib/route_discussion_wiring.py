@@ -34,8 +34,36 @@ from typing import Callable, Optional
 # ---------------------------------------------------------------------------
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent.parent
-_AUDIT_LOG = _REPO_ROOT / ".autonomous-team" / "route-decisions.jsonl"
-_DEFAULT_CONFIG_PATH = _REPO_ROOT / ".autonomous-team" / "config.json"
+
+# Project-side paths resolve at call time (Ruling 150): importing this module
+# never needs a healthy project. _REPO_ROOT is the engine tree and is kept only
+# to find the backend package.
+def _project_paths():
+    if str(_REPO_ROOT) not in sys.path:
+        sys.path.insert(0, str(_REPO_ROOT))
+    from backend import project_paths  # noqa: PLC0415
+
+    return project_paths
+
+
+def _project_root() -> Path:
+    return Path(_project_paths().root())
+
+
+def _trust_root() -> Path:
+    """Where operator-owned trust config lives: the main checkout, never the
+    checkout a PR happens to ship (anchored independently of the cwd in
+    layout 1)."""
+    return Path(_project_paths().main_root())
+
+def _audit_log() -> Path:
+    return _project_root() / ".autonomous-team" / "route-decisions.jsonl"
+
+
+def _default_config_path() -> Path:
+    return _trust_root() / ".autonomous-team" / "config.json"
+
+
 _BODY_MAX_LEN = 4000
 
 # D#2608: deleting a matched token or comment splices the text on either
@@ -171,7 +199,7 @@ def _gate_enabled() -> bool:
     """Return True if gates.cost_aware_router is enabled (default: True)."""
     try:
         result = subprocess.run(
-            [sys.executable, str(_REPO_ROOT / "backend" / "control_plane.py"),
+            [sys.executable, str(Path(_project_paths().fx_paths.engine_dir()) / "backend" / "control_plane.py"),
              "get", "gates.cost_aware_router"],
             capture_output=True,
             text=True,
@@ -191,7 +219,7 @@ def _load_config(config_path: Optional[Path] = None) -> dict:
     """Read .autonomous-team/config.json the same way external_intake_gate.py
     (D#1840) does — fail closed to an empty dict on any read/parse error, so
     a missing or malformed config never grants override capability."""
-    path = config_path or _DEFAULT_CONFIG_PATH
+    path = config_path or _default_config_path()
     try:
         return json.loads(path.read_text())
     except Exception:  # noqa: BLE001 — fail closed: no config, no override capability
@@ -355,8 +383,9 @@ def _write_audit(record: dict) -> None:
         safe["override_signer"] = record["override_signer"]
 
     try:
-        _AUDIT_LOG.parent.mkdir(parents=True, exist_ok=True)
-        with _AUDIT_LOG.open("a") as fh:
+        log = _audit_log()
+        log.parent.mkdir(parents=True, exist_ok=True)
+        with log.open("a") as fh:
             fh.write(json.dumps(safe) + "\n")
     except OSError:
         pass  # Non-fatal — routing continues without audit write

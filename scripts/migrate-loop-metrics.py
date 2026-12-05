@@ -29,8 +29,18 @@ import sys
 import tempfile
 from pathlib import Path
 
-_REPO_ROOT = Path(__file__).resolve().parent.parent
-_DEFAULT_METRICS = _REPO_ROOT / ".autonomous-team" / "loop-metrics.jsonl"
+_ENGINE_ROOT = Path(__file__).resolve().parent.parent
+
+
+def _default_metrics() -> Path:
+    """The project's loop-metrics.jsonl, resolved when asked (Ruling 150)."""
+    if str(_ENGINE_ROOT) not in sys.path:
+        sys.path.insert(0, str(_ENGINE_ROOT))
+    from backend import project_paths
+
+    return Path(project_paths.root()) / ".autonomous-team" / "loop-metrics.jsonl"
+
+
 _MAX_SANE_DURATION = 86_400  # 24 hours
 
 
@@ -119,10 +129,12 @@ def main() -> None:
     parser.add_argument(
         "--metrics-file",
         type=Path,
-        default=_DEFAULT_METRICS,
-        help=f"Path to loop-metrics.jsonl (default: {_DEFAULT_METRICS})",
+        default=None,
+        help="Path to loop-metrics.jsonl (default: <project>/.autonomous-team/loop-metrics.jsonl)",
     )
     args = parser.parse_args()
+    if args.metrics_file is None:
+        args.metrics_file = _default_metrics()
 
     print(f"migrate-loop-metrics: scanning {args.metrics_file}")
     if args.dry_run:

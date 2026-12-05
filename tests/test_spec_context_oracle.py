@@ -41,7 +41,8 @@ def _load_oracle(tmp_path: Path, monkeypatch):
     spec.loader.exec_module(mod)
     mod.STATE_DIR = tmp_path
     mod.AUDIT_LOG = tmp_path / "audit.jsonl"
-    mod.RETROS_FILE = tmp_path / "agent-retros.jsonl"
+    mod._retros_file = lambda _p=tmp_path / "agent-retros.jsonl": _p
+    mod._project_root = lambda: tmp_path
     # Reload state_paths to original
     importlib.reload(sp)
     return mod
@@ -240,6 +241,7 @@ class TestGatherFileContext:
 class TestGatherDiscussionContext:
     def test_parses_status(self, oracle, tmp_path):
         body = "<!-- STATUS:DONE SINCE:2026-05-01Z -->\nSome body."
+        oracle.fx_paths.engine_dir()  # warm fx_paths' cache: it shells out to git once
         with patch("subprocess.run") as mock_run:
             # First call: discussion_cache.py
             first = MagicMock()
@@ -265,7 +267,7 @@ class TestGatherDiscussionContext:
 
 class TestGatherClassifierSignals:
     def test_counts_classifiers(self, oracle, tmp_path, tmp_retros):
-        oracle.RETROS_FILE = tmp_retros
+        oracle._retros_file = lambda _p=tmp_retros: _p
         budget = oracle.Budget(10.0)
         result = oracle.gather_classifier_signals([], budget)
 
@@ -273,7 +275,7 @@ class TestGatherClassifierSignals:
         assert result["wrong_premise_retry"] == 1
 
     def test_returns_empty_when_no_retros(self, oracle, tmp_path):
-        oracle.RETROS_FILE = tmp_path / "nonexistent.jsonl"
+        oracle._retros_file = lambda _p=tmp_path / "nonexistent.jsonl": _p
         budget = oracle.Budget(10.0)
         result = oracle.gather_classifier_signals([], budget)
         assert result == {}
@@ -286,7 +288,7 @@ class TestGatherClassifierSignals:
                 "ts": "2020-01-01T00:00:00Z",
                 "classifier": "old_classifier",
             }) + "\n")
-        oracle.RETROS_FILE = retros_path
+        oracle._retros_file = lambda _p=retros_path: _p
         budget = oracle.Budget(10.0)
         result = oracle.gather_classifier_signals([], budget)
         assert "old_classifier" not in result

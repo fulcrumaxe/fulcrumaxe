@@ -356,7 +356,7 @@ def test_ac10_no_hardcoded_repo_slug_literal():
 
 
 def test_ac10_resolve_code_repo_raises_when_unresolvable(monkeypatch, tmp_path):
-    monkeypatch.setattr(instruction_paths, "_REPO_ROOT", tmp_path)
+    monkeypatch.setattr(instruction_paths, "_project_root", lambda: tmp_path)
     monkeypatch.delenv("AUTONOMOUS_TEAM_REPO", raising=False)
     with pytest.raises(RuntimeError):
         instruction_paths._resolve_code_repo()
@@ -366,7 +366,7 @@ def test_ac10_resolve_code_repo_reads_code_repo_then_repo_then_env(monkeypatch, 
     monkeypatch.delenv("AUTONOMOUS_TEAM_REPO", raising=False)
 
     # No config at all -> falls through to env.
-    monkeypatch.setattr(instruction_paths, "_REPO_ROOT", tmp_path)
+    monkeypatch.setattr(instruction_paths, "_project_root", lambda: tmp_path)
     monkeypatch.setenv("AUTONOMOUS_TEAM_REPO", "env-org/env-repo")
     assert instruction_paths._resolve_code_repo() == "env-org/env-repo"
 

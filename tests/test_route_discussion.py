@@ -268,7 +268,7 @@ class TestOffSwitch:
         """When gate is true, wiring returns a routing decision."""
         import route_discussion_wiring as wiring
 
-        monkeypatch.setattr(wiring, "_AUDIT_LOG", tmp_path / "route-decisions.jsonl")
+        monkeypatch.setattr(wiring, "_audit_log", lambda: tmp_path / "route-decisions.jsonl")
 
         with patch.object(wiring, "_gate_enabled", return_value=True):
             result = wiring.route_with_wiring(
@@ -291,7 +291,7 @@ class TestAuditLog:
         import route_discussion_wiring as wiring
 
         audit_path = tmp_path / "route-decisions.jsonl"
-        monkeypatch.setattr(wiring, "_AUDIT_LOG", audit_path)
+        monkeypatch.setattr(wiring, "_audit_log", lambda: audit_path)
 
         bodies = [
             "Fix the authentication module",
@@ -325,7 +325,7 @@ class TestAuditLog:
         import route_discussion_wiring as wiring
 
         audit_path = tmp_path / "route-decisions.jsonl"
-        monkeypatch.setattr(wiring, "_AUDIT_LOG", audit_path)
+        monkeypatch.setattr(wiring, "_audit_log", lambda: audit_path)
 
         allowed_fields = {
             "discussion", "route", "reason", "model_tier_hint",
@@ -814,7 +814,7 @@ class TestAC7ShadowLogging:
             if "route_discussion_wiring" in mod:
                 del _sys.modules[mod]
         import route_discussion_wiring as wiring
-        monkeypatch.setattr(wiring, "_AUDIT_LOG", tmp_path / "route-decisions.jsonl")
+        monkeypatch.setattr(wiring, "_audit_log", lambda: tmp_path / "route-decisions.jsonl")
         with patch.object(wiring, "_gate_enabled", return_value=False):
             result = wiring.route_with_wiring(
                 discussion=1502,
@@ -831,7 +831,7 @@ class TestAC7ShadowLogging:
                 del _sys.modules[mod]
         import route_discussion_wiring as wiring
         audit_path = tmp_path / "route-decisions.jsonl"
-        monkeypatch.setattr(wiring, "_AUDIT_LOG", audit_path)
+        monkeypatch.setattr(wiring, "_audit_log", lambda: audit_path)
         with patch.object(wiring, "_gate_enabled", return_value=False):
             wiring.route_with_wiring(
                 discussion=1502,
@@ -858,7 +858,7 @@ class TestAC7ShadowLogging:
                 del _sys.modules[mod]
         import route_discussion_wiring as wiring
         audit_path = tmp_path / "route-decisions.jsonl"
-        monkeypatch.setattr(wiring, "_AUDIT_LOG", audit_path)
+        monkeypatch.setattr(wiring, "_audit_log", lambda: audit_path)
         with patch.object(wiring, "_gate_enabled", return_value=True):
             result = wiring.route_with_wiring(
                 discussion=1502,
@@ -879,7 +879,7 @@ class TestAC7ShadowLogging:
                 del _sys.modules[mod]
         import route_discussion_wiring as wiring
         audit_path = tmp_path / "route-decisions.jsonl"
-        monkeypatch.setattr(wiring, "_AUDIT_LOG", audit_path)
+        monkeypatch.setattr(wiring, "_audit_log", lambda: audit_path)
         with patch.object(wiring, "_gate_enabled", return_value=False):
             wiring.route_with_wiring(
                 discussion=1502,
@@ -992,7 +992,7 @@ class TestOverrideSignerAuditRow:
         import route_discussion_wiring as wiring
 
         audit_path = tmp_path / "route-decisions.jsonl"
-        monkeypatch.setattr(wiring, "_AUDIT_LOG", audit_path)
+        monkeypatch.setattr(wiring, "_audit_log", lambda: audit_path)
 
         def resolver(login): return {"state": "resolved", "id": "U_attacker", "created_at": None}
         comments = [{"author": {"login": "random-attacker"}, "body": "/route:direct-executor"}]
@@ -1015,7 +1015,7 @@ class TestOverrideSignerAuditRow:
         import route_discussion_wiring as wiring
 
         audit_path = tmp_path / "route-decisions.jsonl"
-        monkeypatch.setattr(wiring, "_AUDIT_LOG", audit_path)
+        monkeypatch.setattr(wiring, "_audit_log", lambda: audit_path)
 
         def resolver(login): return {"state": "resolved", "id": self.BOSS_ID, "created_at": None}
         comments = [{"author": {"login": "boss-login"}, "body": "/route:direct-executor"}]
@@ -1046,7 +1046,7 @@ class TestGateOffBehaviorUnchangedForNonOverrideCase:
     def test_no_comments_decision_unaffected_by_override_plumbing(self, tmp_path, monkeypatch):
         import route_discussion_wiring as wiring
 
-        monkeypatch.setattr(wiring, "_AUDIT_LOG", tmp_path / "route-decisions.jsonl")
+        monkeypatch.setattr(wiring, "_audit_log", lambda: tmp_path / "route-decisions.jsonl")
         with patch.object(wiring, "_gate_enabled", return_value=False):
             result = wiring.route_with_wiring(
                 discussion=1990,

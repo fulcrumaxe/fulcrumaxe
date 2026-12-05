@@ -67,6 +67,7 @@ CLI
 
 from __future__ import annotations
 
+import importlib
 import json
 import os
 import subprocess
@@ -75,6 +76,21 @@ from pathlib import Path
 from typing import Optional
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent.parent
+
+# Project-side paths resolve at call time (Ruling 150): importing this module
+# never needs a healthy project. _REPO_ROOT is the engine tree and is kept only
+# to find the backend package.
+def _project_paths():
+    if str(_REPO_ROOT) not in sys.path:
+        sys.path.insert(0, str(_REPO_ROOT))
+    # importlib, not an import statement: this module's contract (AC-11) is a
+    # stdlib-only import graph, and backend is the engine's own package.
+    return importlib.import_module("backend.project_paths")
+
+
+def _project_root() -> Path:
+    return Path(_project_paths().root())
+
 
 #: Exact-prefix match, anchored at the repo root. Directory entries end in
 #: "/"; file entries are exact tracked paths. Covers at minimum the set the
@@ -142,7 +158,7 @@ def _resolve_code_repo() -> str:
     Precedence: .autonomous-team/config.json "code_repo" -> "repo" ->
     AUTONOMOUS_TEAM_REPO env -> raise (never a fallback slug).
     """
-    cfg_path = _REPO_ROOT / ".autonomous-team" / "config.json"
+    cfg_path = _project_root() / ".autonomous-team" / "config.json"
     if cfg_path.is_file():
         try:
             cfg = json.loads(cfg_path.read_text())

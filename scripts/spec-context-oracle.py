@@ -28,6 +28,7 @@ from typing import Any
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_REPO_ROOT))
 
+from backend import fx_paths  # noqa: E402
 from backend import state_paths as _state_paths  # noqa: E402
 from backend._repo import REPO  # noqa: E402
 
@@ -81,7 +82,24 @@ def _attr(name: str):
 # ---------------------------------------------------------------------------
 # Constants
 # ---------------------------------------------------------------------------
-RETROS_FILE = _REPO_ROOT / ".autonomous-team" / "agent-retros.jsonl"
+def _project_root() -> Path:
+    """The project the oracle reads, resolved at use (Ruling 150)."""
+    from backend import project_paths
+
+    return Path(project_paths.root())
+
+
+def _child_env() -> dict:
+    """Children resolve the same project: pass it explicitly."""
+    env = dict(os.environ)
+    env["FX_PROJECT_ROOT"] = str(_project_root())
+    return env
+
+
+def _retros_file() -> Path:
+    from backend import project_paths  # Ruling 150: resolved at use
+
+    return Path(project_paths.root()) / ".autonomous-team" / "agent-retros.jsonl"
 _SUB_TIMEOUT = 2  # seconds per subquery
 _MAX_DISCUSSION_REFS = 5
 _MAX_FILE_REFS = 10
@@ -171,7 +189,7 @@ def _run_with_timeout(cmd: list[str], timeout: float, cwd: str | None = None) ->
             capture_output=True,
             text=True,
             timeout=timeout,
-            cwd=cwd or str(_REPO_ROOT),
+            cwd=cwd or str(_project_root()),
         )
         return result.stdout, False
     except subprocess.TimeoutExpired:
@@ -343,9 +361,9 @@ def gather_discussion_context(dnums: list[int], budget: Budget) -> list[dict]:
         timeout = min(_SUB_TIMEOUT, budget.remaining())
         try:
             proc = subprocess.run(
-                [sys.executable, str(_REPO_ROOT / "backend" / "discussion_cache.py"), "get-body", str(dnum)],
+                [sys.executable, str(Path(fx_paths.engine_dir()) / "backend" / "discussion_cache.py"), "get-body", str(dnum)],
                 capture_output=True, text=True, timeout=timeout,
-                cwd=str(_REPO_ROOT),
+                cwd=str(_project_root()), env=_child_env(),
             )
             body = proc.stdout
         except subprocess.TimeoutExpired:
@@ -381,7 +399,7 @@ def _get_discussion_title(dnum: int, budget: Budget) -> str:
             ["gh", "api", "graphql",
              "-f", f"query=query {{ repository(owner:\"{_REPO_OWNER}\", name:\"{_REPO_NAME}\") {{ discussion(number:{dnum}) {{ title }} }} }}"],
             capture_output=True, text=True, timeout=timeout,
-            cwd=str(_REPO_ROOT),
+            cwd=str(_project_root()),
         )
         data = json.loads(proc.stdout)
         return data["data"]["repository"]["discussion"]["title"]
@@ -444,14 +462,14 @@ def gather_symbol_context(symbols: list[str], budget: Budget) -> list[dict]:
 def gather_classifier_signals(file_results: list[dict], budget: Budget) -> dict[str, int]:
     """Count classifier occurrences in retros over last 30 days."""
     budget.check()
-    if not RETROS_FILE.exists():
+    if not _retros_file().exists():
         return {}
 
     cutoff = datetime.now(timezone.utc) - timedelta(days=30)
     counts: dict[str, int] = {}
 
     try:
-        with RETROS_FILE.open() as f:
+        with _retros_file().open() as f:
             for line in f:
                 try:
                     entry = json.loads(line)
@@ -690,7 +708,7 @@ def get_discussion_node_id(discussion: int) -> str | None:
             ["gh", "api", "graphql",
              "-f", f"query=query {{ repository(owner:\"{_REPO_OWNER}\", name:\"{_REPO_NAME}\") {{ discussion(number:{discussion}) {{ id }} }} }}"],
             capture_output=True, text=True, timeout=10,
-            cwd=str(_REPO_ROOT),
+            cwd=str(_project_root()),
         )
         data = json.loads(result.stdout)
         return data["data"]["repository"]["discussion"]["id"]
@@ -712,7 +730,7 @@ def post_comment(discussion: int, body: str) -> bool:
              "-f", f"id={node_id}",
              "-f", f"body={body}"],
             capture_output=True, text=True, timeout=15,
-            cwd=str(_REPO_ROOT),
+            cwd=str(_project_root()),
         )
         if result.returncode != 0:
             print(f"[oracle] Failed to post comment: {result.stderr}", file=sys.stderr)
@@ -773,10 +791,10 @@ def main() -> int:
     # Read discussion body
     try:
         proc = subprocess.run(
-            [sys.executable, str(_REPO_ROOT / "backend" / "discussion_cache.py"),
+            [sys.executable, str(Path(fx_paths.engine_dir()) / "backend" / "discussion_cache.py"),
              "get-body", str(args.discussion)],
             capture_output=True, text=True, timeout=10,
-            cwd=str(_REPO_ROOT),
+            cwd=str(_project_root()), env=_child_env(),
         )
         body = proc.stdout
     except Exception as e:
