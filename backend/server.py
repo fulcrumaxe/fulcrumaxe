@@ -49,7 +49,20 @@ from backend import state_paths as _state_paths
 from backend import dashboard_origins as _dashboard_origins
 from backend import rpc_project_scope as _rpc_project_scope
 
-_REPO_ROOT = Path(__file__).resolve().parent.parent
+from backend import fx_paths as _fx_paths
+from backend import project_paths as _project_paths
+
+
+def _repo_root() -> Path:
+    """The project root, resolved at use (Ruling 150): importing never needs a
+    healthy project. Engine files (backend/*.py scripts) hang from
+    _engine_root() instead."""
+    return Path(_project_paths.root())
+
+
+def _engine_root() -> Path:
+    return Path(_fx_paths.engine_dir())
+
 
 FIFO_PATH = "/tmp/af-trigger.fifo"
 
@@ -63,22 +76,24 @@ def _db_path() -> Path:
     return _state_paths.STATE_DIR / "server.db"
 
 
-TOKEN_PATH = _REPO_ROOT / ".autonomous-team" / "dashboard-token"
+def _token_path() -> Path:
+    return _repo_root() / ".autonomous-team" / "dashboard-token"
 
-#: Engine's own agent-feed.jsonl. Bound at import to this checkout by
-#: construction, same as before D#2261 PR-b. Kept for the SSE endpoints
-#: (/events, /feed), which have no project param and only ever serve this
-#: process's own feed. RPC handlers that accept a project param must call
-#: _agent_feed_path(project) below instead — using this constant directly
-#: for a project-scoped read is the exact class-(c) leak PR-b fixes.
-AGENT_FEED_PATH = _REPO_ROOT / ".autonomous-team" / "agent-feed.jsonl"
+
+def _own_agent_feed_path() -> Path:
+    """This process's own agent-feed.jsonl, resolved at use. Kept for the SSE
+    endpoints (/events, /feed), which have no project param and only ever
+    serve this process's own feed. RPC handlers that accept a project param
+    must call _agent_feed_path(project) below instead: using this for a
+    project-scoped read is the exact class-(c) leak PR-b fixes."""
+    return _repo_root() / ".autonomous-team" / "agent-feed.jsonl"
 
 
 def _agent_feed_path(project: "str | None") -> Path:
     """Resolve agent-feed.jsonl for *project*, call-time (D#2261 PR-b).
 
-    AGENT_FEED_PATH above is a module constant bound to this checkout's own
-    __file__ at import — no per-request env override can redirect it, which
+    _own_agent_feed_path() above is this project's own feed, with no
+    per-project argument — no per-request env override can redirect it, which
     is exactly how agent-feed.jsonl became the reported bug (an adopter
     dashboard serving this engine's own feed under the adopter's name).
 
@@ -88,18 +103,18 @@ def _agent_feed_path(project: "str | None") -> Path:
       2. <project's own repo checkout>/.autonomous-team/agent-feed.jsonl
          (state_dir.parent / project — where a project writes its own feed
          today, alongside its .autonomous-team/loop-metrics.jsonl)
-    When project is falsy, returns the engine's own AGENT_FEED_PATH
+    When project is falsy, returns the engine's own feed (_own_agent_feed_path())
     unchanged — existing behavior for the no-project (engine dashboard)
     case is untouched.
 
     Callers already treat a missing/unreadable file as "no events" (broad
     try/except around .read_text()), so when neither location exists this
     deliberately returns the repo-checkout candidate rather than falling
-    back to the engine's own AGENT_FEED_PATH — a nonexistent path yields an
+    back to the engine's own feed — a nonexistent path yields an
     empty read, never someone else's data.
     """
     if not project:
-        return AGENT_FEED_PATH
+        return _own_agent_feed_path()
 
     from backend.state_paths import for_project as _fp  # noqa: PLC0415
     project_paths = _fp(project)
@@ -386,13 +401,14 @@ async def _main() -> None:
 
 def _load_or_create_token(rotate: bool = False) -> str:
     """Load the bearer token from disk, creating it if absent (or rotating)."""
-    TOKEN_PATH.parent.mkdir(parents=True, exist_ok=True)
-    if rotate or not TOKEN_PATH.exists():
+    _tp = _token_path()
+    _tp.parent.mkdir(parents=True, exist_ok=True)
+    if rotate or not _tp.exists():
         token = secrets.token_urlsafe(32)
-        TOKEN_PATH.write_text(token)
-        TOKEN_PATH.chmod(stat.S_IRUSR | stat.S_IWUSR)  # 0600
+        _tp.write_text(token)
+        _tp.chmod(stat.S_IRUSR | stat.S_IWUSR)  # 0600
         return token
-    return TOKEN_PATH.read_text().strip()
+    return _tp.read_text().strip()
 
 
 # ---------------------------------------------------------------------------
@@ -581,7 +597,7 @@ def _rpc_kpi_history(params: dict) -> list:
     non-AF projects we don't have a local checkout, so we return [] rather
     than leaking AF's git history.
     """
-    fixture_path = _REPO_ROOT / ".autonomous-team" / "tmp" / "e2e-fixtures.json"
+    fixture_path = _repo_root() / ".autonomous-team" / "tmp" / "e2e-fixtures.json"
     if os.environ.get("AF_E2E_FIXTURES") == "1" and fixture_path.exists():
         try:
             return json.loads(fixture_path.read_text()).get("kpi_history", [])
@@ -626,7 +642,7 @@ def _rpc_kpi_cycle_time(params: dict) -> list:
     For non-AF projects without a local checkout, returns zeroed buckets rather
     than leaking AF's data.
     """
-    fixture_path = _REPO_ROOT / ".autonomous-team" / "tmp" / "e2e-fixtures.json"
+    fixture_path = _repo_root() / ".autonomous-team" / "tmp" / "e2e-fixtures.json"
     if os.environ.get("AF_E2E_FIXTURES") == "1" and fixture_path.exists():
         try:
             return json.loads(fixture_path.read_text()).get("kpi_cycle_time", [])
@@ -674,7 +690,7 @@ def _rpc_loop_timeline(params: dict) -> list:
     Per-project: looks for loop-metrics.jsonl in the project's state_dir.
     Falls back to [] rather than serving AF's loop data for other projects.
     """
-    fixture_path = _REPO_ROOT / ".autonomous-team" / "tmp" / "e2e-fixtures.json"
+    fixture_path = _repo_root() / ".autonomous-team" / "tmp" / "e2e-fixtures.json"
     if os.environ.get("AF_E2E_FIXTURES") == "1" and fixture_path.exists():
         try:
             return json.loads(fixture_path.read_text()).get("loop_timeline", [])
@@ -701,7 +717,7 @@ def _rpc_loop_timeline(params: dict) -> list:
     from backend.loop_metrics_path import resolve_loop_metrics_path  # noqa: PLC0415
 
     project = params.get("project") or None
-    metrics_path = resolve_loop_metrics_path(project, _REPO_ROOT)
+    metrics_path = resolve_loop_metrics_path(project, _repo_root())
     if metrics_path is None:
         return []
 
@@ -761,7 +777,7 @@ def _rpc_loop_iteration_detail(params: dict) -> dict:
     """
     _MAX_LOG_BYTES = 64 * 1024  # 64 KB
 
-    fixture_path = _REPO_ROOT / ".autonomous-team" / "tmp" / "e2e-fixtures.json"
+    fixture_path = _repo_root() / ".autonomous-team" / "tmp" / "e2e-fixtures.json"
     if os.environ.get("AF_E2E_FIXTURES") == "1" and fixture_path.exists():
         try:
             fixtures = json.loads(fixture_path.read_text())
@@ -784,7 +800,7 @@ def _rpc_loop_iteration_detail(params: dict) -> dict:
     from backend.loop_metrics_path import resolve_loop_metrics_path  # noqa: PLC0415
 
     project = params.get("project") or None
-    metrics_path = resolve_loop_metrics_path(project, _REPO_ROOT)
+    metrics_path = resolve_loop_metrics_path(project, _repo_root())
     metrics_row: dict = {}
     if metrics_path is not None:
         with metrics_path.open("r", encoding="utf-8", errors="replace") as fh:
@@ -830,7 +846,7 @@ def _rpc_loop_iteration_detail(params: dict) -> dict:
         if not log_dir.exists():
             log_dir = _pp.state_dir / "loop-runs" / project
     else:
-        log_dir = _REPO_ROOT / ".autonomous-team" / "loop-runs" / "autonomous-forever"
+        log_dir = _repo_root() / ".autonomous-team" / "loop-runs" / "autonomous-forever"
 
     # Prefer the run_id field from the metrics row (Bug 3 fix).
     # The log filename is keyed off run_id, not the timestamp.
@@ -903,7 +919,7 @@ def _rpc_cost_by_discussion(params: dict) -> list:
 
     Raises JSON-RPC -32602 when top < 1 or days < 1.
     """
-    fixture_path = _REPO_ROOT / ".autonomous-team" / "tmp" / "e2e-fixtures.json"
+    fixture_path = _repo_root() / ".autonomous-team" / "tmp" / "e2e-fixtures.json"
     if os.environ.get("AF_E2E_FIXTURES") == "1" and fixture_path.exists():
         try:
             return json.loads(fixture_path.read_text()).get("cost_by_discussion", [])
@@ -998,7 +1014,7 @@ def _gh_pr_view(pr_number: int, repo: str = _GH_REPO) -> dict | None:
         ],
         capture_output=True,
         text=True,
-        cwd=_REPO_ROOT,
+        cwd=_repo_root(),
         timeout=15,
     )
     if result.returncode != 0:
@@ -1028,7 +1044,7 @@ def _resolve_linked_discussion(
             ["gh", "api", "graphql", "-f", f"query={q}"],
             capture_output=True,
             text=True,
-            cwd=_REPO_ROOT,
+            cwd=_repo_root(),
             timeout=10,
         )
         if r.returncode == 0:
@@ -1050,7 +1066,7 @@ def _resolve_linked_discussion(
         ["gh", "api", "graphql", "-f", f"query={q2}"],
         capture_output=True,
         text=True,
-        cwd=_REPO_ROOT,
+        cwd=_repo_root(),
         timeout=15,
     )
     if r2.returncode == 0:
@@ -1087,7 +1103,7 @@ def _rpc_pr_detail(params: dict) -> dict:
     env override once this method is classified SCOPED.
     """
     # E2E fixture support
-    fixture_path = _REPO_ROOT / ".autonomous-team" / "tmp" / "e2e-fixtures.json"
+    fixture_path = _repo_root() / ".autonomous-team" / "tmp" / "e2e-fixtures.json"
     if os.environ.get("AF_E2E_FIXTURES") == "1" and fixture_path.exists():
         try:
             fixtures = json.loads(fixture_path.read_text())
@@ -1230,7 +1246,7 @@ def _find_linked_discussion_number(
         )
         r = _pl_subprocess.run(
             ["gh", "api", "graphql", "-f", f"query={q}"],
-            capture_output=True, text=True, timeout=10, cwd=_REPO_ROOT,
+            capture_output=True, text=True, timeout=10, cwd=_repo_root(),
         )
         if r.returncode == 0:
             nodes = (
@@ -1270,7 +1286,7 @@ def _rpc_pr_list(params: dict) -> list:
     (D#2261 PR-a review).
     """
     # E2E fixture support
-    fixture_path = _REPO_ROOT / ".autonomous-team" / "tmp" / "e2e-fixtures.json"
+    fixture_path = _repo_root() / ".autonomous-team" / "tmp" / "e2e-fixtures.json"
     if os.environ.get("AF_E2E_FIXTURES") == "1" and fixture_path.exists():
         try:
             fixtures = json.loads(fixture_path.read_text())
@@ -1299,7 +1315,7 @@ def _rpc_pr_list(params: dict) -> list:
             "--json", "number,title,author,labels,createdAt,body,url",
             "--limit", "100",
         ],
-        capture_output=True, text=True, cwd=_REPO_ROOT, timeout=20,
+        capture_output=True, text=True, cwd=_repo_root(), timeout=20,
     )
     if result.returncode != 0:
         _log(f"dashboard.pr_list gh pr list failed: {result.stderr[:200]}")
@@ -1369,7 +1385,7 @@ def _rpc_circuit_breaker_summary(params: dict) -> dict:
         capture_output=True,
         text=True,
         timeout=5,
-        cwd=_REPO_ROOT,
+        cwd=_engine_root(),
     )
     if result.returncode != 0:
         _log(f"circuit_breaker summary failed: {result.stderr[:200]}")
@@ -1439,7 +1455,7 @@ def _rpc_claude_spawn_tracker_summary(params: dict) -> dict:
             capture_output=True,
             text=True,
             timeout=5,
-            cwd=_REPO_ROOT,
+            cwd=_engine_root(),
         )
         if result.returncode == 0:
             output: dict = json.loads(result.stdout)
@@ -1824,7 +1840,7 @@ def _rpc_discussions_get(params: dict) -> dict:
     # Read agent runs from agent-feed.jsonl referencing this discussion.
     # discussions.get was already classified SCOPED (it resolves its own
     # repo via _resolve_repo_for_project), but this nested read used the
-    # engine's own AGENT_FEED_PATH regardless of project — the same class-(c)
+    # engine's own feed (_own_agent_feed_path()) regardless of project — the same class-(c)
     # leak PR-b fixes elsewhere, just not caught by the original classification
     # because it's a private helper call inside an already-SCOPED handler
     # rather than the handler's own top-level state access.
@@ -2028,7 +2044,7 @@ class _HttpHandler(BaseHTTPRequestHandler):
             while True:
                 time.sleep(1)
                 try:
-                    text = AGENT_FEED_PATH.read_text()
+                    text = _own_agent_feed_path().read_text()
                     lines = text.splitlines()
                     if len(lines) > last_pos:
                         for line in lines[last_pos:]:
@@ -2073,7 +2089,7 @@ class _HttpHandler(BaseHTTPRequestHandler):
             while True:
                 time.sleep(1)
                 try:
-                    text = AGENT_FEED_PATH.read_text()
+                    text = _own_agent_feed_path().read_text()
                     lines = text.splitlines()
                     if len(lines) > last_pos:
                         for line in lines[last_pos:]:
@@ -2449,7 +2465,7 @@ def main() -> None:
         # Load port from config if not specified
         if http_port is None:
             try:
-                config_path = _REPO_ROOT / ".autonomous-team" / "config.json"
+                config_path = _repo_root() / ".autonomous-team" / "config.json"
                 cfg = json.loads(config_path.read_text())
                 http_port = int(cfg.get("dashboard", {}).get("http_port", 8765))
             except Exception:
@@ -2457,14 +2473,14 @@ def main() -> None:
 
         # Enforce localhost-only (sanity check — the server already binds to 127.0.0.1)
         token = _load_or_create_token(rotate=rotate)
-        logger.info("Dashboard token written to %s", TOKEN_PATH)
+        logger.info("Dashboard token written to %s", _token_path())
 
         from backend.active_loops import prune_dead_pids
         prune_dead_pids()
 
         adapter = HttpAdapter(http_port, token)
         adapter.start()
-        print(f"HTTP adapter on 127.0.0.1:{http_port} — token at {TOKEN_PATH}", flush=True)
+        print(f"HTTP adapter on 127.0.0.1:{http_port} — token at {_token_path()}", flush=True)
 
         # In HTTP-only mode (spawned by E2E fixtures or dashboard CLI), run a simple
         # event loop that just keeps the HTTP adapter thread alive.  We do NOT run

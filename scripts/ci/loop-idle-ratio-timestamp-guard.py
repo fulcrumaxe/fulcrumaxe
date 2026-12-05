@@ -190,16 +190,16 @@ def check_loop_timeline(fixture_path: Path) -> list[str]:
     fixture_copy = tmp_repo_root / ".autonomous-team" / "loop-metrics.jsonl"
     fixture_copy.write_text(fixture_path.read_text(encoding="utf-8"), encoding="utf-8")
 
-    orig_repo_root = server._REPO_ROOT
-    server._REPO_ROOT = tmp_repo_root
+    orig_repo_root = server._repo_root
+    server._repo_root = lambda: tmp_repo_root
     try:
         rows = server._rpc_loop_timeline({"include_test": True})
     except Exception as exc:  # noqa: BLE001
         failures.append(f"loop.timeline raised {type(exc).__name__}: {exc!r} (expected: no raise)")
-        server._REPO_ROOT = orig_repo_root
+        server._repo_root = orig_repo_root
         return failures
     finally:
-        server._REPO_ROOT = orig_repo_root
+        server._repo_root = orig_repo_root
 
     non_str = [r for r in rows if not isinstance(r.get("timestamp"), str)]
     if non_str:

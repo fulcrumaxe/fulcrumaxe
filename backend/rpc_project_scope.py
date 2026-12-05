@@ -280,7 +280,7 @@ _CLASSIFICATIONS: dict[str, tuple[str, str]] = {
     # SCOPED handler.
     "loop.events": (SCOPED, "agent-feed.jsonl path is now resolved per "
                              "request via _agent_feed_path(project) instead "
-                             "of the import-time AGENT_FEED_PATH constant"),
+                             "of the engine's own feed"),
     "agents.tail": (SCOPED, "same _agent_feed_path(project) resolution as "
                              "loop.events; this is the handler from the "
                              "reported bug (a 2026-07-24 engine event served "

@@ -123,7 +123,7 @@ backend/server.py	E401	1	Multiple imports on one line
 backend/server.py	E402	6	Module level import not at top of file
 backend/server.py	E741	1	Ambiguous variable name: `l`
 backend/server.py	F541	1	f-string without any placeholders
-backend/server.py	F811	1	Redefinition of unused `_re` from line 980: `_re` redefined here
+backend/server.py	F811	1	Redefinition of unused `_re` from line 996: `_re` redefined here
 backend/spawn_guard.py	F401	1	`dataclasses.field` imported but unused
 backend/spec_external_docs.py	F401	1	`os` imported but unused
 backend/spec_external_docs.py	F841	1	Local variable `err` is assigned to but never used

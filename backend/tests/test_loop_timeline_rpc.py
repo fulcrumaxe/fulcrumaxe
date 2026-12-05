@@ -103,7 +103,7 @@ class TestLoopTimelineRpc(unittest.TestCase):
         _make_metrics_file(tmp_path, _SAMPLE_ROWS)
 
         import backend.server as srv
-        with patch.object(srv, "_REPO_ROOT", tmp_path):
+        with patch.object(srv, "_repo_root", lambda: tmp_path):
             result = self._handler()({"limit": 100})
 
         self.assertEqual(len(result), 3)
@@ -129,7 +129,7 @@ class TestLoopTimelineRpc(unittest.TestCase):
             fh.write(json.dumps(_SAMPLE_ROWS[1]) + "\n")
 
         import backend.server as srv
-        with patch.object(srv, "_REPO_ROOT", tmp_path):
+        with patch.object(srv, "_repo_root", lambda: tmp_path):
             result = self._handler()({"limit": 100})
 
         # Surrounding valid rows present; bad line skipped
@@ -158,7 +158,7 @@ class TestLoopTimelineRpc(unittest.TestCase):
         _make_metrics_file(tmp_path, rows)
 
         import backend.server as srv
-        with patch.object(srv, "_REPO_ROOT", tmp_path):
+        with patch.object(srv, "_repo_root", lambda: tmp_path):
             result = self._handler()({"limit": 999})  # over max
 
         self.assertEqual(len(result), 500)
@@ -169,7 +169,7 @@ class TestLoopTimelineRpc(unittest.TestCase):
         _make_metrics_file(tmp_path, _SAMPLE_ROWS)
 
         import backend.server as srv
-        with patch.object(srv, "_REPO_ROOT", tmp_path):
+        with patch.object(srv, "_repo_root", lambda: tmp_path):
             result = self._handler()({"limit": 2})
 
         self.assertEqual(len(result), 2)
@@ -184,7 +184,7 @@ class TestLoopTimelineRpc(unittest.TestCase):
         # No metrics file created
 
         import backend.server as srv
-        with patch.object(srv, "_REPO_ROOT", tmp_path):
+        with patch.object(srv, "_repo_root", lambda: tmp_path):
             result = self._handler()({"limit": 100})
 
         self.assertEqual(result, [])
@@ -195,7 +195,7 @@ class TestLoopTimelineRpc(unittest.TestCase):
         _make_metrics_file(tmp_path, _SAMPLE_ROWS)
 
         import backend.server as srv
-        with patch.object(srv, "_REPO_ROOT", tmp_path):
+        with patch.object(srv, "_repo_root", lambda: tmp_path):
             result = self._handler()({"limit": 100})
 
         idle_flags = [r["idle"] for r in result]
@@ -213,7 +213,7 @@ class TestLoopTimelineRpc(unittest.TestCase):
         _make_metrics_file(tmp_path, rows)
 
         import backend.server as srv
-        with patch.object(srv, "_REPO_ROOT", tmp_path):
+        with patch.object(srv, "_repo_root", lambda: tmp_path):
             result_default = self._handler()({"limit": 100})
             result_include = self._handler()({"limit": 100, "include_test": True})
 
@@ -235,7 +235,7 @@ class TestLoopTimelineRpc(unittest.TestCase):
         _make_metrics_file(tmp_path, _SAMPLE_ROWS)
 
         import backend.server as srv
-        with patch.object(srv, "_REPO_ROOT", tmp_path):
+        with patch.object(srv, "_repo_root", lambda: tmp_path):
             result = self._handler()({"limit": 100})
 
         # All 3 rows should be returned (treated as cron)
@@ -253,7 +253,7 @@ class TestLoopTimelineRpc(unittest.TestCase):
         _make_metrics_file(tmp_path, rows)
 
         import backend.server as srv
-        with patch.object(srv, "_REPO_ROOT", tmp_path):
+        with patch.object(srv, "_repo_root", lambda: tmp_path):
             result = self._handler()({"limit": 100})
 
         self.assertEqual(len(result), 1)
@@ -292,7 +292,7 @@ class TestLoopTimelineRpc(unittest.TestCase):
         _make_metrics_file(tmp_path, rows)
 
         import backend.server as srv
-        with patch.object(srv, "_REPO_ROOT", tmp_path):
+        with patch.object(srv, "_repo_root", lambda: tmp_path):
             result = self._handler()({"limit": 100})
 
         self.assertEqual(len(result), 3)
@@ -326,7 +326,7 @@ class TestLoopIterationDetailRpc(unittest.TestCase):
         _make_log_file(tmp_path, ts, log_content)
 
         import backend.server as srv
-        with patch.object(srv, "_REPO_ROOT", tmp_path):
+        with patch.object(srv, "_repo_root", lambda: tmp_path):
             result = self._handler()({"timestamp": ts})
 
         self.assertEqual(result["timestamp"], ts)
@@ -342,7 +342,7 @@ class TestLoopIterationDetailRpc(unittest.TestCase):
         # No log file created for this timestamp
 
         import backend.server as srv
-        with patch.object(srv, "_REPO_ROOT", tmp_path):
+        with patch.object(srv, "_repo_root", lambda: tmp_path):
             result = self._handler()({"timestamp": ts})
 
         self.assertEqual(result["timestamp"], ts)
@@ -361,7 +361,7 @@ class TestLoopIterationDetailRpc(unittest.TestCase):
         _make_log_file(tmp_path, ts, big_content)
 
         import backend.server as srv
-        with patch.object(srv, "_REPO_ROOT", tmp_path):
+        with patch.object(srv, "_repo_root", lambda: tmp_path):
             result = self._handler()({"timestamp": ts})
 
         self.assertIsNotNone(result["log"])
@@ -391,7 +391,7 @@ class TestLoopIterationDetailRpc(unittest.TestCase):
         ts = "2026-04-11T03:00:00Z"  # Not in sample rows
 
         import backend.server as srv
-        with patch.object(srv, "_REPO_ROOT", tmp_path):
+        with patch.object(srv, "_repo_root", lambda: tmp_path):
             result = self._handler()({"timestamp": ts})
 
         self.assertEqual(result["timestamp"], ts)
@@ -428,7 +428,7 @@ class TestLoopIterationDetailRunId(unittest.TestCase):
         log_file.write_text("log content for run_id test")
 
         import backend.server as srv
-        with patch.object(srv, "_REPO_ROOT", tmp_path):
+        with patch.object(srv, "_repo_root", lambda: tmp_path):
             result = self._handler()({"timestamp": ts})
 
         self.assertIsNotNone(result["log"])
@@ -453,7 +453,7 @@ class TestLoopIterationDetailRunId(unittest.TestCase):
         (log_dir / f"{run_id}-1.log").write_text("suffixed log content")
 
         import backend.server as srv
-        with patch.object(srv, "_REPO_ROOT", tmp_path):
+        with patch.object(srv, "_repo_root", lambda: tmp_path):
             result = self._handler()({"timestamp": ts})
 
         self.assertIsNotNone(result["log"])
@@ -474,7 +474,7 @@ class TestLoopIterationDetailRunId(unittest.TestCase):
         _make_log_file(tmp_path, ts, log_content)
 
         import backend.server as srv
-        with patch.object(srv, "_REPO_ROOT", tmp_path):
+        with patch.object(srv, "_repo_root", lambda: tmp_path):
             result = self._handler()({"timestamp": ts})
 
         self.assertIsNotNone(result["log"])
@@ -497,7 +497,7 @@ class TestLoopIterationDetailRunId(unittest.TestCase):
         _make_metrics_file(tmp_path, [row])
 
         import backend.server as srv
-        with patch.object(srv, "_REPO_ROOT", tmp_path):
+        with patch.object(srv, "_repo_root", lambda: tmp_path):
             result = self._handler()({"timestamp": ts})
 
         metrics = result["metrics"]
@@ -514,7 +514,7 @@ class TestLoopIterationDetailRunId(unittest.TestCase):
         ts = "2026-04-11T03:00:00Z"  # Not in sample rows
 
         import backend.server as srv
-        with patch.object(srv, "_REPO_ROOT", tmp_path):
+        with patch.object(srv, "_repo_root", lambda: tmp_path):
             result = self._handler()({"timestamp": ts})
 
         self.assertEqual(result["metrics"], {})

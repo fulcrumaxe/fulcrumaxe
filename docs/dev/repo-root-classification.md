@@ -12,9 +12,9 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1893 |
-| project | 618 |
-| unclear | 1285 |
+| engine | 1892 |
+| project | 600 |
+| unclear | 1251 |
 | files | 680 |
 
 | File | engine | project | unclear |
@@ -48,7 +48,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | backend/repo_root.py | 0 | 0 | 12 |
 | backend/rpc_project_scope.py | 0 | 0 | 1 |
 | backend/run_analyst.py | 1 | 5 | 6 |
-| backend/server.py | 1 | 18 | 3 |
+| backend/server.py | 0 | 0 | 1 |
 | backend/spawn_activity.py | 1 | 0 | 2 |
 | backend/spawn_diff.py | 1 | 0 | 11 |
 | backend/spawn_inspect.py | 3 | 0 | 2 |
@@ -109,15 +109,15 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | backend/tests/test_legacy_route_coverage.py | 2 | 0 | 0 |
 | backend/tests/test_loop_controller_budget.py | 1 | 0 | 1 |
 | backend/tests/test_loop_metrics_counters.py | 1 | 0 | 1 |
-| backend/tests/test_loop_timeline_rpc.py | 1 | 0 | 20 |
+| backend/tests/test_loop_timeline_rpc.py | 1 | 0 | 1 |
 | backend/tests/test_migrate_orphan_worktree_rate_unit.py | 2 | 0 | 1 |
 | backend/tests/test_migrate_state_to_dir.py | 2 | 0 | 3 |
 | backend/tests/test_pr_comment_trust.py | 2 | 0 | 1 |
-| backend/tests/test_pr_detail_rpc.py | 1 | 0 | 7 |
+| backend/tests/test_pr_detail_rpc.py | 1 | 0 | 1 |
 | backend/tests/test_pr_execution_policy.py | 3 | 2 | 1 |
 | backend/tests/test_pr_head_baseline.py | 2 | 0 | 1 |
 | backend/tests/test_pr_intake_gate.py | 2 | 0 | 1 |
-| backend/tests/test_pr_list_rpc.py | 1 | 0 | 5 |
+| backend/tests/test_pr_list_rpc.py | 1 | 0 | 2 |
 | backend/tests/test_pr_state.py | 1 | 0 | 1 |
 | backend/tests/test_project_config.py | 1 | 0 | 1 |
 | backend/tests/test_project_input_validation.py | 1 | 0 | 2 |
@@ -217,7 +217,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/ci/gate1-routing-ledger-check.py | 1 | 0 | 3 |
 | scripts/ci/guard-registry-check.py | 2 | 1 | 8 |
 | scripts/ci/hook-registry-check.py | 2 | 3 | 5 |
-| scripts/ci/loop-idle-ratio-timestamp-guard.py | 1 | 0 | 5 |
+| scripts/ci/loop-idle-ratio-timestamp-guard.py | 1 | 0 | 1 |
 | scripts/ci/merge-gate-parity-guard.py | 5 | 0 | 5 |
 | scripts/ci/no-planted-spawn-ids-guard.py | 1 | 0 | 1 |
 | scripts/ci/pr-link-policy.sh | 1 | 3 | 0 |

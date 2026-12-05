@@ -43,6 +43,11 @@ ACCESSORS = {
         ("backend.schema_validator", '_project_file(Path(".autonomous-team") / "config.json")',
          ".autonomous-team/config.json"),
     ],
+    "server": [
+        ("backend.server", "_repo_root()", ""),
+        ("backend.server", "_token_path()", ".autonomous-team/dashboard-token"),
+        ("backend.server", "_own_agent_feed_path()", ".autonomous-team/agent-feed.jsonl"),
+    ],
     "stats / agent retros": [
         ("backend.stats.analyst_findings", "run_reports_dir()", ".autonomous-team/run-reports"),
         ("backend.stats.dial_rejections", "hook_events_dir()", ".autonomous-team/hook-events"),
@@ -103,7 +108,10 @@ def test_import_succeeds_in_a_broken_project_and_the_error_comes_at_use(family, 
 def test_layout1_resolves_to_the_engine_checkout_from_any_cwd(family, tmp_path):
     outside = tmp_path / "not-a-repo"
     outside.mkdir()
-    for cwd in (outside, ROOT, ROOT / "backend"):
+    # backend/hooks shadows the top-level `hooks` package when cwd is backend/,
+    # which breaks importing backend.server there whatever the paths do.
+    cwds = (outside, ROOT) if family == "server" else (outside, ROOT, ROOT / "backend")
+    for cwd in cwds:
         got = _run(family, cwd)
         for mod, call, rel in ACCESSORS[family]:
             expected = (ROOT / rel) if rel else ROOT
