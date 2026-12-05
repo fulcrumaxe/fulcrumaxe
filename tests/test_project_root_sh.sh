@@ -88,6 +88,14 @@ check "trusted ignores GIT_WORK_TREE"             "$base" "$(trusted "$L1" "$L1"
 check "trusted ignores GIT_CONFIG_COUNT core.worktree" "$base" "$(trusted "$L1" "$L1" GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.worktree GIT_CONFIG_VALUE_0="$EVIL")"
 check "trusted ignores GIT_CEILING_DIRECTORIES"       "$base" "$(trusted "$L1" "$L1" GIT_CEILING_DIRECTORIES="$L1")"
 check "trusted ignores GIT_INDEX_FILE"                "$base" "$(trusted "$L1" "$L1" GIT_INDEX_FILE="$EVIL/index")"
+# engine in a repo subdirectory: the trust root is the repo, and env that steers
+# git discovery (a ceiling at the repo, core.worktree via GIT_CONFIG_*) must not
+# change that. These differ from the old three-variable scrub; the L1 cases above
+# do not (git ignores them when the engine is the repo root).
+SR="$T/sr"; mkdir -p "$SR"; git_init "$SR"; copy_engine "$SR/eng"
+check "subdir engine trusted is the repo"         "$SR" "$(trusted "$SR/eng" "$SR/eng")"
+check "subdir trusted ignores GIT_CEILING_DIRECTORIES" "$SR" "$(trusted "$SR/eng" "$SR/eng" GIT_CEILING_DIRECTORIES="$SR")"
+check "subdir trusted ignores GIT_CONFIG core.worktree" "$SR" "$(trusted "$SR/eng" "$SR/eng" GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.worktree GIT_CONFIG_VALUE_0="$EVIL")"
 check "trusted ignores the cwd"                   "$base" "$(trusted "$L1" "$EVIL")"
 # layout 2: the trust root is the project's main checkout, not the engine dir
 check "l2 trusted is the project"  "$L2" "$(trusted "$L2/.fulcrumaxe/engine" "$EVIL" FX_PROJECT_ROOT="$EVIL" AUTONOMOUS_TEAM_REPO_ROOT="$EVIL")"
