@@ -67,7 +67,12 @@ import subprocess
 import sys
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+# Allow running as a script (`python3 backend/spec_verification_substance.py`).
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from backend import fx_paths  # noqa: E402
+
+ENGINE_DIR = Path(fx_paths.engine_dir())
 
 # ---------------------------------------------------------------------------
 # Section recognition — an explicit closed list, not a fuzzy match. A closed
@@ -374,7 +379,7 @@ def _resolve_via_shell(discussion_num: int) -> str:
     """Shell out to scripts/lib/resolve-spec-text.sh — the one place this
     module touches the network (indirectly, via that script's `gh` call).
     """
-    script = REPO_ROOT / "scripts" / "lib" / "resolve-spec-text.sh"
+    script = ENGINE_DIR / "scripts" / "lib" / "resolve-spec-text.sh"
     result = subprocess.run(
         ["bash", str(script), str(discussion_num)],
         capture_output=True,

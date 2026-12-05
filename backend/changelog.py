@@ -24,11 +24,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 # Two names because this file spends both planes: merged PRs and their
 # /pull/ URLs live with the code, the /discussions/ URL does not.
+from backend import fx_paths
 from backend._repo import CODE_REPO as _CODE_REPO_SLUG, REPO as _REPO_SLUG
 
-_REPO_ROOT = Path(__file__).resolve().parent.parent
-_CHANGELOG_OUTPUT = _REPO_ROOT / "wiki" / "Changelog.md"
-_PR_INDEX_OUTPUT = _REPO_ROOT / "wiki" / "PR-Index.md"
+_ENGINE_DIR = Path(fx_paths.engine_dir())
+_CHANGELOG_OUTPUT = _ENGINE_DIR / "wiki" / "Changelog.md"
+_PR_INDEX_OUTPUT = _ENGINE_DIR / "wiki" / "PR-Index.md"
 
 
 # ---------------------------------------------------------------------------
@@ -241,7 +242,7 @@ def _build_parser() -> argparse.ArgumentParser:
         type=Path,
         default=None,
         help="Directory to write Changelog.md and PR-Index.md into "
-        f"(default: {_REPO_ROOT / 'wiki'}). Takes precedence over the default "
+        f"(default: {_ENGINE_DIR / 'wiki'}). Takes precedence over the default "
         "when set — derived artifacts should not land in the source tree.",
     )
     return p
@@ -262,7 +263,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     # generate — write files to the output dir (default: wiki/)
-    output_dir: Path = args.output_dir if args.output_dir is not None else (_REPO_ROOT / "wiki")
+    output_dir: Path = args.output_dir if args.output_dir is not None else (_ENGINE_DIR / "wiki")
     output_dir.mkdir(parents=True, exist_ok=True)
 
     changelog_output = output_dir / "Changelog.md"

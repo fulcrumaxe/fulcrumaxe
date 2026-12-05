@@ -31,8 +31,12 @@ import sys
 import tempfile
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parent.parent.parent
-UPDATE_CHECK = REPO_ROOT / "scripts" / "update-check.sh"
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
+
+from backend import fx_paths  # noqa: E402
+
+ENGINE_DIR = Path(fx_paths.engine_dir())
+UPDATE_CHECK = ENGINE_DIR / "scripts" / "update-check.sh"
 
 PASS = 0
 FAIL = 0
