@@ -60,9 +60,11 @@ root = os.path.realpath(sys.argv[1])
 engine = os.path.realpath(sys.argv[2]) if sys.argv[2] else ""
 slug = sys.argv[3]
 MANIFEST = ".autonomous-team/engine-files.json"
-TREES = ("fx_engine", "scripts", "hooks", ".claude/agents", ".claude/commands", ".claude/projects")
+# ".fulcrumaxe/engine" is the layout 2 engine tree (NS-B4); absent on a layout 1 install.
+TREES = ("fx_engine", "scripts", "hooks", ".fulcrumaxe/engine", ".claude/agents", ".claude/commands", ".claude/projects")
 ROOT_FILES = ("CLAUDE.md", ".gitignore", ".mcp.json", ".claude/settings.json", "requirements.txt", "requirements-fulcrumaxe.txt")
 TL = ("<!-- LOOP_BOOTSTRAP_TEAM_LEAD_PROTOCOL_START -->", "<!-- LOOP_BOOTSTRAP_TEAM_LEAD_PROTOCOL_END -->")
+TL2 = ("<!-- FULCRUMAXE:BEGIN v2 -->", "<!-- FULCRUMAXE:END -->")
 GI = ("# >>> AUTONOMOUS_TEAM_BOOTSTRAP_GITIGNORE_START >>>", "# <<< AUTONOMOUS_TEAM_BOOTSTRAP_GITIGNORE_END <<<")
 HEX = re.compile(r"[0-9a-f]{64}")
 
@@ -242,6 +244,7 @@ if engine_ok:
             root_files.path_check(root, [rel])
             if rel == "CLAUDE.md":
                 root_files.block_check(path, *TL)
+                root_files.block_check(path, *TL2)
             elif rel == ".gitignore":
                 root_files.block_check(path, *GI)
             elif rel == ".mcp.json":

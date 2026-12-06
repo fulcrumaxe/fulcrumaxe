@@ -27,6 +27,14 @@
 #                        refused (exit 3) unless --adopt. A recorded file the
 #                        user has since edited is saved to adopted-originals/
 #                        and reported before it is replaced.
+#   --layout 1|2        Which project layout to write. Default: layout 2 on a
+#                        repo with no engine install, and whatever layout an
+#                        existing install records (an install is never moved
+#                        by this flag; a mismatch stops the run, exit 1).
+#                        Layout 1 puts the engine at the project root; layout 2
+#                        puts it under .fulcrumaxe/engine/ and prefixes agent
+#                        and command files with fx-. LOOP_BOOTSTRAP_LAYOUT sets
+#                        the same thing from the environment.
 #   --simulate-missing <relative-path>
 #                        TEST-ONLY. After install, removes <relative-path>
 #                        from the target so the post-install import-smoke
@@ -187,6 +195,7 @@ TARGET=""
 TARGET_REPO=""
 SIMULATE_MISSING=""
 TARGET_BRANCH=""
+REQUESTED_LAYOUT="${LOOP_BOOTSTRAP_LAYOUT:-}"
 
 # Parse args
 while [[ $# -gt 0 ]]; do
@@ -200,13 +209,15 @@ while [[ $# -gt 0 ]]; do
       TARGET_REPO="${2:-}"; shift 2 || { echo "ERROR: --repo requires OWNER/NAME" >&2; exit 1; } ;;
     --branch)
       TARGET_BRANCH="${2:-}"; shift 2 || { echo "ERROR: --branch requires a branch name" >&2; exit 1; } ;;
+    --layout)
+      REQUESTED_LAYOUT="${2:-}"; shift 2 || { echo "ERROR: --layout requires 1 or 2" >&2; exit 1; } ;;
     -*) echo "Unknown flag: $1" >&2; exit 1 ;;
     *) TARGET="$1"; shift ;;
   esac
 done
 
 if [[ -z "$TARGET" ]]; then
-  echo "Usage: bash loop-bootstrap/bootstrap.sh --repo OWNER/NAME [--dry-run] [--force] [--adopt] [--branch B] /path/to/target-repo" >&2
+  echo "Usage: bash loop-bootstrap/bootstrap.sh --repo OWNER/NAME [--dry-run] [--force] [--adopt] [--layout 1|2] [--branch B] /path/to/target-repo" >&2
   exit 1
 fi
 
@@ -269,6 +280,123 @@ if [[ -n "$TARGET_BRANCH" ]]; then
   fi
 fi
 
+# --- Layout (NS-B4) ----------------------------------------------------------
+# An install records its layout as the integer key "layout" in
+# .autonomous-team/engine-install.json (absent = 1, the engine at the project
+# root). A repo that carries no install at all gets layout 2. An existing
+# install keeps its layout: this script never moves one.
+ENGINE_REL_L2=".fulcrumaxe/engine"
+_detect_layout() {
+  local j="$TARGET/.autonomous-team/engine-install.json" out
+  if [[ -e "$j" || -L "$j" ]]; then
+    if ! out="$(python3 - "$j" <<'LAYOUT_PY' 2>&1
+import json, sys
+try:
+    d = json.load(open(sys.argv[1]))
+except Exception as e:
+    sys.exit("cannot parse %s: %s" % (sys.argv[1], e))
+if not isinstance(d, dict):
+    sys.exit("%s is not a JSON object" % sys.argv[1])
+v = d.get("layout", 1)
+if type(v) is not int or v not in (1, 2):
+    sys.exit("layout must be 1 or 2, got %r in %s" % (v, sys.argv[1]))
+print(v)
+LAYOUT_PY
+)"; then
+      echo "ERROR: $out" >&2
+      return 1
+    fi
+    printf '%s' "$out"
+    return 0
+  fi
+  # No stamp. Never conclude "fresh" from a missing stamp or marker alone: an
+  # existing install must not get a second engine copy beside the first.
+  #   layout 1 evidence: the Team Lead marker in CLAUDE.md; a root fx_engine/;
+  #     the ownership manifest listing no .fulcrumaxe/engine path; backend/ (the
+  #     engine's pre-rename package) beside that manifest or beside
+  #     scripts/start-the-day.sh.
+  #   layout 2 evidence: the v2 marker, or a .fulcrumaxe/engine directory.
+  #   Both kinds, or a lone root scripts/start-the-day.sh with nothing else
+  #   (some engine files, not a consistent install): ambiguous, refuse (rc 2).
+  local l1=0 l2=0 weak=0 man="$TARGET/.autonomous-team/engine-files.json" has_man=0
+  grep -qxF '<!-- LOOP_BOOTSTRAP_TEAM_LEAD_PROTOCOL_START -->' "$TARGET/CLAUDE.md" 2>/dev/null && l1=1
+  [[ -d "$TARGET/fx_engine" ]] && l1=1
+  if [[ -e "$man" || -L "$man" ]]; then
+    has_man=1
+    if grep -q '"\.fulcrumaxe/engine/' "$man" 2>/dev/null; then l2=1; else l1=1; fi
+  fi
+  if [[ -d "$TARGET/backend" ]] && { [[ "$has_man" == 1 ]] || [[ -f "$TARGET/scripts/start-the-day.sh" ]]; }; then l1=1; fi
+  [[ -f "$TARGET/scripts/start-the-day.sh" ]] && weak=1
+  grep -qxF '<!-- FULCRUMAXE:BEGIN v2 -->' "$TARGET/CLAUDE.md" 2>/dev/null && l2=1
+  [[ -d "$TARGET/.fulcrumaxe/engine" ]] && l2=1
+  if [[ "$l1" == 1 && "$l2" == 1 ]]; then
+    echo "layout is ambiguous: $TARGET has both layout 1 and layout 2 engine files and no engine-install.json to say which. Refusing to install a second engine copy. Remove one of them first" >&2
+    return 2
+  fi
+  if [[ "$l1" == 1 ]]; then printf '1'; return 0; fi
+  if [[ "$l2" == 1 ]]; then printf '2'; return 0; fi
+  if [[ "$weak" == 1 ]]; then
+    echo "layout is ambiguous: $TARGET has scripts/start-the-day.sh but no engine-install.json, manifest or marker. If this is a layout 1 engine install pass --layout 1; if the file is yours, move it. Refusing to install a second engine copy" >&2
+    return 2
+  fi
+  printf '2'
+}
+if [[ -n "$REQUESTED_LAYOUT" && "$REQUESTED_LAYOUT" != "1" && "$REQUESTED_LAYOUT" != "2" ]]; then
+  echo "ERROR: --layout must be 1 or 2, got: $REQUESTED_LAYOUT" >&2
+  exit 1
+fi
+LAYOUT_RC=0
+LAYOUT="$(_detect_layout)" || LAYOUT_RC=$?
+if [[ "$LAYOUT_RC" -ne 0 ]]; then
+  # Ambiguous with no stamp: an explicit --layout 1 adds no second copy; anything
+  # else refuses.
+  if [[ "$LAYOUT_RC" -eq 2 && "$REQUESTED_LAYOUT" == "1" ]]; then
+    LAYOUT=1
+  else
+    echo "       $TARGET was not touched." >&2
+    exit 1
+  fi
+fi
+if [[ -n "$REQUESTED_LAYOUT" && "$REQUESTED_LAYOUT" != "$LAYOUT" ]]; then
+  if [[ -e "$TARGET/.autonomous-team/engine-install.json" ]] \
+     || [[ "$LAYOUT" == "1" && ( -d "$TARGET/fx_engine" || -e "$TARGET/.autonomous-team/engine-files.json" ) ]] \
+     || grep -qxF '<!-- LOOP_BOOTSTRAP_TEAM_LEAD_PROTOCOL_START -->' "$TARGET/CLAUDE.md" 2>/dev/null; then
+    echo "ERROR: $TARGET already carries a layout $LAYOUT install; --layout $REQUESTED_LAYOUT would not move it. $TARGET was not touched." >&2
+    exit 1
+  fi
+  LAYOUT="$REQUESTED_LAYOUT"
+fi
+if [[ "$LAYOUT" == "2" ]]; then ENGINE_REL="$ENGINE_REL_L2"; else ENGINE_REL=""; fi
+
+# The engine's section of CLAUDE.md. Layout 2 owns a short section under its own
+# markers; the full protocol goes to $ENGINE_REL/PROTOCOL.md and is imported.
+TL_START_MARKER="<!-- LOOP_BOOTSTRAP_TEAM_LEAD_PROTOCOL_START -->"
+TL_END_MARKER="<!-- LOOP_BOOTSTRAP_TEAM_LEAD_PROTOCOL_END -->"
+if [[ "$LAYOUT" == "2" ]]; then
+  TL_START_MARKER="<!-- FULCRUMAXE:BEGIN v2 -->"
+  TL_END_MARKER="<!-- FULCRUMAXE:END -->"
+fi
+
+# fx_dest <installed-rel>: set FX_D to where that payload path lands. Layout 1
+# is the identity. Layout 2 puts the engine's trees under $ENGINE_REL and gives
+# agents and commands an fx- prefix; a trailing slash (a directory) is kept.
+FX_D=""
+fx_dest() {
+  FX_D="$1"
+  [[ "$LAYOUT" == "2" ]] || return 0
+  case "$1" in
+    fx_engine|fx_engine/*|scripts|scripts/*|hooks|hooks/*|templates|templates/*|requirements.txt)
+      FX_D="$ENGINE_REL/$1" ;;
+    .claude/agents/*.md|.claude/commands/*.md)
+      FX_D="${1%/*}/fx-${1##*/}" ;;
+  esac
+}
+# fx_eng: the directory the engine's trees live in, in whichever tree TARGET
+# currently names (the real repo, or the stage).
+fx_eng() { if [[ -n "$ENGINE_REL" ]]; then printf '%s' "$TARGET/$ENGINE_REL"; else printf '%s' "$TARGET"; fi; }
+# fx_payload_name <file>: the installed file name for an agent or command.
+fx_payload_name() { if [[ "$LAYOUT" == "2" ]]; then printf 'fx-%s' "$(basename "$1")"; else basename "$1"; fi; }
+
 # Platform preflight (D#2263) — refuse here, before this script writes
 # anything to $TARGET, if a utility bootstrap depends on later (today: an
 # in-place sed) is missing or behaves in a way platform-compat.sh's shims
@@ -297,7 +425,7 @@ fx_unlink() { if [[ -L "$1" ]]; then rm -f "$1"; fi; }
 do_install() {
   local src="$1"
   local dst_dir="$2"
-  local dst="$dst_dir/$(basename "$src")"
+  local dst="$dst_dir/${3:-$(basename "$src")}"
 
   # Skip symlinks (CWE-61 — don't dereference into source bundle)
   if [[ -L "$src" ]]; then
@@ -333,10 +461,11 @@ do_install_agent() {
   # Used for .claude/agents/ to preserve project-local customisations across re-bootstraps.
   local src="$1"
   local dst_dir="$2"
-  local dst="$dst_dir/$(basename "$src")"
+  local name; name="$(fx_payload_name "$src")"
+  local dst="$dst_dir/$name"
 
   if [[ "$FORCE" != "true" ]] && [[ -f "$dst" ]] \
-     && ! _pf_in_list ".claude/agents/$(basename "$src")" ${PF_AGENT_REPLACE[@]+"${PF_AGENT_REPLACE[@]}"}; then
+     && ! _pf_in_list ".claude/agents/$name" ${PF_AGENT_REPLACE[@]+"${PF_AGENT_REPLACE[@]}"}; then
     # $dst went through rewrite_tree_identifiers on install; $src (the
     # engine's copy) never does. On a target whose --repo slug differs from
     # the engine's, a raw cmp of the two therefore differs for every agent
@@ -348,13 +477,13 @@ do_install_agent() {
     cp -P "$src" "$rewrite_tmp/$(basename "$src")"
     rewrite_tree_identifiers "$rewrite_tmp"
     if ! cmp -s "$rewrite_tmp/$(basename "$src")" "$dst"; then
-      AGENT_UPSTREAM_UPDATES+=("$(basename "$src")")
-      printf '%s\n' ".claude/agents/$(basename "$src")" >> "$PF_KEPT_FILE"
+      AGENT_UPSTREAM_UPDATES+=("$name")
+      printf '%s\n' ".claude/agents/$name" >> "$PF_KEPT_FILE"
     fi
     rm -rf "$rewrite_tmp"
     return
   fi
-  do_install "$src" "$dst_dir"
+  do_install "$src" "$dst_dir" "$name"
 }
 
 do_install_dir() {
@@ -436,7 +565,7 @@ rsync_bootstrap_dir() {
 # fork — see update-check.sh's own comment for how it keeps that literal out
 # of this function's reach.
 rewrite_tree_identifiers() {
-  local dir="$1"
+  local dir="$1" name_glob="${2:-*}"
   [[ -d "$dir" ]] || return 0
   local target_owner="${TARGET_REPO%/*}"
   local target_name="${TARGET_REPO#*/}"
@@ -485,10 +614,13 @@ rewrite_tree_identifiers() {
   while IFS= read -r -d '' f; do
     [[ -L "$f" ]] && continue
     rel="${f#$TARGET/}"
+    # The allowlist names engine-tree paths (scripts/engine-sync/); in layout 2
+    # those sit under the engine dir.
+    [[ -n "$ENGINE_REL" ]] && rel="${rel#"$ENGINE_REL"/}"
     _engine_identity_allowlisted "$rel" && continue
     grep -Iq . "$f" 2>/dev/null || continue  # skip binaries
     pc_sed_i "$expr" "$f"
-  done < <(find "$dir" -type f -print0 2>/dev/null)
+  done < <(find "$dir" -type f -name "$name_glob" -print0 2>/dev/null)
 }
 
 echo "Bootstrapping autonomous loop into: $TARGET"
@@ -642,7 +774,7 @@ PF_IS_UPDATE=false
 
 # _pf_payload <installed-rel> [<engine-source-rel>] — the source path (relative
 # to the engine tree) defaults to the installed path.
-_pf_payload() { printf '%s\t%s\n' "$1" "${2:-$1}" >> "$PF_PAYLOAD_FILE"; }
+_pf_payload() { fx_dest "$1"; printf '%s\t%s\n' "$FX_D" "${2:-$1}" >> "$PF_PAYLOAD_FILE"; }
 # Engine-tree-relative form of loop-bootstrap/ (for the hand-placed files).
 LB_REL="${SCRIPT_DIR#"$REPO_ROOT"/}"
 
@@ -733,7 +865,8 @@ _pf_blocked() {
 }
 
 _pf_candidate() {
-  local src="$1" rel="$2"
+  local src="$1" rel
+  fx_dest "$2"; rel="$FX_D"
   _pf_blocked "$rel" && return 0
   if [[ ! -e "$TARGET/$rel" && ! -L "$TARGET/$rel" ]]; then
     PF_NEW=$((PF_NEW + 1))
@@ -746,7 +879,7 @@ _pf_candidate() {
 }
 
 preflight_scan() {
-  local entry glob_dir src_dir f rel d i n stage rs_out rs_all nb empty_dir
+  local entry glob_dir src_dir f rel d i n stage rs_out rs_all nb empty_dir dest_entry
   local -a extra
   for entry in "${BOOTSTRAP_PATHS[@]}"; do
     case "$entry" in
@@ -760,8 +893,9 @@ preflight_scan() {
           # an existing agent file is kept unless --force, so it is not replaced
           # -- except one the manifest says the engine installed and the user has
           # not touched since: that one is the engine's to update.
-          if [[ "$glob_dir" == ".claude/agents" && "$FORCE" != "true" && -f "$TARGET/$glob_dir/$(basename "$f")" ]]; then
-            rel="$glob_dir/$(basename "$f")"
+          fx_dest "$glob_dir/$(basename "$f")"
+          if [[ "$glob_dir" == ".claude/agents" && "$FORCE" != "true" && -f "$TARGET/$FX_D" ]]; then
+            rel="$FX_D"
             if [[ "$MF_STATE" == "valid" && ! -L "$TARGET/$rel" && "$(_mf_sha "$rel")" == "$(_sha256_of "$TARGET/$rel")" ]]; then
               PF_AGENT_REPLACE+=("$rel")
             else
@@ -777,8 +911,9 @@ preflight_scan() {
         [[ "$entry" == "scripts/" ]] && extra=("${SCRIPTS_EXTRA_EXCLUDES[@]}")
         # rsync lists the files it would transfer (absent or different), with
         # the same excludes the install uses; identical files never appear.
-        if [[ -e "$TARGET/$entry" || -L "$TARGET/$entry" ]] && [[ ! -d "$TARGET/$entry" ]]; then
-          PF_BLOCKERS+=("${entry%/} (a file; the engine needs a directory here)")
+        fx_dest "$entry"; dest_entry="$FX_D"
+        if [[ -e "$TARGET/$dest_entry" || -L "$TARGET/$dest_entry" ]] && [[ ! -d "$TARGET/$dest_entry" ]]; then
+          PF_BLOCKERS+=("${dest_entry%/} (a file; the engine needs a directory here)")
           continue
         fi
         # First, every path the install would write, against an empty tree, so
@@ -794,10 +929,10 @@ preflight_scan() {
         while IFS= read -r rel; do
           [[ -z "$rel" || "$rel" == */ ]] && continue
           _pf_payload "$entry$rel"
-          _pf_blocked "$entry$rel" || true
+          fx_dest "$entry$rel"; _pf_blocked "$FX_D" || true
         done <<< "$rs_all"
         [[ "${#PF_BLOCKERS[@]}" -gt "$nb" ]] && continue
-        rs_out="$(rsync -rlcn --out-format='%n' "${RSYNC_EXCLUDES[@]}" "${extra[@]}" "$REPO_ROOT/$entry" "$TARGET/$entry")" || {
+        rs_out="$(rsync -rlcn --out-format='%n' "${RSYNC_EXCLUDES[@]}" "${extra[@]}" "$REPO_ROOT/$entry" "$TARGET/$dest_entry")" || {
           echo "ERROR: preflight could not scan $entry against $TARGET (rsync failed, see above). Nothing was written." >&2
           exit 1
         }
@@ -822,6 +957,7 @@ preflight_scan() {
       _pf_candidate "$f" "scripts/$(basename "$f")"
     fi
   done
+
   if [[ -f "$SCRIPT_DIR/templates/PLAN-template.md" ]]; then
     _pf_payload "fx_engine/spawn_templates/PLAN-template.md" "$LB_REL/templates/PLAN-template.md"
     _pf_candidate "$SCRIPT_DIR/templates/PLAN-template.md" "fx_engine/spawn_templates/PLAN-template.md"
@@ -848,7 +984,12 @@ preflight_scan() {
   (
     TARGET="$stage"
     for d in fx_engine scripts hooks .claude/agents .claude/commands; do
-      rewrite_tree_identifiers "$stage/$d"
+      fx_dest "$d/"
+      if [[ "$LAYOUT" == "2" && "$d" == .claude/* ]]; then
+        rewrite_tree_identifiers "$stage/$d" 'fx-*.md'
+      else
+        rewrite_tree_identifiers "$stage/${FX_D%/}"
+      fi
     done
   )
   for ((i = 0; i < n; i++)); do
@@ -875,7 +1016,7 @@ d = json.load(open(sys.argv[1]))
 c = d.get("engine_commit") if isinstance(d, dict) else None
 sys.exit(0 if isinstance(c, str) and c.strip() else 1)
 ' "$j" 2>/dev/null || return 1
-  grep -qxF '<!-- LOOP_BOOTSTRAP_TEAM_LEAD_PROTOCOL_START -->' "$TARGET/CLAUDE.md"
+  grep -qxF "$TL_START_MARKER" "$TARGET/CLAUDE.md"
 }
 
 load_manifest
@@ -967,8 +1108,6 @@ fi
 # ---------------------------------------------------------------------------
 ROOT_FILES_PY="$SCRIPT_DIR/root_files.py"
 ROOT_FILES_EXIT=4
-TL_START_MARKER="<!-- LOOP_BOOTSTRAP_TEAM_LEAD_PROTOCOL_START -->"
-TL_END_MARKER="<!-- LOOP_BOOTSTRAP_TEAM_LEAD_PROTOCOL_END -->"
 GI_START_MARKER="# >>> AUTONOMOUS_TEAM_BOOTSTRAP_GITIGNORE_START >>>"
 GI_END_MARKER="# <<< AUTONOMOUS_TEAM_BOOTSTRAP_GITIGNORE_END <<<"
 export FX_BOOTSTRAP_DIR="$SCRIPT_DIR"
@@ -1083,6 +1222,11 @@ fx_symlink_preflight() {
   local r l real
   local -a roots=(fx_engine scripts hooks templates .claude .claude/agents
     .claude/commands .claude/projects .autonomous-team)
+  local -a link_roots=(fx_engine scripts hooks templates .claude .autonomous-team)
+  if [[ "$LAYOUT" == "2" ]]; then
+    roots+=(.fulcrumaxe "$ENGINE_REL")
+    link_roots+=("$ENGINE_REL")
+  fi
   for r in "${roots[@]}"; do
     [[ -L "$TARGET/$r" ]] && PF_BLOCKERS+=("$r (a symlink; the engine will not write through links)")
   done
@@ -1092,7 +1236,7 @@ fx_symlink_preflight() {
       case "$real" in "$TARGET"/*) ;; *) PF_BLOCKERS+=("$r (a symlink that leaves the repo)") ;; esac
     fi
   done
-  for r in fx_engine scripts hooks templates .claude .autonomous-team; do
+  for r in "${link_roots[@]}"; do
     [[ -d "$TARGET/$r" && ! -L "$TARGET/$r" ]] || continue
     while IFS= read -r l; do
       # A2's own test plants this one on purpose; the manifest writer replaces it.
@@ -1282,14 +1426,15 @@ for entry in "${BOOTSTRAP_PATHS[@]}"; do
         if [[ "$glob_dir" == ".claude/agents" ]]; then
           do_install_agent "$f" "$dest_dir"
         else
-          do_install "$f" "$dest_dir"
+          do_install "$f" "$dest_dir" "$(fx_payload_name "$f")"
         fi
       done
       shopt -u nullglob
       ;;
     */)
+      fx_dest "$entry"; dest_entry="$FX_D"
       echo ""
-      echo "==> $entry → $TARGET/$entry"
+      echo "==> $entry → $TARGET/$dest_entry"
       case "$entry" in
         scripts/)
           # scripts/ carries things that must NOT come from the live
@@ -1317,10 +1462,10 @@ for entry in "${BOOTSTRAP_PATHS[@]}"; do
           #     loop-bootstrap/ is itself export-listed; this exclude is
           #     scoped to this consumer only, not open-source/export.sh's
           #     shared open-source/lib/rsync-excludes.sh list.
-          rsync_bootstrap_dir "$REPO_ROOT/$entry" "$TARGET/$entry" "${SCRIPTS_EXTRA_EXCLUDES[@]}"
+          rsync_bootstrap_dir "$REPO_ROOT/$entry" "$TARGET/$dest_entry" "${SCRIPTS_EXTRA_EXCLUDES[@]}"
           ;;
         *)
-          rsync_bootstrap_dir "$REPO_ROOT/$entry" "$TARGET/$entry"
+          rsync_bootstrap_dir "$REPO_ROOT/$entry" "$TARGET/$dest_entry"
           ;;
       esac
       ;;
@@ -1340,20 +1485,21 @@ for entry in "${BOOTSTRAP_PATHS[@]}"; do
         continue
       fi
       echo ""
-      echo "==> $entry → $TARGET/$entry"
+      fx_dest "$entry"
+      echo "==> $entry → $TARGET/$FX_D"
       src_file="$REPO_ROOT/$entry"
       if [[ ! -f "$src_file" ]]; then
         echo "warn: source file missing, skipping: $entry" >&2
         continue
       fi
       if [[ "$DRY_RUN" == "true" ]]; then
-        echo "[dry-run] would copy: $entry → $TARGET/$entry"
+        echo "[dry-run] would copy: $entry → $TARGET/$FX_D"
         continue
       fi
-      mkdir -p "$(dirname "$TARGET/$entry")"
-      fx_unlink "$TARGET/$entry"
-      cp -P "$src_file" "$TARGET/$entry"
-      chmod u+w "$TARGET/$entry"
+      mkdir -p "$(dirname "$TARGET/$FX_D")"
+      fx_unlink "$TARGET/$FX_D"
+      cp -P "$src_file" "$TARGET/$FX_D"
+      chmod u+w "$TARGET/$FX_D"
       ;;
   esac
 done
@@ -1378,23 +1524,23 @@ fi
 #    install from here too; both now ship live via the BOOTSTRAP_PATHS
 #    scripts/ entry above (D#2598).
 echo ""
-echo "==> project-agnostic scripts → $TARGET/scripts"
+echo "==> project-agnostic scripts → $(fx_eng)/scripts"
 for f in "$SCRIPT_DIR/scripts/start-dashboard.sh"; do
   [[ -f "$f" ]] || continue
-  do_install "$f" "$TARGET/scripts"
+  do_install "$f" "$(fx_eng)/scripts"
   if [[ "$DRY_RUN" != "true" ]]; then
-    chmod +x "$TARGET/scripts/$(basename "$f")" 2>/dev/null || true
+    chmod +x "$(fx_eng)/scripts/$(basename "$f")" 2>/dev/null || true
   fi
 done
 
 # 4. Bootstrap-only residue scripts with no live counterpart at all.
 echo ""
-echo "==> bootstrap-only scripts → $TARGET/scripts"
+echo "==> bootstrap-only scripts → $(fx_eng)/scripts"
 for f in "$SCRIPT_DIR/scripts/generate-initial-plan.py" "$SCRIPT_DIR/scripts/setup-deps.sh"; do
   [[ -f "$f" ]] || continue
-  do_install "$f" "$TARGET/scripts"
+  do_install "$f" "$(fx_eng)/scripts"
   if [[ "$DRY_RUN" != "true" && "$f" == *.sh ]]; then
-    chmod +x "$TARGET/scripts/$(basename "$f")" 2>/dev/null || true
+    chmod +x "$(fx_eng)/scripts/$(basename "$f")" 2>/dev/null || true
   fi
 done
 
@@ -1412,9 +1558,9 @@ done
 #     substitutes into — every Discussion the generator fetched got silently
 #     discarded even though the run reported success.
 echo ""
-echo "==> PLAN-template.md → $TARGET/fx_engine/spawn_templates"
+echo "==> PLAN-template.md → $(fx_eng)/fx_engine/spawn_templates"
 if [[ -f "$SCRIPT_DIR/templates/PLAN-template.md" ]]; then
-  do_install "$SCRIPT_DIR/templates/PLAN-template.md" "$TARGET/fx_engine/spawn_templates"
+  do_install "$SCRIPT_DIR/templates/PLAN-template.md" "$(fx_eng)/fx_engine/spawn_templates"
 else
   echo "WARNING: $SCRIPT_DIR/templates/PLAN-template.md not found on this checkout — generate-initial-plan.py will hard-fail on the target without it." >&2
 fi
@@ -1449,7 +1595,36 @@ fi
 # 6. Team Lead protocol: the engine's section of CLAUDE.md, between markers.
 #    Replaced on every run (so an update refreshes it); text outside is kept.
 TL_PROTOCOL_SRC="$SCRIPT_DIR/team-lead-protocol.md"
-if [[ -f "$TL_PROTOCOL_SRC" ]]; then
+if [[ "$LAYOUT" == "2" ]]; then
+  # Layout 2: a short section in CLAUDE.md that imports the full protocol, which
+  # is written to <engine>/PROTOCOL.md (engine-owned; removed with the engine).
+  # In PROTOCOL.md the engine's scripts are named by their layout-2 path.
+  TL_SECTION_SRC="$SCRIPT_DIR/claude-section-layout2.md"
+  if [[ ! -f "$TL_SECTION_SRC" || ! -f "$TL_PROTOCOL_SRC" ]]; then
+    echo "ERROR: loop-bootstrap/claude-section-layout2.md or team-lead-protocol.md is missing; layout 2 cannot be written. Nothing was written to $FX_REAL_TARGET." >&2
+    exit 1
+  fi
+  if [[ "$DRY_RUN" == "true" ]]; then
+    echo "[dry-run] would write the short Fulcrumaxe section of $TARGET/CLAUDE.md and $ENGINE_REL/PROTOCOL.md"
+  else
+    TL_BLOCK_TMP="$(mktemp)"
+    sed "s|${SOURCE_REPO}|${TARGET_REPO}|g" "$TL_SECTION_SRC" > "$TL_BLOCK_TMP"
+    TL_RESULT="$(python3 "$ROOT_FILES_PY" block-apply "$TARGET/CLAUDE.md" "$TL_START_MARKER" "$TL_END_MARKER" "$TL_BLOCK_TMP")" || { rm -f "$TL_BLOCK_TMP"; exit "$ROOT_FILES_EXIT"; }
+    rm -f "$TL_BLOCK_TMP"
+    echo "CLAUDE.md Fulcrumaxe section: $TL_RESULT"
+    mkdir -p "$TARGET/$ENGINE_REL"
+    fx_unlink "$TARGET/$ENGINE_REL/PROTOCOL.md"
+    # Drop the legacy marker lines, then name the engine's paths in layout 2.
+    grep -v 'LOOP_BOOTSTRAP_TEAM_LEAD_PROTOCOL_\(START\|END\)' "$TL_PROTOCOL_SRC" \
+      | sed -e "s|${SOURCE_REPO}|${TARGET_REPO}|g" \
+            -e "s|bash scripts/|bash ${ENGINE_REL}/scripts/|g" \
+            -e "s|python3 scripts/|python3 ${ENGINE_REL}/scripts/|g" \
+            -e "s|\`scripts/|\`${ENGINE_REL}/scripts/|g" \
+      > "$TARGET/$ENGINE_REL/PROTOCOL.md"
+    echo "$ENGINE_REL/PROTOCOL.md" >> "$PF_CREATED_FILE"
+    echo "Wrote $ENGINE_REL/PROTOCOL.md"
+  fi
+elif [[ -f "$TL_PROTOCOL_SRC" ]]; then
   if [[ "$DRY_RUN" == "true" ]]; then
     if grep -qxF "$TL_START_MARKER" "$TARGET/CLAUDE.md" 2>/dev/null; then
       echo "[dry-run] would refresh the team-lead-protocol.md section of $TARGET/CLAUDE.md"
@@ -1511,6 +1686,7 @@ fi
 #     alone either way.
 SETTINGS_FILE_STOP="$TARGET/.claude/settings.json"
 STOP_HOOK_CMD='bash "$CLAUDE_PROJECT_DIR/scripts/subagent-stop-hook.sh"'
+[[ "$LAYOUT" == "2" ]] && STOP_HOOK_CMD="bash \"\$CLAUDE_PROJECT_DIR/$ENGINE_REL/scripts/subagent-stop-hook.sh\""
 STOP_HOOK_STALE_SUFFIX='/scripts/post-agent-hook.sh'
 STOP_HOOK_ADAPTER_SUFFIX='/scripts/subagent-stop-hook.sh'
 if [[ "$DRY_RUN" == "true" ]]; then
@@ -1652,6 +1828,7 @@ fi
 # 11. .claude/settings.json — register PreToolUse sandbox hook (C2)
 SETTINGS_FILE="$TARGET/.claude/settings.json"
 HOOK_CMD='python3 "$CLAUDE_PROJECT_DIR/hooks/sandbox.py"'
+[[ "$LAYOUT" == "2" ]] && HOOK_CMD="python3 \"\$CLAUDE_PROJECT_DIR/$ENGINE_REL/hooks/sandbox.py\""
 if [[ "$DRY_RUN" == "true" ]]; then
   if python3 -c "
 import json, sys
@@ -1740,7 +1917,23 @@ REQ_TEMPLATE="$SCRIPT_DIR/templates/requirements.txt.template"
 REQ_DST="$TARGET/requirements.txt"
 REQ_SIDECAR="$TARGET/requirements-fulcrumaxe.txt"
 
-if [[ -f "$REQ_TEMPLATE" ]]; then
+if [[ -f "$REQ_TEMPLATE" && "$LAYOUT" == "2" ]]; then
+  # Layout 2: the engine's list lives with the engine and is the engine's to
+  # refresh. The project's own requirements.txt is never read or written.
+  REQ_L2="$TARGET/$ENGINE_REL/requirements.txt"
+  if [[ "$DRY_RUN" == "true" ]]; then
+    echo "[dry-run] would copy: $REQ_TEMPLATE → $REQ_L2"
+  elif [[ -f "$REQ_L2" ]] && cmp -s "$REQ_TEMPLATE" "$REQ_L2"; then
+    echo "[=] $ENGINE_REL/requirements.txt already holds the engine's list"
+  else
+    mkdir -p "$TARGET/$ENGINE_REL"
+    fx_unlink "$REQ_L2"
+    cp -P "$REQ_TEMPLATE" "$REQ_L2"
+    chmod u+w "$REQ_L2"
+    echo "$ENGINE_REL/requirements.txt" >> "$PF_CREATED_FILE"
+    echo "Installed $ENGINE_REL/requirements.txt"
+  fi
+elif [[ -f "$REQ_TEMPLATE" ]]; then
   if [[ -f "$REQ_DST" ]]; then
     # The user's requirements.txt is never touched. The engine's list goes next
     # to it, refreshed on every run, and setup-deps.sh / bootstrap-deps.sh read
@@ -1895,18 +2088,18 @@ fi
 #     scripts/sweep-jsonl.sh reads .autonomous-team/jsonl-rotation.json first,
 #     then falls back to templates/jsonl-rotation.json. Ship the template.
 JSONL_ROT_SRC="$SCRIPT_DIR/templates-extra/jsonl-rotation.json"
-JSONL_ROT_DST="$TARGET/templates/jsonl-rotation.json"
+JSONL_ROT_DST="$(fx_eng)/templates/jsonl-rotation.json"
 if [[ -f "$JSONL_ROT_SRC" ]]; then
   if [[ -f "$JSONL_ROT_DST" ]]; then
     echo "[=] templates/jsonl-rotation.json already exists — skipping"
   elif [[ "$DRY_RUN" == "true" ]]; then
     echo "[dry-run] would copy: $JSONL_ROT_SRC → $JSONL_ROT_DST"
   else
-    mkdir -p "$TARGET/templates"
+    mkdir -p "$(fx_eng)/templates"
     fx_unlink "$JSONL_ROT_DST"
     cp -P "$JSONL_ROT_SRC" "$JSONL_ROT_DST"
     chmod u+w "$JSONL_ROT_DST"
-    echo "templates/jsonl-rotation.json" >> "$PF_CREATED_FILE"
+    echo "${ENGINE_REL:+$ENGINE_REL/}templates/jsonl-rotation.json" >> "$PF_CREATED_FILE"
     echo "Installed jsonl-rotation default config → $JSONL_ROT_DST"
   fi
 else
@@ -2015,11 +2208,11 @@ else
   # scripts/update-check.sh, this file (loop-bootstrap/bootstrap.sh) is
   # never copied into a bootstrapped target at all.
   ENGINE_CANONICAL_REPO="${LOOP_BOOTSTRAP_ENGINE_REPO:-fulcrumaxe/fulcrumaxe}"
-  python3 - "$ENGINE_INSTALL_JSON_DST" "$ENGINE_VERSION_VAL" "$ENGINE_COMMIT_VAL" "$ENGINE_SOURCE_KIND" "$ENGINE_CANONICAL_REPO" <<'ENGINE_INSTALL_PY'
+  python3 - "$ENGINE_INSTALL_JSON_DST" "$ENGINE_VERSION_VAL" "$ENGINE_COMMIT_VAL" "$ENGINE_SOURCE_KIND" "$ENGINE_CANONICAL_REPO" "$LAYOUT" <<'ENGINE_INSTALL_PY'
 import json, sys
 from datetime import datetime, timezone
 
-dst, engine_version, engine_commit, source_kind, source_repo = sys.argv[1:6]
+dst, engine_version, engine_commit, source_kind, source_repo, layout = sys.argv[1:7]
 data = {
     "engine_version": engine_version or None,
     "engine_commit": engine_commit or None,
@@ -2027,6 +2220,9 @@ data = {
     "source_repo": source_repo,
     "bootstrapped_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
 }
+# Layout 1 stays keyless (absent means 1); layout 2 records itself.
+if layout == "2":
+    data["layout"] = 2
 if __import__("os").path.islink(dst):
     __import__("os").unlink(dst)
 with open(dst, "w") as f:
@@ -2047,11 +2243,17 @@ fi
 if [[ "$DRY_RUN" != "true" ]]; then
   echo ""
   echo "==> rewriting ${SOURCE_REPO} → ${TARGET_REPO} across the installed tree"
-  rewrite_tree_identifiers "$TARGET/fx_engine"
-  rewrite_tree_identifiers "$TARGET/scripts"
-  rewrite_tree_identifiers "$TARGET/hooks"
-  rewrite_tree_identifiers "$TARGET/.claude/agents"
-  rewrite_tree_identifiers "$TARGET/.claude/commands"
+  rewrite_tree_identifiers "$(fx_eng)/fx_engine"
+  rewrite_tree_identifiers "$(fx_eng)/scripts"
+  rewrite_tree_identifiers "$(fx_eng)/hooks"
+  if [[ "$LAYOUT" == "2" ]]; then
+    # Only the engine's own fx-* files; an agent or command of the project's is not ours to edit.
+    rewrite_tree_identifiers "$TARGET/.claude/agents" 'fx-*.md'
+    rewrite_tree_identifiers "$TARGET/.claude/commands" 'fx-*.md'
+  else
+    rewrite_tree_identifiers "$TARGET/.claude/agents"
+    rewrite_tree_identifiers "$TARGET/.claude/commands"
+  fi
 fi
 
 # 21. Adopter .gitignore (D#2235) — install a curated, marker-guarded block
@@ -2184,7 +2386,10 @@ if [[ "$DRY_RUN" != "true" ]]; then
   # `import fx_engine.server` here writes fresh __pycache__/*.pyc files whose
   # bytes are not stable run-to-run, so a second bootstrap looks like it
   # changed files it didn't.
-  if IMPORT_ERR=$(cd "$TARGET" && PYTHONDONTWRITEBYTECODE=1 python3 -c "import fx_engine.server" 2>&1 >/dev/null); then
+  SMOKE_ENV=()
+  # Layout 2: say where the project and the engine are, since the stage is no git repo.
+  [[ "$LAYOUT" == "2" ]] && SMOKE_ENV=(FX_PROJECT_ROOT="$TARGET" FX_LAYOUT=2 FX_ENGINE_DIR="$TARGET/$ENGINE_REL")
+  if IMPORT_ERR=$(cd "$(fx_eng)" && env ${SMOKE_ENV[@]+"${SMOKE_ENV[@]}"} PYTHONDONTWRITEBYTECODE=1 python3 -c "import fx_engine.server" 2>&1 >/dev/null); then
     echo "OK: fx_engine.server imports cleanly in the installed target."
   else
     echo "ERROR: installed backend failed to import — the install is broken:" >&2
@@ -2233,10 +2438,10 @@ print(d.get('repo', ''))
     echo "       Expected OWNER/NAME, same format as --repo. Fix project.json's 'repo' field and re-run." >&2
     exit 1
   fi
-  if [[ -n "$RESOLVED_REPO" ]] && command -v gh >/dev/null 2>&1 && [[ -f "$TARGET/scripts/bootstrap-github-labels.sh" ]]; then
+  if [[ -n "$RESOLVED_REPO" ]] && command -v gh >/dev/null 2>&1 && [[ -f "$(fx_eng)/scripts/bootstrap-github-labels.sh" ]]; then
     echo ""
     echo "==> Creating GitHub labels for $RESOLVED_REPO"
-    bash "$TARGET/scripts/bootstrap-github-labels.sh" --repo "$RESOLVED_REPO" 2>/dev/null \
+    bash "$(fx_eng)/scripts/bootstrap-github-labels.sh" --repo "$RESOLVED_REPO" 2>/dev/null \
       && echo "Labels created." \
       || echo "Warning: label creation failed (no gh token? labels can be created later with: bash scripts/bootstrap-github-labels.sh)"
   else
@@ -2261,7 +2466,7 @@ elif [[ "$DRY_RUN" == "true" ]]; then
   echo "[dry-run] would check for and create team-log Issue in $TARGET_REPO"
 elif ! command -v gh >/dev/null 2>&1; then
   echo "[=] gh CLI not available — skipping team-log Issue creation (run manually: bash scripts/rotate-team-log.sh current)"
-elif [[ -f "$TARGET/scripts/rotate-team-log.sh" ]]; then
+elif [[ -f "$(fx_eng)/scripts/rotate-team-log.sh" ]]; then
   RESOLVED_TEAMLOG_REPO="$TARGET_REPO"
   if [[ -f "$TARGET/.autonomous-team/project.json" ]]; then
     PJ_REPO2=$(python3 -c "
@@ -2289,7 +2494,7 @@ print(d.get('repo', ''))
     if [[ -z "$EXISTING_LOG" || "$EXISTING_LOG" == "null" ]]; then
       echo ""
       echo "==> Creating initial team-log Issue in $RESOLVED_TEAMLOG_REPO"
-      ROTATE_LOG_OUT=$(bash "$TARGET/scripts/rotate-team-log.sh" current 2>&1) || true
+      ROTATE_LOG_OUT=$(bash "$(fx_eng)/scripts/rotate-team-log.sh" current 2>&1) || true
       echo "Team-log Issue: $ROTATE_LOG_OUT"
     else
       echo "[=] Team-log Issue #$EXISTING_LOG already exists — skipping"
@@ -2303,6 +2508,7 @@ else
 fi
 
 echo ""
+LAYOUT_CMD_PREFIX=""; [[ "$LAYOUT" == "2" ]] && LAYOUT_CMD_PREFIX="fx-"
 echo "Bootstrap complete."
 if [[ "$GITIGNORE_WRITTEN" == "true" ]]; then
   echo "  .gitignore installed — review the managed block and commit it."
@@ -2310,11 +2516,11 @@ fi
 echo ""
 echo "Next steps:"
 echo "  cd $TARGET"
-echo "  bash scripts/coldstart-project.sh $TARGET <project-name>   # sets up state dir"
+echo "  bash ${ENGINE_REL:+$ENGINE_REL/}scripts/coldstart-project.sh $TARGET <project-name>   # sets up state dir"
 echo "  # Edit .autonomous-team/project.json to set repo, language, hub_files"
 echo "  # If GitHub labels were not created automatically:"
-echo "  #   bash scripts/bootstrap-github-labels.sh"
-echo "  bash scripts/setup-deps.sh    # install Python dependencies — not run automatically by this bootstrap"
+echo "  #   bash ${ENGINE_REL:+$ENGINE_REL/}scripts/bootstrap-github-labels.sh"
+echo "  bash ${ENGINE_REL:+$ENGINE_REL/}scripts/setup-deps.sh    # install Python dependencies — not run automatically by this bootstrap"
 for BOOTSTRAP_DEP_DIR in dashboard ts-backend tui; do
   if [[ -f "$TARGET/$BOOTSTRAP_DEP_DIR/package.json" ]]; then
     if [[ "$BOOTSTRAP_DEP_DIR" == "ts-backend" ]] && ! command -v bun >/dev/null 2>&1; then
@@ -2327,5 +2533,5 @@ for BOOTSTRAP_DEP_DIR in dashboard ts-backend tui; do
   fi
 done
 echo "  claude"
-echo "  # Then in Claude Code: /start-the-day"
+echo "  # Then in Claude Code: /${LAYOUT_CMD_PREFIX}start-the-day"
 # SubagentStop hook is now auto-registered in $TARGET/.claude/settings.json by step 9.

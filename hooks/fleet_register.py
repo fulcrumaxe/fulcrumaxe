@@ -126,6 +126,7 @@ from pathlib import Path
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_REPO_ROOT))
 
+from fx_engine.role_card import project_root  # noqa: E402
 from hooks.sandbox_rules import classify_cwd  # noqa: E402
 
 
@@ -134,7 +135,9 @@ def _register(cwd: str, tool_input: dict) -> None:
         return
 
     from fx_engine.fleet.project_name import resolve_project_name  # noqa: PLC0415
-    project_name = resolve_project_name(_REPO_ROOT)
+    # Layout 2: the engine dir is <project>/.fulcrumaxe/engine; the project's
+    # .autonomous-team/ (and so its fleet name) is the grandparent's.
+    project_name = resolve_project_name(project_root(_REPO_ROOT))
     if not project_name:
         return
 

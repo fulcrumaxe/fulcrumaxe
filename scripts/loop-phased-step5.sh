@@ -57,6 +57,7 @@ TRUSTED_ROOT="$(fx_trusted_main_root)" || exit 1
 # SNAPSHOT_PATH in the environment still wins (both here and inside that module).
 SNAPSHOT_PATH="${SNAPSHOT_PATH:-$(python3 "$REPO_ROOT/fx_engine/snapshot_path.py" 2>/dev/null)}"
 source "$SCRIPT_DIR/lib/repo-resolve.sh"
+source "$SCRIPT_DIR/lib/role-card.sh"
 source "$SCRIPT_DIR/lib/sanitize-echo.sh"
 # Two planes, two slugs. Commits, PRs, labels, CI and merges resolve through
 # _CODE_REPO. Discussions — the two discussions(first:50) GraphQL queries below,
@@ -1399,7 +1400,7 @@ print(entries[0].get('pr', 0) if entries else 0)
           # Post a human-readable comment on the PR (skip in test mode).
           if ! _step5_test_mode; then
             gh pr comment "$PR_NUM" --repo "$_CODE_REPO" \
-              --body "Two-Gate markers missing from PR body. Add a \"## Verification\" block with \"Gate 1: ...\" and \"Gate 2: ...\" lines (PASS or \"N/A — <reason>\"). See .claude/agents/executor.md." \
+              --body "Two-Gate markers missing from PR body. Add a \"## Verification\" block with \"Gate 1: ...\" and \"Gate 2: ...\" lines (PASS or \"N/A — <reason>\"). See $(basename "$(fx_role_card_path executor "${PROJECT_ROOT:-$REPO_ROOT}")")." \
               2>/dev/null || true
           fi
 
