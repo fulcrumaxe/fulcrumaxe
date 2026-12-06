@@ -30,12 +30,22 @@ set -uo pipefail
 
 _RC_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 _RC_REPO_ROOT="${REPO_ROOT:-$(cd "$_RC_LIB_DIR/../.." && pwd)}"
+# Role cards live in the PROJECT (.claude/agents/fx-<role>.md in layout 2), not
+# the engine dir REPO_ROOT can point at, so resolve them through the shared
+# resolver with the project root.
+# shellcheck source=scripts/lib/project-root.sh
+source "$_RC_LIB_DIR/project-root.sh" 2>/dev/null || true
+# shellcheck source=scripts/lib/role-card.sh
+source "$_RC_LIB_DIR/role-card.sh"
 
 # role_is_read_only <role> — returns 0 if the role card declares
 # `read_only: true` in its frontmatter (first 512 bytes), 1 otherwise.
 role_is_read_only() {
   local role="$1"
-  local card="$_RC_REPO_ROOT/.claude/agents/${role}.md"
+  local proj card
+  proj="$(fx_project_root 2>/dev/null)" || proj=""
+  [[ -n "$proj" ]] || proj="$_RC_REPO_ROOT"
+  card="$(fx_role_card_path "$role" "$proj")" || return 1
   [[ -f "$card" ]] || return 1
 
   local flag

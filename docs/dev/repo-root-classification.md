@@ -12,15 +12,15 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1863 |
+| engine | 1867 |
 | project | 438 |
-| unclear | 1225 |
-| files | 664 |
+| unclear | 1234 |
+| files | 667 |
 
 | File | engine | project | unclear |
 |---|---|---|---|
 | dashboard/server.py | 1 | 0 | 2 |
-| fx_engine/_repo.py | 1 | 0 | 3 |
+| fx_engine/_repo.py | 0 | 0 | 4 |
 | fx_engine/agent_retros.py | 1 | 0 | 2 |
 | fx_engine/agent_run.py | 1 | 0 | 1 |
 | fx_engine/agent_run_tracker.py | 1 | 0 | 2 |
@@ -279,7 +279,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/lib/gh-token.sh | 2 | 0 | 1 |
 | scripts/lib/instruction_paths.py | 1 | 0 | 2 |
 | scripts/lib/intake_baseline.py | 1 | 1 | 2 |
-| scripts/lib/muse-spawn-prompt.sh | 2 | 1 | 1 |
+| scripts/lib/muse-spawn-prompt.sh | 2 | 0 | 2 |
 | scripts/lib/orphan-triage.sh | 0 | 0 | 4 |
 | scripts/lib/panel-helpers.sh | 2 | 0 | 2 |
 | scripts/lib/panel-quorum.sh | 2 | 0 | 1 |
@@ -290,7 +290,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/lib/preflight-common.sh | 15 | 0 | 0 |
 | scripts/lib/repo-root-resolve.sh | 1 | 0 | 4 |
 | scripts/lib/resolve-spec-text.sh | 0 | 1 | 0 |
-| scripts/lib/role-capabilities.sh | 1 | 1 | 0 |
+| scripts/lib/role-capabilities.sh | 1 | 0 | 1 |
 | scripts/lib/route_discussion_wiring.py | 1 | 0 | 2 |
 | scripts/lib/self-observe-gate.sh | 7 | 2 | 4 |
 | scripts/lib/spec-ready-gate.sh | 2 | 1 | 0 |
@@ -301,7 +301,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/lib/worktree-registry.sh | 0 | 17 | 14 |
 | scripts/lint-spawn-prompt.sh | 2 | 0 | 1 |
 | scripts/loop-health-watchdog.sh | 1 | 0 | 1 |
-| scripts/loop-phased-step5.sh | 19 | 0 | 6 |
+| scripts/loop-phased-step5.sh | 19 | 0 | 7 |
 | scripts/loop-watchdog.sh | 4 | 0 | 1 |
 | scripts/measure-cache-hit.sh | 0 | 0 | 1 |
 | scripts/measure-pytest-baseline.sh | 1 | 2 | 0 |
@@ -368,7 +368,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/tui-local.sh | 1 | 1 | 0 |
 | scripts/tui-tester/pilot-sweep.py | 1 | 0 | 2 |
 | scripts/tui-tester/tmux-sweep.sh | 2 | 0 | 1 |
-| scripts/update-apply.sh | 4 | 2 | 7 |
+| scripts/update-apply.sh | 4 | 2 | 8 |
 | scripts/update-check.sh | 3 | 2 | 0 |
 | scripts/visual-verify.sh | 1 | 1 | 0 |
 | scripts/wiki-linkcheck.sh | 1 | 1 | 0 |
@@ -409,6 +409,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_blackboard_fixture_helper.sh | 3 | 2 | 5 |
 | tests/test_bootstrap_deps.sh | 2 | 0 | 0 |
 | tests/test_bootstrap_labels_discussions_enable.sh | 2 | 0 | 0 |
+| tests/test_bootstrap_layout2.sh | 4 | 0 | 0 |
 | tests/test_bootstrap_paths_generated.sh | 4 | 0 | 0 |
 | tests/test_build_public_seed.sh | 5 | 42 | 0 |
 | tests/test_card_code_plane_pins.py | 1 | 2 | 1 |
@@ -427,6 +428,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_codebase_index.py | 2 | 1 | 0 |
 | tests/test_coldstart_backlog_template.sh | 6 | 0 | 0 |
 | tests/test_coldstart_code_plane.sh | 1 | 0 | 1 |
+| tests/test_coldstart_layout2.sh | 1 | 1 | 1 |
 | tests/test_coldstart_noninteractive.sh | 5 | 0 | 0 |
 | tests/test_coldstart_preflight.sh | 2 | 0 | 0 |
 | tests/test_coldstart_repo_visibility.sh | 5 | 1 | 0 |
@@ -592,6 +594,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_resolve_pr_discussion.sh | 2 | 0 | 0 |
 | tests/test_resolve_spec_text.sh | 2 | 0 | 0 |
 | tests/test_review_role_tree_isolation.sh | 2 | 0 | 0 |
+| tests/test_role_card.py | 0 | 1 | 3 |
 | tests/test_role_surface_parity.py | 2 | 2 | 4 |
 | tests/test_route_discussion.py | 5 | 0 | 1 |
 | tests/test_run_analyst_sweep.sh | 3 | 0 | 0 |
