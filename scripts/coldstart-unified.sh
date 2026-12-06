@@ -243,12 +243,22 @@ if [[ ! -f "$TARGET_PATH/CLAUDE.md" ]]; then
   echo "ERROR: ordering gate failed — $TARGET_PATH/CLAUDE.md is missing after the population step." >&2
   ORDER_GATE_FAIL=true
 fi
-if [[ ! -d "$TARGET_PATH/.claude/agents" ]] || [[ -z "$(ls -A "$TARGET_PATH/.claude/agents" 2>/dev/null)" ]]; then
-  echo "ERROR: ordering gate failed — $TARGET_PATH/.claude/agents is missing or empty after the population step." >&2
+# Layout 2 (the default on a fresh repo, NS-B4) puts the engine under
+# .fulcrumaxe/engine/ and names its agents fx-*.md; layout 1 keeps fx_engine/ at
+# the root. Either is a completed population; neither present is not.
+if [[ -d "$TARGET_PATH/.fulcrumaxe/engine/fx_engine" ]]; then
+  ENGINE_PRESENT_DESC=".fulcrumaxe/engine/fx_engine/"
+  AGENT_GLOB="fx-*.md"
+else
+  ENGINE_PRESENT_DESC="fx_engine/"
+  AGENT_GLOB="*.md"
+fi
+if [[ ! -d "$TARGET_PATH/.claude/agents" ]] || [[ -z "$(find "$TARGET_PATH/.claude/agents" -maxdepth 1 -name "$AGENT_GLOB" -print -quit 2>/dev/null)" ]]; then
+  echo "ERROR: ordering gate failed — $TARGET_PATH/.claude/agents has no $AGENT_GLOB after the population step." >&2
   ORDER_GATE_FAIL=true
 fi
-if [[ ! -d "$TARGET_PATH/fx_engine" ]]; then
-  echo "ERROR: ordering gate failed — $TARGET_PATH/fx_engine is missing after the population step." >&2
+if [[ ! -d "$TARGET_PATH/.fulcrumaxe/engine/fx_engine" && ! -d "$TARGET_PATH/fx_engine" ]]; then
+  echo "ERROR: ordering gate failed — neither $TARGET_PATH/.fulcrumaxe/engine/fx_engine nor $TARGET_PATH/fx_engine exists after the population step." >&2
   ORDER_GATE_FAIL=true
 fi
 if [[ "$ORDER_GATE_FAIL" == "true" ]]; then
@@ -260,7 +270,7 @@ if [[ "$ORDER_GATE_FAIL" == "true" ]]; then
   echo "Re-run this script; do not run scripts/coldstart.sh directly first." >&2
   exit 1
 fi
-echo "=== coldstart-unified: ordering gate passed — CLAUDE.md, .claude/agents/, fx_engine/ all present ==="
+echo "=== coldstart-unified: ordering gate passed — CLAUDE.md, .claude/agents/, $ENGINE_PRESENT_DESC all present ==="
 echo ""
 
 # ---------------------------------------------------------------------------

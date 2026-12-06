@@ -57,6 +57,14 @@ check "PROTOCOL.md has no marker lines" bash -c '! grep -q LOOP_BOOTSTRAP_TEAM_L
 check "manifest records engine-dir paths" grep -q '"path": ".fulcrumaxe/engine/scripts/start-the-day.sh"' "$L2/.autonomous-team/engine-files.json"
 check "manifest records PROTOCOL.md" grep -q '"path": ".fulcrumaxe/engine/PROTOCOL.md"' "$L2/.autonomous-team/engine-files.json"
 
+echo "--- fx-doctor looks at the layout 2 engine tree ---"
+bash "$REPO_ROOT/scripts/fx-doctor.sh" collisions --engine-root "$REPO_ROOT" --repo-root "$L2" --repo acme/widget > "$WORK/doc.log" 2>&1 || true
+check "doctor: clean layout 2 install has no links" grep -q '^links .*: none' "$WORK/doc.log"
+ln -s /etc/hostname "$L2/.fulcrumaxe/engine/planted-link"
+bash "$REPO_ROOT/scripts/fx-doctor.sh" collisions --engine-root "$REPO_ROOT" --repo-root "$L2" --repo acme/widget > "$WORK/doc.log" 2>&1 || true
+check "doctor: a link under .fulcrumaxe/engine is reported" grep -q 'fulcrumaxe/engine/planted-link' "$WORK/doc.log"
+rm -f "$L2/.fulcrumaxe/engine/planted-link"
+
 echo "--- a second run changes nothing ---"
 before="$(snapshot "$L2")"
 install "$L2" && ok "rerun exits 0" || { bad "rerun exits 0"; cat "$WORK/last.log"; }
@@ -84,6 +92,38 @@ LM="$WORK/lm"; new_repo "$LM"
 printf '<!-- LOOP_BOOTSTRAP_TEAM_LEAD_PROTOCOL_START -->\nold\n<!-- LOOP_BOOTSTRAP_TEAM_LEAD_PROTOCOL_END -->\n' >> "$LM/CLAUDE.md"
 install --adopt "$LM" && ok "marker-only repo exits 0" || { bad "marker-only repo exits 0"; cat "$WORK/last.log"; }
 check "marker-only repo got layout 1" test -f "$LM/fx_engine/server.py" -a ! -e "$LM/.fulcrumaxe"
+
+echo "--- a layout 1 install that lost its stamp never gets a second engine ---"
+for variant in marker-removed claude-md-missing; do
+  LS="$WORK/ls-$variant"; new_repo "$LS"
+  install --layout 1 "$LS" || { bad "$variant: setup install"; cat "$WORK/last.log"; }
+  rm -f "$LS/.autonomous-team/engine-install.json"
+  if [[ "$variant" == marker-removed ]]; then
+    python3 - "$LS/CLAUDE.md" <<'PY'
+import re, sys
+t = open(sys.argv[1]).read()
+t = re.sub(r"<!-- LOOP_BOOTSTRAP_TEAM_LEAD_PROTOCOL_START -->.*?<!-- LOOP_BOOTSTRAP_TEAM_LEAD_PROTOCOL_END -->\n?", "", t, flags=re.S)
+open(sys.argv[1], "w").write(t)
+PY
+    check "$variant: marker really gone" bash -c '! grep -q LOOP_BOOTSTRAP_TEAM_LEAD_PROTOCOL_START "$1"' _ "$LS/CLAUDE.md"
+  else
+    rm -f "$LS/CLAUDE.md"
+  fi
+  # Either layout 1 (exit 0) or a refusal is acceptable; a second copy never.
+  install "$LS" || true
+  check "$variant: no .fulcrumaxe/engine created" test ! -e "$LS/.fulcrumaxe"
+  check "$variant: exactly one engine copy at the root" test -f "$LS/fx_engine/server.py"
+  # A request for layout 2 must be refused, not honoured.
+  check "$variant: --layout 2 refused" bash -c '! bash "$1" --repo acme/widget --layout 2 "$2" >/dev/null 2>&1' _ "$BOOTSTRAP" "$LS"
+  check "$variant: still no .fulcrumaxe after --layout 2" test ! -e "$LS/.fulcrumaxe"
+done
+
+echo "--- inconsistent engine files without a stamp: refuse ---"
+AM="$WORK/amb"; new_repo "$AM"
+printf '#!/bin/sh\n' > "$AM/scripts/start-the-day.sh"
+before_am="$(snapshot "$AM")"
+check "lone scripts/start-the-day.sh refuses" bash -c '! bash "$1" --repo acme/widget "$2" >/dev/null 2>&1' _ "$BOOTSTRAP" "$AM"
+check "...and wrote nothing" test "$(snapshot "$AM")" = "$before_am" -a ! -e "$AM/.fulcrumaxe"
 
 echo ""
 echo "layout 2 installer: $PASS passed, $FAIL failed"

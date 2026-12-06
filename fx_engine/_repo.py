@@ -100,15 +100,12 @@ def _load_repo() -> str:
     if repo:
         return repo
     # Layout 2: the engine sits in <project>/.fulcrumaxe/engine, so the project
-    # (and its .autonomous-team/) is not the engine's parent. Never fatal here.
-    try:
-        from fx_engine import fx_paths
-
-        project = fx_paths.project_root()
-    except Exception:
-        project = None
-    if project:
-        repo = _read_project_json(Path(project) / ".autonomous-team" / "project.json")
+    # (and its .autonomous-team/) is the engine dir's grandparent. Derived from
+    # this file's own location, never the cwd; layout 1 never reaches this.
+    if repo_root.name == "engine" and repo_root.parent.name == ".fulcrumaxe":
+        repo = _read_project_json(
+            repo_root.parent.parent / ".autonomous-team" / "project.json"
+        )
         if repo:
             return repo
 
@@ -133,7 +130,15 @@ REPO_OWNER: str
 REPO_NAME: str
 REPO_OWNER, REPO_NAME = REPO.split("/", 1)
 
-_REPO_ROOT = Path(__file__).resolve().parent.parent
+# Layout 2 puts the engine at <project>/.fulcrumaxe/engine; the project's own
+# files (.autonomous-team/, the transcript slug) belong to the grandparent.
+# Layout 1 (anywhere else) keeps the engine dir itself, as before.
+_ENGINE_ROOT = Path(__file__).resolve().parent.parent
+_REPO_ROOT = (
+    _ENGINE_ROOT.parent.parent
+    if _ENGINE_ROOT.name == "engine" and _ENGINE_ROOT.parent.name == ".fulcrumaxe"
+    else _ENGINE_ROOT
+)
 
 # The code plane and the Discussion plane. Both equal REPO on any tree that has
 # not cut over, which is every tree today. DISCUSSION_REPO is legitimately ""
