@@ -162,3 +162,37 @@ def test_e2e_fleet_register_hook_registers_from_the_project(install):
                        capture_output=True, text=True)
     assert q.returncode == 0, q.stderr
     assert json.loads(q.stdout.strip().splitlines()[-1]) == [["widget", "executor"]]
+
+
+# --- role_is_read_only reads the card through the resolver -------------------
+
+def _read_only(lib: Path, role: str, env: dict, cwd: Path, repo_root: Path | None = None) -> int:
+    env = dict(env)
+    env.pop("REPO_ROOT", None)
+    if repo_root is not None:
+        env["REPO_ROOT"] = str(repo_root)  # what spawn-agent.sh exports: the engine dir
+    return subprocess.run(
+        ["bash", "-c", f'source "{lib}/role-capabilities.sh"; role_is_read_only {role}'],
+        cwd=cwd, env=env, capture_output=True, text=True).returncode
+
+
+def test_e2e_layout2_role_is_read_only_finds_fx_card(install):
+    proj, env, work = install
+    engine = proj / ".fulcrumaxe" / "engine"
+    lib = engine / "scripts" / "lib"
+    assert "read_only: true" in (proj / ".claude/agents/fx-code-reviewer.md").read_text()[:512]
+    assert _read_only(lib, "code-reviewer", env, proj, engine) == 0
+    assert _read_only(lib, "executor", env, proj, engine) != 0
+
+
+def test_layout1_role_is_read_only_finds_plain_card():
+    env = dict(os.environ)
+    lib = _REPO / "scripts" / "lib"
+    assert _read_only(lib, "code-reviewer", env, _REPO, _REPO) == 0
+    assert _read_only(lib, "executor", env, _REPO, _REPO) != 0
+
+
+def test_spawn_agent_reads_cards_through_the_resolver():
+    src = (_REPO / "scripts" / "spawn-agent.sh").read_text()
+    assert 'fx_role_card_path "$ROLE" "$PROJECT_ROOT"' in src
+    assert '${REPO_ROOT}/.claude/agents/' not in src
