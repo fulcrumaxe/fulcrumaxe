@@ -65,7 +65,7 @@ Every path below is written relative to `ENGINE_ROOT`.
 
 ## What this does — and why order matters
 
-`$ENGINE_ROOT/loop-bootstrap/bootstrap.sh` **populates** a repo (23 agent definitions, `CLAUDE.md`, `.claude/commands/`, `fx_engine/`). `$ENGINE_ROOT/scripts/coldstart.sh` **provisions** the environment around it (state dir, dependencies, merge-gate labels, sandbox hook, HALT/interview, seed). Neither is sufficient alone — running provisioning first leaves a repo with a state dir and a `project.json` and nothing else: no agents, no `CLAUDE.md`, no `fx_engine/`, even though the script itself exits 0. Population must run first. This is measured, not assumed (D#1872).
+`$ENGINE_ROOT/loop-bootstrap/bootstrap.sh` **populates** a repo (23 agent definitions, `CLAUDE.md`, `.claude/commands/`, and the engine tree: `.fulcrumaxe/engine/` with `fx-` prefixed agents and commands on a fresh repo, `fx_engine/` at the root on an existing layout 1 install). `$ENGINE_ROOT/scripts/coldstart.sh` **provisions** the environment around it (state dir, dependencies, merge-gate labels, sandbox hook, HALT/interview, seed). Neither is sufficient alone — running provisioning first leaves a repo with a state dir and a `project.json` and nothing else: no agents, no `CLAUDE.md`, no `fx_engine/`, even though the script itself exits 0. Population must run first. This is measured, not assumed (D#1872).
 
 `loop-bootstrap/` ships in the engine clone, the open-source export, and the installed plugin alike — all three are `ENGINE_ROOT` candidates above, so there's no case where this command finds itself without it.
 

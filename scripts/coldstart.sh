@@ -512,7 +512,11 @@ try:
 except Exception:
     print('')
 " 2>/dev/null)"
+# Layout 2 installs the engine's agents as fx-*.md (NS-B4); layout 1 as <role>.md.
 AGENT_CARD="$REPO_PATH/.claude/agents/executor.md"
+if [[ -f "$REPO_PATH/.claude/agents/fx-executor.md" ]]; then
+  AGENT_CARD="$REPO_PATH/.claude/agents/fx-executor.md"
+fi
 CARD_REPO=""
 if [[ -f "$AGENT_CARD" ]]; then
   CARD_REPO="$(grep -m1 -oE 'ONLY interact with .[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+.' "$AGENT_CARD" 2>/dev/null | grep -oE '[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+' || true)"
@@ -526,7 +530,7 @@ else
   echo "ERROR (D#2226 guard): repo identity disagrees across the three sources that must match:" >&2
   echo "         project.json  ('.autonomous-team/project.json'):  ${PROJECT_JSON_REPO:-<empty>}" >&2
   echo "         config.json   ('.autonomous-team/config.json'):   ${CONFIG_JSON_REPO:-<empty>}" >&2
-  echo "         agent card    ('.claude/agents/executor.md'):     ${CARD_REPO:-<empty>}" >&2
+  echo "         agent card    ('${AGENT_CARD#"$REPO_PATH"/}'): ${CARD_REPO:-<empty>}" >&2
   echo "       Fix whichever file(s) are wrong or empty before continuing." >&2
   exit 1
 fi

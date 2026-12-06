@@ -309,24 +309,57 @@ LAYOUT_PY
     printf '%s' "$out"
     return 0
   fi
-  # No stamp: an install from before the stamp existed still carries the Team
-  # Lead section in CLAUDE.md. That is layout 1; anything else is fresh.
-  if grep -qxF '<!-- LOOP_BOOTSTRAP_TEAM_LEAD_PROTOCOL_START -->' "$TARGET/CLAUDE.md" 2>/dev/null; then
-    printf '1'
-  else
-    printf '2'
+  # No stamp. Never conclude "fresh" from a missing stamp or marker alone: an
+  # existing install must not get a second engine copy beside the first.
+  #   layout 1 evidence: the Team Lead marker in CLAUDE.md; a root fx_engine/;
+  #     the ownership manifest listing no .fulcrumaxe/engine path; backend/ (the
+  #     engine's pre-rename package) beside that manifest or beside
+  #     scripts/start-the-day.sh.
+  #   layout 2 evidence: the v2 marker, or a .fulcrumaxe/engine directory.
+  #   Both kinds, or a lone root scripts/start-the-day.sh with nothing else
+  #   (some engine files, not a consistent install): ambiguous, refuse (rc 2).
+  local l1=0 l2=0 weak=0 man="$TARGET/.autonomous-team/engine-files.json" has_man=0
+  grep -qxF '<!-- LOOP_BOOTSTRAP_TEAM_LEAD_PROTOCOL_START -->' "$TARGET/CLAUDE.md" 2>/dev/null && l1=1
+  [[ -d "$TARGET/fx_engine" ]] && l1=1
+  if [[ -e "$man" || -L "$man" ]]; then
+    has_man=1
+    if grep -q '"\.fulcrumaxe/engine/' "$man" 2>/dev/null; then l2=1; else l1=1; fi
   fi
+  if [[ -d "$TARGET/backend" ]] && { [[ "$has_man" == 1 ]] || [[ -f "$TARGET/scripts/start-the-day.sh" ]]; }; then l1=1; fi
+  [[ -f "$TARGET/scripts/start-the-day.sh" ]] && weak=1
+  grep -qxF '<!-- FULCRUMAXE:BEGIN v2 -->' "$TARGET/CLAUDE.md" 2>/dev/null && l2=1
+  [[ -d "$TARGET/.fulcrumaxe/engine" ]] && l2=1
+  if [[ "$l1" == 1 && "$l2" == 1 ]]; then
+    echo "layout is ambiguous: $TARGET has both layout 1 and layout 2 engine files and no engine-install.json to say which. Refusing to install a second engine copy. Remove one of them first" >&2
+    return 2
+  fi
+  if [[ "$l1" == 1 ]]; then printf '1'; return 0; fi
+  if [[ "$l2" == 1 ]]; then printf '2'; return 0; fi
+  if [[ "$weak" == 1 ]]; then
+    echo "layout is ambiguous: $TARGET has scripts/start-the-day.sh but no engine-install.json, manifest or marker. If this is a layout 1 engine install pass --layout 1; if the file is yours, move it. Refusing to install a second engine copy" >&2
+    return 2
+  fi
+  printf '2'
 }
 if [[ -n "$REQUESTED_LAYOUT" && "$REQUESTED_LAYOUT" != "1" && "$REQUESTED_LAYOUT" != "2" ]]; then
   echo "ERROR: --layout must be 1 or 2, got: $REQUESTED_LAYOUT" >&2
   exit 1
 fi
-if ! LAYOUT="$(_detect_layout)"; then
-  echo "       $TARGET was not touched." >&2
-  exit 1
+LAYOUT_RC=0
+LAYOUT="$(_detect_layout)" || LAYOUT_RC=$?
+if [[ "$LAYOUT_RC" -ne 0 ]]; then
+  # Ambiguous with no stamp: an explicit --layout 1 adds no second copy; anything
+  # else refuses.
+  if [[ "$LAYOUT_RC" -eq 2 && "$REQUESTED_LAYOUT" == "1" ]]; then
+    LAYOUT=1
+  else
+    echo "       $TARGET was not touched." >&2
+    exit 1
+  fi
 fi
 if [[ -n "$REQUESTED_LAYOUT" && "$REQUESTED_LAYOUT" != "$LAYOUT" ]]; then
   if [[ -e "$TARGET/.autonomous-team/engine-install.json" ]] \
+     || [[ "$LAYOUT" == "1" && ( -d "$TARGET/fx_engine" || -e "$TARGET/.autonomous-team/engine-files.json" ) ]] \
      || grep -qxF '<!-- LOOP_BOOTSTRAP_TEAM_LEAD_PROTOCOL_START -->' "$TARGET/CLAUDE.md" 2>/dev/null; then
     echo "ERROR: $TARGET already carries a layout $LAYOUT install; --layout $REQUESTED_LAYOUT would not move it. $TARGET was not touched." >&2
     exit 1

@@ -165,6 +165,14 @@ cannot_proceed() {
   exit 20
 }
 
+# A layout 2 install (NS-B4) keeps this script at <project>/.fulcrumaxe/engine/
+# scripts/, so REPO_ROOT above is the engine directory, not the project. Running
+# bootstrap against it would nest a second install inside the engine. Refuse until
+# the update path is layout-aware (follow-up NS-C-B1).
+if [[ "$REPO_ROOT" == */.fulcrumaxe/engine ]]; then
+  cannot_proceed "this is a layout 2 install (reason=layout2_update_unsupported) — /update does not support layout 2 yet (NS-C-B1); nothing was written"
+fi
+
 ENGINE_ROOT="${FULCRUMAXE_ENGINE_ROOT:-}"
 TARGET_REPO=""
 DRY_RUN=false
