@@ -66,6 +66,7 @@ source "$SCRIPT_DIR/lib/project-root.sh" || exit 1
 PROJECT_ROOT="$(fx_project_root)" || exit 1
 MAIN_ROOT="$(fx_main_root)" || exit 1   # worktrees are shared by every worktree of the project
 source "$SCRIPT_DIR/lib/repo-resolve.sh"
+source "$SCRIPT_DIR/lib/role-card.sh"
 # Sole remaining consumer: the open-PR file-scope conflict scan, which is a
 # fleet-wide scan across every open PR on the code plane, not scoped to any
 # one --pr's own plane — it stays hardcoded to the code plane by design
@@ -693,7 +694,7 @@ fi
 # Non-fatal: if the card is missing or has no model: field, ROLE_MODEL is empty
 # and start_run omits the --model flag (column stays NULL for this row).
 ROLE_MODEL=""
-_ROLE_CARD="${PROJECT_ROOT}/.claude/agents/${ROLE}.md"
+_ROLE_CARD="$(fx_role_card_path "$ROLE" "$PROJECT_ROOT")"
 if [[ -f "$_ROLE_CARD" ]]; then
   ROLE_MODEL=$(python3 -c "
 import re, sys
@@ -1180,7 +1181,7 @@ fi
 #   "dispatcher crashed (fail-safe continue)".
 if [[ "${ROUTE_VIA_DISPATCHER:-0}" == "1" ]]; then
   # Build SpawnSpec JSON.  role_card_path is derived from the canonical agents dir.
-  _ROLE_CARD_PATH="${PROJECT_ROOT}/.claude/agents/${ROLE}.md"
+  _ROLE_CARD_PATH="$(fx_role_card_path "$ROLE" "$PROJECT_ROOT")"
   [[ -f "$_ROLE_CARD_PATH" ]] || _ROLE_CARD_PATH=""
 
   # tool_whitelist is intentionally omitted so _dict_to_spec() applies its default
