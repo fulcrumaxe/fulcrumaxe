@@ -28,7 +28,7 @@ a multi-week program; each module is a faithful, parity-tested port, not a reimp
 | 7 | `post-agent-hook.sh` | 560 | `src/spawn/post-agent-hook.ts` | stats, team-log, bookkeeping |
 | 8 | `post-merge-hook.sh` | 1167 | `src/spawn/post-merge-hook.ts` | |
 | 9 | `loop-phased-step5.sh` + loop steps | ~1141+ | `src/loop/*.ts` | the loop orchestration |
-| 10 | `backend/orchestrator/*` (sdk_runner, dispatch, auto_route, hook_runner) | ~5200 | `src/orchestrator/*.ts` | agent INVOCATION — **the opencode/Qwen adapter slots in here** |
+| 10 | `fx_engine/orchestrator/*` (sdk_runner, dispatch, auto_route, hook_runner) | ~5200 | `src/orchestrator/*.ts` | agent INVOCATION — **the opencode/Qwen adapter slots in here** |
 
 After #10: full loop runs in TS with opencode as the runtime → then the sandboxed.sh bridge
 (AF_TEAM mode already drafted in `src/bridge/`) consumes it.

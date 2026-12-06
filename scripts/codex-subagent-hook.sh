@@ -61,7 +61,7 @@ fi
 cd "$REPO_ROOT"
 
 # shellcheck disable=SC2086
-python3 -m backend.codex_run_backfill \
+python3 -m fx_engine.codex_run_backfill \
     --parent-log "$PARENT_LOG" --subagent-id "$SUBAGENT_ID" \
     $DB_ARG $DISCUSSION_ARG 2>&1 \
     || echo "[codex-subagent-hook] WARN: stats write failed for $SUBAGENT_ID (non-fatal)" >&2

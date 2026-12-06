@@ -79,7 +79,7 @@ app.use("*", defaultDenyMiddleware);
 // Routes
 // ---------------------------------------------------------------------------
 
-// GET /health — public, zero-DB, mirrors Python backend/routers/health.py
+// GET /health — public, zero-DB, mirrors Python fx_engine/routers/health.py
 app.get("/health", healthHandler);
 
 // GET /openapi.json — public, returns the OpenAPI 3.1 spec document

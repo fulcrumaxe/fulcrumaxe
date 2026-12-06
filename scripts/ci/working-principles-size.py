@@ -7,10 +7,10 @@ one of 24 role spawn prompts — and fails if it grows past MAX_CHARS.
 
 This replaces the old D#1881 per-role whole-prompt growth bound
 (formerly `test_rendered_prompt_growth_bounded` in
-backend/tests/test_working_principles_background.py), which measured the
+fx_engine/tests/test_working_principles_background.py), which measured the
 *entire rendered role prompt* against a frozen 2026-08 baseline and was
 red on three of three roles. Most of that growth was one unrelated shared
-fragment (backend/spawn_templates/fragments/hard-stop-no-claude.md, 1454
+fragment (fx_engine/spawn_templates/fragments/hard-stop-no-claude.md, 1454
 chars) charged in full to every role that includes it — not bloat in the
 block this check actually guards. This check measures only the block its
 name claims to guard, and nothing else.
@@ -45,7 +45,7 @@ import sys
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
 
 # See module docstring for the derivation. Defined once here — the test
-# suite (backend/tests/test_working_principles_background.py) imports this
+# suite (fx_engine/tests/test_working_principles_background.py) imports this
 # constant rather than hardcoding its own copy, so the bound can't drift
 # between the CI check and the test.
 MAX_CHARS = 6100

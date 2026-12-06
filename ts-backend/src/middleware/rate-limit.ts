@@ -1,7 +1,7 @@
 /**
  * Per-IP token-bucket rate limiter middleware for the Bun+Hono server.
  *
- * Ports backend/middleware/rate_limit.py + backend/rate_limiter.py to TypeScript
+ * Ports fx_engine/middleware/rate_limit.py + fx_engine/rate_limiter.py to TypeScript
  * with exact behavioral parity.
  *
  * Parameters (matching Python backend exactly):
@@ -39,7 +39,7 @@ export const RATE_LIMIT_EXEMPT_PATHS: ReadonlySet<string> = new Set([
 ]);
 
 // ---------------------------------------------------------------------------
-// Token bucket — mirrors Python TokenBucket in backend/rate_limiter.py
+// Token bucket — mirrors Python TokenBucket in fx_engine/rate_limiter.py
 // ---------------------------------------------------------------------------
 export class TokenBucket {
   private readonly rate: number;
@@ -88,7 +88,7 @@ export class TokenBucket {
 }
 
 // ---------------------------------------------------------------------------
-// Rate limiter — mirrors Python RateLimiter in backend/rate_limiter.py
+// Rate limiter — mirrors Python RateLimiter in fx_engine/rate_limiter.py
 // ---------------------------------------------------------------------------
 export class RateLimiter {
   private readonly rate: number;

@@ -30,24 +30,24 @@
  *   - bash scripts/post-merge-wiki.sh                  (git push to gh-pages wiki)
  *   - gh api graphql closeDiscussion / updateDiscussion (GitHub GraphQL mutations)
  *   - gh api graphql addDiscussionComment              (GitHub GraphQL mutations)
- *   - python3 backend/cost_tracker.py by-discussion    (discussion spend lookup)
- *   - python3 backend/cost_formatter.py                (spend markdown formatter)
- *   - python3 backend/quality_scorer.py score          (PR quality scoring)
- *   - python3 backend/lessons.py / LessonsStore        (lessons DB write)
+ *   - python3 fx_engine/cost_tracker.py by-discussion    (discussion spend lookup)
+ *   - python3 fx_engine/cost_formatter.py                (spend markdown formatter)
+ *   - python3 fx_engine/quality_scorer.py score          (PR quality scoring)
+ *   - python3 fx_engine/lessons.py / LessonsStore        (lessons DB write)
  *   - bash scripts/rotate-team-log.sh comment "..."    (GitHub issue comment)
  *   - gh pr view <N> --json files                      (CLAUDE.md change detection)
  *   - git -C <repoRoot> checkout main / pull           (auto-pull main)
  *   - gh pr view <N> --json files (for browser-tour)   (dashboard file detection)
- *   - python3 backend/budget.py status                 (budget spend lookup)
+ *   - python3 fx_engine/budget.py status                 (budget spend lookup)
  *   - gh pr view / gh pr list / gh api repos/.../timeline (stats data gathering)
- *   - python3 backend/release_manager.py record        (release artifact)
+ *   - python3 fx_engine/release_manager.py record        (release artifact)
  *   - bash scripts/interactive-metrics-tick.sh         (loop-metrics row)
  *   - bash scripts/spawn-hourly-stats.sh               (hourly stats)
  *   - bash scripts/reap-zombie-chromes.sh              (chrome reaper)
  *   - bash scripts/drain-pending-prs.sh                (pending-prs drain)
  *   - bash scripts/hooks/post-merge.d/*.sh             (feature drop-ins)
  *   - bash scripts/sweep-loop-runs.sh                  (30-day loop-run retention)
- *   - python3 backend/control_plane.py get ...         (gate reads)
+ *   - python3 fx_engine/control_plane.py get ...         (gate reads)
  *   - python3 / worktree-registry.sh mark-status       (worktree status)
  *
  * These are reproduced faithfully in the implementation (correct ARGV arrays,
@@ -499,7 +499,7 @@ function stepDiscussionClose(discussions: string[], pr: string): void {
 function stepCostComment(discussion: string, discId: string): void {
   const root = repoRoot();
   const costResult = runPythonNonFatal(
-    [join(root, "backend", "cost_tracker.py"), "by-discussion", "--discussion", discussion, "--json"],
+    [join(root, "fx_engine", "cost_tracker.py"), "by-discussion", "--discussion", discussion, "--json"],
     "cost_tracker"
   );
 
@@ -534,7 +534,7 @@ function stepCostComment(discussion: string, discId: string): void {
 
   // Try the real cost_formatter.py if available
   const fmtResult = runShellNonFatal(
-    ["python3", join(root, "backend", "cost_formatter.py")],
+    ["python3", join(root, "fx_engine", "cost_formatter.py")],
     "cost_formatter",
     { env: { COST_JSON: costResult.stdout.trim() } }
   );
@@ -715,7 +715,7 @@ function stepQualityScore(pr: string): void {
     "import sys\n" +
     "sys.path.insert(0, sys.argv[1])\n" +
     "try:\n" +
-    "    from backend.blackboard import get_blackboard\n" +
+    "    from fx_engine.blackboard import get_blackboard\n" +
     "    bb = get_blackboard()\n" +
     "    data = bb.get(sys.argv[2])\n" +
     "    print('yes' if data else 'no')\n" +
@@ -738,7 +738,7 @@ function stepQualityScore(pr: string): void {
     `[post-merge-hook] quality_score: no entry for PR #${pr} — computing now (manual-merge path)\n`
   );
   const scoreResult = runPythonNonFatal(
-    [join(root, "backend", "quality_scorer.py"), "score", "--pr", pr],
+    [join(root, "fx_engine", "quality_scorer.py"), "score", "--pr", pr],
     "quality_scorer"
   );
   if (scoreResult.exitCode === 0) {
@@ -762,7 +762,7 @@ function stepLessonsRecord(pr: string): void {
     "import sys, json\n" +
     "sys.path.insert(0, sys.argv[1])\n" +
     "try:\n" +
-    "    from backend.blackboard import get_blackboard\n" +
+    "    from fx_engine.blackboard import get_blackboard\n" +
     "    bb = get_blackboard()\n" +
     "    data = bb.get(sys.argv[2])\n" +
     "    if data:\n" +
@@ -793,7 +793,7 @@ function stepLessonsRecord(pr: string): void {
     "repo_root = Path(sys.argv[3])\n" +
     "\n" +
     "sys.path.insert(0, str(repo_root))\n" +
-    "from backend.lessons import LessonsStore\n" +
+    "from fx_engine.lessons import LessonsStore\n" +
     "\n" +
     "store = LessonsStore()\n" +
     "\n" +
@@ -1405,7 +1405,7 @@ function gatherStatsInputs(pr: string, discussion: string | null): StatsMetricsI
   let costUsd = 0;
   if (discussion) {
     const costResult = runPythonNonFatal(
-      [`${root}/backend/cost_tracker.py`, "by-discussion", "--discussion", discussion, "--json"],
+      [`${root}/fx_engine/cost_tracker.py`, "by-discussion", "--discussion", discussion, "--json"],
       "stats costUsd"
     );
     try {
@@ -1478,7 +1478,7 @@ function gatherStatsInputs(pr: string, discussion: string | null): StatsMetricsI
 function stepReleaseManagerQueue(pr: string): void {
   const root = repoRoot();
   const releaseGateResult = runPythonNonFatal(
-    [join(root, "backend", "control_plane.py"), "get", "gates.release_manager"],
+    [join(root, "fx_engine", "control_plane.py"), "get", "gates.release_manager"],
     "release_gate check"
   );
   const releaseGate = releaseGateResult.stdout.trim();
@@ -1486,7 +1486,7 @@ function stepReleaseManagerQueue(pr: string): void {
 
   if (releaseGate === "true") {
     runPythonNonFatal(
-      [join(root, "backend", "release_manager.py"), "record", "--pr", pr],
+      [join(root, "fx_engine", "release_manager.py"), "record", "--pr", pr],
       "release_manager record"
     );
     runShellNonFatal(

@@ -1,7 +1,7 @@
 /**
  * POST /rpc — JSON-RPC 2.0 dispatch (P6a: read-only methods + dispatch layer).
  *
- * Parity contract (mirrors backend/routers/rpc.py exactly):
+ * Parity contract (mirrors fx_engine/routers/rpc.py exactly):
  *   - Invalid JSON body  → HTTP 400, jsonrpc error envelope (code -32000)
  *   - Auth failure       → HTTP 401, jsonrpc error envelope (code -32000)
  *   - Spawn-guard hit    → HTTP 200, jsonrpc error {code:-32000}
@@ -98,7 +98,7 @@ import {
 import { handleDora } from "../rpc/stats-dora.js";
 
 // ---------------------------------------------------------------------------
-// Paths — mirrors Python backend/routers/rpc.py _REPO_ROOT / _TOKEN_PATH
+// Paths — mirrors Python fx_engine/routers/rpc.py _REPO_ROOT / _TOKEN_PATH
 // ---------------------------------------------------------------------------
 
 function repoRoot(): string {
@@ -153,7 +153,7 @@ function loadRpcToken(): string {
 }
 
 // ---------------------------------------------------------------------------
-// Spawn-guard constants — mirrors backend/routers/rpc.py verbatim
+// Spawn-guard constants — mirrors fx_engine/routers/rpc.py verbatim
 // ---------------------------------------------------------------------------
 
 const SPAWN_METHODS: ReadonlySet<string> = new Set(["loop.start"]);
@@ -434,7 +434,7 @@ const PROXY_METHODS: ReadonlySet<string> = new Set([
   "stats.cost_per_outcome",
   "a2a.list_active",
   "a2a.tail",
-  // fleet.* deferred — backend.fleet.discovery (Python-specific state scanning)
+  // fleet.* deferred — fx_engine.fleet.discovery (Python-specific state scanning)
   "fleet.projects",
   "fleet.cost",
   "fleet.concurrency",

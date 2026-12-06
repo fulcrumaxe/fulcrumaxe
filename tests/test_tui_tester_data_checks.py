@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import pytest
 
-from backend.tui_tester_kpi_registry import (
+from fx_engine.tui_tester_kpi_registry import (
     REGISTRY,
     _budget_percent_in_range,
     _feed_status_parseable,

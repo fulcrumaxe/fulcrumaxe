@@ -7,7 +7,7 @@ Background
 This guard originally covered two readers, each of which had reported a
 confident value it had never measured.
 
-**`backend/stats/sdk_vs_cc.py`** computed its pass rate as
+**`fx_engine/stats/sdk_vs_cc.py`** computed its pass rate as
 ``AVG(CASE WHEN verdict IN ('done','pass') THEN 1.0 ELSE 0.0 END)`` over every
 row the route filter let through. Measured on the operator host: every
 ``routed_via='cc'`` row is dispatcher bookkeeping that stopped on 2026-08-19 and
@@ -24,7 +24,7 @@ file were removed with it; this reasoning is kept here rather than in the
 retired module because it is the clearest record of why the reader had to
 change shape, not just why it was removed.
 
-**`backend/stats_freshness_watchdog.py`** branched on
+**`fx_engine/stats_freshness_watchdog.py`** branched on
 ``hasattr(last_ts, "astimezone")`` before normalising ``metric_event.ts``. Every
 ``datetime`` has that attribute, so the naive branch — the correct one, whose
 comment already said "assume UTC" — was unreachable, and
@@ -39,7 +39,7 @@ D#2352 retirement and remains this file's only subject.
 
 This is a behavioral probe, not a lint over source text: it builds a fixture
 ``stats.duckdb`` in a tmpdir (via ``STATS_DB_PATH``, which bypasses the pytest
-state-dir guard — see ``backend/state_paths.py``) and calls the real
+state-dir guard — see ``fx_engine/state_paths.py``) and calls the real
 ``check()`` against it, with ``metric_event`` rows written by the real
 ``stats_writer.record()``. Every expectation is derived from the fixture
 construction below it — no literal population counts anywhere in this file, per
@@ -103,8 +103,8 @@ def _build_metric_fixture() -> list[MetricRow]:
     name deliberately absent from it), so "monitored" here is the real
     registry's answer rather than something this file asserts on its own.
     """
-    from backend import stats_writer  # noqa: PLC0415
-    from backend.stats_freshness_watchdog import WARN_AGE_SECONDS  # noqa: PLC0415
+    from fx_engine import stats_writer  # noqa: PLC0415
+    from fx_engine.stats_freshness_watchdog import WARN_AGE_SECONDS  # noqa: PLC0415
 
     registered = sorted(stats_writer.registered_metrics())
     if len(registered) < 2:
@@ -133,7 +133,7 @@ def _build_metric_fixture() -> list[MetricRow]:
 def _write_metric_fixture(rows: list[MetricRow]) -> datetime:
     """Write the metric rows through the REAL stats writer. Returns the instant
     the ages are measured from."""
-    from backend import stats_writer  # noqa: PLC0415
+    from fx_engine import stats_writer  # noqa: PLC0415
 
     written_at = datetime.now(timezone.utc)
     for r in rows:
@@ -188,7 +188,7 @@ def check_one_shot_labelled_not_muted(rows: list[dict], fixture: list[MetricRow]
     """Item 20: a one-shot metric with no registered writer is labelled rather
     than asserted stale — while a genuinely stale monitored metric still flags,
     so the exclusion cannot be a blanket mute."""
-    from backend import stats_freshness_watchdog as wd  # noqa: PLC0415
+    from fx_engine import stats_freshness_watchdog as wd  # noqa: PLC0415
 
     warn_age = wd.WARN_AGE_SECONDS
     monitored_rows = getattr(wd, "monitored_rows", None)
@@ -275,7 +275,7 @@ def main() -> int:
             print("stats-reader-honesty-guard: duckdb not installed — cannot run, failing closed")
             return 1
 
-        from backend.stats_freshness_watchdog import check  # noqa: PLC0415
+        from fx_engine.stats_freshness_watchdog import check  # noqa: PLC0415
 
         metric_fixture = _build_metric_fixture()
         written_at = _write_metric_fixture(metric_fixture)

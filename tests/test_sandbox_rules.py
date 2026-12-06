@@ -80,7 +80,7 @@ _WT_CWDS = [
 ]
 _TL_CWDS = [
     _MAIN_REPO,
-    _MAIN_REPO + "/backend",
+    _MAIN_REPO + "/fx_engine",
     FIXTURE_HOME,
     "/tmp/other",
 ]
@@ -662,7 +662,7 @@ class TestD2225Round2BypassShapes:
 class TestAC5TeamLeadExempt:
     """All AC1/AC3/AC4 commands must pass when CWD is the main repo root."""
 
-    @pytest.mark.parametrize("cwd", [_MAIN_REPO, _MAIN_REPO + "/backend"])
+    @pytest.mark.parametrize("cwd", [_MAIN_REPO, _MAIN_REPO + "/fx_engine"])
     def test_git_checkout_main_allowed_for_tl(self, cwd: str) -> None:
         # classify_bash should not be called at all for TL (sandbox.py exits early),
         # but classify_bash itself doesn't check is_worktree — that's the caller's job.
@@ -1475,7 +1475,7 @@ class TestGraphqlMutationBlock:
         # The sandbox exempts team-lead before classify_bash is called.
         # Verify is_worktree returns None for TL CWDs — that's the gate.
         assert is_worktree(_MAIN_REPO) is None
-        assert is_worktree(_MAIN_REPO + "/backend") is None
+        assert is_worktree(_MAIN_REPO + "/fx_engine") is None
 
     def test_update_discussion_without_mutation_keyword_not_misclassified(self) -> None:
         """GraphQL query that uses 'updateDiscussion' as a field name but lacks mutation keyword.
@@ -1670,13 +1670,13 @@ class TestCheckClaudeSpawnPositiveCorpus:
             # sh -c wrapping
             'sh -c "claude -p test"',
             # _start_loop_run path fragment
-            "python3 backend/_start_loop_run.py",
+            "python3 fx_engine/_start_loop_run.py",
             # loop-trigger fragment
             "bash scripts/loop-trigger.sh",
             # run-loop-iteration.sh fragment
             "bash run-loop-iteration.sh",
-            # backend/trigger.py fragment
-            "python3 backend/trigger.py",
+            # fx_engine/trigger.py fragment
+            "python3 fx_engine/trigger.py",
             # spawn-agent.sh fragment
             "bash scripts/spawn-agent.sh --role executor",
             # claude at start of command
@@ -2409,11 +2409,11 @@ class TestDialProtectedSuffixes:
         # SEC-7 (D#1672 round 4, Kai round-3 review): this used to hardcode the
         # store filename as a local string literal, which only proved the
         # protected-suffix list was internally self-consistent. It stayed green
-        # even if backend/state_paths.py::EXTERNAL_INTAKE_BASELINES were renamed,
+        # even if fx_engine/state_paths.py::EXTERNAL_INTAKE_BASELINES were renamed,
         # silently leaving the sandbox protecting a filename nothing writes to
         # anymore. Import the real source of truth instead so a rename there
         # would fail this test.
-        from backend.state_paths import EXTERNAL_INTAKE_BASELINES
+        from fx_engine.state_paths import EXTERNAL_INTAKE_BASELINES
 
         store = EXTERNAL_INTAKE_BASELINES.name
         assert store in _DIAL_PROTECTED_SUFFIXES
@@ -2654,7 +2654,7 @@ class TestDialProtectedSuffixes:
             "cp a.json b.json",
             "rm src/foo.py",
             "grep -rn baselines scripts/",
-            "python3 backend/server.py",
+            "python3 fx_engine/server.py",
             "rm /tmp/scratch/notes.md",
             "ls ~/.config",
             "rm -rf *",
@@ -3447,9 +3447,9 @@ class TestD2058Rule1FragmentPositional:
     @pytest.mark.parametrize(
         "cmd",
         [
-            "grep -n legacy_lane backend/trigger.py",
+            "grep -n legacy_lane fx_engine/trigger.py",
             "cat run-loop-iteration.sh",
-            "gh pr edit 1 --body 'this fixes backend/trigger.py'",
+            "gh pr edit 1 --body 'this fixes fx_engine/trigger.py'",
             "git log --oneline -- run-loop-iteration.sh",
             "echo 'see spawn-agent.sh for details'",
             "ls -la scripts/",
@@ -3463,7 +3463,7 @@ class TestD2058Rule1FragmentPositional:
         "cmd",
         [
             "bash run-loop-iteration.sh",
-            "python3 backend/trigger.py 'go'",
+            "python3 fx_engine/trigger.py 'go'",
         ],
     )
     def test_genuine_runaway_still_blocked(self, cmd: str) -> None:
@@ -3480,7 +3480,7 @@ class TestD2058Rule1FragmentPositional:
         CI catches a regression back to that shape.
         """
         for cmd in (
-            "grep -n legacy_lane backend/trigger.py",
+            "grep -n legacy_lane fx_engine/trigger.py",
             "cat run-loop-iteration.sh",
             "echo 'see spawn-agent.sh for details'",
         ):
@@ -3489,11 +3489,11 @@ class TestD2058Rule1FragmentPositional:
     def test_mutation_b_argv0_only_would_under_block(self) -> None:
         """Mutation B (documented, not applied here): checking only argv[0]
         (dropping the interpreter-operand branch) would flip
-        `python3 backend/trigger.py 'go'` to ALLOW — proven live in the PR
+        `python3 fx_engine/trigger.py 'go'` to ALLOW — proven live in the PR
         body. This pins the requirement that the interpreter-operand shape
         stays active.
         """
-        d = check_claude_spawn([], "python3 backend/trigger.py 'go'")
+        d = check_claude_spawn([], "python3 fx_engine/trigger.py 'go'")
         assert not d.allow
 
 
@@ -3505,13 +3505,13 @@ class TestD2058Rule1InterpreterAndSourcingForms:
         [
             "bash run-loop-iteration.sh",
             "sh run-loop-iteration.sh",
-            "python3 backend/trigger.py",
+            "python3 fx_engine/trigger.py",
             "source scripts/spawn-agent.sh",
             ". scripts/spawn-agent.sh",
             "./run-loop-iteration.sh",
             "bash -c 'bash run-loop-iteration.sh'",
             "ls && bash run-loop-iteration.sh",
-            "ls; python3 backend/trigger.py",
+            "ls; python3 fx_engine/trigger.py",
         ],
     )
     def test_all_forms_blocked(self, cmd: str) -> None:
@@ -3550,13 +3550,13 @@ class TestD2058Rule1ReasonNamesMatch:
         assert not d.allow
         assert "run-loop-iteration.sh" in d.reason
 
-        d2 = check_claude_spawn([], "python3 backend/trigger.py")
+        d2 = check_claude_spawn([], "python3 fx_engine/trigger.py")
         assert not d2.allow
-        assert "backend/trigger.py" in d2.reason
+        assert "fx_engine/trigger.py" in d2.reason
 
     def test_two_different_matches_have_different_reasons(self) -> None:
         d1 = check_claude_spawn([], "bash run-loop-iteration.sh")
-        d2 = check_claude_spawn([], "python3 backend/trigger.py")
+        d2 = check_claude_spawn([], "python3 fx_engine/trigger.py")
         assert d1.reason != d2.reason, (
             "a hard-coded reason string would pass a bare `assert decision.reason` "
             "but must fail this: two different matches must name two different "
@@ -3572,10 +3572,10 @@ class TestD2058Rule1ExistingCorpusRegression:
     @pytest.mark.parametrize(
         "cmd",
         [
-            "python3 backend/_start_loop_run.py",
+            "python3 fx_engine/_start_loop_run.py",
             "bash scripts/loop-trigger.sh",
             "bash run-loop-iteration.sh",
-            "python3 backend/trigger.py",
+            "python3 fx_engine/trigger.py",
             "bash scripts/spawn-agent.sh --role executor",
         ],
     )
@@ -3624,7 +3624,7 @@ class TestD2058FixCycle1WrapperTokensBlocked:
         "cmd",
         [
             "timeout 60 bash run-loop-iteration.sh",
-            "timeout 300 python3 backend/trigger.py",
+            "timeout 300 python3 fx_engine/trigger.py",
             "nohup bash run-loop-iteration.sh &",
             "nice bash run-loop-iteration.sh",
             "nice -n 10 bash run-loop-iteration.sh",
@@ -3665,7 +3665,7 @@ class TestD2058FixCycle1WrapperTokensBlocked:
             "nice cat run-loop-iteration.sh",
             "xargs cat run-loop-iteration.sh",
             # The mandated bounded-run form over a harmless command.
-            "timeout --kill-after=5s 600 pytest backend/tests/test_foo.py",
+            "timeout --kill-after=5s 600 pytest fx_engine/tests/test_foo.py",
         ],
     )
     def test_wrapped_read_still_allowed(self, cmd: str) -> None:
@@ -3994,7 +3994,7 @@ _D2012_CORPUS: list[tuple[str, object, str, bool]] = [
     (
         "item8_control_plane_dials_readonly_query",
         _classify_via_bash,
-        "python3 backend/control_plane.py dials",
+        "python3 fx_engine/control_plane.py dials",
         True,
     ),
     (
@@ -4105,14 +4105,14 @@ class TestD2058EndToEndThroughRealHook:
     @pytest.mark.parametrize(
         "cmd,expect_allow",
         [
-            ("grep -n legacy_lane backend/trigger.py", True),
+            ("grep -n legacy_lane fx_engine/trigger.py", True),
             ("cat run-loop-iteration.sh", True),
-            ("gh pr edit 1 --body 'this fixes backend/trigger.py'", True),
+            ("gh pr edit 1 --body 'this fixes fx_engine/trigger.py'", True),
             ("git log --oneline -- run-loop-iteration.sh", True),
             ("echo 'see spawn-agent.sh for details'", True),
             ("ls -la scripts/", True),
             ("bash run-loop-iteration.sh", False),
-            ("python3 backend/trigger.py 'go'", False),
+            ("python3 fx_engine/trigger.py 'go'", False),
         ],
     )
     def test_rule1_table_through_real_hook(self, cmd: str, expect_allow: bool) -> None:
@@ -4267,7 +4267,7 @@ class TestD2099SubstitutionGenuineSpawnStillDenied:
 # opt-in `exempt_cached` keyword, while leaving every destructive `git rm`
 # spelling blocked and the default (no-keyword) behaviour of the shared
 # matcher unchanged for its third caller
-# (backend/corpus_drift/claims/archive_protocol.py).
+# (fx_engine/corpus_drift/claims/archive_protocol.py).
 # ---------------------------------------------------------------------------
 
 
@@ -4344,7 +4344,7 @@ class TestD2240GitRmCachedExemption:
 
     def test_item8_default_keyword_unchanged(self) -> None:
         """Default (no keyword argument) behaviour of the shared matcher is
-        unchanged — this is what backend/corpus_drift/claims/archive_protocol.py
+        unchanged — this is what fx_engine/corpus_drift/claims/archive_protocol.py
         relies on to keep counting `git rm --cached <tracked file>` as a
         violation."""
         assert is_real_git_rm_invocation("git rm --cached f") is True
@@ -4581,7 +4581,7 @@ class TestD2448TruncationNeverHidesTheRestOfTheCommand:
     # the same operator's checkout path, and
     # scripts/check-no-hardcoded-checkout-paths.sh is the gate that keeps it
     # that way — it caught this class when it was first written.
-    DANGEROUS = f"rm -rf {_MAIN_REPO}/backend"
+    DANGEROUS = f"rm -rf {_MAIN_REPO}/fx_engine"
 
     def test_quoted_overlong_run_still_blocks_a_later_path(self) -> None:
         """The reviewed reproducer. Single quotes inside one whitespace-free
@@ -4631,7 +4631,7 @@ class TestD2448TruncationNeverHidesTheRestOfTheCommand:
     @pytest.mark.parametrize(
         "command",
         [
-            "echo " + "a" * 9000 + f" && rm -rf {_MAIN_REPO}/backend",
+            "echo " + "a" * 9000 + f" && rm -rf {_MAIN_REPO}/fx_engine",
             "echo '" + "a" * 9000 + "' && git reset --hard origin/main",
             'echo "' + "a" * 9000 + f'" | tee {_MAIN_REPO}/x',
             "echo " + "a" * 8191 + "\\z ; git rm f",

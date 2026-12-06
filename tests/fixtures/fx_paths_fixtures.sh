@@ -8,9 +8,9 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 SRC="$(cd "$HERE/../.." && pwd -P)"
 
 copy_engine() {  # dir: a minimal engine tree holding the two libraries
-  mkdir -p "$1/scripts/lib" "$1/backend"
+  mkdir -p "$1/scripts/lib" "$1/fx_engine"
   cp "$SRC/scripts/lib/fx-paths.sh" "$1/scripts/lib/"
-  cp "$SRC/backend/fx_paths.py" "$1/backend/"
+  cp "$SRC/fx_engine/fx_paths.py" "$1/fx_engine/"
 }
 
 mkrepo() {  # name [install-json-content]

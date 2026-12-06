@@ -199,7 +199,7 @@ test_item3_partial_path_carries_measured_tree() {
   local sha
   sha=$(git -C "$TEST_DIR" rev-parse HEAD)
   GH_HEAD_SHA="$sha"
-  GH_FILES="backend/foo.py"
+  GH_FILES="fx_engine/foo.py"
   FAKE_PYTEST_SLEEP=60
 
   local out partial head

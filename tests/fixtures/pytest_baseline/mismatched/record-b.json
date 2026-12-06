@@ -1,7 +1,7 @@
 {
   "host": "test-host",
   "path_scope": {
-    "argv": "python3 -m pytest tests/ backend/tests/ --ignore=archive/ -q --tb=no -p no:cacheprovider"
+    "argv": "python3 -m pytest tests/ fx_engine/tests/ --ignore=archive/ -q --tb=no -p no:cacheprovider"
   },
   "dedup_convention": "junit-structural-v1",
   "checkout": {"sha": "bbbb", "clean": true, "dirty_paths": []},

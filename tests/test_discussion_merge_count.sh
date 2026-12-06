@@ -129,11 +129,11 @@ _reset_gh_fixtures() {
 _pr_row() {
   local pr="$1" disc="$2" repo="${3:-}"
   if [[ -n "$repo" ]]; then
-    python3 "$REPO_ROOT/backend/pr_state.py" init "$pr" --discussion "$disc" --repo "$repo" >/dev/null 2>&1
-    python3 "$REPO_ROOT/backend/pr_state.py" set "$pr" --field "merged=true" --repo "$repo" >/dev/null 2>&1
+    python3 "$REPO_ROOT/fx_engine/pr_state.py" init "$pr" --discussion "$disc" --repo "$repo" >/dev/null 2>&1
+    python3 "$REPO_ROOT/fx_engine/pr_state.py" set "$pr" --field "merged=true" --repo "$repo" >/dev/null 2>&1
   else
-    python3 "$REPO_ROOT/backend/pr_state.py" init "$pr" --discussion "$disc" >/dev/null 2>&1
-    python3 "$REPO_ROOT/backend/pr_state.py" set "$pr" --field "merged=true" >/dev/null 2>&1
+    python3 "$REPO_ROOT/fx_engine/pr_state.py" init "$pr" --discussion "$disc" >/dev/null 2>&1
+    python3 "$REPO_ROOT/fx_engine/pr_state.py" set "$pr" --field "merged=true" >/dev/null 2>&1
   fi
 }
 

@@ -206,7 +206,7 @@ if ! hook_event_has_step "team_substrate"; then
 import sys, os
 sys.path.insert(0, sys.argv[1])
 try:
-    from backend.agent_teams_substrate import write_task
+    from fx_engine.agent_teams_substrate import write_task
     disc = sys.argv[3] or None
     pr   = sys.argv[4] or None
     write_task(sys.argv[2], {"status": sys.argv[5], "discussion": disc, "pr": pr})
@@ -238,12 +238,12 @@ if ! hook_event_has_step "circuit_breaker"; then
     case "$VERDICT" in
       fail|needs-fix)
         echo "[post-agent-hook] Circuit breaker: recording failure for Discussion #$DISCUSSION"
-        python3 "$REPO_ROOT/backend/circuit_breaker.py" record "$DISCUSSION" "$ROLE" "$VERDICT" 2>/dev/null \
+        python3 "$REPO_ROOT/fx_engine/circuit_breaker.py" record "$DISCUSSION" "$ROLE" "$VERDICT" 2>/dev/null \
           || echo "[post-agent-hook] Warning: circuit_breaker record failed (non-fatal)" >&2
         ;;
       pass|done)
         echo "[post-agent-hook] Circuit breaker: resetting Discussion #$DISCUSSION"
-        python3 "$REPO_ROOT/backend/circuit_breaker.py" reset "$DISCUSSION" 2>/dev/null \
+        python3 "$REPO_ROOT/fx_engine/circuit_breaker.py" reset "$DISCUSSION" 2>/dev/null \
           || echo "[post-agent-hook] Warning: circuit_breaker reset failed (non-fatal)" >&2
         ;;
       *)
@@ -260,13 +260,13 @@ if ! hook_event_has_step "kpi"; then
     echo "[post-agent-hook] Running quality scorer for PR #$PR"
     SCORER_ARGS=(--pr "$PR")
     [[ -n "$DISCUSSION" ]] && SCORER_ARGS+=(--discussion "$DISCUSSION")
-    python3 "$REPO_ROOT/backend/quality_scorer.py" score "${SCORER_ARGS[@]}" 2>/dev/null \
+    python3 "$REPO_ROOT/fx_engine/quality_scorer.py" score "${SCORER_ARGS[@]}" 2>/dev/null \
       || echo "[post-agent-hook] Warning: quality_scorer failed (non-fatal)" >&2
   fi
 
   # KPI update
   echo "[post-agent-hook] Refreshing KPI snapshot"
-  python3 "$REPO_ROOT/backend/kpi_engine.py" compute 2>/dev/null \
+  python3 "$REPO_ROOT/fx_engine/kpi_engine.py" compute 2>/dev/null \
     || echo "[post-agent-hook] Warning: kpi_engine compute failed (non-fatal)" >&2
   hook_event_mark_step "kpi"
 fi
@@ -297,7 +297,7 @@ if ! hook_event_has_step "role_verdict_metric"; then
     echo "[post-agent-hook] role_verdict_metric: skipped — role='$ROLE' or verdict='$VERDICT' is unknown/empty (logged to role-verdict-rejects.log)" >&2
   fi
   if [ "$_RVM_REJECT" -eq 0 ]; then
-    python3 "$REPO_ROOT/backend/stats_writer.py" emit-verdict \
+    python3 "$REPO_ROOT/fx_engine/stats_writer.py" emit-verdict \
       --role "$ROLE" --verdict "$VERDICT" 2>/dev/null || true
   fi
   unset _RVM_REJECT _REJECT_LOG
@@ -350,7 +350,7 @@ if ! hook_event_has_step "complete_run"; then
   # No longer discarding stderr here: complete_run's own orphan warning (D#1812)
   # and any other diagnostic it logs need to actually reach the hook's stderr
   # instead of a stream nobody reads.
-  python3 "$REPO_ROOT/backend/agent_run_tracker.py" complete "${_CR_ARGS[@]}" \
+  python3 "$REPO_ROOT/fx_engine/agent_run_tracker.py" complete "${_CR_ARGS[@]}" \
     || echo "[post-agent-hook] WARN: complete_run failed for $_CR_AGENT_ID (non-fatal)" >&2
   hook_event_mark_step "complete_run"
 fi
@@ -408,7 +408,7 @@ if ! hook_event_has_step "training_mine"; then
 
   # Training threshold trigger — gated behind gates.training_triggers (default false).
   # Set true to re-enable team-log emission. Mining above runs regardless of gate.
-  TRAIN_GATE=$(python3 "$REPO_ROOT/backend/control_plane.py" get gates.training_triggers 2>/dev/null | tr -d '"' || echo "false")
+  TRAIN_GATE=$(python3 "$REPO_ROOT/fx_engine/control_plane.py" get gates.training_triggers 2>/dev/null | tr -d '"' || echo "false")
   if [ "$TRAIN_GATE" = "true" ]; then
     if python3 "$REPO_ROOT/scripts/training/training-trigger.py" --check 2>/dev/null; then
       : # below threshold — no-op
@@ -521,7 +521,7 @@ fi
 # Use TASK_EVENT_ID (the raw spawn event_id) as the stable key — it matches what
 # pre-spawn-check.sh used as EVENT_ID_ARG when registering.  Fall back to WORKTREE_ID,
 # then warn if neither is available (the slot will leak in that degenerate case).
-# Same resolver pre-spawn-check.sh registers with (backend/fleet/project_name.py,
+# Same resolver pre-spawn-check.sh registers with (fx_engine/fleet/project_name.py,
 # D#2314 D1) — unregister must use the identical key or the row leaks. Best-effort:
 # this is teardown cleanup, not a spawn gate, so a resolution failure here is a
 # leaked fleet-cap slot (unregister below becomes a no-op), not a blocked agent.
@@ -530,7 +530,7 @@ fi
 # $WORKTREE_ID below is used only as a fallback fleet-slot key (a worktree dir
 # name), never as a role — a dead fallback outside tests; nothing in the live
 # spawn pipeline sets it (D#2550).
-_FC_PROJECT=$(PYTHONPATH="$REPO_ROOT" python3 -m backend.fleet.project_name "$PROJECT_ROOT" 2>/dev/null || true)
+_FC_PROJECT=$(PYTHONPATH="$REPO_ROOT" python3 -m fx_engine.fleet.project_name "$PROJECT_ROOT" 2>/dev/null || true)
 if [[ -n "${TASK_EVENT_ID:-}" ]]; then
   _FC_AGENT_ID="$TASK_EVENT_ID"
 elif [[ -n "${WORKTREE_ID:-}" ]]; then
@@ -539,7 +539,7 @@ else
   echo "[post-agent-hook] WARN: TASK_EVENT_ID and WORKTREE_ID both unset; fleet slot may not be released" >&2
   _FC_AGENT_ID="spawn-$$"
 fi
-PYTHONPATH="$REPO_ROOT" python3 -m backend.fleet.concurrency unregister "$_FC_PROJECT" "$_FC_AGENT_ID" 2>/dev/null || true
+PYTHONPATH="$REPO_ROOT" python3 -m fx_engine.fleet.concurrency unregister "$_FC_PROJECT" "$_FC_AGENT_ID" 2>/dev/null || true
 
 # ── 6c. Self-observe gate enforcement ────────────────────────────────────────
 # When gates.self_observe_enforcement = "advisory" (or "enforced"), check whether
@@ -548,7 +548,7 @@ PYTHONPATH="$REPO_ROOT" python3 -m backend.fleet.concurrency unregister "$_FC_PR
 # Advisory mode = emit a team-log WARN when a done/pass verdict skips the gate.
 # Enforced mode = same warning (verdict downgrade deferred to a future phase).
 if ! hook_event_has_step "self_observe_check"; then
-  SO_ENFORCEMENT=$(python3 "$REPO_ROOT/backend/control_plane.py" get gates.self_observe_enforcement 2>/dev/null | tr -d '"' || echo "shadow")
+  SO_ENFORCEMENT=$(python3 "$REPO_ROOT/fx_engine/control_plane.py" get gates.self_observe_enforcement 2>/dev/null | tr -d '"' || echo "shadow")
   # Only act in advisory or enforced mode
   if [[ "$SO_ENFORCEMENT" == "advisory" || "$SO_ENFORCEMENT" == "enforced" ]]; then
     # Only check verdicts where self-observe matters: done or pass

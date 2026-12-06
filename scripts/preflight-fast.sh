@@ -40,14 +40,14 @@ for arg in "$@"; do
 done
 
 # ── Control plane: lint_must_pass gate ────────────────────────────────────────
-LINT_GATE=$(python3 "$REPO_ROOT/backend/control_plane.py" get gates.lint_must_pass 2>/dev/null | tr -d '"' || echo "true")
+LINT_GATE=$(python3 "$REPO_ROOT/fx_engine/control_plane.py" get gates.lint_must_pass 2>/dev/null | tr -d '"' || echo "true")
 if [ "$LINT_GATE" = "false" ]; then
     echo "[INFO] lint_must_pass gate is off — skipping lint/typecheck"
     SKIP_LINT=true
 fi
 
 # ── Control plane: pr_size_max_lines ─────────────────────────────────────────
-MAX_LINES=$(python3 "$REPO_ROOT/backend/control_plane.py" get policies.executor.pr_size_max_lines 2>/dev/null | tr -d '"' || echo "2000")
+MAX_LINES=$(python3 "$REPO_ROOT/fx_engine/control_plane.py" get policies.executor.pr_size_max_lines 2>/dev/null | tr -d '"' || echo "2000")
 MAX_LINES="${MAX_LINES:-2000}"
 DIFF_LINES=$(git -C "$REPO_ROOT" diff --stat HEAD 2>/dev/null | tail -1 | grep -oE '[0-9]+ insertion' | grep -oE '[0-9]+' || echo "0")
 DIFF_LINES="${DIFF_LINES:-0}"

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/lib/repo-root-resolve.sh — canonical checkout-path resolver (shell).
 #
-# Shell twin of backend/repo_root.py, and the shell counterpart to
+# Shell twin of fx_engine/repo_root.py, and the shell counterpart to
 # scripts/lib/repo-resolve.sh: that one resolves the repo *slug*, this one
 # resolves the repo *path*. Read repo_root.py's module docstring for the
 # reasoning; this file keeps only what differs in shell.

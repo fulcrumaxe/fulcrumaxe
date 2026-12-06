@@ -23,7 +23,7 @@ result=$(python3 -c "
 import sys, json, os
 sys.path.insert(0, '$REPO_ROOT')
 os.chdir('$REPO_ROOT')
-from backend.agent_feed import rotate
+from fx_engine.agent_feed import rotate
 result = rotate()
 print(json.dumps(result, indent=2))
 " 2>&1)

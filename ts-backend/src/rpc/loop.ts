@@ -23,7 +23,7 @@
  *
  * Design notes (overrides vs Implementation Notes):
  *   - loop.iteration_detail: TS re-implements extract_references() inline using
- *     the same regex patterns as backend/loop_log_references.py — avoids a Python
+ *     the same regex patterns as fx_engine/loop_log_references.py — avoids a Python
  *     subprocess call while maintaining exact parity on output shape.
  *   - dashboard.gates_snapshot: reads config.json directly; merges with hardcoded
  *     _DEFAULT_GATES exactly as Python's ControlPlane.list_gates() does.
@@ -93,7 +93,7 @@ function invalidParams(msg: string): Error {
  * Return all running loops from active-loops.json.
  *
  * Response: {"loops": [...running loop entries...]}
- * Mirrors: backend/active_loops.list_loops() → _rpc_loop_list()
+ * Mirrors: fx_engine/active_loops.list_loops() → _rpc_loop_list()
  *
  * active-loops.json structure: {"loops": {"<id>": {"status": "running"|"stopped", ...}}}
  * list_loops() returns [entry for entry in loops.values() if entry["status"] == "running"]
@@ -406,7 +406,7 @@ export function handleLoopTimeline(params: Record<string, unknown>): unknown {
 
 /**
  * Extract D#N and PR#N references from log text.
- * Mirrors: backend/loop_log_references.extract_references()
+ * Mirrors: fx_engine/loop_log_references.extract_references()
  *
  * Patterns:
  *   D#(\d+)   — case-insensitive, word boundary
@@ -577,11 +577,11 @@ export function handleLoopIterationDetail(params: Record<string, unknown>): unkn
 // ---------------------------------------------------------------------------
 
 /**
- * Default gates — mirrors backend/control_plane._DEFAULT_GATES exactly.
+ * Default gates — mirrors fx_engine/control_plane._DEFAULT_GATES exactly.
  * This is the source of truth for which gates exist when config.json is absent
  * or a gate key is missing from the file.
  *
- * IMPORTANT: must stay in sync with _DEFAULT_GATES in backend/control_plane.py.
+ * IMPORTANT: must stay in sync with _DEFAULT_GATES in fx_engine/control_plane.py.
  * When Python adds a new default gate, add it here too.
  */
 const _DEFAULT_GATES: Record<string, boolean | string> = {

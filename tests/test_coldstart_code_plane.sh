@@ -23,7 +23,7 @@ trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/bin" "$T/eng"
 printf '#!/usr/bin/env bash\nexit 1\n' > "$T/bin/gh"
 chmod +x "$T/bin/gh"
-for d in scripts loop-bootstrap backend hooks; do cp -r "$REPO_ROOT/$d" "$T/eng/$d"; done
+for d in scripts loop-bootstrap fx_engine hooks; do cp -r "$REPO_ROOT/$d" "$T/eng/$d"; done
 ENG="$T/eng"
 
 ANS="$T/ans.json"

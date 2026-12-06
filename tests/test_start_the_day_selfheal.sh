@@ -118,7 +118,7 @@ test_step3_gate_flip() {
   cp "$REPO_ROOT/.autonomous-team/config.json" "$config_copy" 2>/dev/null || echo '{"gates":{}}' > "$config_copy"
 
   # Use control_plane.py to test the get/set round-trip
-  if ! python3 "$REPO_ROOT/backend/control_plane.py" get gates.docs_writer >/dev/null 2>&1; then
+  if ! python3 "$REPO_ROOT/fx_engine/control_plane.py" get gates.docs_writer >/dev/null 2>&1; then
     fail_test "step3: control_plane.py get gates.docs_writer" "command failed"
     rm -rf "$tmpdir"
     return
@@ -127,8 +127,8 @@ test_step3_gate_flip() {
 
   # Try setting a gate (to its current value — non-destructive)
   local current_val
-  current_val=$(python3 "$REPO_ROOT/backend/control_plane.py" get gates.docs_writer 2>/dev/null | tr -d '"' || echo "true")
-  if python3 "$REPO_ROOT/backend/control_plane.py" set gates.docs_writer "$current_val" >/dev/null 2>&1; then
+  current_val=$(python3 "$REPO_ROOT/fx_engine/control_plane.py" get gates.docs_writer 2>/dev/null | tr -d '"' || echo "true")
+  if python3 "$REPO_ROOT/fx_engine/control_plane.py" set gates.docs_writer "$current_val" >/dev/null 2>&1; then
     ok "step3: control_plane.py set is callable"
   else
     fail_test "step3: control_plane.py set" "command failed"

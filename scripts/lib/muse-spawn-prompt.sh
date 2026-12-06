@@ -19,7 +19,7 @@
 #
 # No network, no gh, no claude calls. Reads only local files.
 #
-# Placeholder convention (mirrors backend/spawn_templates.render_body):
+# Placeholder convention (mirrors fx_engine/spawn_templates.render_body):
 #   {{task_brief}} / {{discussion_number}} / {{discussion_url}} /
 #   {{discussion_title}} / {{CODE_REPO}} are substituted (see below for the
 #   Muse-lane supplier of each). {{include:name}} directives are NOT expanded
@@ -66,7 +66,7 @@ if [[ -z "$EVENT_ID" ]]; then
 fi
 
 CARD="$REPO_ROOT/.claude/agents/${ROLE}.md"
-TMPL="$REPO_ROOT/backend/spawn_templates/${ROLE}.tmpl"
+TMPL="$REPO_ROOT/fx_engine/spawn_templates/${ROLE}.tmpl"
 [[ -f "$CARD" ]] || { echo "Error: role card not found: $CARD" >&2; exit 1; }
 [[ -f "$TMPL" ]] || { echo "Error: spawn template not found: $TMPL" >&2; exit 1; }
 
@@ -205,7 +205,7 @@ _render_template() {
   text="$(printf '%s' "$text" | muse_sanitize)"
   local idx marker
   for idx in "${!inc_names[@]}"; do
-    marker="[MUSE:include-fragment:${inc_names[$idx]} -- read backend/spawn_templates/fragments/${inc_names[$idx]}.md in your checkout]"
+    marker="[MUSE:include-fragment:${inc_names[$idx]} -- read fx_engine/spawn_templates/fragments/${inc_names[$idx]}.md in your checkout]"
     text="${text//@@MUSEINCLUDE${idx}@@/$(_esc_subst "$marker")}"
   done
 

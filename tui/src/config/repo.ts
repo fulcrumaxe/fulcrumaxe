@@ -13,7 +13,7 @@
  *   4. DEFAULT_REPO constant (hardcoded fallback)
  *
  * with one addition: an origin-remote step (mirroring
- * backend/_repo_remote.py, added to the Python resolver by #2341) inserted
+ * fx_engine/_repo_remote.py, added to the Python resolver by #2341) inserted
  * just before the hardcoded fallback. That step is what makes a forked
  * adopter's checkout — no config.json, no env vars — resolve to their own
  * repo instead of this project's, and D#2380's Spec calls it out by name as
@@ -81,7 +81,7 @@ function configJsonRepo(): string | null {
 
 // OWNER and NAME as GitHub actually allows them: no "/" (that's the
 // separator), no whitespace, no quoting or fragment punctuation. Mirrors
-// backend/_repo_remote.py's _VALID_SLUG_PART.
+// fx_engine/_repo_remote.py's _VALID_SLUG_PART.
 const VALID_SLUG_PART = /^[A-Za-z0-9._-]+$/;
 
 /**
@@ -89,7 +89,7 @@ const VALID_SLUG_PART = /^[A-Za-z0-9._-]+$/;
  * the two forms git writes for GitHub remotes — `https://github.com/O/N.git`
  * and `git@github.com:O/N.git` (plus the `ssh://` spelling of the latter).
  * Anything else returns null: a wrong slug is worse than no slug. Ported
- * from backend/_repo_remote.py's _slug_from_url.
+ * from fx_engine/_repo_remote.py's _slug_from_url.
  */
 function slugFromUrl(rawUrl: string): string | null {
   const url = rawUrl.trim();

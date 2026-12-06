@@ -1,4 +1,4 @@
-"""Tests for backend/log.py — structured JSON logging setup."""
+"""Tests for fx_engine/log.py — structured JSON logging setup."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from backend.log import setup_logging, JSONFormatter
+from fx_engine.log import setup_logging, JSONFormatter
 
 
 # ---------------------------------------------------------------------------

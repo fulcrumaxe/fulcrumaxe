@@ -5,7 +5,7 @@
 # D#2097 removed the old worktree-cap check in scripts/pre-spawn-check.sh: it
 # compared a cumulative, monotonically-growing on-disk directory count
 # against the literal 8, which was actually the fleet concurrency cap
-# (backend/fleet/concurrency.py's DEFAULT_FLEET_CAP) copied onto an unrelated
+# (fx_engine/fleet/concurrency.py's DEFAULT_FLEET_CAP) copied onto an unrelated
 # disk metric, and it never blocked a spawn in its life. This suite covers
 # what replaced it: scripts/lib/worktree-disk-guard.sh, a free-disk warning
 # that is never allowed to fail a spawn.

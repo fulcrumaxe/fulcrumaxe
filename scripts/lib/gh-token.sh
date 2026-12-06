@@ -11,7 +11,7 @@ _GH_TOKEN_PEM="${GITHUB_APP_KEY_PATH:-${HOME}/.autonomous-forever-state/secrets/
 _REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
 if [[ -f "$_GH_TOKEN_PEM" ]]; then
-  _APP_TOKEN=$(python3 "$_REPO_ROOT/backend/github_app_auth.py" token 2>/dev/null)
+  _APP_TOKEN=$(python3 "$_REPO_ROOT/fx_engine/github_app_auth.py" token 2>/dev/null)
   _APP_EXIT=$?
   if [[ $_APP_EXIT -eq 0 && -n "$_APP_TOKEN" ]]; then
     export GH_TOKEN="$_APP_TOKEN"

@@ -1,7 +1,7 @@
 /**
  * spawn/agent-run-tracker.ts — Per-agent run tracking backed by DuckDB.
  *
- * Mirrors backend/agent_run_tracker.py 1:1.
+ * Mirrors fx_engine/agent_run_tracker.py 1:1.
  *
  * Records start and end of every agent spawn in the `agent_run` table of
  * `stats.duckdb`.  All writes are non-fatal — a DuckDB failure is logged to
@@ -217,7 +217,7 @@ export interface StartRunParams {
  * Insert a new agent_run row with start_ts=now, end_ts=NULL.
  *
  * Non-fatal: exceptions are logged and swallowed.
- * Mirrors backend/agent_run_tracker.start_run().
+ * Mirrors fx_engine/agent_run_tracker.start_run().
  */
 export async function startRun(params: StartRunParams): Promise<void> {
   const { agentId, role, discussion, pr, eventId, model } = params;
@@ -287,7 +287,7 @@ export interface CompleteRunParams {
  * Uses INSERT ... ON CONFLICT (agent_id) DO UPDATE so the call is idempotent
  * and works whether or not startRun() ran first.
  *
- * Mirrors backend/agent_run_tracker.complete_run().
+ * Mirrors fx_engine/agent_run_tracker.complete_run().
  */
 export async function completeRun(params: CompleteRunParams): Promise<void> {
   const {
@@ -362,7 +362,7 @@ export async function completeRun(params: CompleteRunParams): Promise<void> {
       }
 
       // INSERT ... ON CONFLICT DO UPDATE makes completeRun idempotent.
-      // Role literal below must stay in sync with backend/agent_run_tracker.py's
+      // Role literal below must stay in sync with fx_engine/agent_run_tracker.py's
       // _ORPHAN_ROLE: a brand-new row here means no start_run() row matched this
       // agent_id, same as the Python INSERT branch, so it gets the same queryable
       // sentinel instead of the ambiguous "unknown".
@@ -486,7 +486,7 @@ export async function completeRun(params: CompleteRunParams): Promise<void> {
 /**
  * Auto-close open agent_run rows that are stale ghosts.
  *
- * Mirrors backend/agent_run_tracker.reconcile_open_runs().
+ * Mirrors fx_engine/agent_run_tracker.reconcile_open_runs().
  * Returns the number of rows closed.
  */
 export async function reconcileOpenRuns(opts: {
@@ -593,7 +593,7 @@ interface RunAccumulator {
 /**
  * Reconstruct agent_run rows from audit_trail entries.
  *
- * Mirrors backend/agent_run_tracker.backfill().
+ * Mirrors fx_engine/agent_run_tracker.backfill().
  * Returns the number of rows inserted or updated.
  */
 export async function backfill(opts: {

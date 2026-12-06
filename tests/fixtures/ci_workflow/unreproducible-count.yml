@@ -103,7 +103,7 @@ jobs:
         run: bun install || (echo "bun install failed, retrying once..." && sleep 5 && bun install)
 
       # ts-backend's parity test suite shells out to the real Python scripts
-      # in backend/ (e.g. backend/agent_run_tracker.py, backend/orchestrator/
+      # in fx_engine/ (e.g. fx_engine/agent_run_tracker.py, fx_engine/orchestrator/
       # dispatch.py) to compare TS output against Python's actual behavior.
       # Those scripts import duckdb/anthropic — without this step the imports
       # fail, the (non-fatal, swallowed) errors produce empty/zero results,
@@ -241,8 +241,8 @@ jobs:
         if: hashFiles('open-source/checks/verify_classification.py') != ''
         run: python3 open-source/checks/verify_classification.py
 
-  # Import-smoke gate for backend/ itself (D#1608). Deliberately NOT the full
-  # backend/tests suite — that suite is known red on main (D#1477 umbrella,
+  # Import-smoke gate for fx_engine/ itself (D#1608). Deliberately NOT the full
+  # fx_engine/tests suite — that suite is known red on main (D#1477 umbrella,
   # ~151 failures from the unreconciled D#1411 FastAPI migration) and would
   # make this job permanently red. Once D#1477 restores backend test health,
   # a follow-on Spec can add a real pytest gate here. Until then this job

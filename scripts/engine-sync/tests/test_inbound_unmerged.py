@@ -57,7 +57,7 @@ def engine(tmp_path) -> dict:
     _git(repo, "init", "-q", "-b", "main")
     _git(repo, "config", "user.email", "engine@example.com")
     _git(repo, "config", "user.name", "Engine")
-    base_sha = _commit(repo, "seed", {"backend/shared.py": "shared v1\n", "backend/other.py": "other v1\n"})
+    base_sha = _commit(repo, "seed", {"fx_engine/shared.py": "shared v1\n", "fx_engine/other.py": "other v1\n"})
     _git(repo, "remote", "add", "origin", str(origin))
     _git(repo, "push", "-q", "origin", "main")
 
@@ -106,16 +106,16 @@ def test_one_open_branch_one_missing_path(engine):
         engine["origin"],
         "engine-sync/inbound-aaa111",
         engine["base_sha"],
-        {"backend/new.py": "brand new from the sync branch\n"},
+        {"fx_engine/new.py": "brand new from the sync branch\n"},
     )
     result = unmerged.compute_unmerged_debt(remote="origin", local_ref="main", repo_dir=engine["repo"])
     assert result["count"] == 1
-    assert result["paths"] == ["backend/new.py"]
+    assert result["paths"] == ["fx_engine/new.py"]
     assert result["branches"] == ["engine-sync/inbound-aaa111"]
 
 
 def test_path_already_resolved_on_local_ref_does_not_count(engine):
-    """The branch offered `backend/new.py`; local_ref independently ended up
+    """The branch offered `fx_engine/new.py`; local_ref independently ended up
     with the SAME content (someone applied it by hand, say). Missing means
     'different content', not 'touched by the branch'."""
     _push_sync_branch(
@@ -123,9 +123,9 @@ def test_path_already_resolved_on_local_ref_does_not_count(engine):
         engine["origin"],
         "engine-sync/inbound-bbb222",
         engine["base_sha"],
-        {"backend/new.py": "identical content\n"},
+        {"fx_engine/new.py": "identical content\n"},
     )
-    _commit(engine["repo"], "someone applied it independently", {"backend/new.py": "identical content\n"})
+    _commit(engine["repo"], "someone applied it independently", {"fx_engine/new.py": "identical content\n"})
     result = unmerged.compute_unmerged_debt(remote="origin", local_ref="main", repo_dir=engine["repo"])
     assert result == {"paths": [], "count": 0, "branches": ["engine-sync/inbound-bbb222"]}
 
@@ -133,31 +133,31 @@ def test_path_already_resolved_on_local_ref_does_not_count(engine):
 def test_local_ref_moved_forward_on_unrelated_work_is_not_counted(engine):
     """This is the tree-diff-trap-shaped failure mode this module's
     docstring exists to avoid: a naive tip-to-tip diff between the branch
-    and a since-advanced local_ref would report `backend/other.py` (touched
+    and a since-advanced local_ref would report `fx_engine/other.py` (touched
     only by unrelated, later engine work) as 'missing' too. It must not."""
     _push_sync_branch(
         engine["repo"],
         engine["origin"],
         "engine-sync/inbound-ccc333",
         engine["base_sha"],
-        {"backend/new.py": "brand new from the sync branch\n"},
+        {"fx_engine/new.py": "brand new from the sync branch\n"},
     )
-    _commit(engine["repo"], "unrelated later engine work", {"backend/other.py": "other v2, nothing to do with sync\n"})
+    _commit(engine["repo"], "unrelated later engine work", {"fx_engine/other.py": "other v2, nothing to do with sync\n"})
     result = unmerged.compute_unmerged_debt(remote="origin", local_ref="main", repo_dir=engine["repo"])
     assert result["count"] == 1
-    assert result["paths"] == ["backend/new.py"]
+    assert result["paths"] == ["fx_engine/new.py"]
 
 
 def test_two_open_branches_aggregate_unique_paths(engine):
     _push_sync_branch(
-        engine["repo"], engine["origin"], "engine-sync/inbound-ddd444", engine["base_sha"], {"backend/a.py": "a\n"}
+        engine["repo"], engine["origin"], "engine-sync/inbound-ddd444", engine["base_sha"], {"fx_engine/a.py": "a\n"}
     )
     _push_sync_branch(
-        engine["repo"], engine["origin"], "engine-sync/inbound-eee555", engine["base_sha"], {"backend/b.py": "b\n"}
+        engine["repo"], engine["origin"], "engine-sync/inbound-eee555", engine["base_sha"], {"fx_engine/b.py": "b\n"}
     )
     result = unmerged.compute_unmerged_debt(remote="origin", local_ref="main", repo_dir=engine["repo"])
     assert result["count"] == 2
-    assert result["paths"] == ["backend/a.py", "backend/b.py"]
+    assert result["paths"] == ["fx_engine/a.py", "fx_engine/b.py"]
     assert set(result["branches"]) == {"engine-sync/inbound-ddd444", "engine-sync/inbound-eee555"}
 
 

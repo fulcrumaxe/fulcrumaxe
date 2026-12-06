@@ -42,7 +42,7 @@ def _make_client(port: int):
 
 class TestValidateProjectName:
     def _fn(self):
-        from backend import api
+        from fx_engine import api
         return api._validate_project_name  # noqa: SLF001
 
     def test_path_traversal_rejected(self):
@@ -100,7 +100,7 @@ class TestKpiProjectCacheLRU:
         """Inserting 100 unique project names must not grow the cache beyond 64."""
         import collections
         import importlib
-        import backend.api as api_mod
+        import fx_engine.api as api_mod
         # Force fresh module state (in case another test imported a stale version).
         importlib.reload(api_mod)
         api = api_mod
@@ -113,8 +113,8 @@ class TestKpiProjectCacheLRU:
 
         # Patch _get_cached_kpi and for_project so no real I/O happens.
         with (
-            patch("backend.api._get_cached_kpi", return_value={"version": 1}),
-            patch("backend.api.kpi_engine") as mock_engine,
+            patch("fx_engine.api._get_cached_kpi", return_value={"version": 1}),
+            patch("fx_engine.api.kpi_engine") as mock_engine,
         ):
             mock_engine.compute_velocity.return_value = {"last_24h": 0, "all_time_per_day": 0.0, "total_done": 0}
             mock_engine.compute_estimation_accuracy.return_value = {}
@@ -125,7 +125,7 @@ class TestKpiProjectCacheLRU:
             fake_paths = MagicMock()
             fake_paths.state_dir = Path("/nonexistent")
 
-            with patch("backend.state_paths.for_project", return_value=fake_paths):
+            with patch("fx_engine.state_paths.for_project", return_value=fake_paths):
                 for i in range(100):
                     name = f"project-{i:03d}"
                     # Call _get_project_kpi directly to exercise the cache.
@@ -148,13 +148,13 @@ class TestKpiProjectCacheLRU:
 @pytest.fixture(scope="module")
 def api_server() -> Generator[int, None, None]:
     """Start a throwaway api.py server on a random port for the test session."""
-    import backend.api as api_mod
+    import fx_engine.api as api_mod
 
     # Patch heavy dependencies so the server starts without real state
     with (
-        patch("backend.api.ConfigWatcher"),
-        patch("backend.api._plugin_loader"),
-        patch("backend.registry.DiscussionRegistry") as mock_reg_cls,
+        patch("fx_engine.api.ConfigWatcher"),
+        patch("fx_engine.api._plugin_loader"),
+        patch("fx_engine.registry.DiscussionRegistry") as mock_reg_cls,
     ):
         mock_reg = MagicMock()
         mock_reg.show.return_value = {"discussions": []}
@@ -210,13 +210,13 @@ class TestRegistryStatsProjectScoping:
 
     def test_exception_returns_empty_not_af_state(self, api_server: int) -> None:
         """When for_project() raises, /registry/stats must return zeros, not AF data."""
-        import backend.api as api_mod
-        from backend.state_paths import for_project
+        import fx_engine.api as api_mod
+        from fx_engine.state_paths import for_project
 
         def boom(_name: str):
             raise RuntimeError("simulated failure")
 
-        with patch("backend.state_paths.for_project", side_effect=boom):
+        with patch("fx_engine.state_paths.for_project", side_effect=boom):
             status, body = self._get(api_server, "/registry/stats?project=some-project")
 
         # Must succeed (200) with empty/zero data

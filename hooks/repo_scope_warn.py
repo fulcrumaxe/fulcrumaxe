@@ -12,7 +12,7 @@ Pattern matched:
   - 'gh api ...' without '--repo <target repo>'
   - 'gh pr ...' or 'gh issue ...' without '--repo <target repo>'
 
-The target repo is resolved at warn time through backend._repo, the
+The target repo is resolved at warn time through fx_engine._repo, the
 project's canonical resolver (env var -> state-dir project.json -> repo-root
 project.json -> the origin remote). It used to be a module-level literal
 naming this project's pre-rename slug, which kept resolving only because
@@ -57,7 +57,7 @@ _HAS_REPO_RE = re.compile(r"--repo\s+\S+", re.IGNORECASE)
 def resolve_target_repo() -> str | None:
     """This project's repo slug, or None if it cannot be resolved.
 
-    Delegates to backend._repo, which deliberately raises rather than falling
+    Delegates to fx_engine._repo, which deliberately raises rather than falling
     back to a hard-coded slug when an adopter has configured nothing. A hook
     must never turn that into a failure, so the exception becomes None and the
     caller emits a slug-free warning instead.
@@ -66,7 +66,7 @@ def resolve_target_repo() -> str | None:
         root = str(_REPO_ROOT)
         if root not in sys.path:
             sys.path.insert(0, root)
-        from backend._repo import REPO
+        from fx_engine._repo import REPO
 
         return REPO or None
     except Exception:

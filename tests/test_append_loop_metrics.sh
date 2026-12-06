@@ -107,7 +107,7 @@ else
 
   # Check all required fields. "timestamp" is what both writers of this file
   # emit; "ts" is a legacy spelling readers still tolerate for old rows (see
-  # backend/loop_metrics_ts.py, the shared resolver) but this suite pins
+  # fx_engine/loop_metrics_ts.py, the shared resolver) but this suite pins
   # today's writer format so a future rename breaks the suite.
   REQUIRED_FIELDS=(timestamp duration_s open_prs needs_review needs_merge needs_fix
     event_count discussion_count queue_depth agents_spawned prs_merged

@@ -1,4 +1,4 @@
-"""Unit tests for backend/discussion_cache.py
+"""Unit tests for fx_engine/discussion_cache.py
 
 Covers:
 - TTL freshness (hit returns cached, stale triggers fetch)
@@ -33,7 +33,7 @@ def dc(tmp_path, monkeypatch):
     """
     monkeypatch.setenv("AUTONOMOUS_TEAM_STATE_DIR", str(tmp_path))
 
-    import backend.discussion_cache as _dc
+    import fx_engine.discussion_cache as _dc
     yield _dc
 
 
@@ -233,7 +233,7 @@ def test_stats_module_hit_ratio(dc):
 
 
 # ---------------------------------------------------------------------------
-# Repo resolution — backend._repo._load_repo() resolution order
+# Repo resolution — fx_engine._repo._load_repo() resolution order
 # ---------------------------------------------------------------------------
 
 def test_load_repo_reads_project_json(tmp_path, monkeypatch):
@@ -245,7 +245,7 @@ def test_load_repo_reads_project_json(tmp_path, monkeypatch):
     monkeypatch.setenv("AUTONOMOUS_TEAM_STATE_DIR", str(tmp_path))
     monkeypatch.delenv("AUTONOMOUS_TEAM_REPO", raising=False)
 
-    import backend._repo as repo_mod
+    import fx_engine._repo as repo_mod
     importlib.reload(repo_mod)
 
     repo = repo_mod._load_repo()
@@ -258,7 +258,7 @@ def test_load_repo_falls_back_to_env(tmp_path, monkeypatch):
     monkeypatch.setenv("AUTONOMOUS_TEAM_REPO", "env/repo")
     monkeypatch.setenv("AUTONOMOUS_TEAM_STATE_DIR", str(tmp_path))  # empty dir, no project.json
 
-    import backend._repo as repo_mod
+    import fx_engine._repo as repo_mod
     importlib.reload(repo_mod)
 
     repo = repo_mod._load_repo()
@@ -268,11 +268,11 @@ def test_load_repo_falls_back_to_env(tmp_path, monkeypatch):
 def test_load_repo_fallback_default(tmp_path, monkeypatch):
     """When no env var and no state-dir project.json, _load_repo falls through
     to the repo-root .autonomous-team/project.json this repo commits — not a
-    hard-coded slug (see backend/_repo.py's module docstring, D#1870)."""
+    hard-coded slug (see fx_engine/_repo.py's module docstring, D#1870)."""
     monkeypatch.delenv("AUTONOMOUS_TEAM_REPO", raising=False)
     monkeypatch.setenv("AUTONOMOUS_TEAM_STATE_DIR", str(tmp_path))  # empty dir, no project.json
 
-    import backend._repo as repo_mod
+    import fx_engine._repo as repo_mod
     importlib.reload(repo_mod)
 
     repo = repo_mod._load_repo()

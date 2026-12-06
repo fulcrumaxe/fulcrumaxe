@@ -10,7 +10,7 @@ import re
 import sys
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
-TMPL_DIR = REPO_ROOT / "backend" / "spawn_templates"
+TMPL_DIR = REPO_ROOT / "fx_engine" / "spawn_templates"
 FRAGMENTS_DIR = TMPL_DIR / "fragments"
 
 REQUIRED = [

@@ -248,7 +248,7 @@ def test_redaction_leaves_untagged_text_untouched():
     without a canonical id after it — that is prose, and prose is not
     extractable."""
     for text in (
-        "git rm -r --cached backend/",
+        "git rm -r --cached fx_engine/",
         "",
         f"the {TAG} tag is discussed here but no id follows it",
         f"{TAG}not-canonical",

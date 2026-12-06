@@ -16,10 +16,10 @@ epic directory — nothing else in it is skipped when a task file is read.
 
 ## Schema v1
 
-New task files should use schema v1, validated by `backend/task_file.py`:
+New task files should use schema v1, validated by `fx_engine/task_file.py`:
 
 ```
-python3 backend/task_file.py validate epics/epic-<N>-<slug>/<TASK>.md
+python3 fx_engine/task_file.py validate epics/epic-<N>-<slug>/<TASK>.md
 ```
 
 Exits 0 when the file is valid, 1 otherwise — one line printed per problem.

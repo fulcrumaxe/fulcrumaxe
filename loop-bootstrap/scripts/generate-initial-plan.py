@@ -130,7 +130,7 @@ def group_discussions(discussions: list) -> dict:
 
 def load_template(scripts_dir: Path) -> str:
     """Load PLAN-template.md from loop-bootstrap/templates/, scripts/../templates/,
-    or the installed location at backend/spawn_templates/.
+    or the installed location at fx_engine/spawn_templates/.
 
     Hard-fails (raises FileNotFoundError) if none of the three candidates
     resolve — this used to fall back to a minimal inline template instead,
@@ -143,11 +143,11 @@ def load_template(scripts_dir: Path) -> str:
     must say so loudly, not ship an empty-looking plan that looks fine.
     """
     # Try all known locations in order of preference.
-    # bootstrap.sh installs PLAN-template.md to backend/spawn_templates/ in the target.
+    # bootstrap.sh installs PLAN-template.md to fx_engine/spawn_templates/ in the target.
     candidates = [
         scripts_dir.parent / "templates" / "PLAN-template.md",          # loop-bootstrap source
         scripts_dir / "templates" / "PLAN-template.md",                  # scripts/templates/
-        scripts_dir.parent / "backend" / "spawn_templates" / "PLAN-template.md",  # installed target
+        scripts_dir.parent / "fx_engine" / "spawn_templates" / "PLAN-template.md",  # installed target
     ]
     for c in candidates:
         if c.exists():
@@ -156,7 +156,7 @@ def load_template(scripts_dir: Path) -> str:
     raise FileNotFoundError(
         "PLAN-template.md not found in any of:\n  "
         + "\n  ".join(str(c) for c in candidates)
-        + "\nbootstrap.sh should have installed it to backend/spawn_templates/ — "
+        + "\nbootstrap.sh should have installed it to fx_engine/spawn_templates/ — "
         "re-run loop-bootstrap/bootstrap.sh, or copy "
         "loop-bootstrap/templates/PLAN-template.md to one of the paths above by hand."
     )

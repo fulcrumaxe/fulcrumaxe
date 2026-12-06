@@ -59,9 +59,9 @@ class TestGateOff:
         """))
 
         # Override REPO_ROOT so the hook sources our fake backend
-        # The hook calls: python3 "$REPO_ROOT/backend/control_plane.py" get ...
-        # We intercept by making a fake backend/control_plane.py
-        fake_backend = tmp_path / "backend"
+        # The hook calls: python3 "$REPO_ROOT/fx_engine/control_plane.py" get ...
+        # We intercept by making a fake fx_engine/control_plane.py
+        fake_backend = tmp_path / "fx_engine"
         fake_backend.mkdir()
         (fake_backend / "control_plane.py").write_text(textwrap.dedent("""\
             import sys
@@ -86,14 +86,14 @@ class TestGateOff:
         #
         # The hook derives REPO_ROOT from BASH_SOURCE; we can't override that.
         # Instead we rely on the fallback in the hook:
-        #   GATE=$(python3 "$REPO_ROOT/backend/control_plane.py" get ... 2>/dev/null || echo "false")
+        #   GATE=$(python3 "$REPO_ROOT/fx_engine/control_plane.py" get ... 2>/dev/null || echo "false")
         # If control_plane.py returns non-zero or raises, GATE="false".
         #
         # Since we're running from the actual repo root, the real control_plane
         # may be present and may return a real value.  Skip this test when the
         # real gate is enabled to avoid false failures.
         real_result = subprocess.run(
-            [sys.executable, str(REPO_ROOT / "backend" / "control_plane.py"),
+            [sys.executable, str(REPO_ROOT / "fx_engine" / "control_plane.py"),
              "get", "gates.cross_file_pattern_check"],
             capture_output=True, text=True, cwd=str(REPO_ROOT),
         )
@@ -185,7 +185,7 @@ class TestTimeoutMechanism:
         # The hook uses REPO_ROOT-relative paths; patch GATE to "true" so
         # we reach the timeout path.  We patch the control_plane call too.
         patched = patched.replace(
-            'python3 "$ENGINE_ROOT/backend/control_plane.py" get gates.cross_file_pattern_check 2>/dev/null || echo "false"',
+            'python3 "$ENGINE_ROOT/fx_engine/control_plane.py" get gates.cross_file_pattern_check 2>/dev/null || echo "false"',
             'echo "true"',
         )
         fast_hook.write_text(patched)

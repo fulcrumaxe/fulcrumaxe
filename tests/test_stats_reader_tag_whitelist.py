@@ -36,7 +36,7 @@ class TestTagKeyWhitelist:
 
     def test_invalid_key_raises_value_error(self, tmp_path, monkeypatch):
         """A key containing SQL-special chars must raise ValueError before the query runs."""
-        import backend.stats_reader as stats_reader
+        import fx_engine.stats_reader as stats_reader
 
         db_path = str(tmp_path / "test.duckdb")
         monkeypatch.setenv("STATS_DB_PATH", db_path)
@@ -49,7 +49,7 @@ class TestTagKeyWhitelist:
 
     def test_valid_key_does_not_raise_whitelist_error(self, tmp_path, monkeypatch):
         """A clean alphanumeric key must not be rejected by the whitelist."""
-        import backend.stats_reader as stats_reader
+        import fx_engine.stats_reader as stats_reader
 
         db_path = str(tmp_path / "test.duckdb")
         monkeypatch.setenv("STATS_DB_PATH", db_path)

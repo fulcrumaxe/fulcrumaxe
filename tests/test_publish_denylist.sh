@@ -67,8 +67,8 @@ new_repo() {
   git -C "$dir" init -q -b main
   git -C "$dir" config user.email "fixture@example.invalid"
   git -C "$dir" config user.name "fixture"
-  mkdir -p "$dir/backend"
-  echo "base" >"$dir/backend/base.txt"
+  mkdir -p "$dir/fx_engine"
+  echo "base" >"$dir/fx_engine/base.txt"
   git -C "$dir" add -A
   git -C "$dir" commit -qm "base"
   printf '%s\n' "$dir"
@@ -107,7 +107,7 @@ for denied in \
   "scripts/serving/deploy.sh" \
   "scripts/gemma-sandbox/loop.sh" \
   "gemma-sandbox/loop.sh" \
-  "backend/.env.local" \
+  "fx_engine/.env.local" \
   ".env"; do
   i=$((i + 1))
   repo="$(new_repo "denied-$i")"
@@ -136,10 +136,10 @@ i=0
 for allowed in \
   "scripts/trainingwheels.sh" \
   "docs/archived-notes.md" \
-  "backend/environment.py" \
+  "fx_engine/environment.py" \
   "autonomous-team-notes.md" \
   ".env.example" \
-  "backend/.env.example"; do
+  "fx_engine/.env.example"; do
   i=$((i + 1))
   repo="$(new_repo "allowed-$i")"
   git -C "$repo" checkout -qb topic

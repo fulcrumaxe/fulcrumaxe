@@ -1,6 +1,6 @@
 """tests/test_analyst_bug_filer.py
 
-Tests for backend/analyst_bug_filer.py (Discussion #592 PR-c).
+Tests for fx_engine/analyst_bug_filer.py (Discussion #592 PR-c).
 
 Covers:
   - Dry-run returns placeholder URL and prints Discussion body (exit 0)
@@ -23,7 +23,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 _REPO = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(_REPO / "backend"))
+sys.path.insert(0, str(_REPO / "fx_engine"))
 
 import analyst_bug_filer  # noqa: E402
 from testsupport.fixture_paths import FIXTURE_MAIN_REPO  # noqa: E402
@@ -44,8 +44,8 @@ SAMPLE_HIT: dict = {
     "classifier": "wrote_outside_worktree",
     "severity": "high",
     "agent_id": "agent-abc123",
-    "detail": f"Edit/Write on main-repo path '{FIXTURE_MAIN_REPO}/backend/foo.py' from worktree agent agent-abc123 — should write to worktree",
-    "file_path": f"{FIXTURE_MAIN_REPO}/backend/foo.py",
+    "detail": f"Edit/Write on main-repo path '{FIXTURE_MAIN_REPO}/fx_engine/foo.py' from worktree agent agent-abc123 — should write to worktree",
+    "file_path": f"{FIXTURE_MAIN_REPO}/fx_engine/foo.py",
     "branch": "main",
 }
 
@@ -272,7 +272,7 @@ class TestCLI:
     def test_cli_dry_run_exit_0(self):
         hit_json = json.dumps(SAMPLE_HIT)
         result = subprocess.run(
-            [sys.executable, str(_REPO / "backend" / "analyst_bug_filer.py"),
+            [sys.executable, str(_REPO / "fx_engine" / "analyst_bug_filer.py"),
              "--hit", hit_json, "--dry-run"],
             capture_output=True, text=True,
         )
@@ -309,7 +309,7 @@ class TestCLI:
     def test_cli_dry_run_outputs_json(self):
         hit_json = json.dumps(SAMPLE_HIT)
         result = subprocess.run(
-            [sys.executable, str(_REPO / "backend" / "analyst_bug_filer.py"),
+            [sys.executable, str(_REPO / "fx_engine" / "analyst_bug_filer.py"),
              "--hit", hit_json, "--dry-run"],
             capture_output=True, text=True,
         )
@@ -320,7 +320,7 @@ class TestCLI:
     def test_cli_dry_run_url_is_placeholder(self):
         hit_json = json.dumps(SAMPLE_HIT)
         result = subprocess.run(
-            [sys.executable, str(_REPO / "backend" / "analyst_bug_filer.py"),
+            [sys.executable, str(_REPO / "fx_engine" / "analyst_bug_filer.py"),
              "--hit", hit_json, "--dry-run"],
             capture_output=True, text=True,
         )
@@ -330,7 +330,7 @@ class TestCLI:
     def test_cli_missing_mode_flag_exits_nonzero(self):
         hit_json = json.dumps(SAMPLE_HIT)
         result = subprocess.run(
-            [sys.executable, str(_REPO / "backend" / "analyst_bug_filer.py"),
+            [sys.executable, str(_REPO / "fx_engine" / "analyst_bug_filer.py"),
              "--hit", hit_json],
             capture_output=True, text=True,
         )
@@ -338,7 +338,7 @@ class TestCLI:
 
     def test_cli_invalid_json_exits_nonzero(self):
         result = subprocess.run(
-            [sys.executable, str(_REPO / "backend" / "analyst_bug_filer.py"),
+            [sys.executable, str(_REPO / "fx_engine" / "analyst_bug_filer.py"),
              "--hit", "not-json", "--dry-run"],
             capture_output=True, text=True,
         )

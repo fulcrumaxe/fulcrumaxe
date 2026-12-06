@@ -11,7 +11,7 @@
 STATE_DIR="${AUTONOMOUS_TEAM_STATE_DIR:-${HOME}/.autonomous-forever-state}"
 
 if command -v python3 >/dev/null 2>&1; then
-    python3 "${REPO_ROOT}/backend/fleet/cost_summary.py" record \
+    python3 "${REPO_ROOT}/fx_engine/fleet/cost_summary.py" record \
         --state-dir "${STATE_DIR}" \
         --input-tokens "${INPUT_TOKENS:-0}" \
         --output-tokens "${OUTPUT_TOKENS:-0}" \

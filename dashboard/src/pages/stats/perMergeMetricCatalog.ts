@@ -8,7 +8,7 @@
  * named list a reader can see, plus the derivation that turns it into a
  * coverage count and a missing-metric list.
  *
- * Maintenance: `stats.summary` carries no time window (backend/stats_reader.py
+ * Maintenance: `stats.summary` carries no time window (fx_engine/stats_reader.py
  * `summary()` returns the latest row ever written per metric name, forever),
  * so this list isn't auto-derivable from the API response without the same
  * "N of N" degeneracy the old code had — it needs the same manual upkeep as

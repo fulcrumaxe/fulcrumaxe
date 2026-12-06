@@ -1,5 +1,5 @@
 """
-Tests for phased orchestration gate defaults in backend/control_plane.py.
+Tests for phased orchestration gate defaults in fx_engine/control_plane.py.
 
 Verifies that `phased_orchestration` and `phased_code_review` exist in
 _DEFAULT_GATES with correct default values.
@@ -16,7 +16,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from backend.control_plane import ControlPlane, _DEFAULT_GATES
+from fx_engine.control_plane import ControlPlane, _DEFAULT_GATES
 
 
 class TestPhasedOrchestrationGates:

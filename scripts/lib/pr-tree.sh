@@ -130,7 +130,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/repo-resolve.sh"
 # block; D#2542 removed the main-spawn-path call), passing the literal
 # $PR_PLANE_NAME that script resolves once via pr_plane_resolve() beforehand —
 # plus three docs-writer consumers the caveat also names
-# (backend/spawn_templates/docs-writer.tmpl, agents/docs-writer.md,
+# (fx_engine/spawn_templates/docs-writer.tmpl, agents/docs-writer.md,
 # .claude/agents/docs-writer.md), none of which go through pr_plane_resolve():
 # each passes the literal plane name "code" instead, matching the
 # {{CODE_REPO}}/_resolve_code_repo call directly above it in the same snippet.

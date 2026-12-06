@@ -1,5 +1,5 @@
 """
-Tests for backend/db.py — SQLite abstraction layer.
+Tests for fx_engine/db.py — SQLite abstraction layer.
 
 Covers: CRUD operations, WAL mode, query(), list_keys(), insert_notification(),
 concurrent writes, and migration idempotency helpers.
@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from backend.db import Database, get_db, state_db_exists
+from fx_engine.db import Database, get_db, state_db_exists
 
 
 @pytest.fixture()
@@ -235,7 +235,7 @@ def test_concurrent_writes_no_corruption(tmp_path: Path) -> None:
 
 def test_get_db_singleton(tmp_path: Path) -> None:
     """get_db() should return the same instance on repeated calls."""
-    import backend.db as db_module
+    import fx_engine.db as db_module
     # Reset singleton for test isolation
     original = db_module._db_instance
     db_module._db_instance = None

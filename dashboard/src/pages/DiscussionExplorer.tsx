@@ -5,7 +5,7 @@
  * URL state: ?selected=<number> opens the detail drawer for that discussion.
  *
  * Data flows through JSON-RPC methods discussions.list and discussions.get on
- * backend/server.py — no direct GitHub API calls from the browser.
+ * fx_engine/server.py — no direct GitHub API calls from the browser.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react'

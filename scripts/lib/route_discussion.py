@@ -43,7 +43,7 @@ _DENYLIST: tuple[str, ...] = (
     r"hooks/",
     r"scripts/lib/",
     r"\.claude/agents/",
-    r"backend/sandbox",
+    r"fx_engine/sandbox",
     r"\.env(?:\b|/)",
     r"settings\.json",
     r"settings\.local\.json",

@@ -9,7 +9,7 @@ The Team Lead role in CLAUDE.md has a HARD STOP: "Solving project problems yours
 **Why:** The user built the entire executor/reviewer pipeline so quality, budget, review labels, and gate enforcement happen automatically around every code change. When the Team Lead just edits files, none of that fires — no pre-spawn-check, no budget tracking, no review labels, no auto-merge gates, no training-data flywheel. The work ships but the team's machinery stays inert. The user can't trust the system.
 
 **How to apply:**
-- If a chunk of work involves writing/editing a file in `backend/`, `dashboard/`, `scripts/`, etc, the next thing to do is `Agent(subagent_type="executor", isolation="worktree", prompt=...)`, NOT `Edit` or `Write`.
+- If a chunk of work involves writing/editing a file in `fx_engine/`, `dashboard/`, `scripts/`, etc, the next thing to do is `Agent(subagent_type="executor", isolation="worktree", prompt=...)`, NOT `Edit` or `Write`.
 - The ONLY files the Team Lead may edit directly: `.autonomous-team/now.md` (step 8), team-log GitHub Issue comments, label changes via `gh pr edit`. Everything else routes through an agent.
 - Reading files (`Read`, `Grep`, `Bash` for read-only commands) is fine — that's investigation and protocol step 5 routing decisions need it.
 - When tempted to "just quickly edit one file," ask: would I delegate this if it were 100 lines? If yes, delegate this 5-line version too. Consistency beats speed.

@@ -2,7 +2,7 @@
 # tests/test_docs_writer_push_plane.sh — write-side companion to
 # tests/test_spawn_template_repo_plane.sh (D#1940's read-side fix).
 #
-# D#2481: backend/spawn_templates/docs-writer.tmpl and .claude/agents/docs-writer.md
+# D#2481: fx_engine/spawn_templates/docs-writer.tmpl and .claude/agents/docs-writer.md
 # pushed the docs-writer's wiki commit with `git push origin ...`. `$DEST` is a
 # worktree that shares the parent checkout's remotes, and "origin" always
 # names the Discussion plane by this project's convention
@@ -32,7 +32,7 @@
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-TMPL="$REPO_ROOT/backend/spawn_templates/docs-writer.tmpl"
+TMPL="$REPO_ROOT/fx_engine/spawn_templates/docs-writer.tmpl"
 AGENT_MD="$REPO_ROOT/.claude/agents/docs-writer.md"
 
 PASS=0
@@ -143,7 +143,7 @@ run_case() {
   git -C "$DISCUSSION_BARE" update-ref -d refs/heads/push-plane-test-branch 2>/dev/null || true
 }
 
-echo "=== backend/spawn_templates/docs-writer.tmpl ==="
+echo "=== fx_engine/spawn_templates/docs-writer.tmpl ==="
 run_case "docs-writer.tmpl" "$TMPL"
 
 echo "=== .claude/agents/docs-writer.md ==="

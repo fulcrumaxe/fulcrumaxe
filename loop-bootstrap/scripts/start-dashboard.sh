@@ -3,7 +3,7 @@
 #
 # This file is installed by loop-bootstrap/bootstrap.sh into an adopter's own
 # project at <target>/scripts/start-dashboard.sh — it does not ship the
-# dashboard itself (backend/, dashboard/ live in a fulcrumaxe checkout, not
+# dashboard itself (fx_engine/, dashboard/ live in a fulcrumaxe checkout, not
 # here). It reads .autonomous-team/project.json from the current directory to
 # get:
 #   - state_dir      → exported as AUTONOMOUS_TEAM_STATE_DIR
@@ -41,7 +41,7 @@ set -euo pipefail
 if [[ -z "${AF_ROOT:-}" ]]; then
     echo "ERROR: AF_ROOT is not set." >&2
     echo "       This launcher delegates to a fulcrumaxe checkout for the actual" >&2
-    echo "       dashboard services (backend/, dashboard/) — it doesn't ship them." >&2
+    echo "       dashboard services (fx_engine/, dashboard/) — it doesn't ship them." >&2
     echo "       Set AF_ROOT to the path of your fulcrumaxe checkout, e.g.:" >&2
     echo "         AF_ROOT=/path/to/fulcrumaxe bash scripts/start-dashboard.sh" >&2
     exit 1

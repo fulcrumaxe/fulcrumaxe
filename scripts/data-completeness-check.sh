@@ -224,25 +224,25 @@ run_cli() {
 }
 
 run_cli "registry.py sync" \
-  "python3 backend/registry.py sync --dry-run 2>/dev/null || python3 backend/registry.py sync 2>/dev/null || python3 -c 'import backend.registry' 2>/dev/null"
+  "python3 fx_engine/registry.py sync --dry-run 2>/dev/null || python3 fx_engine/registry.py sync 2>/dev/null || python3 -c 'import fx_engine.registry' 2>/dev/null"
 
 run_cli "kpi_engine.py show" \
-  "python3 backend/kpi_engine.py show > /dev/null 2>&1 || python3 -c 'import backend.kpi_engine' 2>/dev/null"
+  "python3 fx_engine/kpi_engine.py show > /dev/null 2>&1 || python3 -c 'import fx_engine.kpi_engine' 2>/dev/null"
 
 run_cli "quality_scorer.py stats" \
-  "python3 backend/quality_scorer.py stats > /dev/null 2>&1 || python3 -c 'import backend.quality_scorer' 2>/dev/null"
+  "python3 fx_engine/quality_scorer.py stats > /dev/null 2>&1 || python3 -c 'import fx_engine.quality_scorer' 2>/dev/null"
 
 run_cli "budget.py status" \
-  "python3 backend/budget.py status > /dev/null 2>&1"
+  "python3 fx_engine/budget.py status > /dev/null 2>&1"
 
 run_cli "cost_tracker.py summary" \
-  "python3 backend/cost_tracker.py summary > /dev/null 2>&1 || python3 -c 'import backend.cost_tracker' 2>/dev/null"
+  "python3 fx_engine/cost_tracker.py summary > /dev/null 2>&1 || python3 -c 'import fx_engine.cost_tracker' 2>/dev/null"
 
 run_cli "circuit_breaker.py imports" \
-  "python3 -c 'import backend.circuit_breaker' 2>/dev/null"
+  "python3 -c 'import fx_engine.circuit_breaker' 2>/dev/null"
 
 run_cli "context_manager.py show" \
-  "python3 backend/context_manager.py show > /dev/null 2>&1 || python3 -c 'import backend.context_manager' 2>/dev/null"
+  "python3 fx_engine/context_manager.py show > /dev/null 2>&1 || python3 -c 'import fx_engine.context_manager' 2>/dev/null"
 
 # ---------------------------------------------------------------------------
 # 7. Rust saas-service health (if running)

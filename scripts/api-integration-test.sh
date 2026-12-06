@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# api-integration-test.sh — Integration tests for backend/api.py
+# api-integration-test.sh — Integration tests for fx_engine/api.py
 #
 # Usage:
 #   ./scripts/api-integration-test.sh [--port PORT] [--host HOST] [--auth-key KEY] [--no-start]
@@ -161,10 +161,10 @@ if [[ "$NO_START" == "false" ]]; then
   REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
   echo "Starting api.py on ${HOST}:${PORT} ..."
   if [[ -n "$AUTH_KEY" ]]; then
-    AF_API_AUTH_KEY="$AUTH_KEY" python3 "$REPO_ROOT/backend/api.py" \
+    AF_API_AUTH_KEY="$AUTH_KEY" python3 "$REPO_ROOT/fx_engine/api.py" \
       --host "$HOST" --port "$PORT" --no-rate-limit > /tmp/api-integration-test.log 2>&1 &
   else
-    python3 "$REPO_ROOT/backend/api.py" \
+    python3 "$REPO_ROOT/fx_engine/api.py" \
       --host "$HOST" --port "$PORT" --no-rate-limit > /tmp/api-integration-test.log 2>&1 &
   fi
   API_PID=$!

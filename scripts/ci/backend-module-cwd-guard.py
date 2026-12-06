@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""backend-module-cwd-guard.py — every `python3 -m backend...` in scripts/ must
+"""backend-module-cwd-guard.py — every `python3 -m fx_engine...` in scripts/ must
 be anchored to its own repo root, not to whatever cwd the caller happened to
 have (D#2325).
 
 The defect
 ----------
-`python3 -m backend...` resolves `backend` from ``sys.path[0]``, which is the
+`python3 -m fx_engine...` resolves `fx_engine` from ``sys.path[0]``, which is the
 process's *working directory*. A shell script that neither anchors PYTHONPATH
 to its own tree nor cd's there is therefore correct only when the caller
 happens to be standing in the repo root.
@@ -15,12 +15,12 @@ reason this guard is a static scan rather than a runtime smoke test:
 
 * ``scripts/cron/backfill-agent-runs.sh`` computed ``REPO_ROOT`` and never
   applied it. From cron's cwd (``/`` or ``$HOME``) the call raised
-  ``ModuleNotFoundError: No module named 'backend'`` — loud, if anyone had
+  ``ModuleNotFoundError: No module named 'fx_engine'`` — loud, if anyone had
   been reading the stderr it was redirected away from.
 
 * ``scripts/hooks/post-agent.d/anomaly-check.sh`` is *sourced* by
   ``scripts/post-agent-hook.sh``, so it inherits the finishing agent's cwd —
-  for an executor, a worktree under ``.claude/worktrees/``. ``backend`` has no
+  for an executor, a worktree under ``.claude/worktrees/``. ``fx_engine`` has no
   ``__init__.py``; it is a namespace package. So that import did not fail. It
   **succeeded against the wrong tree** — the finishing agent's own branch, in
   whatever state that agent left it. There is no exception to catch and no
@@ -40,7 +40,7 @@ A call site passes when at least one of these holds:
 2. **Hoisted cd** — a real ``cd`` to a root-ish variable, earlier in the same
    file, at statement position (a ``cd`` inside ``$(...)`` sets a variable and
    moves nothing, so those are stripped before looking).
-3. **Call-local prefix** — ``PYTHONPATH="$REPO_ROOT" python3 -m backend...``
+3. **Call-local prefix** — ``PYTHONPATH="$REPO_ROOT" python3 -m fx_engine...``
    on the call's own line.
 
 Form 3 is accepted deliberately, and this is a divergence from a literal
@@ -61,7 +61,7 @@ Where it runs
 A step in the ``backend (import-smoke)`` job of ``.github/workflows/ci.yml``.
 A non-zero exit fails that job, and that job name is in ``CI_REQUIRED_CHECKS``
 (``scripts/lib/ci-status-check.sh``), so a failure blocks the merge. Nothing
-lands in ``backend/tests/`` — no CI job runs that directory, so a test there
+lands in ``fx_engine/tests/`` — no CI job runs that directory, so a test there
 would gate nothing, which is the very pattern this Discussion is about.
 
 Usage::
@@ -88,9 +88,9 @@ LEDGER = Path(__file__).resolve().parent / "backend-module-cwd-exempt.json"
 
 LEDGER_KEYS = {"note", "exempt"}
 
-# `python3 -m backend`, `python -m backend.x.y`, `python3.11 -m backend`.
+# `python3 -m fx_engine`, `python -m fx_engine.x.y`, `python3.11 -m fx_engine`.
 # The trailing guard allows a dotted submodule but not `backendfoo`.
-CALL_RE = re.compile(r"\bpython(?:3(?:\.\d+)?)?\s+-m\s+backend(?![\w-])")
+CALL_RE = re.compile(r"\bpython(?:3(?:\.\d+)?)?\s+-m\s+fx_engine(?![\w-])")
 
 # Deliberately permissive: any shell variable whose name contains "root".
 # Matches $REPO_ROOT, ${REPO_ROOT}, $PROJECT_ROOT, $_acheck_root. Being loose
@@ -108,7 +108,7 @@ def strip_comment(line: str) -> str:
     A `#` only starts a comment at the start of a line or after whitespace, so
     `${VAR#prefix}` and `$#` survive. Quoted `#` survives too. This is what
     keeps prose out of the scan: `scripts/spawn-agent.sh` and both scripts
-    fixed under this Discussion describe `python3 -m backend...` in their
+    fixed under this Discussion describe `python3 -m fx_engine...` in their
     header comments, and none of those are calls.
     """
     out: list[str] = []
@@ -200,7 +200,7 @@ def subjects(scripts_dir: Path) -> list[Path]:
 
 
 def scan(path: Path) -> list[dict]:
-    """Every `python3 -m backend` call in one script, with its anchor verdict."""
+    """Every `python3 -m fx_engine` call in one script, with its anchor verdict."""
     try:
         lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError:
@@ -285,7 +285,7 @@ Remedy — anchor the script to its own root, once, near the top:
   export dies with it. scripts/hooks/post-agent.d/anomaly-check.sh is the
   worked example.
 
-  A call-local `PYTHONPATH="$REPO_ROOT" python3 -m backend...` prefix also
+  A call-local `PYTHONPATH="$REPO_ROOT" python3 -m fx_engine...` prefix also
   satisfies this guard and several call sites use it, but it is the weaker
   form: it is correct only for the call it is attached to, and the next call
   added to the file is wrong by default.
@@ -341,15 +341,15 @@ def main() -> int:
                 unanchored_files.add(rel)
             else:
                 failures.append(
-                    f"{rel}:{call['line']} calls `python3 -m backend` with no anchor "
-                    f"to its own repo root — it resolves `backend` from the caller's "
+                    f"{rel}:{call['line']} calls `python3 -m fx_engine` with no anchor "
+                    f"to its own repo root — it resolves `fx_engine` from the caller's "
                     f"working directory\n      {call['text']}"
                 )
 
     for name in sorted(set(exempt) - unanchored_files):
         failures.append(
             f"{name} is listed in scripts/ci/backend-module-cwd-exempt.json but has "
-            f"no unanchored `python3 -m backend` call — the exemption is stale"
+            f"no unanchored `python3 -m fx_engine` call — the exemption is stale"
         )
 
     for line in passes:

@@ -3,7 +3,7 @@
  *
  * Acceptance tests for src/config/repo-root.ts (D#1825).
  *
- * The load-bearing check here is parity with backend/repo_root.py: a
+ * The load-bearing check here is parity with fx_engine/repo_root.py: a
  * resolver that collapses repoRoot()/mainRepoRoot() into one answer would
  * pass every marker-based check below and still be wrong inside a linked
  * git worktree, where the two answers genuinely differ. See "byte-identical
@@ -106,19 +106,19 @@ function normalise(p: string): string {
 }
 
 describe("repoRoot() — marker-based resolution", () => {
-  it("resolves to a path containing backend/discussion_cache.py", () => {
+  it("resolves to a path containing fx_engine/discussion_cache.py", () => {
     resetEnv();
     const root = repoRoot();
-    expect(existsSync(resolve(root, "backend", "discussion_cache.py"))).toBe(true);
+    expect(existsSync(resolve(root, "fx_engine", "discussion_cache.py"))).toBe(true);
   });
 });
 
-describe("repoRoot()/mainRepoRoot() — parity with backend/repo_root.py", () => {
+describe("repoRoot()/mainRepoRoot() — parity with fx_engine/repo_root.py", () => {
   it("repoRoot() is byte-identical to Python's repo_root() from the same checkout", async () => {
     resetEnv();
     const tsAnswer = normalise(repoRoot());
     const pyAnswer = normalise(
-      await runPython("from backend.repo_root import repo_root; print(repo_root())")
+      await runPython("from fx_engine.repo_root import repo_root; print(repo_root())")
     );
     expect(tsAnswer).toBe(pyAnswer);
   });
@@ -128,7 +128,7 @@ describe("repoRoot()/mainRepoRoot() — parity with backend/repo_root.py", () =>
     const tsAnswer = normalise(mainRepoRoot());
     const pyAnswer = normalise(
       await runPython(
-        "from backend.repo_root import main_repo_root; print(main_repo_root())"
+        "from fx_engine.repo_root import main_repo_root; print(main_repo_root())"
       )
     );
     expect(tsAnswer).toBe(pyAnswer);
@@ -195,7 +195,7 @@ describe("mainRepoRoot() — measured against a linked worktree this file builds
     const tsMain = normalise(mainRepoRoot());
     const pyMain = normalise(
       await runPython(
-        "from backend.repo_root import main_repo_root; print(main_repo_root())",
+        "from fx_engine.repo_root import main_repo_root; print(main_repo_root())",
         { [ENV_REPO_ROOT]: worktree }
       )
     );

@@ -71,7 +71,7 @@ def state_dir(tmp_path, monkeypatch):
     d = tmp_path / "state"
     d.mkdir()
 
-    import backend.dial_registry as dr
+    import fx_engine.dial_registry as dr
     monkeypatch.setattr(dr, "_state_dir", lambda: d)
     return d
 
@@ -88,7 +88,7 @@ def test_legacy_executor_spawn_migration(state_dir):
     legacy_dir = {"level": 3, "source": {"kind": "system", "reason": "test"}, "set_at": "2026-01-01T00:00:00+00:00", "ttl_until": None}
     _make_legacy_registry(state_dir, legacy_directives=[legacy_dir])
 
-    import backend.dial_registry as dr
+    import fx_engine.dial_registry as dr
     registry = dr._load_registry()
 
     # executor.spawn must be gone from memory
@@ -120,7 +120,7 @@ def test_migration_is_idempotent(state_dir):
     legacy_dir = {"level": 2, "source": {"kind": "system", "reason": "test"}, "set_at": "2026-01-01T00:00:00+00:00", "ttl_until": None}
     _make_legacy_registry(state_dir, legacy_directives=[legacy_dir])
 
-    import backend.dial_registry as dr
+    import fx_engine.dial_registry as dr
 
     # First load: migration happens
     dr._load_registry()
@@ -145,7 +145,7 @@ def test_migration_concat_order_legacy_first(state_dir):
     existing_dir = {"level": 4, "source": {"kind": "system", "reason": "existing"}, "set_at": "2026-02-01T00:00:00+00:00", "ttl_until": None}
     _make_legacy_registry(state_dir, legacy_directives=[legacy_dir], agent_directives=[existing_dir])
 
-    import backend.dial_registry as dr
+    import fx_engine.dial_registry as dr
     registry = dr._load_registry()
 
     directives = registry["agent.spawn"]["directives"]
@@ -158,7 +158,7 @@ def test_migration_zero_legacy_directives(state_dir):
     """executor.spawn with empty directives list still triggers migration + audit row."""
     _make_legacy_registry(state_dir, legacy_directives=[])
 
-    import backend.dial_registry as dr
+    import fx_engine.dial_registry as dr
     registry = dr._load_registry()
 
     assert "executor.spawn" not in registry
@@ -171,7 +171,7 @@ def test_migration_zero_legacy_directives(state_dir):
 
 def _make_full_legacy_registry(state_dir: Path) -> None:
     """Write a realistic dial-registry.json with all 13 classes, using legacy executor.spawn."""
-    import backend.dial_registry as dr
+    import fx_engine.dial_registry as dr
     # Build a full registry using defaults, but replace agent.spawn with executor.spawn
     registry = {}
     for entry in dr._DEFAULT_DIALS:
@@ -190,7 +190,7 @@ def test_class_count_after_migration(state_dir):
     """list_directives() returns exactly 13 classes after migration."""
     _make_full_legacy_registry(state_dir)
 
-    import backend.dial_registry as dr
+    import fx_engine.dial_registry as dr
     directives = dr.list_directives()
     class_names = [d["class"] for d in directives]
 

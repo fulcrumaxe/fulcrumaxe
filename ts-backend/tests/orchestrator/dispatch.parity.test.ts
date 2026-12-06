@@ -2,7 +2,7 @@
  * tests/orchestrator/dispatch.parity.test.ts
  *
  * Parity tests for src/orchestrator/dispatch.ts vs
- * backend/orchestrator/dispatch.py.
+ * fx_engine/orchestrator/dispatch.py.
  *
  * Strategy:
  *   - Test the pure routing decision function (_shouldUseSdk) extensively.
@@ -57,7 +57,7 @@ function pyShouldUseSdk(opts: ShouldUseSdkOpts): string | "throws" {
 
   // Write a temp Python script — try/except requires real newlines
   const pyCode = [
-    "from backend.orchestrator.dispatch import _should_use_sdk, CreditExhaustedError",
+    "from fx_engine.orchestrator.dispatch import _should_use_sdk, CreditExhaustedError",
     "try:",
     `    r = _should_use_sdk(`,
     `        discussion=${discussion === null || discussion === undefined ? "None" : discussion},`,
@@ -75,7 +75,7 @@ function pyShouldUseSdk(opts: ShouldUseSdkOpts): string | "throws" {
   const tmpScript = join(tmpdir(), `parity-dispatch-${Date.now()}-${Math.random().toString(36).slice(2)}.py`);
   try {
     writeFileSync(tmpScript, pyCode, "utf-8");
-    // PYTHONPATH ensures 'backend' package is importable even though the
+    // PYTHONPATH ensures 'fx_engine' package is importable even though the
     // script file lives in /tmp (Python adds script dir to sys.path[0], not cwd)
     const env: Record<string, string> = {};
     for (const [k, v] of Object.entries(process.env)) {

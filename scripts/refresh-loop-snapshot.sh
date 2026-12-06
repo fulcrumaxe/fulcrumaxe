@@ -9,7 +9,7 @@
 #
 #   1. It writes where the readers read. The producer's output used to go to a
 #      PID-suffixed /tmp file that nobody opened; the path now comes from
-#      backend/snapshot_path.py, the one definition every reader imports.
+#      fx_engine/snapshot_path.py, the one definition every reader imports.
 #
 #   2. It does not consume the event feed. --no-drain makes the producer peek
 #      agent-feed.jsonl without advancing loop-snapshot-cursor.json, so a
@@ -38,7 +38,7 @@ if [ -d "$REPO_ROOT/.venv/bin" ]; then
   export PATH="$REPO_ROOT/.venv/bin:$PATH"
 fi
 
-DEST="$(python3 "$REPO_ROOT/backend/snapshot_path.py")"
+DEST="$(python3 "$REPO_ROOT/fx_engine/snapshot_path.py")"
 if [ -z "$DEST" ]; then
   echo "refresh-loop-snapshot: could not resolve the snapshot path" >&2
   exit 1

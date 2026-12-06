@@ -9,7 +9,7 @@ A PR that ships green on `pytest` is NOT verified — the synthetic fixtures onl
 **Why:** observed at least 4 times in one session (2026-05-11):
 
 1. **D#480 / PR #484** — loop-metrics writer shipped with `ts` field instead of `timestamp`. 13 tests passed. Real API call returned `{"timestamp": ""}` → chart can't render. (Caught by MCP browser tour.)
-2. **D#486 / PR #489** — transcript classifiers shipped with 20 passing tests. Real run-analyst crashed with `AttributeError: 'str' object has no attribute 'get'` on first non-fixture transcript shape. (Caught by manually running `python3 backend/run_analyst.py --since=24h`.)
+2. **D#486 / PR #489** — transcript classifiers shipped with 20 passing tests. Real run-analyst crashed with `AttributeError: 'str' object has no attribute 'get'` on first non-fixture transcript shape. (Caught by manually running `python3 fx_engine/run_analyst.py --since=24h`.)
 3. **D#493 / PR #499** — Loop Controller token form regression. Tests didn't cover the SSE auth path. Page still showed "Feed error: Unauthorized" in production. (Caught by MCP browser tour.)
 4. **D#487 / PR #492** — `loop_metrics_counters.py` "fixed" `discussions_scanned` / `prs_scanned`. Tests passed against mocked snapshot. Real loop-metrics.jsonl rows still have 0 across all 100 entries. (Caught by API inspection.)
 
@@ -19,7 +19,7 @@ A PR that ships green on `pytest` is NOT verified — the synthetic fixtures onl
 
 - **For CLI tool PRs**: before applying `code-review-passed`, the code-reviewer must:
   1. Identify the CLI binary(ies) touched by the diff (search for `argparse`, `sys.argv`, `click`, `argv[1:]`).
-  2. Run each binary against **representative real-world input** (not just fixtures), e.g. `python3 backend/run_analyst.py --since=24h` on actual `/tmp/claude-*/.../tasks/*.output` files.
+  2. Run each binary against **representative real-world input** (not just fixtures), e.g. `python3 fx_engine/run_analyst.py --since=24h` on actual `/tmp/claude-*/.../tasks/*.output` files.
   3. Capture the output (stdout, stderr, exit code) and include in the AGENT_OUTPUT `tests_run` array as `{command, exit_code, duration_seconds, real_world_input: true}`.
   4. If exit code != 0 or output shows wrong-shape error → verdict `needs-fix`, not `pass`.
 

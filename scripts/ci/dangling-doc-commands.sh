@@ -44,7 +44,7 @@
 # directory component), on the theory that a directory-component reference
 # (`scripts/foo.sh`) ships or doesn't ship as a whole with that directory —
 # a manifest question, not this defect class — and that checking it would
-# also flag placeholder example paths like `/path/to/myproject/backend/x.py`.
+# also flag placeholder example paths like `/path/to/myproject/fx_engine/x.py`.
 # That narrowing existed because `wiki/` was ~60 docs deep at the time and
 # widening without it was noisy. A maximal variant (all five interpreters,
 # direct-exec, inline spans, both fence styles, any path depth) measured

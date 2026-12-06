@@ -87,7 +87,7 @@ expected before a single real method is probed:
   loop-metrics.jsonl regardless of the requested project — the exact shape of
   the bug this guard exists for. It must be flagged.
 * ``__canary.project_scoped`` reads the *requested project's* file through
-  ``backend.loop_metrics_path``. It must not be flagged.
+  ``fx_engine.loop_metrics_path``. It must not be flagged.
 
 The second is not decoration. Without it, a fixture that silently stopped
 seeding differing data would report every method blind, the blind canary
@@ -279,10 +279,10 @@ def _normalize(obj):
 # ---------------------------------------------------------------------------
 NON_DISCRIMINABLE: dict[str, str] = {
     "kpi.history": (
-        "HARNESS, not blindness. backend/server.py:599-615 resolves the "
+        "HARNESS, not blindness. fx_engine/server.py:599-615 resolves the "
         "project's own checkout (state_dir.parent / <name>) and passes it to "
         "kpi_engine.history(repo_root=...), which runs `git log` there "
-        "(backend/kpi_engine.py:433-463). The per-project seam is real and "
+        "(fx_engine/kpi_engine.py:433-463). The per-project seam is real and "
         "the handler already returns [] rather than the serving checkout's "
         "history when the checkout is absent. This fixture builds state dirs, "
         "not git checkouts, so both projects take that [] branch. Building "
@@ -294,13 +294,13 @@ NON_DISCRIMINABLE: dict[str, str] = {
         "HARNESS, not blindness. Same per-project repo_root seam as "
         "kpi.history — kpi_engine.cycle_time_histogram(repo_root=...) reads "
         "the registry and blackboard/discussions/<N>.json under that root "
-        "(backend/kpi_engine.py:496-521). Neither fixture project has those "
+        "(fx_engine/kpi_engine.py:496-521). Neither fixture project has those "
         "files, so both fall through to the all-zero four-bucket histogram."
     ),
     "loop.events": (
         "HARNESS, not blindness — and the read this would cover is covered "
-        "elsewhere. backend/server.py:498 resolves loop_id through "
-        "backend.active_loops.get_loop() BEFORE reaching the project-scoped "
+        "elsewhere. fx_engine/server.py:498 resolves loop_id through "
+        "fx_engine.active_loops.get_loop() BEFORE reaching the project-scoped "
         "_agent_feed_path(project) read at :507. That registry is a global "
         "file in the serving checkout, shared server state; seeding it means "
         "writing into the checkout this guard runs from, which it does not "
@@ -312,7 +312,7 @@ NON_DISCRIMINABLE: dict[str, str] = {
     "stats_duckdb_writers": (
         "LIVE OS STATE, not project-stored data — and since PR #31 it is "
         "live enough to be unstable rather than merely identical. "
-        "backend/stats/duckdb_writers.py resolves stats.duckdb through "
+        "fx_engine/stats/duckdb_writers.py resolves stats.duckdb through "
         "state_paths.STATS_DB at call time, so the per-request redirect does "
         "reach it (PR-a audited it DS_STATS_DB); what it then reports is "
         "which OS processes hold descriptors on that path. This harness "
@@ -331,7 +331,7 @@ NON_DISCRIMINABLE: dict[str, str] = {
     ),
     "runs.roundtrip": (
         "HARNESS. roundtrip_latency() "
-        "(backend/agent_run_reader.py:270-300) returns the gap between the "
+        "(fx_engine/agent_run_reader.py:270-300) returns the gap between the "
         "executor side's end_ts and the reviewer side's start_ts, and its "
         "whole payload is that one figure plus the pr number it was asked "
         "about. This fixture can set the executor's end_ts but not the "
@@ -358,7 +358,7 @@ def _canary_blind_handler(params: dict) -> dict:
     loop-metrics.jsonl whatever project was asked for — byte-for-byte the
     shape stats.loop_idle_ratio had before D#2327 PR-a.
     """
-    from backend.stats_writer import loop_idle_ratio_24h
+    from fx_engine.stats_writer import loop_idle_ratio_24h
 
     return loop_idle_ratio_24h()
 
@@ -369,8 +369,8 @@ def _canary_sighted_handler(params: dict) -> dict:
     fixture that stopped seeding would report every method blind and the
     blind canary would still 'pass'.
     """
-    from backend.loop_metrics_path import resolve_loop_metrics_path
-    from backend.stats_writer import loop_idle_ratio_24h
+    from fx_engine.loop_metrics_path import resolve_loop_metrics_path
+    from fx_engine.stats_writer import loop_idle_ratio_24h
 
     path = resolve_loop_metrics_path(params.get("project") or None)
     if path is None:
@@ -688,7 +688,7 @@ def _seed_dora_releases(state_dir: Path, project: str) -> None:
     """Seed <project_root>/.autonomous-team/releases/*.json — release
     records analytics_engineer.compute_snapshot() reads for stats.dora
     (D#2518), via the project_root the handler resolves as
-    ``state_dir.parent / project`` (backend/rpc/stats_dora.py, same seam
+    ``state_dir.parent / project`` (fx_engine/rpc/stats_dora.py, same seam
     kpi.history/kpi.cycle_time use — see their ledger entries above).
     Differing release counts per project, each merged well inside the
     trailing-7-day window compute_dora_snapshot() checks, make
@@ -727,10 +727,10 @@ def _seed_auth_retry(project: str, dispatch_scoped, rpc_methods) -> None:
 def _seed_duckdb(project: str, rpc_project_scope) -> None:
     """Seed the agent_run table and metric_event rows through the real write
     paths, inside the project's own env scope."""
-    import backend.agent_run_tracker as art
-    import backend.stats_writer as sw
-    from backend.blackboard import Blackboard
-    from backend.budget import BudgetTracker
+    import fx_engine.agent_run_tracker as art
+    import fx_engine.stats_writer as sw
+    from fx_engine.blackboard import Blackboard
+    from fx_engine.budget import BudgetTracker
 
     seed = SEEDS[project]
     token = seed["token"]
@@ -912,12 +912,12 @@ MUTATING: dict[str, str] = {
 
 
 def clear_all_caches() -> None:
-    """Clear module-level dict caches across backend.* so a cached answer
+    """Clear module-level dict caches across fx_engine.* so a cached answer
     from the previous project is never mistaken for a fresh identical one —
     caching is the *other* guard's subject, and leaving a warm cache here
     would let a leak masquerade as discrimination."""
     for mod_name, mod in list(sys.modules.items()):
-        if mod is None or not mod_name.startswith("backend"):
+        if mod is None or not mod_name.startswith("fx_engine"):
             continue
         try:
             mod_vars = vars(mod)
@@ -1073,8 +1073,8 @@ _SELF_CHECK_EXPECTED: set[str] = set()
 def main() -> int:
     sys.path.insert(0, str(REPO_ROOT))
 
-    import backend.server as server
-    import backend.rpc_project_scope as rpc_project_scope
+    import fx_engine.server as server
+    import fx_engine.rpc_project_scope as rpc_project_scope
 
     classifications = rpc_project_scope.all_classifications()
     if len(classifications) < rpc_project_scope.MIN_REGISTRY_SIZE:

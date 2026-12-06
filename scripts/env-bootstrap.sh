@@ -7,7 +7,7 @@
 # This used to also load OPENAI_API_KEY/OPENAI_BASE_URL from a provider
 # config file, back when the loop ran on a pre-SDK CLI's OpenAI-compat
 # provider lane. That lane was retired with the Claude Agent SDK migration
-# (D#1765) — backend/server.py now explicitly logs those vars as "set but
+# (D#1765) — fx_engine/server.py now explicitly logs those vars as "set but
 # ignored" — and no host has ever had the config file this block required,
 # which meant sourcing this script (and so starting the TUI, or running the
 # loop runner) hard-failed everywhere. Dropped 2026-08-21 rather than kept

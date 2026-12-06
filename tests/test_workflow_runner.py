@@ -1,5 +1,5 @@
 """
-Tests for backend/workflow_runner.py — WorkflowRunner class.
+Tests for fx_engine/workflow_runner.py — WorkflowRunner class.
 """
 
 from pathlib import Path
@@ -9,7 +9,7 @@ import pytest
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from backend.workflow_runner import (
+from fx_engine.workflow_runner import (
     WorkflowRunner,
     WorkflowNotFoundError,
     MissingInputError,

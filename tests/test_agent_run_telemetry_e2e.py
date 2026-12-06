@@ -46,7 +46,7 @@ def test_start_then_complete_merges_into_single_row(tmp_path: Path) -> None:
     os.environ["STATS_DB_PATH"] = str(db_path)
 
     try:
-        from backend.agent_run_tracker import start_run, complete_run
+        from fx_engine.agent_run_tracker import start_run, complete_run
 
         # Simulate spawn-agent.sh: {role}-{disc}-{timestamp}
         ts = int(time.time())
@@ -105,7 +105,7 @@ def test_mismatched_keys_produces_two_rows(tmp_path: Path) -> None:
     os.environ["STATS_DB_PATH"] = str(db_path)
 
     try:
-        from backend.agent_run_tracker import start_run, complete_run
+        from fx_engine.agent_run_tracker import start_run, complete_run
 
         ts = int(time.time())
         start_key = f"executor-55-{ts}"
@@ -148,7 +148,7 @@ def test_complete_run_without_start_run(tmp_path: Path) -> None:
     os.environ["STATS_DB_PATH"] = str(db_path)
 
     try:
-        from backend.agent_run_tracker import complete_run
+        from fx_engine.agent_run_tracker import complete_run
 
         event_id = f"executor-77-{int(time.time())}"
 
@@ -195,7 +195,7 @@ def test_state_dir_routes_to_correct_db(tmp_path: Path) -> None:
     os.environ["STATS_DB_PATH"] = str(project_db)
 
     try:
-        from backend.agent_run_tracker import start_run, complete_run
+        from fx_engine.agent_run_tracker import start_run, complete_run
 
         event_id = f"executor-42-{int(time.time())}"
         start_run(agent_id=event_id, role="executor", discussion=42)

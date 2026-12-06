@@ -21,7 +21,7 @@ for arg in "$@"; do
   esac
 done
 
-INSTALL_ID="$(PYTHONPATH="$REPO_ROOT" python3 "$REPO_ROOT/backend/telemetry_install_id.py" --read 2>/dev/null)"
+INSTALL_ID="$(PYTHONPATH="$REPO_ROOT" python3 "$REPO_ROOT/fx_engine/telemetry_install_id.py" --read 2>/dev/null)"
 
 if [ -z "$INSTALL_ID" ]; then
   echo "No telemetry install id found for this machine — nothing to erase."

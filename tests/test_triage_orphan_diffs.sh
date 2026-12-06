@@ -50,10 +50,10 @@ mkdir -p archive/orphan-diffs .autonomous-team
 _make_patch() {
   local name="$1"
   cat > "archive/orphan-diffs/${name}" <<'PATCH'
-diff --git a/backend/server.py b/backend/server.py
+diff --git a/fx_engine/server.py b/fx_engine/server.py
 index abc1234..def5678 100644
---- a/backend/server.py
-+++ b/backend/server.py
+--- a/fx_engine/server.py
++++ b/fx_engine/server.py
 @@ -1,3 +1,5 @@
  # server
 +import os

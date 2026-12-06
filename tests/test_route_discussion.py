@@ -102,7 +102,7 @@ _DENYLIST_FIXTURES = [
     (1, "Fix bug in hooks/ handler for auth flow", ["Bug"]),
     (2, "Update scripts/lib/ utility functions", ["Small"]),
     (3, "Modify .claude/agents/ prompts", ["Feature"]),
-    (4, "Add backend/sandbox module", ["Feature"]),
+    (4, "Add fx_engine/sandbox module", ["Feature"]),
     (5, "Update .env configuration variables", ["Small"]),
     (6, "Change settings.json defaults", ["Bug"]),
     (7, "Fix auth middleware", ["Bug"]),

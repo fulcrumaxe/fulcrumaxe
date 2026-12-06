@@ -34,6 +34,6 @@ if [[ -z "${PR:-}" ]]; then
   exit 0
 fi
 
-python3 "$ENGINE_ROOT/backend/red_main_check.py" --pr "$PR" --repo-root "$PROJECT_MAIN" || true
+python3 "$ENGINE_ROOT/fx_engine/red_main_check.py" --pr "$PR" --repo-root "$PROJECT_MAIN" || true
 
 exit 0

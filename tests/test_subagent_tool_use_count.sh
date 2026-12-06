@@ -13,7 +13,7 @@ set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 HOOK="$REPO_ROOT/scripts/subagent-stop-hook.sh"
-TRACKER="$REPO_ROOT/backend/agent_run_tracker.py"
+TRACKER="$REPO_ROOT/fx_engine/agent_run_tracker.py"
 
 # blackboard_scratch_state_dir must be called directly (not via command
 # substitution) so its `export` lands in this shell, per CLAUDE.md.
@@ -198,7 +198,7 @@ print('tool_uses' in d)
   DB_VAL=$(python3 -c "
 import duckdb, sys
 sys.path.insert(0, '$REPO_ROOT')
-from backend import state_paths
+from fx_engine import state_paths
 conn = duckdb.connect(str(state_paths.STATS_DB))
 row = conn.execute('SELECT tool_uses FROM agent_run WHERE agent_id = ?', ['$AGENT_ID']).fetchone()
 print(repr(row[0] if row else 'NO_ROW'))
@@ -215,7 +215,7 @@ conn.close()
   DB_VAL2=$(python3 -c "
 import duckdb, sys
 sys.path.insert(0, '$REPO_ROOT')
-from backend import state_paths
+from fx_engine import state_paths
 conn = duckdb.connect(str(state_paths.STATS_DB))
 row = conn.execute('SELECT tool_uses FROM agent_run WHERE agent_id = ?', ['$AGENT_ID2']).fetchone()
 print(repr(row[0] if row else 'NO_ROW'))
@@ -240,8 +240,8 @@ echo "Item 6: agent_run gets a tool_uses column, and re-running the migration is
   python3 -c "
 import duckdb, sys
 sys.path.insert(0, '$REPO_ROOT')
-from backend import state_paths
-from backend.agent_run_tracker import _ensure_schema
+from fx_engine import state_paths
+from fx_engine.agent_run_tracker import _ensure_schema
 conn = duckdb.connect(str(state_paths.STATS_DB))
 _ensure_schema(conn)
 cols = {r[0] for r in conn.execute(
@@ -384,7 +384,7 @@ assert v == '' or v.isdigit(), f'tool_uses value is not a clean int: {v!r}'
       DB_VAL=$(python3 -c "
 import duckdb, sys
 sys.path.insert(0, '$REPO_ROOT')
-from backend import state_paths
+from fx_engine import state_paths
 conn = duckdb.connect(str(state_paths.STATS_DB))
 row = conn.execute('SELECT tool_uses FROM agent_run WHERE agent_id = ?', ['$AGENT_ID_DB']).fetchone()
 print(repr(row[0] if row else 'NO_ROW'))

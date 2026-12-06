@@ -79,9 +79,9 @@ make_workspace() {
   local ws
   ws=$(mktemp -d "$TMPDIR_BASE/ws-XXXXXX")
   cp -r "$REPO_ROOT/.autonomous-team" "$ws/.autonomous-team" 2>/dev/null || mkdir -p "$ws/.autonomous-team"
-  mkdir -p "$ws/backend" "$ws/scripts"
+  mkdir -p "$ws/fx_engine" "$ws/scripts"
   # stub control_plane.py — returns safe defaults
-  cat > "$ws/backend/control_plane.py" <<'PYEOF'
+  cat > "$ws/fx_engine/control_plane.py" <<'PYEOF'
 import sys
 defaults = {
   "gates.lint_must_pass": "true",
@@ -93,19 +93,19 @@ key = sys.argv[2] if len(sys.argv) > 2 else ""
 print(defaults.get(key, ""))
 PYEOF
   # stub budget.py — always allowed
-  cat > "$ws/backend/budget.py" <<'PYEOF'
+  cat > "$ws/fx_engine/budget.py" <<'PYEOF'
 import sys
 if "status" in sys.argv:
     print('{"allowed": true, "spent": 0, "ceiling": 5000000}')
 PYEOF
   # stub spawn_queue.py
-  cat > "$ws/backend/spawn_queue.py" <<'PYEOF'
+  cat > "$ws/fx_engine/spawn_queue.py" <<'PYEOF'
 import sys
 if "reap" in sys.argv:
     pass
 PYEOF
   # stub circuit_breaker.py
-  cat > "$ws/backend/circuit_breaker.py" <<'PYEOF'
+  cat > "$ws/fx_engine/circuit_breaker.py" <<'PYEOF'
 import sys
 if "check" in sys.argv:
     import json; print(json.dumps({"allowed": True, "tripped": False}))

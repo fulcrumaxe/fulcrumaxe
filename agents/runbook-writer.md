@@ -73,7 +73,7 @@ Read the PR diff and release artifact. Write or update `wiki/runbooks/<module>.m
    - Module name (derived from diff — e.g. "backend-server", "backend-api")
 
 2. Gate check at startup:
-   RB_GATE=$(python3 backend/control_plane.py get gates.runbook_writer 2>/dev/null || echo "true")
+   RB_GATE=$(python3 fx_engine/control_plane.py get gates.runbook_writer 2>/dev/null || echo "true")
    if [ "$RB_GATE" = "false" ]; then
      echo "runbook_writer gate is off — skipping"
      # Return verdict: skip
@@ -84,10 +84,10 @@ Read the PR diff and release artifact. Write or update `wiki/runbooks/<module>.m
    CODE_REPO="$(source scripts/lib/repo-resolve.sh && _resolve_code_repo)"; gh pr diff {pr_number} --repo "${CODE_REPO:?code plane unresolved}"
 
 4. Identify the module name from the diff:
-   - backend/server.py           -> wiki/runbooks/backend-server.md
+   - fx_engine/server.py           -> wiki/runbooks/backend-server.md
    - dashboard/server.py         -> wiki/runbooks/dashboard-server.md
-   - backend/api.py              -> wiki/runbooks/backend-api.md
-   - backend/trigger.py          -> wiki/runbooks/cron-loop-trigger.md
+   - fx_engine/api.py              -> wiki/runbooks/backend-api.md
+   - fx_engine/trigger.py          -> wiki/runbooks/cron-loop-trigger.md
    - manifest*.json / infra/ / deploy/ / .github/workflows/ -> wiki/runbooks/<descriptive-name>.md
    - *auth* / *secret* / *credential* / *permission*        -> wiki/runbooks/<descriptive-name>.md
 
@@ -128,7 +128,7 @@ Read the PR diff and release artifact. Write or update `wiki/runbooks/<module>.m
 
 Before spawning, Team Lead checks:
 ```bash
-RB_GATE=$(python3 backend/control_plane.py get gates.runbook_writer 2>/dev/null || echo "true")
+RB_GATE=$(python3 fx_engine/control_plane.py get gates.runbook_writer 2>/dev/null || echo "true")
 if [ "$RB_GATE" = "false" ]; then
   echo "runbook_writer gate is off — skipping runbook-writer spawn"
 fi
@@ -141,8 +141,8 @@ If the gate is off, runbook-writer is not spawned. Team Lead notes this in the r
 ## Trigger Conditions (evaluated by release-manager on PR diff)
 
 Spawn runbook-writer when the PR diff touches ANY of:
-- `backend/server.py`
-- `backend/api.py`
+- `fx_engine/server.py`
+- `fx_engine/api.py`
 - `manifest*.json`
 - Any path matching `*auth*`, `*secret*`, `*credential*`, `*permission*`
 - Any path matching `infra/`, `deploy/`, `.github/workflows/`
@@ -155,7 +155,7 @@ And when release-manager classifies risk as `high`.
 
 - **Symptoms**: observable failure signals. Each bullet starts with "You see:" or "Metrics show:".
   If you have no concrete signal from the diff, write `TODO: define symptom` rather than guessing.
-- **Dashboards / logs**: exact command or URL. `python3 backend/team_status.py`, log file path, API endpoint.
+- **Dashboards / logs**: exact command or URL. `python3 fx_engine/team_status.py`, log file path, API endpoint.
 - **Common causes**: 2-5 bullets derived from the diff. What could go wrong with THIS change?
 - **Rollback**: one copy-pasteable command block. Pull from the PR body or release artifact.
   If no rollback command is available, write `TODO: define rollback command`.

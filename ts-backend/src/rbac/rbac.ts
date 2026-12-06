@@ -1,7 +1,7 @@
 /**
  * Role-based access control (RBAC) for the TypeScript backend.
  *
- * Ports backend/rbac.py to TypeScript with exact behavioral parity.
+ * Ports fx_engine/rbac.py to TypeScript with exact behavioral parity.
  *
  * Tokens are stored as SHA-256 hashes in .autonomous-team/config.json under
  * the "rbac" key. Each token maps to a role name; each role defines an
@@ -47,7 +47,7 @@ interface ConfigJson {
 }
 
 // ---------------------------------------------------------------------------
-// Built-in roles — mirrors Python _BUILT_IN_ROLES in backend/rbac.py exactly
+// Built-in roles — mirrors Python _BUILT_IN_ROLES in fx_engine/rbac.py exactly
 // ---------------------------------------------------------------------------
 const BUILT_IN_ROLES: Record<string, RoleDefinition> = {
   admin: {

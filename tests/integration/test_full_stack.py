@@ -106,9 +106,9 @@ def api_server() -> Generator[str, None, None]:
         if s.connect_ex(("127.0.0.1", port)) == 0:
             pytest.skip(f"Port {port} already in use — skipping integration tests")
 
-    api_script = os.path.join(REPO_ROOT, "backend", "api.py")
+    api_script = os.path.join(REPO_ROOT, "fx_engine", "api.py")
     if not os.path.exists(api_script):
-        pytest.skip("backend/api.py not found — skipping integration tests")
+        pytest.skip("fx_engine/api.py not found — skipping integration tests")
 
     env = os.environ.copy()
     env["PYTHONPATH"] = REPO_ROOT

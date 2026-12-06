@@ -235,7 +235,7 @@ def team_log(line):
 
 class Reader:
     def __init__(self):
-        from backend import cloud_ceiling, dial_registry  # noqa: PLC0415
+        from fx_engine import cloud_ceiling, dial_registry  # noqa: PLC0415
         self.ceiling, self.dials = cloud_ceiling, dial_registry
         self.sdir = cd.state_dir()
         self.inbox = os.path.join(self.sdir, "engine-inbox")

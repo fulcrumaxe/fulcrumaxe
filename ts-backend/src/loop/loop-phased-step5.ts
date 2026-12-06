@@ -50,8 +50,8 @@
  *   - gh api POST repos/.../issues/N/labels
  *   - gh pr view --json labels / headRefOid / diff
  *   - gh api graphql (Discussion queries)
- *   - python3 backend/pr_state.py advance / list
- *   - python3 backend/consensus_panel.py get-panel
+ *   - python3 fx_engine/pr_state.py advance / list
+ *   - python3 fx_engine/consensus_panel.py get-panel
  *   - bash scripts/rotate-team-log.sh comment
  *   - bash scripts/post-merge-hook.sh
  *   - bash scripts/agent-feed-append.sh
@@ -100,7 +100,7 @@ const REPO_ROOT = _repoRoot();
 const SCRIPTS_DIR = join(REPO_ROOT, "scripts");
 
 // Canonical snapshot path — resolved by snapshot-path.ts, which mirrors
-// backend/snapshot_path.py. SNAPSHOT_PATH in the environment still wins.
+// fx_engine/snapshot_path.py. SNAPSHOT_PATH in the environment still wins.
 // Resolved per call rather than once at import so that a test (or a caller that
 // sets the env var late) gets the path it asked for.
 
@@ -394,7 +394,7 @@ export function parsePrStateEntry(entriesJson: string): PrStateEntry | null {
 function _getGate(gateName: string): boolean {
   const r = spawnSync(
     "python3",
-    [join(REPO_ROOT, "backend", "control_plane.py"), "get", `gates.${gateName}`],
+    [join(REPO_ROOT, "fx_engine", "control_plane.py"), "get", `gates.${gateName}`],
     { timeout: 10_000, encoding: "utf-8" }
   );
   const out = (r.stdout ?? "").trim().replace(/"/g, "");
@@ -439,7 +439,7 @@ function _writeMergeAudit(pr: number, passedNackCheck: boolean): void {
     const r = spawnSync(
       "python3",
       ["-c",
-        `import sys; sys.path.insert(0,'${REPO_ROOT}'); from backend.state_paths import AUDIT_LOG; print(str(AUDIT_LOG))`],
+        `import sys; sys.path.insert(0,'${REPO_ROOT}'); from fx_engine.state_paths import AUDIT_LOG; print(str(AUDIT_LOG))`],
       { timeout: 8_000, encoding: "utf-8" }
     );
     const resolved = (r.stdout ?? "").trim();
@@ -668,7 +668,7 @@ function _debaterAlreadyRan(pr: number): boolean {
   }
   const r = spawnSync(
     "python3",
-    [join(REPO_ROOT, "backend", "pr_state.py"), "get", String(pr)],
+    [join(REPO_ROOT, "fx_engine", "pr_state.py"), "get", String(pr)],
     { timeout: 10_000, encoding: "utf-8" }
   );
   try {
@@ -740,7 +740,7 @@ function _processDebaterEnvelope(pr: number, disc: number): boolean {
 function _advancePrState(pr: number, toPhase: string): void {
   spawnSync(
     "python3",
-    [join(REPO_ROOT, "backend", "pr_state.py"), "advance", String(pr), "--to", toPhase],
+    [join(REPO_ROOT, "fx_engine", "pr_state.py"), "advance", String(pr), "--to", toPhase],
     { timeout: 10_000, encoding: "utf-8" }
   );
 }
@@ -752,7 +752,7 @@ function _advancePrState(pr: number, toPhase: string): void {
 function _discussionEntryCount(discNum: number): number {
   const r = spawnSync(
     "python3",
-    [join(REPO_ROOT, "backend", "pr_state.py"), "list", "--discussion", String(discNum)],
+    [join(REPO_ROOT, "fx_engine", "pr_state.py"), "list", "--discussion", String(discNum)],
     { timeout: 10_000, encoding: "utf-8" }
   );
   try {
@@ -770,7 +770,7 @@ function _discussionEntryCount(discNum: number): number {
 function _getPrStateList(discNum: number): string {
   const r = spawnSync(
     "python3",
-    [join(REPO_ROOT, "backend", "pr_state.py"), "list", "--discussion", String(discNum)],
+    [join(REPO_ROOT, "fx_engine", "pr_state.py"), "list", "--discussion", String(discNum)],
     { timeout: 10_000, encoding: "utf-8" }
   );
   return (r.stdout ?? "[]").trim() || "[]";
@@ -832,8 +832,8 @@ End your final message with this AGENT_OUTPUT envelope and nothing else:
       "python3",
       ["-c",
         `import sys; sys.path.insert(0,'${REPO_ROOT}')
-from backend.pr_state import get_entry, set_fields
-from backend.blackboard import Blackboard
+from fx_engine.pr_state import get_entry, set_fields
+from fx_engine.blackboard import Blackboard
 bb = Blackboard()
 pr = ${pr}
 entry = get_entry(pr, bb=bb)
@@ -1029,7 +1029,7 @@ function _detectPanelNeeded(title: string): boolean {
 function _getPanelSpecialists(discTitle: string): string[] {
   const r = spawnSync(
     "python3",
-    [join(REPO_ROOT, "backend", "consensus_panel.py"), "get-panel", "--title", discTitle],
+    [join(REPO_ROOT, "fx_engine", "consensus_panel.py"), "get-panel", "--title", discTitle],
     { timeout: 10_000, encoding: "utf-8" }
   );
   try {
@@ -1156,7 +1156,7 @@ HARD RULES:
         const expected = (() => {
           const r = spawnSync(
             "python3",
-            [join(REPO_ROOT, "backend", "consensus_panel.py"), "get-panel", "--title", discTitle],
+            [join(REPO_ROOT, "fx_engine", "consensus_panel.py"), "get-panel", "--title", discTitle],
             { timeout: 10_000, encoding: "utf-8" }
           );
           try {
@@ -1287,7 +1287,7 @@ function _phaseB_specReady(codeReviewGate: boolean): void {
               const r2 = spawnSync(
                 "python3",
                 ["-c",
-                  `import sys; sys.path.insert(0,'${REPO_ROOT}'); from backend.state_paths import AUDIT_LOG; print(str(AUDIT_LOG))`],
+                  `import sys; sys.path.insert(0,'${REPO_ROOT}'); from fx_engine.state_paths import AUDIT_LOG; print(str(AUDIT_LOG))`],
                 { timeout: 8_000, encoding: "utf-8" }
               );
               const resolved = (r2.stdout ?? "").trim();

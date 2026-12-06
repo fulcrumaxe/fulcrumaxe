@@ -2,7 +2,7 @@
 
 **This is not a resolver.** It holds constants, nothing else — it never reads
 the environment, never shells out to git, and never answers "where is this
-checkout". backend/repo_root.py is the one module that answers that question
+checkout". fx_engine/repo_root.py is the one module that answers that question
 (scripts/lib/repo-root-resolve.sh is its shell twin); adding a second one is a
 D#1997 failure condition. What lives here is the opposite kind of value: paths
 that deliberately correspond to nothing on any real machine.
@@ -30,7 +30,7 @@ outside-the-worktree path scan. A fixture rooted there would make the very
 assertions these files exist to make — "a write to this path is blocked" — pass
 because the path was exempt, not because the rule fired. pytest's tmp_path is
 the usual answer for path fixtures and is the wrong answer here for exactly that
-reason. backend/tests/test_tool_proxy_sandbox.py carried this warning inline
+reason. fx_engine/tests/test_tool_proxy_sandbox.py carried this warning inline
 before this module existed.
 
 Callers that need the state directory interpolate FIXTURE_HOME and then spell

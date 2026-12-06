@@ -1,4 +1,4 @@
-"""Tests for weekly cap extensions in backend/subscription_usage.py
+"""Tests for weekly cap extensions in fx_engine/subscription_usage.py
 
 Covers:
   - reset-day parsing (_WEEKDAY_MAP, _parse_reset_time)
@@ -22,7 +22,7 @@ from unittest.mock import patch
 import pytest
 
 # Adjust import path
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "fx_engine"))
 
 import subscription_usage as su
 
@@ -376,7 +376,7 @@ class TestCLIWeekly:
     def _run_weekly_json(self, extra_args: list[str] | None = None) -> dict:
         cmd = [
             sys.executable,
-            str(self.REPO_ROOT / "backend" / "subscription_usage.py"),
+            str(self.REPO_ROOT / "fx_engine" / "subscription_usage.py"),
             "--weekly", "--json",
         ]
         if extra_args:
@@ -405,7 +405,7 @@ class TestCLIWeekly:
     def test_cli_weekly_human_output(self):
         cmd = [
             sys.executable,
-            str(self.REPO_ROOT / "backend" / "subscription_usage.py"),
+            str(self.REPO_ROOT / "fx_engine" / "subscription_usage.py"),
             "--weekly",
         ]
         result = subprocess.run(cmd, capture_output=True, text=True, timeout=30)

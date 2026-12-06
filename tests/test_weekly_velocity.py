@@ -1,4 +1,4 @@
-"""Tests for backend/stats/weekly_velocity.py
+"""Tests for fx_engine/stats/weekly_velocity.py
 
 Validates:
   AC1 — shape and non-zero total (monkeypatched with realistic fixture)
@@ -56,10 +56,10 @@ class TestWeeklyVelocityShape:
             stderr="",
             returncode=0,
         )
-        import backend.stats.weekly_velocity as mod
+        import fx_engine.stats.weekly_velocity as mod
         _clear_cache(mod)
 
-        with patch("backend.stats.weekly_velocity.subprocess.run", return_value=fake_result):
+        with patch("fx_engine.stats.weekly_velocity.subprocess.run", return_value=fake_result):
             result = mod.weekly_velocity()
 
         assert isinstance(result, dict)
@@ -76,10 +76,10 @@ class TestWeeklyVelocityShape:
         fake_result = SimpleNamespace(
             stdout=_make_pr_list(merged_ats), stderr="", returncode=0
         )
-        import backend.stats.weekly_velocity as mod
+        import fx_engine.stats.weekly_velocity as mod
         _clear_cache(mod)
 
-        with patch("backend.stats.weekly_velocity.subprocess.run", return_value=fake_result):
+        with patch("fx_engine.stats.weekly_velocity.subprocess.run", return_value=fake_result):
             result = mod.weekly_velocity()
 
         assert len(result["by_day"]) == 7
@@ -90,10 +90,10 @@ class TestWeeklyVelocityShape:
         fake_result = SimpleNamespace(
             stdout=_make_pr_list(merged_ats), stderr="", returncode=0
         )
-        import backend.stats.weekly_velocity as mod
+        import fx_engine.stats.weekly_velocity as mod
         _clear_cache(mod)
 
-        with patch("backend.stats.weekly_velocity.subprocess.run", return_value=fake_result):
+        with patch("fx_engine.stats.weekly_velocity.subprocess.run", return_value=fake_result):
             result = mod.weekly_velocity()
 
         dates = [d["date"] for d in result["by_day"]]
@@ -105,20 +105,20 @@ class TestWeeklyVelocityShape:
         fake_result = SimpleNamespace(
             stdout=_make_pr_list(merged_ats), stderr="", returncode=0
         )
-        import backend.stats.weekly_velocity as mod
+        import fx_engine.stats.weekly_velocity as mod
         _clear_cache(mod)
 
-        with patch("backend.stats.weekly_velocity.subprocess.run", return_value=fake_result):
+        with patch("fx_engine.stats.weekly_velocity.subprocess.run", return_value=fake_result):
             result = mod.weekly_velocity()
 
         assert result["total"] == 2
 
     def test_empty_window_returns_zero_total(self):
         fake_result = SimpleNamespace(stdout="[]", stderr="", returncode=0)
-        import backend.stats.weekly_velocity as mod
+        import fx_engine.stats.weekly_velocity as mod
         _clear_cache(mod)
 
-        with patch("backend.stats.weekly_velocity.subprocess.run", return_value=fake_result):
+        with patch("fx_engine.stats.weekly_velocity.subprocess.run", return_value=fake_result):
             result = mod.weekly_velocity()
 
         assert result["total"] == 0
@@ -133,10 +133,10 @@ class TestWeeklyVelocityShape:
         fake_result = SimpleNamespace(
             stdout=_make_pr_list(merged_ats), stderr="", returncode=0
         )
-        import backend.stats.weekly_velocity as mod
+        import fx_engine.stats.weekly_velocity as mod
         _clear_cache(mod)
 
-        with patch("backend.stats.weekly_velocity.subprocess.run", return_value=fake_result):
+        with patch("fx_engine.stats.weekly_velocity.subprocess.run", return_value=fake_result):
             result = mod.weekly_velocity()
 
         assert "applicable" in result
@@ -145,10 +145,10 @@ class TestWeeklyVelocityShape:
     def test_applicable_false_when_no_prs_in_14d(self):
         """applicable must be False when the 14-day fetch returns no PRs at all."""
         fake_result = SimpleNamespace(stdout="[]", stderr="", returncode=0)
-        import backend.stats.weekly_velocity as mod
+        import fx_engine.stats.weekly_velocity as mod
         _clear_cache(mod)
 
-        with patch("backend.stats.weekly_velocity.subprocess.run", return_value=fake_result):
+        with patch("fx_engine.stats.weekly_velocity.subprocess.run", return_value=fake_result):
             result = mod.weekly_velocity()
 
         assert result["applicable"] is False
@@ -161,10 +161,10 @@ class TestWeeklyVelocityShape:
         fake_result = SimpleNamespace(
             stdout=_make_pr_list(merged_ats), stderr="", returncode=0
         )
-        import backend.stats.weekly_velocity as mod
+        import fx_engine.stats.weekly_velocity as mod
         _clear_cache(mod)
 
-        with patch("backend.stats.weekly_velocity.subprocess.run", return_value=fake_result):
+        with patch("fx_engine.stats.weekly_velocity.subprocess.run", return_value=fake_result):
             result = mod.weekly_velocity()
 
         assert result["total"] == 0
@@ -186,10 +186,10 @@ class TestTodayAlignment:
         fake_result = SimpleNamespace(
             stdout=_make_pr_list(merged_ats), stderr="", returncode=0
         )
-        import backend.stats.weekly_velocity as mod
+        import fx_engine.stats.weekly_velocity as mod
         _clear_cache(mod)
 
-        with patch("backend.stats.weekly_velocity.subprocess.run", return_value=fake_result):
+        with patch("fx_engine.stats.weekly_velocity.subprocess.run", return_value=fake_result):
             result = mod.weekly_velocity()
 
         by_day_sum = sum(d["count"] for d in result["by_day"])
@@ -201,10 +201,10 @@ class TestTodayAlignment:
         """The last bucket in by_day must be today's date."""
         now = _now()
         fake_result = SimpleNamespace(stdout="[]", stderr="", returncode=0)
-        import backend.stats.weekly_velocity as mod
+        import fx_engine.stats.weekly_velocity as mod
         _clear_cache(mod)
 
-        with patch("backend.stats.weekly_velocity.subprocess.run", return_value=fake_result):
+        with patch("fx_engine.stats.weekly_velocity.subprocess.run", return_value=fake_result):
             result = mod.weekly_velocity()
 
         last_date = result["by_day"][-1]["date"]
@@ -219,12 +219,12 @@ class TestTodayAlignment:
 
 class TestRpcHandler:
     def test_handle_returns_weekly_velocity_dict(self):
-        import backend.stats.weekly_velocity as mod
+        import fx_engine.stats.weekly_velocity as mod
         _clear_cache(mod)
 
         fake_result = SimpleNamespace(stdout="[]", stderr="", returncode=0)
-        with patch("backend.stats.weekly_velocity.subprocess.run", return_value=fake_result):
-            from backend.rpc.stats_weekly_velocity import handle
+        with patch("fx_engine.stats.weekly_velocity.subprocess.run", return_value=fake_result):
+            from fx_engine.rpc.stats_weekly_velocity import handle
             result = handle({})
 
         assert "total" in result
@@ -232,14 +232,14 @@ class TestRpcHandler:
 
     def test_handle_passes_repo_for_project(self):
         """RPC handler must resolve project's repo and pass it to weekly_velocity."""
-        import backend.stats.weekly_velocity as mod
+        import fx_engine.stats.weekly_velocity as mod
         _clear_cache(mod)
 
         fake_result = SimpleNamespace(stdout="[]", stderr="", returncode=0)
 
-        with patch("backend.rpc.stats_weekly_velocity._resolve_repo", return_value="acme/projectb") as mock_resolve, \
-             patch("backend.stats.weekly_velocity.subprocess.run", return_value=fake_result) as mock_run:
-            from backend.rpc.stats_weekly_velocity import handle
+        with patch("fx_engine.rpc.stats_weekly_velocity._resolve_repo", return_value="acme/projectb") as mock_resolve, \
+             patch("fx_engine.stats.weekly_velocity.subprocess.run", return_value=fake_result) as mock_run:
+            from fx_engine.rpc.stats_weekly_velocity import handle
             handle({"project": "projectb"})
 
         mock_resolve.assert_called_once_with("projectb")
@@ -257,7 +257,7 @@ class TestPerProjectIsolation:
 
     def test_different_repos_get_independent_results(self):
         now = _now()
-        import backend.stats.weekly_velocity as mod
+        import fx_engine.stats.weekly_velocity as mod
         _clear_cache(mod)
 
         # AF has 10 PRs, projectb has 3
@@ -267,7 +267,7 @@ class TestPerProjectIsolation:
         af_fake = SimpleNamespace(stdout=_make_pr_list(af_prs), stderr="", returncode=0)
         projectb_fake = SimpleNamespace(stdout=_make_pr_list(projectb_prs), stderr="", returncode=0)
 
-        with patch("backend.stats.weekly_velocity.subprocess.run") as mock_run:
+        with patch("fx_engine.stats.weekly_velocity.subprocess.run") as mock_run:
             mock_run.side_effect = [af_fake, projectb_fake]
             af_result = mod.weekly_velocity(repo="autonomous-agent-7/autonomous-forever")
             projectb_result = mod.weekly_velocity(repo="acme/projectb")
@@ -277,11 +277,11 @@ class TestPerProjectIsolation:
 
     def test_explicit_repo_queries_correct_github_repo(self):
         """gh pr list must be called with the exact repo slug passed in."""
-        import backend.stats.weekly_velocity as mod
+        import fx_engine.stats.weekly_velocity as mod
         _clear_cache(mod)
 
         fake_result = SimpleNamespace(stdout="[]", stderr="", returncode=0)
-        with patch("backend.stats.weekly_velocity.subprocess.run", return_value=fake_result) as mock_run:
+        with patch("fx_engine.stats.weekly_velocity.subprocess.run", return_value=fake_result) as mock_run:
             mod.weekly_velocity(repo="acme/projectb")
 
         cmd = mock_run.call_args[0][0]
@@ -293,11 +293,11 @@ class TestPerProjectIsolation:
 
     def test_no_repo_arg_uses_module_default(self):
         """Calling without repo must still work (uses AF module-level default)."""
-        import backend.stats.weekly_velocity as mod
+        import fx_engine.stats.weekly_velocity as mod
         _clear_cache(mod)
 
         fake_result = SimpleNamespace(stdout="[]", stderr="", returncode=0)
-        with patch("backend.stats.weekly_velocity.subprocess.run", return_value=fake_result) as mock_run:
+        with patch("fx_engine.stats.weekly_velocity.subprocess.run", return_value=fake_result) as mock_run:
             result = mod.weekly_velocity()
 
         assert result["total"] == 0
@@ -319,10 +319,10 @@ class TestCacheBehavior:
         fake_result = SimpleNamespace(
             stdout=_make_pr_list(merged_ats), stderr="", returncode=0
         )
-        import backend.stats.weekly_velocity as mod
+        import fx_engine.stats.weekly_velocity as mod
         _clear_cache(mod)
 
-        with patch("backend.stats.weekly_velocity.subprocess.run", return_value=fake_result) as mock_run:
+        with patch("fx_engine.stats.weekly_velocity.subprocess.run", return_value=fake_result) as mock_run:
             first = mod.weekly_velocity()
             second = mod.weekly_velocity()  # should use cache
 
@@ -333,7 +333,7 @@ class TestCacheBehavior:
 
     def test_call_after_ttl_re_fetches(self):
         now = _now()
-        import backend.stats.weekly_velocity as mod
+        import fx_engine.stats.weekly_velocity as mod
         _clear_cache(mod)
 
         stale_repo = mod._REPO
@@ -347,7 +347,7 @@ class TestCacheBehavior:
         fake_result = SimpleNamespace(
             stdout=_make_pr_list(merged_ats), stderr="", returncode=0
         )
-        with patch("backend.stats.weekly_velocity.subprocess.run", return_value=fake_result) as mock_run:
+        with patch("fx_engine.stats.weekly_velocity.subprocess.run", return_value=fake_result) as mock_run:
             result = mod.weekly_velocity()
 
         assert mock_run.call_count == 1
@@ -356,13 +356,13 @@ class TestCacheBehavior:
 
     def test_different_repos_share_no_cache(self):
         """Cache for repo A must not be served for repo B."""
-        import backend.stats.weekly_velocity as mod
+        import fx_engine.stats.weekly_velocity as mod
         _clear_cache(mod)
 
         now = _now()
         fake_result = SimpleNamespace(stdout="[]", stderr="", returncode=0)
 
-        with patch("backend.stats.weekly_velocity.subprocess.run", return_value=fake_result) as mock_run:
+        with patch("fx_engine.stats.weekly_velocity.subprocess.run", return_value=fake_result) as mock_run:
             mod.weekly_velocity(repo="autonomous-agent-7/autonomous-forever")
             mod.weekly_velocity(repo="acme/projectb")
 
@@ -377,11 +377,11 @@ class TestCacheBehavior:
 class TestErrorHandling:
     def test_subprocess_failure_returns_zero_total(self):
         import subprocess
-        import backend.stats.weekly_velocity as mod
+        import fx_engine.stats.weekly_velocity as mod
         _clear_cache(mod)
 
         with patch(
-            "backend.stats.weekly_velocity.subprocess.run",
+            "fx_engine.stats.weekly_velocity.subprocess.run",
             side_effect=subprocess.CalledProcessError(1, "gh", stderr="rate limited"),
         ):
             result = mod.weekly_velocity()
@@ -391,11 +391,11 @@ class TestErrorHandling:
 
     def test_timeout_returns_zero_total(self):
         import subprocess
-        import backend.stats.weekly_velocity as mod
+        import fx_engine.stats.weekly_velocity as mod
         _clear_cache(mod)
 
         with patch(
-            "backend.stats.weekly_velocity.subprocess.run",
+            "fx_engine.stats.weekly_velocity.subprocess.run",
             side_effect=subprocess.TimeoutExpired("gh", 15),
         ):
             result = mod.weekly_velocity()

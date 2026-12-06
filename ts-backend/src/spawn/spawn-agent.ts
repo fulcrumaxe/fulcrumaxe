@@ -8,7 +8,7 @@
  *      override-cap, pr, operation-class, sdk-lane, etc.)
  *   2. Runs pre-flight checks (concurrency caps, spec readiness, touchpoint conflicts)
  *   3. Generates a stable event-id and registers an agent_run row
- *   4. Assembles the spawn prompt by delegating to Python backend.prompt_builder
+ *   4. Assembles the spawn prompt by delegating to Python fx_engine.prompt_builder
  *   5. Prints the assembled prompt to stdout (exit 0) or error to stderr (exit non-zero)
  *
  * RUNTIME INVOCATION SEAM (Module 10 extension point):
@@ -47,7 +47,7 @@
  *   ALLOW_MISSING_EXTERNAL_DOCS=1 — skip external_docs marker gate
  *   SDK_LANE=1                    — treat as --sdk-lane flag
  *   OVERRIDE_CAP=1                — treat as --override-cap flag
- *   ROUTE_VIA_DISPATCHER=1        — delegate to backend.orchestrator.dispatch
+ *   ROUTE_VIA_DISPATCHER=1        — delegate to fx_engine.orchestrator.dispatch
  *                                   (mirrors bash §6.7)
  *   AF_RUNTIME=opencode           — invoke assembled prompt via opencode/Qwen
  *                                   instead of returning it for Team Lead's Agent()
@@ -69,7 +69,7 @@ import { repoRoot as resolveRepoRoot } from "../config/repo-root.js";
 //
 // resolveRepoRoot() used to be a hand-rolled ".." walk here (D#1825 — it was
 // walking one directory too far, into the parent of the repo). It now
-// delegates to config/repo-root.ts, which mirrors backend/repo_root.py's
+// delegates to config/repo-root.ts, which mirrors fx_engine/repo_root.py's
 // two-answer contract. This call site wants repoRoot() (the checkout this
 // process is running in), not mainRepoRoot() — it locates files this process
 // reads or writes inside its own checkout.
@@ -182,7 +182,7 @@ function checkSpecReadiness(
     };
   }
   // PARKED is distinct from DONE: deliberately not started, not finished.
-  // Message text must distinguish the two — see backend/discussion_status.py
+  // Message text must distinguish the two — see fx_engine/discussion_status.py
   // VALID_STATUSES and scripts/lib/spec-ready-gate.sh (D#2122).
   if (firstStatus === "PARKED") {
     return {
@@ -201,7 +201,7 @@ function checkSpecReadiness(
 
   // Soft warning about missing sections (non-blocking in bash too)
   try {
-    const statusScript = join(repoRoot, "backend", "discussion_status.py");
+    const statusScript = join(repoRoot, "fx_engine", "discussion_status.py");
     if (existsSync(statusScript)) {
       const raw = execFileSync("python3", [statusScript, "missing-sections", String(discussion)], {
         timeout: 10_000,
@@ -371,7 +371,7 @@ role = sys.argv[2]
 disc = sys.argv[3]
 verb_labels = {1: 'ask', 2: 'propose-confirm', 3: 'propose-timeout', 4: 'announce', 5: 'act'}
 try:
-    from backend.dial_registry import list_directives, _ROLE_TO_DIAL_CLASS
+    from fx_engine.dial_registry import list_directives, _ROLE_TO_DIAL_CLASS
     directives = list_directives()
     dial_class = _ROLE_TO_DIAL_CLASS.get(role, 'agent.spawn')
     entry = next((d for d in directives if d['class'] == dial_class), None)
@@ -415,7 +415,7 @@ except Exception:
 }
 
 // ---------------------------------------------------------------------------
-// Prompt assembly via Python backend.prompt_builder (mirrors bash §657-715)
+// Prompt assembly via Python fx_engine.prompt_builder (mirrors bash §657-715)
 // ---------------------------------------------------------------------------
 
 async function assemblePrompt(
@@ -450,7 +450,7 @@ async function assemblePrompt(
     // D#2222/D#2542 (bash-only, tracked as a deliberate gap, not an
     // oversight): the bash implementation (scripts/spawn-agent.sh) sets
     // worktree_unprovisioned / worktree_unprovisioned_reason so
-    // backend/prompt_builder.py can tell a real provisioning failure, a
+    // fx_engine/prompt_builder.py can tell a real provisioning failure, a
     // --pr amend (reason="pr_amend", D#2542 — no pr-tree is provisioned for
     // this any more, the reason alone drives the rendered block), and the
     // canonical fresh-spawn shape apart (see that file's
@@ -475,7 +475,7 @@ async function assemblePrompt(
   try {
     const result = execFileSync(
       "python3",
-      ["-m", "backend.prompt_builder", "render"],
+      ["-m", "fx_engine.prompt_builder", "render"],
       {
         timeout: 30_000,
         encoding: "utf-8",
@@ -568,7 +568,7 @@ function runDispatcher(
   try {
     const result = execFileSync(
       "python3",
-      ["-m", "backend.orchestrator.dispatch"],
+      ["-m", "fx_engine.orchestrator.dispatch"],
       {
         timeout: 30_000,
         encoding: "utf-8",
@@ -639,7 +639,7 @@ export interface SpawnAgentResult {
  *   1. Pre-flight gates (cap, spec, external-docs, touchpoints)
  *   2. pre-spawn-check (dial, budget, fleet concurrency)
  *   3. Event-id + agent_run registration
- *   4. Prompt assembly via backend.prompt_builder
+ *   4. Prompt assembly via fx_engine.prompt_builder
  *
  * Returns a SpawnAgentResult — callers use `assembled` as the Agent() prompt.
  *

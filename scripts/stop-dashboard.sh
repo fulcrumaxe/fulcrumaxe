@@ -89,8 +89,8 @@ RPC_PORT="${AF_RPC_PORT:-${RPC_PORT:-8765}}"
 SSE_PORT="${AF_SSE_PORT:-${SSE_PORT:-8420}}"
 VITE_PORT="${AF_VITE_PORT:-${VITE_PORT:-5173}}"
 
-stop_pid "backend/api.py" "$API_PID"
-stop_pid "backend/server.py" "$SERVER_PID"
+stop_pid "fx_engine/api.py" "$API_PID"
+stop_pid "fx_engine/server.py" "$SERVER_PID"
 stop_pid "dashboard/server.py" "$SSE_PID"
 stop_pid "Vite dev server" "$VITE_PID"
 
@@ -113,7 +113,7 @@ rm -f "$RUNTIME_FILE"
 # holding port 5173). Report failure loudly rather than declaring success
 # while a port stays held.
 STILL_BOUND=()
-for _entry in "backend/api.py:$API_PORT" "backend/server.py:$RPC_PORT" "dashboard/server.py:$SSE_PORT" "Vite dev server:$VITE_PORT"; do
+for _entry in "fx_engine/api.py:$API_PORT" "fx_engine/server.py:$RPC_PORT" "dashboard/server.py:$SSE_PORT" "Vite dev server:$VITE_PORT"; do
   _svc_name="${_entry%%:*}"
   _svc_port="${_entry##*:}"
   # Give a just-released socket a brief moment to clear.

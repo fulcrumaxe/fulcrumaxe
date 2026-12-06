@@ -7,7 +7,7 @@
  * reading it for "which project is this instance?" means a name-sort
  * decides identity, and it leaks other projects' repo/state_dir/ports into
  * this instance's page. /api/projects is scoped to this instance and
- * carries a server-derived `primary` flag (backend/api.py _enrich_project)
+ * carries a server-derived `primary` flag (fx_engine/api.py _enrich_project)
  * that is the actual signal for "this instance's own project".
  *
  * URL sync: when the current URL contains a /project/:name/ segment, that project

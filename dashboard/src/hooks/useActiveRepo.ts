@@ -3,7 +3,7 @@
  *
  * Reads /api/projects (not /api/fleet/projects — see D#2234). The fleet
  * endpoint's repo field can legitimately be an empty string
- * (backend/fleet/runtime.py:151) and the record only exists once
+ * (fx_engine/fleet/runtime.py:151) and the record only exists once
  * start-dashboard.sh has written a dashboard-runtime.json, so using it
  * would trade a wrong link for a missing one. /api/projects self-seeds
  * and types repo as a required string.

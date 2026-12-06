@@ -113,7 +113,7 @@ just ends — no PR, no verdict, no report. This has cost nine agent-cycles, one
 tokens.
 
 Three legal moves. Pick one:
-1. **Foreground it, bounded**: `timeout --kill-after=5s 600 pytest backend/tests/test_foo.py 2>&1 | tail -40`.
+1. **Foreground it, bounded**: `timeout --kill-after=5s 600 pytest fx_engine/tests/test_foo.py 2>&1 | tail -40`.
    Target the narrowest thing that answers your question, not the whole suite.
 2. **Skip it**: report what you verified directly and name the gap in your envelope.
 3. **Can't bound it**: emit `verdict: fail`, `block_reason: "unbounded_background_run"`, stop.

@@ -1,7 +1,7 @@
 /**
  * spawn/budget.ts — Token budget tracker per-session and per-agent.
  *
- * Mirrors backend/budget.py 1:1.
+ * Mirrors fx_engine/budget.py 1:1.
  *
  * Tracks token usage in the blackboard under the `budget/` namespace.
  * Used by the Team Lead to gate agent spawns and log spend after completion.

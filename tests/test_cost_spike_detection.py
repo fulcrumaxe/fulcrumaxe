@@ -31,7 +31,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 def test_spike_detected_on_outlier():
     """Series [1,1,1,1,1,1,1,1,1,1,100] → spike on last value."""
-    from backend.cost_tracker import detect_cost_spike
+    from fx_engine.cost_tracker import detect_cost_spike
 
     series = [1.0] * 10 + [100.0]
     result = detect_cost_spike(series=series)
@@ -45,7 +45,7 @@ def test_spike_detected_on_outlier():
 
 def test_no_spike_on_normal_value():
     """Series of constant values + another constant value → no spike."""
-    from backend.cost_tracker import detect_cost_spike
+    from fx_engine.cost_tracker import detect_cost_spike
 
     series = [5.0] * 15
     result = detect_cost_spike(series=series)
@@ -57,7 +57,7 @@ def test_no_spike_on_normal_value():
 
 def test_insufficient_data_fewer_than_10_baseline():
     """Fewer than 10 baseline points → insufficient_data=True, spike=False."""
-    from backend.cost_tracker import detect_cost_spike
+    from fx_engine.cost_tracker import detect_cost_spike
 
     # 5 baseline points + 1 current
     series = [1.0, 2.0, 1.5, 1.8, 1.2, 50.0]
@@ -70,7 +70,7 @@ def test_insufficient_data_fewer_than_10_baseline():
 
 def test_insufficient_data_empty_series():
     """Empty series → insufficient_data=True."""
-    from backend.cost_tracker import detect_cost_spike
+    from fx_engine.cost_tracker import detect_cost_spike
 
     result = detect_cost_spike(series=[])
     assert result["spike"] is False
@@ -80,7 +80,7 @@ def test_insufficient_data_empty_series():
 
 def test_exactly_10_baseline_points():
     """Exactly 10 baseline points is sufficient."""
-    from backend.cost_tracker import detect_cost_spike
+    from fx_engine.cost_tracker import detect_cost_spike
 
     series = [1.0] * 10 + [999.0]
     result = detect_cost_spike(series=series)
@@ -92,7 +92,7 @@ def test_exactly_10_baseline_points():
 
 def test_spike_value_not_in_baseline():
     """The current (last) value must be excluded from the baseline stats."""
-    from backend.cost_tracker import detect_cost_spike
+    from fx_engine.cost_tracker import detect_cost_spike
 
     # With the outlier included in baseline, sigma inflates and spike disappears.
     # The function must use ONLY the first N-1 values for mu/sigma.
@@ -112,7 +112,7 @@ def test_original_spec_series():
     per the sample-size guard. The spike would be True if the guard were off.
     We verify insufficient_data behaviour here.
     """
-    from backend.cost_tracker import detect_cost_spike
+    from fx_engine.cost_tracker import detect_cost_spike
 
     series = [1.0, 1.0, 1.0, 1.0, 1.0, 100.0]
     result = detect_cost_spike(series=series)
@@ -124,7 +124,7 @@ def test_original_spec_series():
 
 def test_spike_with_11_baseline_points():
     """Prove that spec series works when sample size >= 10."""
-    from backend.cost_tracker import detect_cost_spike
+    from fx_engine.cost_tracker import detect_cost_spike
 
     # 11 baseline points of 1.0, then outlier 100.0
     series = [1.0] * 11 + [100.0]
@@ -143,13 +143,13 @@ def test_spike_with_11_baseline_points():
 def tmp_db(tmp_path):
     """Provide a temp DuckDB path, patched into stats_writer._db_path."""
     db_file = tmp_path / "test_stats.duckdb"
-    with patch("backend.stats_writer._db_path", return_value=db_file):
+    with patch("fx_engine.stats_writer._db_path", return_value=db_file):
         yield db_file
 
 
 def test_record_and_retrieve_cost_spike(tmp_db):
     """record_cost_spike() stores a row; cost_spike_history() retrieves it."""
-    from backend.stats_writer import record_cost_spike, cost_spike_history
+    from fx_engine.stats_writer import record_cost_spike, cost_spike_history
 
     now = datetime.now(timezone.utc)
     record_cost_spike(value=0.5432, mu=0.01, sigma=0.005, ts=now)
@@ -169,7 +169,7 @@ def test_cost_spike_history_respects_hours_window(tmp_db):
     Uses a 3h-old entry and a 30min-old entry; only the recent one falls
     within a 1h window.
     """
-    from backend.stats_writer import record_cost_spike, cost_spike_history
+    from fx_engine.stats_writer import record_cost_spike, cost_spike_history
 
     # Use 3h old so it's clearly outside the 1h window
     old_ts = datetime.now(timezone.utc) - timedelta(hours=3)
@@ -186,13 +186,13 @@ def test_cost_spike_history_respects_hours_window(tmp_db):
 def test_record_iteration_cost_stored(tmp_db):
     """record_iteration_cost() writes an 'iteration_cost_usd' row that
     _load_iteration_cost_series() can read back."""
-    from backend.stats_writer import record_iteration_cost
-    from backend.cost_tracker import _load_iteration_cost_series
+    from fx_engine.stats_writer import record_iteration_cost
+    from fx_engine.cost_tracker import _load_iteration_cost_series
 
     # record_iteration_cost uses stats_writer._db_path (already patched by tmp_db fixture)
     record_iteration_cost(0.025, ts=datetime.now(timezone.utc))
     # _load_iteration_cost_series also calls _db_path from stats_writer — patch both
-    with patch("backend.stats_writer._db_path", return_value=tmp_db):
+    with patch("fx_engine.stats_writer._db_path", return_value=tmp_db):
         series = _load_iteration_cost_series()
 
     assert len(series) == 1
@@ -201,7 +201,7 @@ def test_record_iteration_cost_stored(tmp_db):
 
 def test_three_spikes_in_one_hour_count(tmp_db):
     """cost_spike_history(hours=1) returns 3 when 3 spikes recorded in 1h."""
-    from backend.stats_writer import record_cost_spike, cost_spike_history
+    from fx_engine.stats_writer import record_cost_spike, cost_spike_history
 
     now = datetime.now(timezone.utc)
     for i in range(3):
@@ -223,7 +223,7 @@ def test_three_spikes_in_one_hour_count(tmp_db):
 
 def test_spike_detection_returns_correct_shape():
     """detect_cost_spike() always returns the expected keys."""
-    from backend.cost_tracker import detect_cost_spike
+    from fx_engine.cost_tracker import detect_cost_spike
 
     for series in [
         [],

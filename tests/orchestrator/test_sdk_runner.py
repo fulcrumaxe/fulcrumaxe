@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, MagicMock, patch, PropertyMock
 
 import pytest
 
-from backend.orchestrator.sdk_runner import (
+from fx_engine.orchestrator.sdk_runner import (
     SDKRunner,
     SpawnSpec,
     wrap_untrusted,
@@ -16,7 +16,7 @@ from backend.orchestrator.sdk_runner import (
     _extract_verdict,
     _prompt_sha256,
 )
-from backend.orchestrator.tool_proxy import UnknownToolError
+from fx_engine.orchestrator.tool_proxy import UnknownToolError
 
 
 # ---------------------------------------------------------------------------
@@ -156,9 +156,9 @@ class TestSDKRunnerMocked:
 
         spec = self._make_spec(tmp_path=tmp_path)
 
-        with patch("backend.orchestrator.sdk_runner.anthropic.AsyncAnthropic", return_value=mock_client), \
-             patch("backend.orchestrator.sdk_runner._write_agent_run"), \
-             patch("backend.orchestrator.sdk_runner._write_audit"):
+        with patch("fx_engine.orchestrator.sdk_runner.anthropic.AsyncAnthropic", return_value=mock_client), \
+             patch("fx_engine.orchestrator.sdk_runner._write_agent_run"), \
+             patch("fx_engine.orchestrator.sdk_runner._write_audit"):
             runner = SDKRunner(api_key="sk-ant-test-fake-key-for-mocked-tests")
             result = await runner.run(spec)
 
@@ -181,9 +181,9 @@ class TestSDKRunnerMocked:
 
         spec = self._make_spec(tmp_path=tmp_path)
 
-        with patch("backend.orchestrator.sdk_runner.anthropic.AsyncAnthropic", return_value=mock_client), \
-             patch("backend.orchestrator.sdk_runner._write_agent_run") as mock_write_run, \
-             patch("backend.orchestrator.sdk_runner._write_audit"):
+        with patch("fx_engine.orchestrator.sdk_runner.anthropic.AsyncAnthropic", return_value=mock_client), \
+             patch("fx_engine.orchestrator.sdk_runner._write_agent_run") as mock_write_run, \
+             patch("fx_engine.orchestrator.sdk_runner._write_audit"):
             runner = SDKRunner(api_key="sk-ant-test-fake")
             await runner.run(spec)
 
@@ -200,9 +200,9 @@ class TestSDKRunnerMocked:
 
         spec = self._make_spec(tmp_path=tmp_path)
 
-        with patch("backend.orchestrator.sdk_runner.anthropic.AsyncAnthropic", return_value=mock_client), \
-             patch("backend.orchestrator.sdk_runner._write_agent_run"), \
-             patch("backend.orchestrator.sdk_runner._write_audit") as mock_audit:
+        with patch("fx_engine.orchestrator.sdk_runner.anthropic.AsyncAnthropic", return_value=mock_client), \
+             patch("fx_engine.orchestrator.sdk_runner._write_agent_run"), \
+             patch("fx_engine.orchestrator.sdk_runner._write_audit") as mock_audit:
             runner = SDKRunner(api_key="sk-ant-test-fake")
             await runner.run(spec)
 
@@ -223,9 +223,9 @@ class TestSDKRunnerMocked:
 
         spec = self._make_spec(tmp_path=tmp_path)
 
-        with patch("backend.orchestrator.sdk_runner.anthropic.AsyncAnthropic", return_value=mock_client), \
-             patch("backend.orchestrator.sdk_runner._write_agent_run"), \
-             patch("backend.orchestrator.sdk_runner._write_audit"):
+        with patch("fx_engine.orchestrator.sdk_runner.anthropic.AsyncAnthropic", return_value=mock_client), \
+             patch("fx_engine.orchestrator.sdk_runner._write_agent_run"), \
+             patch("fx_engine.orchestrator.sdk_runner._write_audit"):
             runner = SDKRunner(api_key="sk-ant-test-fake")
             result = await runner.run(spec)
 

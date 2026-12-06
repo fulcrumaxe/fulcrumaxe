@@ -141,10 +141,10 @@ UNTRUSTED = "untrusted"
 
 def _default_code_repo() -> str:
     """PR comments live on the CODE repo, which after the D#2348 cutover is
-    not the Discussion repo. Resolve through backend._repo rather than a
+    not the Discussion repo. Resolve through fx_engine._repo rather than a
     literal (D#1870/#1879)."""
     sys.path.insert(0, str(_REPO_ROOT))
-    from backend._repo import CODE_REPO  # noqa: PLC0415
+    from fx_engine._repo import CODE_REPO  # noqa: PLC0415
 
     return CODE_REPO
 
@@ -344,7 +344,7 @@ def main(argv: Optional[list] = None) -> int:
         description="Partition a PR's comments by GitHub-authenticated author trust.",
     )
     parser.add_argument("pr", type=int, help="pull request number")
-    parser.add_argument("--repo", default=None, help="owner/name of the CODE repo (default: backend._repo.CODE_REPO)")
+    parser.add_argument("--repo", default=None, help="owner/name of the CODE repo (default: fx_engine._repo.CODE_REPO)")
     parser.add_argument("--json", action="store_true", help="emit the partition as JSON instead of a report")
     args = parser.parse_args(argv)
 

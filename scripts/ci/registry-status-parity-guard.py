@@ -3,10 +3,10 @@
 
 Background
 ----------
-`backend/next_work.py` (the queue) and `scripts/lib/spec-ready-gate.sh` (the
+`fx_engine/next_work.py` (the queue) and `scripts/lib/spec-ready-gate.sh` (the
 spawn gate) used to disagree about a Discussion's status because they read it
 through two different parsers: the gate went through
-`backend.discussion_status.extract_status_anchored()` (anchored to the body's
+`fx_engine.discussion_status.extract_status_anchored()` (anchored to the body's
 first non-empty line), while the queue went through `DiscussionRegistry.
 _parse_status()`, which ran its own private, whole-body regex
 (`_STATUS_RE = re.compile(r"<!--\\s*STATUS:(\\w+)(?:[^>]*)-->")`). That
@@ -15,7 +15,7 @@ D#2145's own pre-Spec body it matched a 1466-character span that started
 inside a fenced code block and terminated on a `-->` sitting in an unrelated
 prose sentence, misreading the body as SPEC_READY when the authoritative
 (first-line) status was unset. `_parse_status()` now delegates to the same
-anchored parser the gate uses (see `backend/registry.py`), removing the
+anchored parser the gate uses (see `fx_engine/registry.py`), removing the
 second implementation. This guard is the regression test for that class of
 bug — a live "the queue and the gate secretly disagree" divergence — and it
 also proves the registry.json this reads isn't silently stale, a distinct
@@ -55,7 +55,7 @@ GH_TOKEN, see Constraints in D#2145's Spec):
      independently of whether the rows parse correctly.
 
 This is a behavioral probe, not a lint over source text: it never reads
-backend/registry.py's source, greps a call site, or asserts on a diff. It
+fx_engine/registry.py's source, greps a call site, or asserts on a diff. It
 builds fixture registries via `DiscussionRegistry(state_dir=<tmpdir>)` (the
 class accepts an injected state dir) and calls the real methods.
 
@@ -151,7 +151,7 @@ def build_fixture_rows() -> list[dict]:
         "\n"
         "```\n"
         "$ printf '<!-- STATUS:SPEC_READY\\n\\nbody text\\n' \\\n"
-        "    | python3 backend/discussion_status.py extract-status --stdin\n"
+        "    | python3 fx_engine/discussion_status.py extract-status --stdin\n"
         "SPEC_READY\n"
         "```\n"
         "\n"
@@ -231,7 +231,7 @@ def check_staleness(
 
 def main() -> int:
     sys.path.insert(0, str(REPO_ROOT))
-    from backend.registry import DiscussionRegistry  # noqa: PLC0415
+    from fx_engine.registry import DiscussionRegistry  # noqa: PLC0415
 
     rows = build_fixture_rows()
     open_rows = [r for r in rows if r.get("closed_at") is None]

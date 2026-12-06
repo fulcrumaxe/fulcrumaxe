@@ -9,12 +9,12 @@
 #
 # Usage:
 #   bash scripts/docs-coverage.sh
-#   WIKI_DIR=wiki SOURCE_DIRS="backend dashboard tui" bash scripts/docs-coverage.sh
+#   WIKI_DIR=wiki SOURCE_DIRS="fx_engine dashboard tui" bash scripts/docs-coverage.sh
 #   OUTPUT_FORMAT=tsv bash scripts/docs-coverage.sh
 #
 # Configuration via env vars (not CLI flags):
 #   WIKI_DIR        — directory containing wiki pages (default: wiki)
-#   SOURCE_DIRS     — space-separated source dirs to compare against (default: backend dashboard tui scripts)
+#   SOURCE_DIRS     — space-separated source dirs to compare against (default: fx_engine dashboard tui scripts)
 #   OUTPUT_FORMAT   — table (default) or tsv
 #
 # Exit code: 0 always (even when stale pages exist — callers inspect the output).
@@ -33,11 +33,11 @@ OUTPUT_FORMAT="${OUTPUT_FORMAT:-table}"  # table | tsv
 # Mapping: wiki page basename -> source directory or file (heuristic)
 # ---------------------------------------------------------------------------
 declare -A WIKI_TO_SOURCE=(
-  ["Project-Status.md"]="backend"
-  ["Changelog.md"]="backend/api.py"
+  ["Project-Status.md"]="fx_engine"
+  ["Changelog.md"]="fx_engine/api.py"
   ["Hook-Contract.md"]="scripts"
   ["Persona-Layer.md"]=".autonomous-team/personas"
-  ["PR-Index.md"]="backend"
+  ["PR-Index.md"]="fx_engine"
 )
 
 # ---------------------------------------------------------------------------

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from backend.orchestrator.credit_tracker import CreditTracker, _DEFAULT_INITIAL_USD
+from fx_engine.orchestrator.credit_tracker import CreditTracker, _DEFAULT_INITIAL_USD
 
 
 @pytest.fixture

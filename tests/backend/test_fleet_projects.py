@@ -23,14 +23,14 @@ import pytest
 
 
 def test_derive_ports_base_5100():
-    from backend.fleet.runtime import derive_ports
+    from fx_engine.fleet.runtime import derive_ports
 
     ports = derive_ports(5100)
     assert ports == {"vite": 5100, "api": 5200, "rpc": 5300, "sse": 5400}
 
 
 def test_derive_ports_default():
-    from backend.fleet.runtime import derive_ports
+    from fx_engine.fleet.runtime import derive_ports
 
     ports = derive_ports(5173)
     assert ports == {"vite": 5173, "api": 5273, "rpc": 5373, "sse": 5473}
@@ -38,7 +38,7 @@ def test_derive_ports_default():
 
 def test_derive_ports_autonomous_forever():
     """Autonomous-forever uses explicit ports, but derivation should still work."""
-    from backend.fleet.runtime import derive_ports
+    from fx_engine.fleet.runtime import derive_ports
 
     # AF uses hardcoded ports (18099/8765/8420/5173), not derived ones.
     # But the derive_ports function itself must produce a consistent 4-tuple.
@@ -55,7 +55,7 @@ def test_derive_ports_autonomous_forever():
 
 def test_fleet_projects_response_shape():
     """discover_running_projects returns a list of dicts with required fields."""
-    from backend.fleet.runtime import _read_runtime
+    from fx_engine.fleet.runtime import _read_runtime
 
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp = Path(tmpdir)
@@ -71,7 +71,7 @@ def test_fleet_projects_response_shape():
         runtime_file.write_text(json.dumps(runtime_data))
 
         # Patch _probe_ports to return True (don't actually TCP connect)
-        with patch("backend.fleet.runtime._probe_ports", return_value=True):
+        with patch("fx_engine.fleet.runtime._probe_ports", return_value=True):
             record = _read_runtime(runtime_file, tmpdir)
 
     assert record["name"] == "test-project"
@@ -85,7 +85,7 @@ def test_fleet_projects_response_shape():
 
 def test_fleet_projects_alive_false_when_ports_closed():
     """alive is False when ports are not listening."""
-    from backend.fleet.runtime import _read_runtime
+    from fx_engine.fleet.runtime import _read_runtime
 
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp = Path(tmpdir)
@@ -112,7 +112,7 @@ def test_fleet_projects_alive_false_when_ports_closed():
 
 
 def test_probe_ports_returns_false_on_connection_refused():
-    from backend.fleet.runtime import _probe_ports
+    from fx_engine.fleet.runtime import _probe_ports
 
     # Use ports that are almost certainly not listening
     result = _probe_ports({"vite": 19991, "api": 19992}, timeout_s=0.1)
@@ -120,7 +120,7 @@ def test_probe_ports_returns_false_on_connection_refused():
 
 
 def test_probe_ports_returns_false_on_empty():
-    from backend.fleet.runtime import _probe_ports
+    from fx_engine.fleet.runtime import _probe_ports
 
     result = _probe_ports({})
     assert result is False
@@ -132,7 +132,7 @@ def test_probe_ports_returns_false_when_all_ports_non_integer():
     Previously the function fell through to `return True` without probing
     anything, falsely reporting alive:true.
     """
-    from backend.fleet.runtime import _probe_ports
+    from fx_engine.fleet.runtime import _probe_ports
 
     # Port values are strings — no integer port to probe
     result = _probe_ports({"vite": "5173", "api": "8099"})
@@ -141,7 +141,7 @@ def test_probe_ports_returns_false_when_all_ports_non_integer():
 
 def test_probe_ports_returns_false_when_mixed_and_no_integer_connects():
     """Mixed dict with one string and one non-listening integer — must return False."""
-    from backend.fleet.runtime import _probe_ports
+    from fx_engine.fleet.runtime import _probe_ports
 
     # "api" is a string (skipped), "vite" is an int but not listening
     result = _probe_ports({"api": "not-a-port", "vite": 19993}, timeout_s=0.1)
@@ -150,7 +150,7 @@ def test_probe_ports_returns_false_when_mixed_and_no_integer_connects():
 
 def test_probe_ports_returns_true_when_all_connect():
     """probe_ports returns True when a mock socket connects successfully."""
-    from backend.fleet.runtime import _probe_ports
+    from fx_engine.fleet.runtime import _probe_ports
 
     mock_cm = MagicMock()
     mock_cm.__enter__ = MagicMock(return_value=mock_cm)
@@ -168,7 +168,7 @@ def test_probe_ports_returns_true_when_all_connect():
 
 
 def test_read_runtime_missing_file():
-    from backend.fleet.runtime import _read_runtime
+    from fx_engine.fleet.runtime import _read_runtime
 
     missing = Path("/tmp/definitely-does-not-exist-xyz/dashboard-runtime.json")
     record = _read_runtime(missing, "/tmp/definitely-does-not-exist-xyz")
@@ -179,7 +179,7 @@ def test_read_runtime_missing_file():
 
 
 def test_read_runtime_malformed_json():
-    from backend.fleet.runtime import _read_runtime
+    from fx_engine.fleet.runtime import _read_runtime
 
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp = Path(tmpdir)
@@ -195,7 +195,7 @@ def test_read_runtime_malformed_json():
 
 def test_invalidate_cache():
     """invalidate_cache resets the module-level cache."""
-    from backend.fleet import runtime
+    from fx_engine.fleet import runtime
 
     # Populate the cache
     runtime._cache_ts = 9999999.0
@@ -222,7 +222,7 @@ def test_probe_ports_false_when_only_vite_up():
     import socket as _socket
     from unittest.mock import patch
 
-    from backend.fleet.runtime import _probe_ports
+    from fx_engine.fleet.runtime import _probe_ports
 
     ports = {"vite": 5102, "api": 5202, "rpc": 5302, "sse": 5402}
 
@@ -247,7 +247,7 @@ def test_probe_ports_false_when_only_vite_up():
 
 def test_probe_ports_true_only_when_all_four_up():
     """alive is True only when all four services (vite, api, rpc, sse) respond."""
-    from backend.fleet.runtime import _probe_ports
+    from fx_engine.fleet.runtime import _probe_ports
 
     ports = {"vite": 5102, "api": 5202, "rpc": 5302, "sse": 5402}
 

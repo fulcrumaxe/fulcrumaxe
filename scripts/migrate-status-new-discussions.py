@@ -3,16 +3,16 @@
 runner.
 
 Fixes the ~40 open Discussions that declare the invented ``NEW`` status
-(across five measured shapes — see backend/status_migration.py) so their
+(across five measured shapes — see fx_engine/status_migration.py) so their
 authoritative marker reads a status the state machine actually acts on.
 
 This is the one part of D#2436's fix that necessarily talks to GitHub — the
-migration logic itself (backend/status_migration.py) is pure and covered by
+migration logic itself (fx_engine/status_migration.py) is pure and covered by
 offline unit tests; this script is thin I/O around it: enumerate, migrate,
 write, read back, verify.
 
 Discussion plane only (autonomous-agent-7/fulcrumaxe, or whatever
-backend._repo.DISCUSSION_REPO resolves to). No code-plane writes.
+fx_engine._repo.DISCUSSION_REPO resolves to). No code-plane writes.
 
 Usage:
     # Dry run (default) — reports what would change, writes nothing.
@@ -42,9 +42,9 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
-from backend._repo import DISCUSSION_REPO  # noqa: E402
-from backend.discussion_status import extract_status_anchored  # noqa: E402
-from backend.status_migration import (  # noqa: E402
+from fx_engine._repo import DISCUSSION_REPO  # noqa: E402
+from fx_engine.discussion_status import extract_status_anchored  # noqa: E402
+from fx_engine.status_migration import (  # noqa: E402
     MIGRATION_BATCH_CAP,
     MIGRATION_TARGET_STATUS,
     content_preserved,
@@ -57,7 +57,7 @@ ACTIONABLE_STATUSES = {"DISCUSSING", "SPEC_READY"}
 
 
 def _registry_status(body: str) -> str:
-    """Mirror backend.registry.DiscussionRegistry._parse_status's fail-open
+    """Mirror fx_engine.registry.DiscussionRegistry._parse_status's fail-open
     mapping: an unanchored body (UNKNOWN) counts as DISCUSSING, matching
     what the live registry/queue actually reports."""
     status = extract_status_anchored(body)

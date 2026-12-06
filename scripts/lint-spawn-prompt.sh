@@ -55,12 +55,12 @@ SOFT_CAP=150
 
 # If --brief-text not provided, render the template and extract the BRIEF section
 if [[ -z "$BRIEF_TEXT" ]]; then
-  TMPL_FILE="$REPO_ROOT/backend/spawn_templates/${ROLE}.tmpl"
+  TMPL_FILE="$REPO_ROOT/fx_engine/spawn_templates/${ROLE}.tmpl"
   if [[ ! -f "$TMPL_FILE" ]]; then
     echo "WARN: lint-spawn-prompt: no template found for role='$ROLE' — skipping lint" >&2
     exit 0
   fi
-  RENDERED=$(python3 "$REPO_ROOT/backend/spawn_templates.py" render "$ROLE" \
+  RENDERED=$(python3 "$REPO_ROOT/fx_engine/spawn_templates.py" render "$ROLE" \
     --body-only \
     --ignore-unknown-vars 2>/dev/null) || {
     echo "ERROR: lint-spawn-prompt: failed to render template for role='$ROLE'" >&2

@@ -1,7 +1,7 @@
 /**
  * rpc/runs.ts — Native TS implementations of the runs.* RPC methods.
  *
- * Mirrors backend/rpc/agent_runs.py + backend/agent_run_reader.py exactly:
+ * Mirrors fx_engine/rpc/agent_runs.py + fx_engine/agent_run_reader.py exactly:
  *   - runs.by_role       → handleByRole()
  *   - runs.percentiles   → handlePercentiles()
  *   - runs.stuck         → handleStuck()

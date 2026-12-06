@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/lib/project-root.sh -- source me. Call-time project-side roots for
-# shell scripts. Shell twin of backend/project_paths.py; the two must agree
+# shell scripts. Shell twin of fx_engine/project_paths.py; the two must agree
 # (tests/test_project_root_sh.sh holds both against one case table).
 #
 #   source "$(dirname "${BASH_SOURCE[0]}")/lib/project-root.sh" || exit 1
@@ -10,7 +10,7 @@
 #
 # Three classes of path, three answers:
 #   engine code   $FX_ENGINE_DIR (from fx-paths.sh): where this library lives.
-#                 Keep using the script's own directory for scripts/, backend/.
+#                 Keep using the script's own directory for scripts/, fx_engine/.
 #   project data  fx_project_root: .autonomous-team/, .claude/, state files.
 #                   layout 2  the project root fx-paths resolved (a broken
 #                             project is an error here, not at source time);
@@ -48,7 +48,7 @@ fx_project_root() {
 }
 
 # git with every discovery-altering variable removed. Keep in step with
-# _GIT_DISCOVERY_VARS in backend/repo_root.py.
+# _GIT_DISCOVERY_VARS in fx_engine/repo_root.py.
 _fx_git() {
   local -a unset_args=()
   local v

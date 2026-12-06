@@ -23,7 +23,7 @@ PreToolUse hook fires *before* the spawned agent exists, so there is no
 child-process PID or transcript path to key on yet. This hook therefore:
 
   - generates its own opaque agent_id (``agent-tool-<hex>``, the
-    ``AGENT_TOOL_ID_PREFIX`` constant in backend/fleet/concurrency.py) --
+    ``AGENT_TOOL_ID_PREFIX`` constant in fx_engine/fleet/concurrency.py) --
     there is nothing from Claude Code to reuse as a stable key across the
     two hooks;
   - registers the PID of *this hook's parent process* (``os.getppid()``) --
@@ -39,7 +39,7 @@ session is still alive -- but that's fine now, for a reason worth being
 explicit about, because an earlier fix here was itself a bug (finding N1).
 
   1. ``register()`` and ``count_project_capped()`` in
-     backend/fleet/concurrency.py exclude ``agent-tool-`` rows from every
+     fx_engine/fleet/concurrency.py exclude ``agent-tool-`` rows from every
      cap-check COUNT(*) -- these rows can never consume a spawn-agent.sh-lane
      concurrency slot, however many pile up. A leaked row is therefore inert,
      not a fleet-cap-exhausting problem.
@@ -133,12 +133,12 @@ def _register(cwd: str, tool_input: dict) -> None:
     if classify_cwd(cwd) != "team_lead":
         return
 
-    from backend.fleet.project_name import resolve_project_name  # noqa: PLC0415
+    from fx_engine.fleet.project_name import resolve_project_name  # noqa: PLC0415
     project_name = resolve_project_name(_REPO_ROOT)
     if not project_name:
         return
 
-    from backend.fleet.concurrency import AGENT_TOOL_ID_PREFIX, register  # noqa: PLC0415
+    from fx_engine.fleet.concurrency import AGENT_TOOL_ID_PREFIX, register  # noqa: PLC0415
 
     role = str(tool_input.get("subagent_type") or "unknown")
     agent_id = f"{AGENT_TOOL_ID_PREFIX}{uuid.uuid4().hex[:16]}"

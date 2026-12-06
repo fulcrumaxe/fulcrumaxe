@@ -53,7 +53,7 @@ class ConfigGenerationError(RuntimeError):
     missing/empty or grammar-invalid login refuses generation entirely,
     unlike every other field, which falls back to a manifest default."""
 
-# Static ceiling table mirroring backend/control_plane.py's dial definitions.
+# Static ceiling table mirroring fx_engine/control_plane.py's dial definitions.
 # Hardcoded (not shelled out to control_plane.py) so generation stays a pure
 # function of answers.json + questions.json alone -- no dependency on a
 # mutable runtime config file.
@@ -181,7 +181,7 @@ def build_config(resolved: dict) -> dict:
 
     return {
         "dials": dials,
-        # Top-level, not nested under "project": backend/schema_validator.py's
+        # Top-level, not nested under "project": fx_engine/schema_validator.py's
         # CONFIG_SCHEMA requires boss_github_username at the config root, and
         # scripts/lib/identity-resolve.sh and scripts/lib/trust_id_resolver.py
         # both read it from there (D#2558).

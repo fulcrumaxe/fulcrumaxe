@@ -96,7 +96,7 @@ describe('FleetCostTile — no signal vs measured zero', () => {
 
 describe('FleetCostTile — labels match the computation', () => {
   it('never labels a UTC calendar-day-to-date total "24h"', async () => {
-    // fleet.cost carries `total_today_utc`, which backend/fleet/cost_window.py
+    // fleet.cost carries `total_today_utc`, which fx_engine/fleet/cost_window.py
     // computes as the sum of the entry dated today (UTC) — a
     // calendar-day-to-date figure that resets at 00:00 UTC, not a rolling
     // 24 hours. This test fails the moment a "24h" label is put back on

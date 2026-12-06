@@ -118,7 +118,7 @@ def _default_store_path() -> Path:
     """
     try:
         sys.path.insert(0, str(_REPO_ROOT))
-        from backend.state_paths import EXTERNAL_INTAKE_BASELINES, ensure_state_dir  # type: ignore
+        from fx_engine.state_paths import EXTERNAL_INTAKE_BASELINES, ensure_state_dir  # type: ignore
 
         ensure_state_dir()
         return Path(EXTERNAL_INTAKE_BASELINES)
@@ -217,7 +217,7 @@ def _audit_marker_write_failure(store_path: Path, exc: Exception) -> None:
     """
     try:
         sys.path.insert(0, str(_REPO_ROOT))
-        from backend.audit_trail import get_audit_trail  # type: ignore  # noqa: PLC0415
+        from fx_engine.audit_trail import get_audit_trail  # type: ignore  # noqa: PLC0415
 
         get_audit_trail().emit(
             "intake_baseline",

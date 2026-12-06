@@ -20,7 +20,7 @@
  *     (item 5's companion assertion).
  *  4. No-project call is unaffected (no-regression companion).
  *
- * Fixture layout mirrors backend/tests/test_rpc_project_scope.py's
+ * Fixture layout mirrors fx_engine/tests/test_rpc_project_scope.py's
  * `_write_project_layout()` exactly: `<home>/.<name>-state/dashboard-runtime.json`
  * (repo field, or `{}` when the project declares none) plus
  * `<home>/<name>/.autonomous-team/{releases,registry.json}` — the
@@ -65,7 +65,7 @@ function makeTempHome(label: string): string {
  * Build one project's `~/.<name>-state/dashboard-runtime.json` (repo, or
  * `{}` when omitted) and its own checkout's
  * `.autonomous-team/{releases,registry.json}` — mirrors
- * backend/tests/test_rpc_project_scope.py's `_write_project_layout()`.
+ * fx_engine/tests/test_rpc_project_scope.py's `_write_project_layout()`.
  */
 function writeProjectLayout(
   home: string,
@@ -102,12 +102,12 @@ function round4(x: number): number {
 // ---------------------------------------------------------------------------
 
 /**
- * Inline Python probe for backend/rpc/stats_dora.py:handle() — no
- * checked-in backend/ script needed (this PR stays inside ts-backend/).
+ * Inline Python probe for fx_engine/rpc/stats_dora.py:handle() — no
+ * checked-in fx_engine/ script needed (this PR stays inside ts-backend/).
  * Sets HOME from argv (not env, mirroring the AF_PROJECT_HOME_OVERRIDE
  * rationale above: this must be settable per-call, after process start)
  * and a placeholder AUTONOMOUS_TEAM_REPO so importing
- * backend.release_manager's unconditional `from backend._repo import
+ * fx_engine.release_manager's unconditional `from fx_engine._repo import
  * CODE_REPO` (a module-level import, unrelated to project scoping) does
  * not fail for a project-scoped call that never uses that default.
  */
@@ -115,7 +115,7 @@ const PYTHON_STATS_DORA_PROBE = `
 import json, os, sys
 os.environ["HOME"] = sys.argv[1]
 os.environ.setdefault("AUTONOMOUS_TEAM_REPO", "placeholder-owner/placeholder-repo")
-from backend.rpc.stats_dora import handle
+from fx_engine.rpc.stats_dora import handle
 try:
     r = handle(json.loads(sys.argv[2]))
     print(json.dumps({"ok": True, "result": r}))
@@ -241,7 +241,7 @@ describe("handleDora — no project param", () => {
 // §4 — Cross-backend agreement: Python and TS for the SAME project (item 4)
 // ---------------------------------------------------------------------------
 
-describe("handleDora — cross-backend agreement with backend/rpc/stats_dora.py", () => {
+describe("handleDora — cross-backend agreement with fx_engine/rpc/stats_dora.py", () => {
   it("Python and TS return the same DORA/KPI numbers for the same resolvable project", async () => {
     writeProjectLayout(home, "projA", "acme/projA", 1);
 

@@ -14,7 +14,7 @@
  *
  * The "bash and Python also treat whitespace-only as absent" block (D#2536)
  * extends the same property past the two TypeScript copies. Neither bash's
- * scripts/lib/repo-resolve.sh nor Python's backend/_repo.py can be imported
+ * scripts/lib/repo-resolve.sh nor Python's fx_engine/_repo.py can be imported
  * into a vitest test directly, so they're driven the same way
  * ts-backend/tests/spawn/*.parity.test.ts already drives cross-language
  * parity elsewhere in this repo: spawn the real interpreter against a copy
@@ -23,7 +23,7 @@
  * scratch copy is what makes that overridable per test). Neither shares
  * config.json's "repo" field with bash/TypeScript (Python reads
  * project.json instead, and with a different precedence order — see
- * backend/_repo_planes.py's module docstring), but AUTONOMOUS_TEAM_REPO is
+ * fx_engine/_repo_planes.py's module docstring), but AUTONOMOUS_TEAM_REPO is
  * one literal env var both bash's _resolve_repo() and Python's _load_repo()
  * read at their own top precedence step, which is what pins the two
  * together here.
@@ -177,17 +177,17 @@ function bashResolveRepo(root: string, env: Record<string, string>): { out: stri
 
 function makePythonRoot(): string {
   const dir = makeRoot();
-  const backendDir = join(dir, 'backend');
+  const backendDir = join(dir, 'fx_engine');
   mkdirSync(backendDir, { recursive: true });
   writeFileSync(join(backendDir, '__init__.py'), '');
   for (const f of ['_repo.py', '_repo_planes.py', '_repo_remote.py']) {
-    copyFileSync(join(REPO_ROOT, 'backend', f), join(backendDir, f));
+    copyFileSync(join(REPO_ROOT, 'fx_engine', f), join(backendDir, f));
   }
   return dir;
 }
 
 /**
- * Import backend._repo in *root* and print REPO. A fresh, private
+ * Import fx_engine._repo in *root* and print REPO. A fresh, private
  * AUTONOMOUS_TEAM_STATE_DIR per call keeps this hermetic — otherwise a
  * default state dir with its own project.json would leak into the result.
  */
@@ -197,7 +197,7 @@ function pythonResolveRepo(root: string, env: Record<string, string>): { out: st
   try {
     const out = execFileSync(
       'python3',
-      ['-c', "import sys; sys.path.insert(0, '.'); import backend._repo as m; print(m.REPO)"],
+      ['-c', "import sys; sys.path.insert(0, '.'); import fx_engine._repo as m; print(m.REPO)"],
       {
         cwd: root,
         env: { ...process.env, ...env, AUTONOMOUS_TEAM_STATE_DIR: stateDir },

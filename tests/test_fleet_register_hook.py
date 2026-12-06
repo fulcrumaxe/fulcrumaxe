@@ -32,7 +32,7 @@ _TL_CWD = FIXTURE_MAIN_REPO
 _WT_CWD = f"{FIXTURE_MAIN_REPO}/.claude/worktrees/test-agent-123"
 _UNTRUSTED_CWD = "/tmp/random"
 
-# The real, byte-identical value backend/fleet/project_name.py resolves for
+# The real, byte-identical value fx_engine/fleet/project_name.py resolves for
 # THIS worktree's .autonomous-team/config.json — both hook scripts resolve
 # their repo root from their own file location (hooks/fleet_register.py's
 # parent.parent), not from the synthetic cwd fixture used for tiering, so
@@ -42,10 +42,10 @@ _PROJECT_NAME = "fulcrumaxe"
 
 @pytest.fixture
 def fleet(tmp_path, monkeypatch):
-    """Isolate backend.fleet.concurrency to a scratch dir, in THIS process
+    """Isolate fx_engine.fleet.concurrency to a scratch dir, in THIS process
     (direct import) and in any subprocess this test spawns (env var — a
     fresh process re-imports the module and reads it at import time)."""
-    import backend.fleet.concurrency as fc
+    import fx_engine.fleet.concurrency as fc
 
     fleet_dir = tmp_path / "fleet-state"
     fleet_dir.mkdir()
@@ -215,8 +215,8 @@ class TestFleetUnregisterHook:
 class TestRegisterThenUnregisterEndToEnd:
     """The full observe-only lifecycle a real Agent() spawn goes through:
     PreToolUse registers, SubagentStop unregisters, and
-    backend.fleet.concurrency.active_agents() reflects both transitions —
-    the same read path backend/api.py's liveness probe uses."""
+    fx_engine.fleet.concurrency.active_agents() reflects both transitions —
+    the same read path fx_engine/api.py's liveness probe uses."""
 
     def test_active_then_idle(self, fleet):
         reg = _run_register_hook("Agent", {"subagent_type": "executor"}, _TL_CWD)
@@ -359,7 +359,7 @@ class TestNoAgeBasedSweep:
 #
 # The Agent()-tool lane above (hooks/fleet_register.py) was never the only
 # writer. scripts/pre-spawn-check.sh registers too, via the same
-# backend.fleet.concurrency CLI, for every scripts/spawn-agent.sh spawn. It
+# fx_engine.fleet.concurrency CLI, for every scripts/spawn-agent.sh spawn. It
 # used to pass its own subshell pid ("$$") as the registering pid — a
 # process guaranteed to be dead within moments of the call returning,
 # regardless of whether pre-spawn-check.sh was invoked directly or through
@@ -370,7 +370,7 @@ class TestNoAgeBasedSweep:
 # matched none of the 7 concurrently-running `claude` processes.
 
 
-_STALE_PID_GRACE_SECONDS = 60  # backend/fleet/concurrency.py PID_GRACE_SECONDS
+_STALE_PID_GRACE_SECONDS = 60  # fx_engine/fleet/concurrency.py PID_GRACE_SECONDS
 
 
 def _dead_pid() -> int:
@@ -383,7 +383,7 @@ class TestPreSpawnCheckPidChoiceMutation:
     must fail the count once past the grace window; a live-pid registration
     from the same call shape must not. Exercised through the exact CLI
     surface scripts/pre-spawn-check.sh invokes
-    (`python3 -m backend.fleet.concurrency register <project> <agent_id>
+    (`python3 -m fx_engine.fleet.concurrency register <project> <agent_id>
     <role> <pid>`), not just the Python API, so this is a regression test
     for the actual bug shape (a caller passing a doomed pid), not only for
     reap_stale()'s filtering logic (which was never broken — see
@@ -394,7 +394,7 @@ class TestPreSpawnCheckPidChoiceMutation:
         env = dict(os.environ)
         env["AUTONOMOUS_FLEET_STATE_DIR"] = str(fleet.FLEET_STATE_DIR)
         return subprocess.run(
-            [sys.executable, "-m", "backend.fleet.concurrency",
+            [sys.executable, "-m", "fx_engine.fleet.concurrency",
              "register", project, agent_id, role, str(pid)],
             capture_output=True, text=True, timeout=10, env=env, cwd=str(_REPO),
         )
@@ -457,7 +457,7 @@ class TestPreSpawnCheckPidChoiceMutation:
         """Documents the manual mutation check required by Spec item 2
         ("break the liveness filter... confirm the test fails. Both
         directions in the PR body.") — see the PR description for the
-        actual before/after run. Reverting backend/fleet/concurrency.py's
+        actual before/after run. Reverting fx_engine/fleet/concurrency.py's
         _pid_alive() to always return True makes
         test_dead_pid_registration_is_reaped_past_grace_the_old_bug fail
         (the dead-pid row would then survive, matching the pre-fix
@@ -476,7 +476,7 @@ class TestPreSpawnCheckScriptRegistersWithClaudePid:
     that the row is still readable as 'active' after the grace window a
     genuinely-dead pid would have been reaped at.
 
-    Run from a private, non-git copy of scripts/ + backend/ (mirrors
+    Run from a private, non-git copy of scripts/ + fx_engine/ (mirrors
     tests/lib/pre-spawn-check-fixture.sh's approach) rather than the real
     checkout in place, for two independent reasons: (1) the real script's
     "parent on a non-default branch" contamination-recovery block runs `git
@@ -490,7 +490,7 @@ class TestPreSpawnCheckScriptRegistersWithClaudePid:
     def sandbox(self, tmp_path):
         root = tmp_path / "psc-sandbox"
         shutil.copytree(_REPO / "scripts", root / "scripts")
-        shutil.copytree(_REPO / "backend", root / "backend")
+        shutil.copytree(_REPO / "fx_engine", root / "fx_engine")
         (root / ".autonomous-team").mkdir()
         (root / ".autonomous-team" / "config.json").write_text(
             json.dumps({"project_name": _PROJECT_NAME})
@@ -591,7 +591,7 @@ class TestPreSpawnCheckScriptRegistersWithClaudePid:
 
 class TestActiveAgentsPositiveControl:
     """Spec item 3: any probe or count this fix relies on must distinguish
-    'queried and got zero' from 'could not query at all'. backend/fleet/
+    'queried and got zero' from 'could not query at all'. fx_engine/fleet/
     concurrency.py's active_agents() already does this by design (see its
     own docstring) — these are the regression-guard tests confirming it,
     which nothing in the existing suite exercised directly."""
@@ -615,7 +615,7 @@ class TestActiveAgentsPositiveControl:
         import importlib
         # Import fresh under monkeypatch rather than mutating the shared
         # `fleet` fixture's module object mid-test.
-        fc2 = importlib.import_module("backend.fleet.concurrency")
+        fc2 = importlib.import_module("fx_engine.fleet.concurrency")
         old_path = fc2.FLEET_DB_PATH
         try:
             fc2.FLEET_DB_PATH = empty_dir / "fleet.db"

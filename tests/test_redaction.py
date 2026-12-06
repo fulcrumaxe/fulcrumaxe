@@ -1,5 +1,5 @@
 """
-test_redaction.py — unit tests for backend/redaction.py.
+test_redaction.py — unit tests for fx_engine/redaction.py.
 
 Every supported secret pattern type is exercised with at least one
 positive fixture (must redact) and the scan() return value is verified.
@@ -7,7 +7,7 @@ positive fixture (must redact) and the scan() return value is verified.
 
 import pytest
 
-from backend.redaction import redact, scan, Match
+from fx_engine.redaction import redact, scan, Match
 
 
 # ---------------------------------------------------------------------------

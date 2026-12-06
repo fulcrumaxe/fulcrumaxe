@@ -99,7 +99,7 @@ verify_tree_assert "$DEST" "$SHA" > /dev/null 2>&1
 assert_rc "runtime-mutated carve-outs do not trip the assert" 0 $?
 
 echo '{"e":1}' > "$DEST/.autonomous-team/hook-events/run-1.jsonl"
-mkdir -p "$DEST/backend/__pycache__" && touch "$DEST/backend/__pycache__/x.pyc"
+mkdir -p "$DEST/fx_engine/__pycache__" && touch "$DEST/fx_engine/__pycache__/x.pyc"
 verify_tree_assert "$DEST" "$SHA" > /dev/null 2>&1
 assert_rc "untracked runtime droppings do not trip the assert" 0 $?
 

@@ -29,7 +29,7 @@
  * keys off either one can be steered by the process it is supposed to be
  * checking.
  *
- * Mirrors backend/repo_root.py's two-answer contract; see that module's
+ * Mirrors fx_engine/repo_root.py's two-answer contract; see that module's
  * docstring for the fuller history (D#1997, the pre-#1997 cwd-anchoring bug,
  * why hooks/repo_root.py stays a separate third implementation). This module
  * does not attempt to port that third implementation — hooks/sandbox_rules.py
@@ -44,7 +44,7 @@
  *                                  eventual conversion to this module behaviour-
  *                                  preserving rather than an escape-hatch removal.
  *   3. `git rev-parse --show-toplevel`, anchored at this module's own directory
- *      (never at process.cwd() — see backend/repo_root.py's docstring for why
+ *      (never at process.cwd() — see fx_engine/repo_root.py's docstring for why
  *      that distinction matters).
  *   4. This module's own location, walked up to the checkout root. Neither
  *      function throws; this floor is what makes that guarantee possible even
@@ -66,7 +66,7 @@ import { basename, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 
-/** Canonical override — matches backend/repo_root.py's ENV_REPO_ROOT. */
+/** Canonical override — matches fx_engine/repo_root.py's ENV_REPO_ROOT. */
 export const ENV_REPO_ROOT = "AUTONOMOUS_TEAM_REPO_ROOT";
 
 /** Secondary override — the pre-existing ts-backend convention. */

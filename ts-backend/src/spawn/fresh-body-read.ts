@@ -3,14 +3,14 @@
  *
  * D#1794: the ts-backend spawn path carried the same stale-Discussion-cache bug that
  * PR #1783 fixed on the Python lane. The Python gate sites were fixed by threading
- * `--fresh` through to backend/discussion_cache.py and treating a stale fallback as a
+ * `--fresh` through to fx_engine/discussion_cache.py and treating a stale fallback as a
  * hard block. This module is the equivalent for the TS gate-time call sites in
  * spawn-agent.ts and pre-spawn-check.ts — it is the ONE place that shells to
  * discussion_cache.py with `--fresh` and inspects the exit code; callers only see the
  * classified result below and never inline execFileSync + a bare catch again.
  *
- * backend/discussion_cache.py's `get-body --fresh` CLI contract (see its docstring,
- * backend/discussion_cache.py:14-35):
+ * fx_engine/discussion_cache.py's `get-body --fresh` CLI contract (see its docstring,
+ * fx_engine/discussion_cache.py:14-35):
  *   exit 0 — body printed to stdout, live/current read
  *   exit 1 — nothing available at all, stdout empty
  *   exit 3 — --fresh requested but the live fetch failed; stdout holds a *stale*
@@ -22,10 +22,10 @@
  * perfectly good — but stale — body on `err.stdout`. A bare `catch {}` cannot tell that
  * apart from "python3 is missing"; that is the defect this module closes.
  *
- * Scope note: only the Python cache (backend/discussion_cache.py) is touched here.
+ * Scope note: only the Python cache (fx_engine/discussion_cache.py) is touched here.
  * ts-backend/src/spawn/discussion-cache.ts (the bun-native cache used by
  * discussion-status.ts) has no `--fresh` support and none is added by this module —
- * discussion-status.ts's two call sites correctly mirror backend/discussion_status.py,
+ * discussion-status.ts's two call sites correctly mirror fx_engine/discussion_status.py,
  * which also omits --fresh, and are out of scope for this change.
  */
 
@@ -39,7 +39,7 @@ export type FreshBodyRead =
   | { status: "unavailable" };
 
 /**
- * Fresh-read a Discussion body via `backend/discussion_cache.py get-body <n> --fresh`.
+ * Fresh-read a Discussion body via `fx_engine/discussion_cache.py get-body <n> --fresh`.
  *
  * - "live": a current read succeeded; `body` is trustworthy for gate decisions.
  * - "stale": the fresh fetch failed and the CLI fell back to a cached body (exit 3);
@@ -49,7 +49,7 @@ export type FreshBodyRead =
  *   is not the documented stale-fallback case (exit 1, timeout, missing python3, etc).
  */
 export function readFreshBody(repoRoot: string, discussion: number): FreshBodyRead {
-  const cacheScript = join(repoRoot, "backend", "discussion_cache.py");
+  const cacheScript = join(repoRoot, "fx_engine", "discussion_cache.py");
   if (!existsSync(cacheScript)) {
     return { status: "unavailable" };
   }

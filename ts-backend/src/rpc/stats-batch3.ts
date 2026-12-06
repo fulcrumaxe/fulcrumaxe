@@ -13,8 +13,8 @@
  * All handlers are additive — Python runtime code is not modified.
  * Data sources per method:
  *   freshness_list    — DuckDB metric_event: SELECT metric, MAX(ts)
- *   weekly_velocity   — gh pr list subprocess (same as Python's backend/stats/weekly_velocity.py)
- *   stats_duckdb_writers — lsof subprocess (same as Python's backend/stats/duckdb_writers.py)
+ *   weekly_velocity   — gh pr list subprocess (same as Python's fx_engine/stats/weekly_velocity.py)
+ *   stats_duckdb_writers — lsof subprocess (same as Python's fx_engine/stats/duckdb_writers.py)
  *   dial_usage        — <STATE_DIR>/dial-registry.json + <STATE_DIR>/audit.jsonl
  *   dial_rejections   — <STATE_DIR>/audit.jsonl + <REPO>/.autonomous-team/hook-events/blocks-*.jsonl
  *   analyst_findings  — <REPO>/.autonomous-team/run-reports/*.json
@@ -47,7 +47,7 @@ import { resolveCodeRepo } from "../config/repo.js";
 // Shared path helpers
 // ---------------------------------------------------------------------------
 
-/** Resolve the runtime state directory (mirrors backend/state_paths.py / config/state-paths.ts). */
+/** Resolve the runtime state directory (mirrors fx_engine/state_paths.py / config/state-paths.ts). */
 function stateDir(): string {
   return sharedStateDir();
 }
@@ -102,8 +102,8 @@ function hookEventsDir(): string {
  *   "bug_age_seconds": int    -- 86400 (24h)
  * }
  *
- * Mirrors: backend/stats_freshness_watchdog.check() +
- *          backend/rpc/stats_freshness.handle()
+ * Mirrors: fx_engine/stats_freshness_watchdog.check() +
+ *          fx_engine/rpc/stats_freshness.handle()
  *
  * Python constants (from stats_freshness_watchdog.py):
  *   WARN_AGE_SECONDS = 7200
@@ -191,14 +191,14 @@ export async function handleFreshnessList(
  *   "trend_pct":  int
  * }
  *
- * Mirrors: backend/stats/weekly_velocity.weekly_velocity() +
- *          backend/rpc/stats_weekly_velocity.handle()
+ * Mirrors: fx_engine/stats/weekly_velocity.weekly_velocity() +
+ *          fx_engine/rpc/stats_weekly_velocity.handle()
  *
  * Notes:
  *   - "project" param is accepted but ignored (TS backend serves AF only,
  *     same as how batch 2 methods handle project-scoped params).
  *   - Calls `gh pr list` with the AF repo hardcoded (same default as Python
- *     when project/repo is None → REPO from backend._repo).
+ *     when project/repo is None → REPO from fx_engine._repo).
  *   - Timeout: 15s (matches Python subprocess timeout).
  */
 
@@ -329,8 +329,8 @@ export function handleWeeklyVelocity(
  *   "warning": str|null
  * }
  *
- * Mirrors: backend/stats/duckdb_writers.get_duckdb_writers() +
- *          backend/rpc/stats_duckdb_writers.handle()
+ * Mirrors: fx_engine/stats/duckdb_writers.get_duckdb_writers() +
+ *          fx_engine/rpc/stats_duckdb_writers.handle()
  *
  * Notes:
  *   - lsof -F pcfan format is parsed identically to Python's _parse_lsof_output().
@@ -466,7 +466,7 @@ export function handleDuckdbWriters(
  *
  * Params: {"project_name": str} (omit/null for AF default)
  *
- * Response shape mirrors backend/stats/dial_usage.read_dial_usage():
+ * Response shape mirrors fx_engine/stats/dial_usage.read_dial_usage():
  * {
  *   "current_dials": [{name, level, verb_label, ceiling, active_directives, ttl_revert_at},...],
  *   "last_24h": {accepted, rejected_by_reason, ceiling_violations, last_ceiling_exceeded}
@@ -670,7 +670,7 @@ export function handleDialUsage(
  *
  * Params: {"project_name": str} (omit/null for AF default)
  *
- * Response shape mirrors backend/stats/dial_rejections.read_dial_rejections():
+ * Response shape mirrors fx_engine/stats/dial_rejections.read_dial_rejections():
  * {
  *   "rejected_directives_24h": {"total", "by_reason", "last_at"},
  *   "sandbox_blocks_24h": {"total", "by_kind", "last_at"},
@@ -937,7 +937,7 @@ export function handleDialRejections(
 /**
  * Return latest run-analyst findings grouped by severity.
  *
- * Response shape mirrors backend/stats/analyst_findings.load():
+ * Response shape mirrors fx_engine/stats/analyst_findings.load():
  * {
  *   "report_at": str|null,
  *   "window": {"since": str, "until": str}|null,
@@ -951,8 +951,8 @@ export function handleDialRejections(
  * Report directory: <REPO_ROOT>/.autonomous-team/run-reports/
  * Latest file: lexicographically largest *.json filename (same as Python sorted(..., reverse=True)[0]).
  *
- * Mirrors: backend/stats/analyst_findings.load()
- *          backend/rpc/stats_analyst_findings.handle()
+ * Mirrors: fx_engine/stats/analyst_findings.load()
+ *          fx_engine/rpc/stats_analyst_findings.handle()
  */
 
 const SEVERITY_ORDER = ["high", "medium", "low"] as const;
@@ -1035,8 +1035,8 @@ export function handleAnalystFindings(
  * overturn_rate is null when sample_size < 5 (UI shows "N/A").
  * Sorted: highest overturn_rate first, null rows last.
  *
- * Mirrors: backend/verdict_overturn.overturn_rate_by_role_24h()
- *          backend/rpc/stats_verdict_overturns.handle()
+ * Mirrors: fx_engine/verdict_overturn.overturn_rate_by_role_24h()
+ *          fx_engine/rpc/stats_verdict_overturns.handle()
  *
  * NOTE: Python uses NOW() - INTERVAL 24 HOURS (no cutoff-string placeholder).
  * Faithful mirror: use the same DuckDB expression.

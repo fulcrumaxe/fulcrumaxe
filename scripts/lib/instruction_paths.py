@@ -30,13 +30,13 @@ any path under it; a file entry matches only that exact path. This is
 deliberately narrow: a broad `scripts/lib/` prefix would false-positive on
 a PR that touches `scripts/lib/external_intake_gate.py` — security-adjacent
 plumbing, not something an agent loads as instructions — and only the exact
-prefix predicate keeps that PR quiet (see backend/tests/test_instruction_paths.py's
+prefix predicate keeps that PR quiet (see fx_engine/tests/test_instruction_paths.py's
 negative canary).
 
 STDLIB ONLY, NO PROJECT IMPORTS EITHER
 ---------------------------------------
 This file imports nothing outside the Python standard library — not even
-`pr_intake_gate` or `backend._repo`, both of which do the closely related
+`pr_intake_gate` or `fx_engine._repo`, both of which do the closely related
 things this file needs (cross-repository detection, code-repo resolution).
 That is deliberate, not an oversight: this module is meant to be reusable by
 other work (e.g. a ref-trust predicate) with zero coupling back into the PR
@@ -85,7 +85,7 @@ def _project_paths():
         sys.path.insert(0, str(_REPO_ROOT))
     # importlib, not an import statement: this module's contract (AC-11) is a
     # stdlib-only import graph, and backend is the engine's own package.
-    return importlib.import_module("backend.project_paths")
+    return importlib.import_module("fx_engine.project_paths")
 
 
 def _project_root() -> Path:
@@ -98,7 +98,7 @@ def _project_root() -> Path:
 #: `CLAUDE.md`), hooks (`hooks/`), MCP server definitions (`.mcp.json`,
 #: worse than prose if injected — tool definitions, not just text), the
 #: trust-set input (`.autonomous-team/config.json`), spawn prompt assembly
-#: (`backend/spawn_templates/`), CI workflow definitions
+#: (`fx_engine/spawn_templates/`), CI workflow definitions
 #: (`.github/workflows/`), and the working-principles fragment injected into
 #: every spawn (`scripts/lib/working-principles.sh`).
 #:
@@ -109,7 +109,7 @@ def _project_root() -> Path:
 #: AC-9 trust-set input (`maintainer_allowlist`) that decides which repo
 #: every PR/CI operation targets (`code_repo`) — about as instruction-
 #: bearing as a config file gets. The completeness test in
-#: backend/tests/test_instruction_paths.py checks `.gitignore` membership
+#: fx_engine/tests/test_instruction_paths.py checks `.gitignore` membership
 #: explicitly for this entry rather than inferring "not tracked" as "wrong";
 #: see that test's docstring for the full reasoning (D#2434 review round 2).
 INSTRUCTION_PATH_PREFIXES: tuple[str, ...] = (
@@ -118,7 +118,7 @@ INSTRUCTION_PATH_PREFIXES: tuple[str, ...] = (
     "hooks/",
     ".mcp.json",
     ".autonomous-team/config.json",
-    "backend/spawn_templates/",
+    "fx_engine/spawn_templates/",
     ".github/workflows/",
     "scripts/lib/working-principles.sh",
 )
@@ -151,9 +151,9 @@ def _resolve_code_repo() -> str:
     """The repo that holds this PR — resolved, never hard-coded (AC-10).
 
     Mirrors `scripts/lib/repo-resolve.sh`'s `_resolve_code_repo()` /
-    `backend._repo.CODE_REPO`'s precedence in pure stdlib Python, rather than
+    `fx_engine._repo.CODE_REPO`'s precedence in pure stdlib Python, rather than
     importing either: a bash subprocess call is a heavier and slower way to
-    get the same string, and importing `backend._repo` would pull a
+    get the same string, and importing `fx_engine._repo` would pull a
     non-stdlib root name into this file's dependency graph (AC-11).
     Precedence: .autonomous-team/config.json "code_repo" -> "repo" ->
     AUTONOMOUS_TEAM_REPO env -> raise (never a fallback slug).

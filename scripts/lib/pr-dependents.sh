@@ -62,9 +62,9 @@
 # exactly the incident D#2020 exists to prevent, reintroduced inside the
 # detector built to prevent it. Fixed two ways:
 #   1. Pass an explicit high --limit (default 1000 — see PR_DEP_LIST_LIMIT
-#      below; matches house convention, e.g. backend/release_backfill.py's
+#      below; matches house convention, e.g. fx_engine/release_backfill.py's
 #      `--limit 1000` for the same "enumerate the whole PR list in one
-#      call" shape; backend/cost_per_outcome.py:44 uses --limit 200 for a
+#      call" shape; fx_engine/cost_per_outcome.py:44 uses --limit 200 for a
 #      narrower merged-only query).
 #   2. Treat the raw (pre-filter) open-PR count landing exactly on that
 #      limit as unknown (return 1), not "no more entries" — so hitting the

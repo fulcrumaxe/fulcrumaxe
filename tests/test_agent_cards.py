@@ -1,5 +1,5 @@
 """
-Tests for backend/agent_cards.py — AgentCards class.
+Tests for fx_engine/agent_cards.py — AgentCards class.
 """
 
 import json
@@ -10,8 +10,8 @@ import pytest
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from backend.agent_cards import AgentCards, AgentNotFoundError
-from backend.workflow_runner import WorkflowNotFoundError
+from fx_engine.agent_cards import AgentCards, AgentNotFoundError
+from fx_engine.workflow_runner import WorkflowNotFoundError
 
 
 def _write_card(d: Path, role: str, content: dict = None) -> Path:
@@ -89,8 +89,8 @@ def test_validate_workflow_all_agents_present(tmp_path):
 
     # AgentCards.validate_workflow uses WorkflowRunner internally, which needs
     # the workflows_dir. We patch the runner by using a subclass that overrides _dir.
-    from backend.workflow_runner import WorkflowRunner
-    import backend.agent_cards as ac_module
+    from fx_engine.workflow_runner import WorkflowRunner
+    import fx_engine.agent_cards as ac_module
 
     original_runner_class = ac_module.WorkflowRunner
 
@@ -116,8 +116,8 @@ def test_validate_workflow_missing_agent(tmp_path):
     workflows_d.mkdir()
     _write_workflow(workflows_d, "impl-wf", ["executor"])
 
-    from backend.workflow_runner import WorkflowRunner
-    import backend.agent_cards as ac_module
+    from fx_engine.workflow_runner import WorkflowRunner
+    import fx_engine.agent_cards as ac_module
 
     original_runner_class = ac_module.WorkflowRunner
 

@@ -66,7 +66,7 @@ deterministic Python classifiers, and emit a structured JSON + Markdown report.
 ## Workflow
 
 1. Run the analyzer:
-   `python3 backend/run_analyst.py [--since=7d] [--file-discussions]`
+   `python3 fx_engine/run_analyst.py [--since=7d] [--file-discussions]`
 
    The script reads data in bounded chunks (<=30 runs per pass) and writes:
    - `.autonomous-team/run-reports/<UTC-ISO-date>.json`
@@ -85,8 +85,8 @@ deterministic Python classifiers, and emit a structured JSON + Markdown report.
 
 - `.autonomous-team/loop-runs/<project>/*.log` -- last 7 days
 - `.autonomous-team/agent-feed.jsonl` (+ rotated gzip files) -- last 1000 events
-- `audit_trail.jsonl` via `python3 backend/audit_trail.py search --since=7d --format=json`
-- `.autonomous-team/cost-tracker.json` via `python3 backend/cost_tracker.py summary`
+- `audit_trail.jsonl` via `python3 fx_engine/audit_trail.py search --since=7d --format=json`
+- `.autonomous-team/cost-tracker.json` via `python3 fx_engine/cost_tracker.py summary`
 - `.autonomous-team/role-efficiency.json` -- per-role cost + needs-fix-rate
 - GitHub PRs with `code-review-needs-fix` via `CODE_REPO="$(source scripts/lib/repo-resolve.sh && _resolve_code_repo)"; gh pr list --repo "${CODE_REPO:?code plane unresolved}" --label code-review-needs-fix`
 
@@ -111,16 +111,16 @@ cost outliers, fix-cycle loops, and tool-use anomalies from agent-run telemetry.
 
 ```bash
 # Enable daily auto-run:
-python3 backend/control_plane.py set gates.run_analyst_periodic true
+python3 fx_engine/control_plane.py set gates.run_analyst_periodic true
 # Disable:
-python3 backend/control_plane.py set gates.run_analyst_periodic false
+python3 fx_engine/control_plane.py set gates.run_analyst_periodic false
 # Run on demand:
-python3 backend/run_analyst.py --since=7d
-python3 backend/run_analyst.py --since=7d --file-discussions  # also file high-severity Discussions
+python3 fx_engine/run_analyst.py --since=7d
+python3 fx_engine/run_analyst.py --since=7d --file-discussions  # also file high-severity Discussions
 ```
 
 Reports: `.autonomous-team/run-reports/`.
-Spawn template: `backend/spawn_templates/run-analyst.tmpl`.
+Spawn template: `fx_engine/spawn_templates/run-analyst.tmpl`.
 
 ## Training Triggers Gate
 
@@ -131,7 +131,7 @@ active AI training. Mining of `training-data/incremental/*.jsonl` files continue
 
 ```bash
 # Re-enable training-trigger team-log emission:
-python3 backend/control_plane.py set gates.training_triggers true
+python3 fx_engine/control_plane.py set gates.training_triggers true
 # Suppress again:
-python3 backend/control_plane.py set gates.training_triggers false
+python3 fx_engine/control_plane.py set gates.training_triggers false
 ```

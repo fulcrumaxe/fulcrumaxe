@@ -73,7 +73,7 @@ class TestSchemaHasAutoRouted:
 
     def test_new_table_has_auto_routed_column(self, tmp_db):
         import duckdb
-        from backend.agent_run_tracker import _ensure_schema
+        from fx_engine.agent_run_tracker import _ensure_schema
 
         conn = duckdb.connect(str(tmp_db))
         try:
@@ -90,7 +90,7 @@ class TestSchemaHasAutoRouted:
     def test_migration_adds_auto_routed_to_old_table(self, tmp_db):
         """A table created without auto_routed gains it on next _ensure_schema call."""
         import duckdb
-        from backend.agent_run_tracker import _ensure_schema
+        from fx_engine.agent_run_tracker import _ensure_schema
 
         # Create pre-D#1364 table without auto_routed
         conn = duckdb.connect(str(tmp_db))
@@ -127,7 +127,7 @@ class TestSchemaHasAutoRouted:
         """Pre-D#1364 rows keep auto_routed=NULL after migration."""
         import duckdb
         from datetime import datetime, timezone
-        from backend.agent_run_tracker import _ensure_schema
+        from fx_engine.agent_run_tracker import _ensure_schema
 
         conn = duckdb.connect(str(tmp_db))
         try:
@@ -171,7 +171,7 @@ class TestCompleteRunAutoRouted:
     """complete_run persists auto_routed correctly."""
 
     def test_complete_run_writes_true(self, tmp_db):
-        from backend.agent_run_tracker import start_run, complete_run
+        from fx_engine.agent_run_tracker import start_run, complete_run
 
         start_run(agent_id="ar-true-1", role="docs-writer", event_id="ar-true-1")
         complete_run(agent_id="ar-true-1", verdict="done", routed_via="sdk", auto_routed=True)
@@ -181,7 +181,7 @@ class TestCompleteRunAutoRouted:
         assert row["auto_routed"] is True
 
     def test_complete_run_writes_false(self, tmp_db):
-        from backend.agent_run_tracker import start_run, complete_run
+        from fx_engine.agent_run_tracker import start_run, complete_run
 
         start_run(agent_id="ar-false-1", role="docs-writer", event_id="ar-false-1")
         complete_run(agent_id="ar-false-1", verdict="done", routed_via="sdk", auto_routed=False)
@@ -192,7 +192,7 @@ class TestCompleteRunAutoRouted:
 
     def test_complete_run_none_stays_null(self, tmp_db):
         """CC runs and pre-D#1364 rows have auto_routed=NULL."""
-        from backend.agent_run_tracker import start_run, complete_run
+        from fx_engine.agent_run_tracker import start_run, complete_run
 
         start_run(agent_id="ar-null-1", role="executor", event_id="ar-null-1")
         complete_run(agent_id="ar-null-1", verdict="done", routed_via="cc")
@@ -203,7 +203,7 @@ class TestCompleteRunAutoRouted:
 
     def test_complete_run_coalesce_preserves_existing_value(self, tmp_db):
         """COALESCE: a second complete_run without auto_routed does not overwrite True."""
-        from backend.agent_run_tracker import start_run, complete_run
+        from fx_engine.agent_run_tracker import start_run, complete_run
 
         start_run(agent_id="ar-coalesce-1", role="docs-writer", event_id="ar-coalesce-1")
         complete_run(agent_id="ar-coalesce-1", verdict="done", routed_via="sdk", auto_routed=True)
@@ -224,7 +224,7 @@ class TestWriteAgentRunAutoRouted:
     """_write_agent_run writes RunResult.auto_routed to the DB row."""
 
     def test_auto_routed_true_written_to_db(self, tmp_db):
-        from backend.orchestrator.sdk_runner import RunResult, _write_agent_run
+        from fx_engine.orchestrator.sdk_runner import RunResult, _write_agent_run
 
         result = RunResult(
             agent_id="war-auto-1",
@@ -249,7 +249,7 @@ class TestWriteAgentRunAutoRouted:
         assert row["auto_routed"] is True
 
     def test_explicit_sdk_lane_writes_false(self, tmp_db):
-        from backend.orchestrator.sdk_runner import RunResult, _write_agent_run
+        from fx_engine.orchestrator.sdk_runner import RunResult, _write_agent_run
 
         result = RunResult(
             agent_id="war-explicit-1",
@@ -274,7 +274,7 @@ class TestWriteAgentRunAutoRouted:
         assert row["auto_routed"] is False
 
     def test_cc_run_writes_null(self, tmp_db):
-        from backend.orchestrator.sdk_runner import RunResult, _write_agent_run
+        from fx_engine.orchestrator.sdk_runner import RunResult, _write_agent_run
 
         result = RunResult(
             agent_id="war-cc-1",
@@ -335,7 +335,7 @@ class TestDispatchAutoRoutedStamping:
         # Simulate the fixed runner: accepts auto_routed kwarg, sets it on the result,
         # then calls the real _write_agent_run so the value lands in the DB.
         async def _fake_run(spec, auto_routed=None):
-            from backend.orchestrator.sdk_runner import _write_agent_run, RunResult
+            from fx_engine.orchestrator.sdk_runner import _write_agent_run, RunResult
             mock_result.auto_routed = auto_routed
             mock_result.routed_via = "sdk"
             # Coerce the MagicMock into a real RunResult so _write_agent_run works
@@ -370,11 +370,11 @@ class TestDispatchAutoRoutedStamping:
             # no sdk_eligible — auto-route gate should fire
         }
 
-        with patch("backend.orchestrator.dispatch.CreditTracker", return_value=mock_tracker), \
-             patch("backend.orchestrator.dispatch._SHADOW_MODE", "default"), \
-             patch("backend.orchestrator.dispatch._select_sdk_backend", return_value=mock_runner), \
-             patch("backend.orchestrator.dispatch.HookRunner", return_value=mock_hook):
-            from backend.orchestrator.dispatch import route
+        with patch("fx_engine.orchestrator.dispatch.CreditTracker", return_value=mock_tracker), \
+             patch("fx_engine.orchestrator.dispatch._SHADOW_MODE", "default"), \
+             patch("fx_engine.orchestrator.dispatch._select_sdk_backend", return_value=mock_runner), \
+             patch("fx_engine.orchestrator.dispatch.HookRunner", return_value=mock_hook):
+            from fx_engine.orchestrator.dispatch import route
             result = route(spec)
 
         assert result["route"] == "sdk"
@@ -393,7 +393,7 @@ class TestDispatchAutoRoutedStamping:
         # Simulate the fixed runner: accepts auto_routed kwarg, sets it on the result,
         # then calls the real _write_agent_run so the value lands in the DB.
         async def _fake_run(spec, auto_routed=None):
-            from backend.orchestrator.sdk_runner import _write_agent_run, RunResult
+            from fx_engine.orchestrator.sdk_runner import _write_agent_run, RunResult
             real_result = RunResult(
                 agent_id=mock_result.agent_id,
                 role="docs-writer",
@@ -425,11 +425,11 @@ class TestDispatchAutoRoutedStamping:
             "sdk_eligible": True,  # explicit --sdk-lane opt-in
         }
 
-        with patch("backend.orchestrator.dispatch.CreditTracker", return_value=mock_tracker), \
-             patch("backend.orchestrator.dispatch._SHADOW_MODE", "default"), \
-             patch("backend.orchestrator.dispatch._select_sdk_backend", return_value=mock_runner), \
-             patch("backend.orchestrator.dispatch.HookRunner", return_value=mock_hook):
-            from backend.orchestrator.dispatch import route
+        with patch("fx_engine.orchestrator.dispatch.CreditTracker", return_value=mock_tracker), \
+             patch("fx_engine.orchestrator.dispatch._SHADOW_MODE", "default"), \
+             patch("fx_engine.orchestrator.dispatch._select_sdk_backend", return_value=mock_runner), \
+             patch("fx_engine.orchestrator.dispatch.HookRunner", return_value=mock_hook):
+            from fx_engine.orchestrator.dispatch import route
             result = route(spec)
 
         assert result["route"] == "sdk"
@@ -450,9 +450,9 @@ class TestDispatchAutoRoutedStamping:
             "discussion": 1364,
         }
 
-        with patch("backend.orchestrator.dispatch.CreditTracker", return_value=mock_tracker), \
-             patch("backend.orchestrator.dispatch._SHADOW_MODE", "default"):
-            from backend.orchestrator.dispatch import route
+        with patch("fx_engine.orchestrator.dispatch.CreditTracker", return_value=mock_tracker), \
+             patch("fx_engine.orchestrator.dispatch._SHADOW_MODE", "default"):
+            from fx_engine.orchestrator.dispatch import route
             result = route(spec)
 
         assert result["route"] == "cc"

@@ -35,11 +35,11 @@ run_check() {
 echo "=== Every shipped directory is declared -- exits 0 ==="
 read -r manifest export_dir < <(make_case '<!-- SHIPPED_DIRS_START -->
 backend
-backend/tests
+fx_engine/tests
 <!-- SHIPPED_DIRS_END -->')
-mkdir -p "$export_dir/backend/tests"
-echo x > "$export_dir/backend/main.py"
-echo x > "$export_dir/backend/tests/test_main.py"
+mkdir -p "$export_dir/fx_engine/tests"
+echo x > "$export_dir/fx_engine/main.py"
+echo x > "$export_dir/fx_engine/tests/test_main.py"
 echo x > "$export_dir/CLAUDE.md"
 if out=$(run_check "$export_dir" "$manifest" 2>&1); then
   pass "fully-declared export exits 0"
@@ -51,26 +51,26 @@ echo "$out" | grep -qF "CLAUDE.md" && fail "root-level file should not be named 
 
 echo
 echo "=== Depth cap: a file three segments deep still resolves via its depth-2 prefix ==="
-mkdir -p "$export_dir/backend/tests/fixtures"
-echo x > "$export_dir/backend/tests/fixtures/deep.json"
+mkdir -p "$export_dir/fx_engine/tests/fixtures"
+echo x > "$export_dir/fx_engine/tests/fixtures/deep.json"
 if out=$(run_check "$export_dir" "$manifest" 2>&1); then
-  pass "backend/tests/fixtures/deep.json resolves via the backend/tests entry"
+  pass "fx_engine/tests/fixtures/deep.json resolves via the fx_engine/tests entry"
 else
   fail "depth-3 file should resolve via its depth-2 prefix, got: $out"
 fi
-rm -rf "$export_dir/backend/tests/fixtures"
+rm -rf "$export_dir/fx_engine/tests/fixtures"
 
 echo
 echo "=== Undeclared new directory -- exits 1, names it ==="
-mkdir -p "$export_dir/backend/customer-data"
-echo "pii-rows" > "$export_dir/backend/customer-data/rows.csv"
+mkdir -p "$export_dir/fx_engine/customer-data"
+echo "pii-rows" > "$export_dir/fx_engine/customer-data/rows.csv"
 if out=$(run_check "$export_dir" "$manifest" 2>&1); then
   fail "an undeclared new directory should exit non-zero"
 else
   pass "undeclared new directory exits non-zero"
 fi
-echo "$out" | grep -qF "backend/customer-data" && pass "FAIL line names the undeclared directory" || fail "directory not named: $out"
-rm -rf "$export_dir/backend/customer-data"
+echo "$out" | grep -qF "fx_engine/customer-data" && pass "FAIL line names the undeclared directory" || fail "directory not named: $out"
+rm -rf "$export_dir/fx_engine/customer-data"
 
 echo
 echo "=== Stale-declaration guard: a SHIPPED_DIRS entry matching nothing hard-fails ==="
@@ -78,8 +78,8 @@ read -r manifest2 export_dir2 < <(make_case '<!-- SHIPPED_DIRS_START -->
 backend
 nonexistent-dir
 <!-- SHIPPED_DIRS_END -->')
-mkdir -p "$export_dir2/backend"
-echo x > "$export_dir2/backend/main.py"
+mkdir -p "$export_dir2/fx_engine"
+echo x > "$export_dir2/fx_engine/main.py"
 if out=$(run_check "$export_dir2" "$manifest2" 2>&1); then
   fail "a stale SHIPPED_DIRS entry should hard-fail"
 else

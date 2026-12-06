@@ -81,7 +81,7 @@ def test_ideas_has_row_handler():
 
 
 def test_stats_registered_passive():
-    from backend.tui_tester_kpi_registry import REGISTRY
+    from fx_engine.tui_tester_kpi_registry import REGISTRY
     shape = REGISTRY.get("stats")
     assert shape is not None, "stats tab missing from REGISTRY"
     assert shape.row_select_passive is True, (

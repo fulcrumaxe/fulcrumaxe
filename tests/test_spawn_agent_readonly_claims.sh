@@ -109,7 +109,7 @@ fi
 TEST_DIR=$(mktemp -d)
 SCRIPTS_DIR="$TEST_DIR/scripts"
 mkdir -p "$SCRIPTS_DIR/lib"
-mkdir -p "$TEST_DIR/backend"
+mkdir -p "$TEST_DIR/fx_engine"
 mkdir -p "$TEST_DIR/.autonomous-team"
 mkdir -p "$TEST_DIR/.claude/agents"
 
@@ -175,13 +175,13 @@ STUB
 chmod +x "$SCRIPTS_DIR/post-agent-hook.sh"
 
 # Stub agent_run_tracker.py
-cat > "$TEST_DIR/backend/agent_run_tracker.py" <<'STUB'
+cat > "$TEST_DIR/fx_engine/agent_run_tracker.py" <<'STUB'
 import sys
 sys.exit(0)
 STUB
 
 # Stub control_plane.py — returns default values
-cat > "$TEST_DIR/backend/control_plane.py" <<'STUB'
+cat > "$TEST_DIR/fx_engine/control_plane.py" <<'STUB'
 import sys
 key = sys.argv[2] if len(sys.argv) > 2 else ""
 if key == "policies.team_lead.concurrency_cap_executors":
@@ -194,14 +194,14 @@ sys.exit(0)
 STUB
 
 # Stub discussion_cache.py — always SPEC_READY
-cat > "$TEST_DIR/backend/discussion_cache.py" <<'STUB'
+cat > "$TEST_DIR/fx_engine/discussion_cache.py" <<'STUB'
 import sys
 print("STATUS: SPEC_READY\n\nTest discussion body.")
 sys.exit(0)
 STUB
 
 # Stub spawn_templates.py
-cat > "$TEST_DIR/backend/spawn_templates.py" <<'STUB'
+cat > "$TEST_DIR/fx_engine/spawn_templates.py" <<'STUB'
 import sys
 sys.exit(1)
 STUB

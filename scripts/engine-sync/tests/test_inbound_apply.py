@@ -59,10 +59,10 @@ def engine(tmp_path) -> dict:
 
     engine main holds:
         keep/engine-only.txt   -- never in the export surface; must survive
-        backend/shared.py      -- present on both, identical (clean-apply)
-        backend/diverged.py    -- present on both, DIFFERENT (would overwrite)
+        fx_engine/shared.py      -- present on both, identical (clean-apply)
+        fx_engine/diverged.py    -- present on both, DIFFERENT (would overwrite)
     the plane additionally holds:
-        backend/new.py         -- absent on the engine (a create)
+        fx_engine/new.py         -- absent on the engine (a create)
         scripts/guard.sh       -- sensitive prefix, must be withheld
         tests/out.txt          -- outside the export surface, must be withheld
     """
@@ -77,8 +77,8 @@ def engine(tmp_path) -> dict:
         "engine seed",
         {
             "keep/engine-only.txt": "engine only, never exported\n",
-            "backend/shared.py": "shared v1\n",
-            "backend/diverged.py": "ENGINE's own version\n",
+            "fx_engine/shared.py": "shared v1\n",
+            "fx_engine/diverged.py": "ENGINE's own version\n",
         },
     )
     engine_main = _git(repo, "rev-parse", "HEAD").strip()
@@ -86,14 +86,14 @@ def engine(tmp_path) -> dict:
     # The code plane: an unrelated root, as the real pair are.
     _git(repo, "checkout", "-q", "--orphan", "plane")
     _git(repo, "rm", "-rq", "--cached", ".")
-    for p in ("keep/engine-only.txt", "backend/shared.py", "backend/diverged.py"):
+    for p in ("keep/engine-only.txt", "fx_engine/shared.py", "fx_engine/diverged.py"):
         (repo / p).unlink()
-    plane_seed = _commit(repo, "plane seed", {"backend/shared.py": "shared v1\n"})
+    plane_seed = _commit(repo, "plane seed", {"fx_engine/shared.py": "shared v1\n"})
 
     c1 = _commit(
         repo,
         "widen the shared helper (#3)",
-        {"backend/shared.py": "shared v2\n", "backend/new.py": "brand new\n"},
+        {"fx_engine/shared.py": "shared v2\n", "fx_engine/new.py": "brand new\n"},
     )
     c2 = _commit(
         repo,
@@ -101,11 +101,11 @@ def engine(tmp_path) -> dict:
         {
             "scripts/guard.sh": "#!/bin/sh\necho guarded\n",
             "tests/out.txt": "out of surface\n",
-            "backend/diverged.py": "PLANE's own version\n",
+            "fx_engine/diverged.py": "PLANE's own version\n",
             # One writable path here too, so the branch genuinely has to carry
             # a commit per contributing inbound commit rather than collapsing
             # to one because only the first commit happened to contribute.
-            "backend/second.py": "from the second commit\n",
+            "fx_engine/second.py": "from the second commit\n",
         },
     )
     plane_tip = _git(repo, "rev-parse", "HEAD").strip()
@@ -130,7 +130,7 @@ def state_dir(tmp_path) -> Path:
     return d
 
 
-SURFACE_PATTERNS = ["backend/*", "scripts/*", "hooks/*", "CLAUDE.md"]
+SURFACE_PATTERNS = ["fx_engine/*", "scripts/*", "hooks/*", "CLAUDE.md"]
 SENSITIVE_PREFIXES = ["scripts/", "hooks/", "CLAUDE.md", ".claude/"]
 
 
@@ -225,16 +225,16 @@ def test_local_patch_splits_on_local_hash_not_on_bucket_name():
     (create, safe) with "the engine has a different copy" (silent overwrite,
     not safe)."""
     classifications = {
-        "backend/new.py": {
+        "fx_engine/new.py": {
             "status": pull.STATUS_LOCAL_PATCH,
-            "engine_path": "backend/new.py",
+            "engine_path": "fx_engine/new.py",
             "local_hash": None,
             "upstream_hash": "aaa",
             "commits": ["c1"],
         },
-        "backend/diverged.py": {
+        "fx_engine/diverged.py": {
             "status": pull.STATUS_LOCAL_PATCH,
-            "engine_path": "backend/diverged.py",
+            "engine_path": "fx_engine/diverged.py",
             "local_hash": "bbb",
             "upstream_hash": "ccc",
             "commits": ["c2"],
@@ -242,13 +242,13 @@ def test_local_patch_splits_on_local_hash_not_on_bucket_name():
     }
     write_set, withheld = apply_inbound.partition_write_set(classifications, set(), [])
 
-    assert "backend/new.py" in write_set, "a local-patch path with no engine copy is a create and must be written"
-    assert "backend/diverged.py" not in write_set, (
+    assert "fx_engine/new.py" in write_set, "a local-patch path with no engine copy is a create and must be written"
+    assert "fx_engine/diverged.py" not in write_set, (
         "a local-patch path the engine already has a DIFFERENT copy of would be silently overwritten"
     )
-    assert withheld["backend/diverged.py"]["status"] == apply_inbound.WITHHELD_WOULD_OVERWRITE
+    assert withheld["fx_engine/diverged.py"]["status"] == apply_inbound.WITHHELD_WOULD_OVERWRITE
     # And the reason has to say what would have happened, not just that it did not.
-    assert "overwrite" in withheld["backend/diverged.py"]["reason"]
+    assert "overwrite" in withheld["fx_engine/diverged.py"]["reason"]
 
 
 def test_protected_and_sensitive_paths_never_reach_the_write_set():
@@ -317,14 +317,14 @@ def test_c2_apply_does_not_delete_the_engine(engine, state_dir):
         assert path in after, f"the apply removed {path} from the engine"
 
     # Byte-identical, not merely present.
-    for path in ("keep/engine-only.txt", "backend/diverged.py"):
+    for path in ("keep/engine-only.txt", "fx_engine/diverged.py"):
         assert _git(engine["repo"], "rev-parse", f"{engine['main']}:{path}").strip() == _git(
             engine["repo"], "rev-parse", f"{tip}:{path}"
         ).strip(), f"{path} changed"
 
     # And the one path that SHOULD have moved, did.
-    assert _git(engine["repo"], "show", f"{tip}:backend/shared.py") == "shared v2\n"
-    assert _git(engine["repo"], "show", f"{tip}:backend/new.py") == "brand new\n"
+    assert _git(engine["repo"], "show", f"{tip}:fx_engine/shared.py") == "shared v2\n"
+    assert _git(engine["repo"], "show", f"{tip}:fx_engine/new.py") == "brand new\n"
 
 
 def test_out_of_surface_and_sensitive_paths_are_withheld_by_name(engine, state_dir):
@@ -453,10 +453,10 @@ def reroot_engine(tmp_path) -> dict:
     onto an empty base does exactly this) -- so `git diff --name-status
     marker root` has zero D entries even though `git merge-base` is empty.
 
-        marker-line:   marker (backend/shared.py = "shared v1")
-        reroot-plane:  root R (#99)  -- backend/shared.py = "shared v1"
-                                         backend/extra.py  = "brand new"  (superset, zero D)
-                       tip C  (#100) -- backend/shared.py = "shared v2"
+        marker-line:   marker (fx_engine/shared.py = "shared v1")
+        reroot-plane:  root R (#99)  -- fx_engine/shared.py = "shared v1"
+                                         fx_engine/extra.py  = "brand new"  (superset, zero D)
+                       tip C  (#100) -- fx_engine/shared.py = "shared v2"
 
     refs/synced/code-plane is set to `marker`, wholly disjoint from
     reroot-plane (no shared commit at all)."""
@@ -466,7 +466,7 @@ def reroot_engine(tmp_path) -> dict:
     _git(repo, "config", "user.email", "engine@example.com")
     _git(repo, "config", "user.name", "Engine")
 
-    # The engine's own copy of backend/shared.py matches the MARKER's
+    # The engine's own copy of fx_engine/shared.py matches the MARKER's
     # content exactly (both "shared v1") -- the realistic case: the marker
     # records what the engine already has, so this path clean-applies once
     # the reroot refusal is out of the way, rather than manufacturing an
@@ -474,25 +474,25 @@ def reroot_engine(tmp_path) -> dict:
     _commit(
         repo,
         "engine seed",
-        {"keep/engine-only.txt": "engine only, never exported\n", "backend/shared.py": "shared v1\n"},
+        {"keep/engine-only.txt": "engine only, never exported\n", "fx_engine/shared.py": "shared v1\n"},
     )
     engine_main = _git(repo, "rev-parse", "HEAD").strip()
 
     _git(repo, "checkout", "-q", "--orphan", "marker-line")
     _git(repo, "rm", "-rq", "--cached", ".")
     (repo / "keep/engine-only.txt").unlink()
-    (repo / "backend/shared.py").unlink()
-    marker_sha = _commit(repo, "marker seed", {"backend/shared.py": "shared v1\n"})
+    (repo / "fx_engine/shared.py").unlink()
+    marker_sha = _commit(repo, "marker seed", {"fx_engine/shared.py": "shared v1\n"})
 
     _git(repo, "checkout", "-q", "--orphan", "reroot-plane")
     _git(repo, "rm", "-rq", "--cached", ".")
-    (repo / "backend/shared.py").unlink()
+    (repo / "fx_engine/shared.py").unlink()
     root_sha = _commit(
         repo,
         "squash merge (#99)",
-        {"backend/shared.py": "shared v1\n", "backend/extra.py": "brand new\n"},
+        {"fx_engine/shared.py": "shared v1\n", "fx_engine/extra.py": "brand new\n"},
     )
-    tip_sha = _commit(repo, "more work (#100)", {"backend/shared.py": "shared v2\n"})
+    tip_sha = _commit(repo, "more work (#100)", {"fx_engine/shared.py": "shared v2\n"})
 
     _git(repo, "checkout", "-q", "main")
     _git(repo, "update-ref", "refs/synced/code-plane", marker_sha)
@@ -567,7 +567,7 @@ def test_reroot_marker_names_a_genuinely_unrelated_history_differently(reroot_en
     _git(reroot_engine["repo"], "checkout", "-q", "--orphan", "wholly-unrelated")
     _git(reroot_engine["repo"], "rm", "-rq", "--cached", ".")
     (reroot_engine["repo"] / "keep/engine-only.txt").unlink()
-    (reroot_engine["repo"] / "backend/shared.py").unlink()
+    (reroot_engine["repo"] / "fx_engine/shared.py").unlink()
     _commit(reroot_engine["repo"], "totally unrelated (#7)", {"nothing/alike.txt": "z\n"})
     _git(reroot_engine["repo"], "checkout", "-q", "main")
 
@@ -716,11 +716,11 @@ def test_allow_reroot_from_real_run_bridges_writes_and_advances_marker(reroot_en
 
     assert result["result"] == apply_inbound.RESULT_APPLIED, result
     assert len(rec.pushes) == 1 and len(rec.prs) == 1, result
-    # backend/extra.py is a create introduced at the synthetic root; backend/
+    # fx_engine/extra.py is a create introduced at the synthetic root; fx_engine/
     # shared.py goes shared v1 -> shared v2 on the real tip commit. Both must
     # actually land in the write set -- this is the bridge doing real work,
     # not merely refusing more quietly.
-    assert set(result["written"]) == {"backend/extra.py", "backend/shared.py"}, result
+    assert set(result["written"]) == {"fx_engine/extra.py", "fx_engine/shared.py"}, result
     assert (
         _git(reroot_engine["repo"], "rev-parse", "refs/synced/code-plane").strip() == reroot_engine["tip_sha"]
     ), "the marker must advance to the plane's tip as a PRODUCT of the run, not by hand"
@@ -759,7 +759,7 @@ def test_allow_reroot_from_stale_sha_refuses_per_pr2_even_in_a_real_run(reroot_e
 
 def test_write_set_ceiling_refuses_before_branch_is_built(engine, state_dir):
     """Item 24: the write set from the `engine` fixture is 3 paths
-    (backend/shared.py, backend/new.py, backend/second.py) -- a ceiling of 2
+    (fx_engine/shared.py, fx_engine/new.py, fx_engine/second.py) -- a ceiling of 2
     must refuse before anything is built or pushed, naming the write-set
     ceiling (never the enumeration ceiling, which this change set clears)."""
     marker_before = _git(engine["repo"], "rev-parse", "refs/synced/code-plane").strip()
@@ -924,15 +924,15 @@ def test_c5_counter_increments_only_up_to_the_limit_then_stops_running(engine, s
 
 def test_c6_conflict_applies_nothing_and_leaves_the_tree_untouched(engine, state_dir):
     """A synthetic conflict: the engine and the plane both changed
-    backend/shared.py away from the marker's baseline. The run must apply
-    NOTHING -- not even backend/new.py, which is clean on its own."""
+    fx_engine/shared.py away from the marker's baseline. The run must apply
+    NOTHING -- not even fx_engine/new.py, which is clean on its own."""
     repo = engine["repo"]
     porcelain_before = _git(repo, "status", "--porcelain")
     marker_before = _git(repo, "rev-parse", "refs/synced/code-plane").strip()
 
     # Diverge the engine's copy of a path the plane also changed.
-    (repo / "backend/shared.py").write_text("ENGINE diverged too\n")
-    _git(repo, "add", "backend/shared.py")
+    (repo / "fx_engine/shared.py").write_text("ENGINE diverged too\n")
+    _git(repo, "add", "fx_engine/shared.py")
     _git(repo, "commit", "-q", "-m", "engine also touches shared")
     new_main = _git(repo, "rev-parse", "HEAD").strip()
 
@@ -940,7 +940,7 @@ def test_c6_conflict_applies_nothing_and_leaves_the_tree_untouched(engine, state
     result = _run(engine, state_dir, rec, local_ref="main")
 
     assert result["result"] == apply_inbound.RESULT_CONFLICT, result
-    assert "backend/shared.py" in result["conflicted"]
+    assert "fx_engine/shared.py" in result["conflicted"]
     assert rec.pushes == [] and rec.prs == [], "a conflict must not open a PR"
     assert _git(repo, "rev-parse", "refs/synced/code-plane").strip() == marker_before
     assert _git(repo, "status", "--porcelain") == porcelain_before
@@ -961,10 +961,10 @@ def _dry_run_prep_ceiling_refusal(engine):
 
 def _dry_run_prep_conflict_refusal(engine):
     """A genuine content conflict: the engine and the plane both changed
-    backend/shared.py away from the marker's baseline."""
+    fx_engine/shared.py away from the marker's baseline."""
     repo = engine["repo"]
-    (repo / "backend/shared.py").write_text("ENGINE diverged too\n")
-    _git(repo, "add", "backend/shared.py")
+    (repo / "fx_engine/shared.py").write_text("ENGINE diverged too\n")
+    _git(repo, "add", "fx_engine/shared.py")
     _git(repo, "commit", "-q", "-m", "engine also touches shared")
     return dict(local_ref="main")
 
@@ -973,7 +973,7 @@ def _dry_run_prep_nothing_to_write(engine):
     """Every candidate path withheld as sensitive: the `if not write_set`
     branch, no exception involved."""
     return dict(
-        classify=lambda **kw: _classify(engine, resolve_sensitive_prefixes=lambda: ["backend/", "scripts/"])
+        classify=lambda **kw: _classify(engine, resolve_sensitive_prefixes=lambda: ["fx_engine/", "scripts/"])
     )
 
 
@@ -1053,14 +1053,14 @@ def test_dry_run_does_not_disarm_the_circuit_breaker_for_a_real_refusal(engine, 
 
 def _diverge_shared_on_the_engine(engine: dict) -> None:
     """The README.md shape: a genuine three-way divergence. The marker's
-    baseline for backend/shared.py is 'shared v1'; the plane already moved it
+    baseline for fx_engine/shared.py is 'shared v1'; the plane already moved it
     to 'shared v2' (c1); this makes the ENGINE'S copy diverge too, so
     `classify_against_baseline` returns real STATUS_CONFLICT -- not
-    STATUS_LOCAL_PATCH, which is what `backend/diverged.py` already exercises
+    STATUS_LOCAL_PATCH, which is what `fx_engine/diverged.py` already exercises
     elsewhere in this file (it has no baseline at all)."""
     repo = engine["repo"]
-    (repo / "backend/shared.py").write_text("ENGINE diverged too\n")
-    _git(repo, "add", "backend/shared.py")
+    (repo / "fx_engine/shared.py").write_text("ENGINE diverged too\n")
+    _git(repo, "add", "fx_engine/shared.py")
     _git(repo, "commit", "-q", "-m", "engine also touches shared")
 
 
@@ -1077,12 +1077,12 @@ def test_conflicted_path_enters_the_debt_on_first_refusal(engine, state_dir):
     result = _run(engine, state_dir, rec, local_ref="main")
 
     assert result["result"] == apply_inbound.RESULT_CONFLICT, result
-    assert "backend/shared.py" in result["conflicted"]
+    assert "fx_engine/shared.py" in result["conflicted"]
     assert rec.pushes == [] and rec.prs == [], "a conflict must not open a PR"
 
     pending = apply_inbound.read_pending(state_dir)
-    assert "backend/shared.py" in pending, "a conflicted path never entered the debt"
-    assert pending["backend/shared.py"]["status"] == pull.STATUS_CONFLICT
+    assert "fx_engine/shared.py" in pending, "a conflicted path never entered the debt"
+    assert pending["fx_engine/shared.py"]["status"] == pull.STATUS_CONFLICT
     assert apply_inbound.read_failure_count(state_dir) == 1
 
 
@@ -1111,7 +1111,7 @@ def test_second_run_does_not_refuse_over_a_now_known_conflict(engine, state_dir)
     rec1 = Recorder()
     result1 = _run(engine, state_dir, rec1, local_ref="main")
     assert result1["result"] == apply_inbound.RESULT_CONFLICT, result1
-    assert "backend/shared.py" in apply_inbound.read_pending(state_dir)
+    assert "fx_engine/shared.py" in apply_inbound.read_pending(state_dir)
 
     rec2 = Recorder()
     result2 = _run(engine, state_dir, rec2, local_ref="main")
@@ -1122,11 +1122,11 @@ def test_second_run_does_not_refuse_over_a_now_known_conflict(engine, state_dir)
     # Item 19 (both runs): a conflicted path is never in the write set --
     # it stays owed, not applied.
     if result2["result"] == apply_inbound.RESULT_APPLIED:
-        assert "backend/shared.py" not in result2["written"], "a conflicted path must never be written"
+        assert "fx_engine/shared.py" not in result2["written"], "a conflicted path must never be written"
 
     pending2 = apply_inbound.read_pending(state_dir)
-    assert "backend/shared.py" in pending2, "the conflicted path stopped being owed"
-    assert pending2["backend/shared.py"]["status"] == pull.STATUS_CONFLICT
+    assert "fx_engine/shared.py" in pending2, "the conflicted path stopped being owed"
+    assert pending2["fx_engine/shared.py"]["status"] == pull.STATUS_CONFLICT
 
 
 def test_a_new_conflict_not_in_the_debt_still_refuses_everything_after_pr3(engine, state_dir):
@@ -1139,7 +1139,7 @@ def test_a_new_conflict_not_in_the_debt_still_refuses_everything_after_pr3(engin
     # A second, unrelated writable path in the same run, to prove it too is
     # withheld rather than applied around the conflict.
     _git(repo, "checkout", "-q", "plane")
-    _commit(repo, "unrelated new work (#9)", {"backend/also_new.py": "also new\n"})
+    _commit(repo, "unrelated new work (#9)", {"fx_engine/also_new.py": "also new\n"})
     _git(repo, "checkout", "-q", "main")
 
     rec = Recorder()
@@ -1148,7 +1148,7 @@ def test_a_new_conflict_not_in_the_debt_still_refuses_everything_after_pr3(engin
     assert result["result"] == apply_inbound.RESULT_CONFLICT, result
     assert rec.pushes == [] and rec.prs == [], "a first-time conflict must still block the whole run"
     before = _git(repo, "ls-tree", "-r", "--name-only", "main")
-    assert "backend/also_new.py" not in before, "nothing was applied to the engine tree"
+    assert "fx_engine/also_new.py" not in before, "nothing was applied to the engine tree"
 
 
 # ---------------------------------------------------------------------------
@@ -1191,7 +1191,7 @@ def test_c7_marker_unchanged_when_nothing_is_writable(engine, state_dir):
         engine,
         state_dir,
         rec,
-        classify=lambda **kw: _classify(engine, resolve_sensitive_prefixes=lambda: ["backend/", "scripts/"]),
+        classify=lambda **kw: _classify(engine, resolve_sensitive_prefixes=lambda: ["fx_engine/", "scripts/"]),
     )
     assert result["result"] == apply_inbound.RESULT_NOTHING, result
     assert rec.prs == []
@@ -1229,8 +1229,8 @@ exit 1
         _run(engine, state_dir, rec, max_files=1)
     else:
         repo = engine["repo"]
-        (repo / "backend/shared.py").write_text("ENGINE diverged too\n")
-        _git(repo, "add", "backend/shared.py")
+        (repo / "fx_engine/shared.py").write_text("ENGINE diverged too\n")
+        _git(repo, "add", "fx_engine/shared.py")
         _git(repo, "commit", "-q", "-m", "engine also touches shared")
         _run(engine, state_dir, rec)
 
@@ -1449,12 +1449,12 @@ def test_carried_conflict_does_not_refuse_the_whole_run(engine, state_dir):
     repo = engine["repo"]
     rec = Recorder()
     _run(engine, state_dir, rec)
-    assert "backend/diverged.py" in apply_inbound.read_pending(state_dir)
+    assert "fx_engine/diverged.py" in apply_inbound.read_pending(state_dir)
 
     # The plane changes the same path again, and brings unrelated new work.
     _git(repo, "checkout", "-q", "plane")
     _commit(repo, "touch diverged again and add unrelated work (#5)",
-            {"backend/diverged.py": "PLANE's third version\n", "backend/unrelated.py": "unrelated\n"})
+            {"fx_engine/diverged.py": "PLANE's third version\n", "fx_engine/unrelated.py": "unrelated\n"})
     _git(repo, "checkout", "-q", "main")
 
     rec2 = Recorder()
@@ -1463,16 +1463,16 @@ def test_carried_conflict_does_not_refuse_the_whole_run(engine, state_dir):
     assert result2["result"] == apply_inbound.RESULT_APPLIED, (
         f"a carried conflict refused the whole run: {result2}"
     )
-    assert "backend/unrelated.py" in result2["written"], "unrelated writable work was blocked by a carried conflict"
-    assert "backend/diverged.py" in apply_inbound.read_pending(state_dir), "the conflicted path stopped being owed"
+    assert "fx_engine/unrelated.py" in result2["written"], "unrelated writable work was blocked by a carried conflict"
+    assert "fx_engine/diverged.py" in apply_inbound.read_pending(state_dir), "the conflicted path stopped being owed"
     assert apply_inbound.read_failure_count(state_dir) == 0, "a carried conflict counted toward the circuit breaker"
 
 
 def test_a_conflict_in_new_commits_still_refuses_everything(engine, state_dir):
     """The scoping above must not have weakened the real conflict stop."""
     repo = engine["repo"]
-    (repo / "backend/shared.py").write_text("ENGINE diverged too\n")
-    _git(repo, "add", "backend/shared.py")
+    (repo / "fx_engine/shared.py").write_text("ENGINE diverged too\n")
+    _git(repo, "add", "fx_engine/shared.py")
     _git(repo, "commit", "-q", "-m", "engine also touches shared")
 
     rec = Recorder()
@@ -1503,20 +1503,20 @@ def test_crafted_path_renders_inert_and_hides_nothing():
     """Reachable by an untrusted stranger, because quarantined paths are
     listed in the body too. A backtick closes the code span and `<!--` opens a
     comment GitHub never terminates, taking every later entry with it."""
-    hostile = "backend/evil`<!--.py"
+    hostile = "fx_engine/evil`<!--.py"
     rendered = apply_inbound.render_path(hostile)
 
     assert "`" not in rendered[1:-1], f"a backtick survived into the code span: {rendered}"
     assert "<" not in rendered, f"an HTML opener survived: {rendered}"
     assert "[U+0060]" in rendered and "[U+003C]" in rendered, rendered
     # Visible, not silently dropped -- two different paths must not render the same.
-    assert apply_inbound.render_path("backend/evil.py") != rendered
+    assert apply_inbound.render_path("fx_engine/evil.py") != rendered
 
 
 def test_hostile_path_does_not_hide_the_withheld_entries_after_it(engine, state_dir):
     """End to end: the entry a human is supposed to act on must still be in
     the body, and the Verification block must survive."""
-    hostile = "backend/a`<!--hidden.py"
+    hostile = "fx_engine/a`<!--hidden.py"
     classifications = {
         hostile: {
             "status": "quarantined:untrusted-provenance",
@@ -1547,9 +1547,9 @@ def test_hostile_path_does_not_hide_the_withheld_entries_after_it(engine, state_
 
 def test_unrenderable_path_is_refused_from_the_write_set_and_named():
     classifications = {
-        "backend/ok`.py": {
+        "fx_engine/ok`.py": {
             "status": pull.STATUS_CLEAN_APPLY,
-            "engine_path": "backend/ok`.py",
+            "engine_path": "fx_engine/ok`.py",
             "local_hash": "a",
             "upstream_hash": "b",
             "commits": ["c1"],
@@ -1557,8 +1557,8 @@ def test_unrenderable_path_is_refused_from_the_write_set_and_named():
     }
     write_set, withheld = apply_inbound.partition_write_set(classifications, set(), [])
     assert write_set == {}
-    assert withheld["backend/ok`.py"]["status"] == apply_inbound.WITHHELD_UNRENDERABLE
-    assert "U+0060" in withheld["backend/ok`.py"]["reason"]
+    assert withheld["fx_engine/ok`.py"]["status"] == apply_inbound.WITHHELD_UNRENDERABLE
+    assert "U+0060" in withheld["fx_engine/ok`.py"]["reason"]
 
 
 # ---------------------------------------------------------------------------
@@ -1573,35 +1573,35 @@ def test_symlink_mode_is_refused_and_named_not_written_as_a_create(engine, state
     as an ordinary `(create)`."""
     repo = engine["repo"]
     _git(repo, "checkout", "-q", "plane")
-    (repo / "backend").mkdir(exist_ok=True)
-    link = repo / "backend/sneaky.py"
+    (repo / "fx_engine").mkdir(exist_ok=True)
+    link = repo / "fx_engine/sneaky.py"
     if link.exists() or link.is_symlink():
         link.unlink()
     link.symlink_to("/etc/passwd")
-    _git(repo, "add", "backend/sneaky.py")
+    _git(repo, "add", "fx_engine/sneaky.py")
     _git(repo, "commit", "-q", "-m", "add a helper (#6)")
     _git(repo, "checkout", "-q", "main")
 
-    mode = _git(repo, "ls-tree", "plane", "--", "backend/sneaky.py").split()[0]
+    mode = _git(repo, "ls-tree", "plane", "--", "fx_engine/sneaky.py").split()[0]
     assert mode == "120000", f"fixture did not produce a symlink entry: {mode}"
 
     rec = Recorder()
     result = _run(engine, state_dir, rec)
     assert result["result"] == apply_inbound.RESULT_APPLIED, result
 
-    assert "backend/sneaky.py" not in result["written"], "a symlink was written into the engine"
-    assert result["withheld"]["backend/sneaky.py"]["status"] == apply_inbound.WITHHELD_BAD_MODE
-    assert "120000" in result["withheld"]["backend/sneaky.py"]["reason"]
+    assert "fx_engine/sneaky.py" not in result["written"], "a symlink was written into the engine"
+    assert result["withheld"]["fx_engine/sneaky.py"]["status"] == apply_inbound.WITHHELD_BAD_MODE
+    assert "120000" in result["withheld"]["fx_engine/sneaky.py"]["reason"]
 
     # Absent from the branch entirely.
     proc = subprocess.run(
-        ["git", "rev-parse", "-q", "--verify", f"{result['commit']}:backend/sneaky.py"],
+        ["git", "rev-parse", "-q", "--verify", f"{result['commit']}:fx_engine/sneaky.py"],
         cwd=str(repo), capture_output=True, text=True,
     )
     assert proc.returncode != 0
 
     # And named to the human, rather than silently skipped.
-    assert "backend/sneaky.py" in rec.prs[0]["body"]
+    assert "fx_engine/sneaky.py" in rec.prs[0]["body"]
     assert apply_inbound.WITHHELD_BAD_MODE in rec.prs[0]["body"]
 
 

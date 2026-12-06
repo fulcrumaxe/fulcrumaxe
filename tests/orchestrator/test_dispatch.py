@@ -7,7 +7,7 @@ from unittest.mock import MagicMock, call, patch
 
 import pytest
 
-from backend.orchestrator.dispatch import (
+from fx_engine.orchestrator.dispatch import (
     _should_use_sdk,
     _emit_credit_warning,
     CreditExhaustedError,
@@ -142,8 +142,8 @@ class TestRoute:
         mock_tracker_instance.soft_cap_breached.return_value = False
         mock_tracker_cls = MagicMock(return_value=mock_tracker_instance)
 
-        with patch("backend.orchestrator.dispatch.CreditTracker", mock_tracker_cls), \
-             patch("backend.orchestrator.dispatch._SHADOW_MODE", "alternate"):
+        with patch("fx_engine.orchestrator.dispatch.CreditTracker", mock_tracker_cls), \
+             patch("fx_engine.orchestrator.dispatch._SHADOW_MODE", "alternate"):
             result = route(spec)
 
         assert result["route"] == "cc"
@@ -157,7 +157,7 @@ class TestRoute:
         mock_tracker_instance.remaining_usd.return_value = 0.0
         mock_tracker_cls = MagicMock(return_value=mock_tracker_instance)
 
-        with patch("backend.orchestrator.dispatch.CreditTracker", mock_tracker_cls):
+        with patch("fx_engine.orchestrator.dispatch.CreditTracker", mock_tracker_cls):
             result = route(spec)
 
         assert result["route"] == "blocked"
@@ -171,7 +171,7 @@ class TestRoute:
         mock_tracker_instance.remaining_usd.return_value = 0.0
         mock_tracker_cls = MagicMock(return_value=mock_tracker_instance)
 
-        with patch("backend.orchestrator.dispatch.CreditTracker", mock_tracker_cls):
+        with patch("fx_engine.orchestrator.dispatch.CreditTracker", mock_tracker_cls):
             result = route(spec)
 
         assert result["route"] == "cc"
@@ -215,11 +215,11 @@ class TestRoute:
         mock_hook_instance.pre_spawn.return_value = True
         mock_hook_cls = MagicMock(return_value=mock_hook_instance)
 
-        with patch("backend.orchestrator.dispatch.CreditTracker", mock_tracker_cls), \
-             patch("backend.orchestrator.dispatch.SDKRunner", mock_runner_cls), \
-             patch("backend.orchestrator.dispatch.HookRunner", mock_hook_cls), \
-             patch("backend.orchestrator.dispatch._SHADOW_MODE", "default"), \
-             patch("backend.orchestrator.dispatch._select_sdk_backend", return_value=mock_runner_instance):
+        with patch("fx_engine.orchestrator.dispatch.CreditTracker", mock_tracker_cls), \
+             patch("fx_engine.orchestrator.dispatch.SDKRunner", mock_runner_cls), \
+             patch("fx_engine.orchestrator.dispatch.HookRunner", mock_hook_cls), \
+             patch("fx_engine.orchestrator.dispatch._SHADOW_MODE", "default"), \
+             patch("fx_engine.orchestrator.dispatch._select_sdk_backend", return_value=mock_runner_instance):
             result = route(spec)
 
         assert result["route"] == "sdk"
@@ -239,7 +239,7 @@ class TestEmitCreditWarningGate:
         # PYTEST_CURRENT_TEST is always set inside pytest, but be explicit
         monkeypatch.setenv("PYTEST_CURRENT_TEST", "tests/orchestrator/test_dispatch.py::fake")
 
-        with patch("backend.orchestrator.dispatch.subprocess.run") as mock_run:
+        with patch("fx_engine.orchestrator.dispatch.subprocess.run") as mock_run:
             _emit_credit_warning(100.0)
 
         mock_run.assert_not_called()
@@ -249,7 +249,7 @@ class TestEmitCreditWarningGate:
         monkeypatch.setenv("ROUTE_VIA_DISPATCHER", "1")
         monkeypatch.setenv("PYTEST_CURRENT_TEST", "tests/orchestrator/test_dispatch.py::fake")
 
-        with patch("backend.orchestrator.dispatch.subprocess.run") as mock_run:
+        with patch("fx_engine.orchestrator.dispatch.subprocess.run") as mock_run:
             _emit_credit_warning(100.0)
 
         mock_run.assert_not_called()
@@ -272,8 +272,8 @@ class TestEmitCreditWarningGate:
         fake_rotate_mock.__str__ = lambda self: str(fake_rotate)
         fake_repo_root.__truediv__.return_value.__truediv__ = MagicMock(return_value=fake_rotate_mock)
 
-        with patch("backend.orchestrator.dispatch.subprocess.run") as mock_run, \
-             patch("backend.orchestrator.dispatch.Path") as mock_path_cls:
+        with patch("fx_engine.orchestrator.dispatch.subprocess.run") as mock_run, \
+             patch("fx_engine.orchestrator.dispatch.Path") as mock_path_cls:
             mock_path_instance = MagicMock()
             mock_path_instance.resolve.return_value.parent.parent.parent = fake_repo_root
             mock_path_cls.return_value = mock_path_instance

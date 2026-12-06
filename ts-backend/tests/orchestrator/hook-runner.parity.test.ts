@@ -2,7 +2,7 @@
  * tests/orchestrator/hook-runner.parity.test.ts
  *
  * Parity tests for src/orchestrator/hook-runner.ts vs
- * backend/orchestrator/hook_runner.py.
+ * fx_engine/orchestrator/hook_runner.py.
  *
  * Strategy:
  *   - Test HookRunner behaviour with absent scripts (best-effort / non-fatal contract).

@@ -92,7 +92,7 @@ EXIT_ERROR = 4
 
 
 def _resolve_code_repo() -> str:
-    from backend._repo import CODE_REPO  # noqa: PLC0415
+    from fx_engine._repo import CODE_REPO  # noqa: PLC0415
 
     return CODE_REPO
 
@@ -667,7 +667,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--remote", default="code-plane")
     parser.add_argument("--remote-branch", default="main")
     parser.add_argument("--repo-dir", default=str(REPO_ROOT))
-    parser.add_argument("--code-repo", default=None, help="code plane slug (default: resolved via backend._repo.CODE_REPO)")
+    parser.add_argument("--code-repo", default=None, help="code plane slug (default: resolved via fx_engine._repo.CODE_REPO)")
     parser.add_argument("--max-files", type=int, default=DEFAULT_MAX_FILES)
     parser.add_argument("--max-lines", type=int, default=DEFAULT_MAX_LINES)
     parser.add_argument("--no-fetch", action="store_true", help="skip the one-ref git fetch (assumes objects already present)")

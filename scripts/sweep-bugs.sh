@@ -139,8 +139,8 @@ _log " Timestamp: $TIMESTAMP"
 _log "============================================================"
 
 # Use python3 explicitly; also try a direct import check if server.py --check-imports unsupported
-run_subsystem "backend" \
-  "python3 backend/server.py --check-imports 2>/dev/null || python3 -c 'import backend.api, backend.budget, backend.cost_tracker, backend.control_plane, backend.circuit_breaker, backend.context_manager, backend.agent_memory' 2>&1" \
+run_subsystem "fx_engine" \
+  "python3 fx_engine/server.py --check-imports 2>/dev/null || python3 -c 'import fx_engine.api, fx_engine.budget, fx_engine.cost_tracker, fx_engine.control_plane, fx_engine.circuit_breaker, fx_engine.context_manager, fx_engine.agent_memory' 2>&1" \
   "$REPO_ROOT" \
   "medium" "false"
 
@@ -156,7 +156,7 @@ if [[ -n "$smoke_fails" ]]; then
     [[ -z "$line" ]] && continue
     desc="${line#*FAIL:}"
     desc="${desc## }"  # trim leading space
-    add_bug "backend" "smoke-test" "medium" "${desc:0:120}" "open" "sweep-bugs.sh/smoke-test"
+    add_bug "fx_engine" "smoke-test" "medium" "${desc:0:120}" "open" "sweep-bugs.sh/smoke-test"
   done <<< "$smoke_fails"
 fi
 

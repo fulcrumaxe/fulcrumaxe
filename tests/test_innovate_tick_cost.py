@@ -28,8 +28,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 @pytest.fixture(autouse=True)
 def isolated_blackboard(tmp_path, monkeypatch):
     """Reload claude_spawn_tracker with a temp blackboard for each test."""
-    import backend.blackboard as bb_mod
-    import backend.claude_spawn_tracker as cst_mod
+    import fx_engine.blackboard as bb_mod
+    import fx_engine.claude_spawn_tracker as cst_mod
 
     original_init = bb_mod.Blackboard.__init__
     tmp_bb = tmp_path / "blackboard"

@@ -1,4 +1,4 @@
-"""backend/fx_paths.py and scripts/lib/fx-paths.sh must resolve identically.
+"""fx_engine/fx_paths.py and scripts/lib/fx-paths.sh must resolve identically.
 
 Both halves run against the same fixture repos (tests/fixtures/fx_paths_*): the
 case table gives one expected answer per case, and each half is checked against
@@ -15,7 +15,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 FIX = ROOT / "tests" / "fixtures"
 SH_LIB = ROOT / "scripts" / "lib" / "fx-paths.sh"
-sys.path.insert(0, str(ROOT / "backend"))
+sys.path.insert(0, str(ROOT / "fx_engine"))
 import fx_paths  # noqa: E402
 
 PY_PROBE = (
@@ -90,11 +90,11 @@ def test_both_halves_match_table(fixtures, name, cwd, env, lib, expect):
     cwdp = fixtures / _sub(cwd)
     eng = fixtures / "l2" / ".fulcrumaxe" / "engine"
     libs = {
-        "real": (SH_LIB, ROOT / "backend"),
-        "link": (fixtures / "l2" / "tools" / "fx-paths.sh", eng / "backend"),
-        "l2": (eng / "scripts" / "lib" / "fx-paths.sh", eng / "backend"),
+        "real": (SH_LIB, ROOT / "fx_engine"),
+        "link": (fixtures / "l2" / "tools" / "fx-paths.sh", eng / "fx_engine"),
+        "l2": (eng / "scripts" / "lib" / "fx-paths.sh", eng / "fx_engine"),
         "l2link": (fixtures / "l2link_target" / "scripts" / "lib" / "fx-paths.sh",
-                   fixtures / "l2link_target" / "backend"),
+                   fixtures / "l2link_target" / "fx_engine"),
     }
     libp, pyp = libs[lib]
     py = os.fsdecode(subprocess.run([sys.executable, "-I", "-c", PY_PROBE, str(pyp)],

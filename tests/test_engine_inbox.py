@@ -14,8 +14,8 @@ import pytest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 COPY = ["scripts/engine-inbox.py", "scripts/lib/cloud_decide.py", "scripts/lib/cloud_engine_gate.py", "scripts/lib/engine_emit.py",
-        "scripts/lib/engine_agent_events.py", "scripts/lib/subagent_payload.py", "schemas/engine-events.v1.json", "backend/dial_registry.py",
-        "backend/cloud_ceiling.py", "backend/state_paths.py"]
+        "scripts/lib/engine_agent_events.py", "scripts/lib/subagent_payload.py", "schemas/engine-events.v1.json", "fx_engine/dial_registry.py",
+        "fx_engine/cloud_ceiling.py", "fx_engine/state_paths.py"]
 REPO_ID = 4242
 ASK = "0123456789abcdef"
 SYSTEM = [{"kind": "system", "reason": "t"}]
@@ -86,7 +86,7 @@ class World:
                               capture_output=True, text=True, timeout=120)
 
     def py(self, code):
-        full = "import sys; sys.path.insert(0, %r)\nfrom backend import dial_registry as d, cloud_ceiling as c\n%s" % (self.root, code)
+        full = "import sys; sys.path.insert(0, %r)\nfrom fx_engine import dial_registry as d, cloud_ceiling as c\n%s" % (self.root, code)
         return subprocess.run([sys.executable, "-c", full], cwd=self.root, env=self.env(), capture_output=True, text=True, timeout=120)
 
     def outcome(self, name):

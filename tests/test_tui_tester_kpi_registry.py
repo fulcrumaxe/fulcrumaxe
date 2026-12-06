@@ -16,7 +16,7 @@ from typing import Iterator
 
 import pytest
 
-from backend.tui_tester_kpi_registry import REGISTRY
+from fx_engine.tui_tester_kpi_registry import REGISTRY
 
 
 # ---------------------------------------------------------------------------
@@ -108,7 +108,7 @@ def test_registry_kpi_labels_match_screen_source(tab_id: str, filename: str) -> 
         f"Registry mismatch for tab '{tab_id}'.\n"
         f"  registry : {shape.kpi_labels}\n"
         f"  screen   : {actual_labels}\n"
-        f"Update backend/tui_tester_kpi_registry.py to match the screen."
+        f"Update fx_engine/tui_tester_kpi_registry.py to match the screen."
     )
 
 

@@ -148,20 +148,20 @@ echo ""
 echo "=== Test 2: scope-drift-check.sh wraps drift-file paths on write ==="
 
 WORK_2="$RUN_TMP/site2"
-mkdir -p "$WORK_2/backend"
+mkdir -p "$WORK_2/fx_engine"
 # scope-drift-check.sh resolves both "$REPO_ROOT/scripts/lib/sanitize-echo.sh"
-# and "$REPO_ROOT/backend/spec_file_list.py" off the SAME REPO_ROOT, so this
+# and "$REPO_ROOT/fx_engine/spec_file_list.py" off the SAME REPO_ROOT, so this
 # fixture symlinks the whole real scripts/ tree in (unmodified — the real
 # sanitize-echo.sh dependency chain, not a copy that can drift stale) and
-# mirrors backend/ the same way except for spec_file_list.py, which is
+# mirrors fx_engine/ the same way except for spec_file_list.py, which is
 # overridden here to avoid a live Discussion-body network fetch.
 ln -s "$REAL_REPO_ROOT/scripts" "$WORK_2/scripts"
-for entry in "$REAL_REPO_ROOT"/backend/*; do
+for entry in "$REAL_REPO_ROOT"/fx_engine/*; do
   name="$(basename "$entry")"
   [ "$name" = "spec_file_list.py" ] && continue
-  ln -s "$entry" "$WORK_2/backend/$name"
+  ln -s "$entry" "$WORK_2/fx_engine/$name"
 done
-cat > "$WORK_2/backend/spec_file_list.py" <<'PYEOF'
+cat > "$WORK_2/fx_engine/spec_file_list.py" <<'PYEOF'
 print("scripts/only_declared_file.py")
 PYEOF
 

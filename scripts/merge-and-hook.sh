@@ -722,7 +722,7 @@ _engine_lane merged
 
 # D#2271 PR-a: no-op when this merge was actually CI-verified or when a
 # decline reason was already recorded above; otherwise leaves the fallback
-# marker backend/gate_streak.py counts. See ci_note_merge_if_unverified's
+# marker fx_engine/gate_streak.py counts. See ci_note_merge_if_unverified's
 # doc comment in ci-status-check.sh.
 ci_note_merge_if_unverified "$PR" "$_MERGE_SHA" "$_CI_AUDIT_WRITTEN"
 

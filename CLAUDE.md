@@ -93,7 +93,7 @@ convenience.**
 
 | Surface | Plane | Resolve it with | Which is |
 |---|---|---|---|
-| Code, branches, PRs, PR reviews, PR comments, PR labels, CI runs | **code plane** | `_resolve_code_repo` (sh) / `backend._repo.CODE_REPO` (py) | `fulcrumaxe/fulcrumaxe` — public, since the cutover |
+| Code, branches, PRs, PR reviews, PR comments, PR labels, CI runs | **code plane** | `_resolve_code_repo` (sh) / `fx_engine._repo.CODE_REPO` (py) | `fulcrumaxe/fulcrumaxe` — public, since the cutover |
 | Discussions, Issues, the team log, external intake | **Discussion plane** | literal `autonomous-agent-7/fulcrumaxe` | private, permanently |
 
 **One enumerated exception, and only one:** the sync-back PR that
@@ -111,8 +111,8 @@ wrong on one side of that change; resolving is right on both.
 **The cutover lives in two files, and so does the revert.** `code_repo` has to
 be set — or cleared — in **both** `.autonomous-team/config.json` and
 `.autonomous-team/project.json`: `scripts/lib/repo-resolve.sh` (bash) and
-`ts-backend/src/config/repo.ts` (TypeScript) read the first; `backend/_repo.py`
-(Python, via `backend/_repo_planes.py`) reads the second — the state-dir copy
+`ts-backend/src/config/repo.ts` (TypeScript) read the first; `fx_engine/_repo.py`
+(Python, via `fx_engine/_repo_planes.py`) reads the second — the state-dir copy
 (`<AUTONOMOUS_TEAM_STATE_DIR>/project.json`) first, then the repo-root
 `.autonomous-team/project.json`. Touching one file moves two thirds of the
 system and leaves the rest behind, silently: no error, no empty value, just
@@ -585,7 +585,7 @@ All mutable runtime state lives **outside the repo** in `$AUTONOMOUS_TEAM_STATE_
 | `<STATE_DIR>/stats.duckdb` | DuckDB metrics store |
 | `<STATE_DIR>/audit.jsonl` | Append-only audit trail |
 
-**The single source of truth for all paths is `backend/state_paths.py`.**
+**The single source of truth for all paths is `fx_engine/state_paths.py`.**
 First-time setup: `bash scripts/setup-state-dir.sh`
 
 ### `AUTONOMOUS_TEAM_STATE_DIR` in tests — export it, always
@@ -596,7 +596,7 @@ variable to a scratch dir. There used to be a documented split here (D#2119)
 turned out to be wrong once measured against what actually reads and writes
 state, and D#2283 removed it rather than re-documenting it more carefully.
 
-- **pytest under `backend/`.** `backend/state_paths.py` deliberately raises
+- **pytest under `fx_engine/`.** `fx_engine/state_paths.py` deliberately raises
   when `PYTEST_CURRENT_TEST` is set and the variable is unset — it refuses to
   let tests write to the production state directory. Point it at a scratch
   dir: `AUTONOMOUS_TEAM_STATE_DIR="$(mktemp -d)" python3 -m pytest ...`
@@ -614,7 +614,7 @@ state, and D#2283 removed it rather than re-documenting it more carefully.
 
   Leaving the variable unset used to seem safe because
   `blackboard_pr_state_dir` resolves through the same public resolver
-  (`backend.state_paths.BLACKBOARD_DIR`) the code under test uses, so reader
+  (`fx_engine.state_paths.BLACKBOARD_DIR`) the code under test uses, so reader
   and fixture never disagreed with each other — they just both quietly
   agreed on the *production* blackboard. A crashed or killed run left
   synthetic rows there with no cleanup path, and a clean run unconditionally
@@ -646,7 +646,7 @@ is what closes the hole on every exit path, clean or crashed.
 
 An adopter can opt in to sending a small daily counter report to
 fulcrumaxe.dev. The switch is `gates.telemetry_report`, a boolean in
-`backend/control_plane.py`, default `false`. At `false` the feature makes no
+`fx_engine/control_plane.py`, default `false`. At `false` the feature makes no
 network call of any kind, including DNS — nothing resolves a hostname before
 the gate check (`scripts/lib/telemetry.sh`'s gate check is its first
 statement).
@@ -665,10 +665,10 @@ Discussion or PR content, no usernames, no tokens, no IP address.
 
 Opt in with:
 
-    python3 backend/telemetry_install_id.py --opt-in
+    python3 fx_engine/telemetry_install_id.py --opt-in
 
 This mints the per-install id (32 random hex characters, outside the repo,
-under `backend.state_paths.STATE_DIR`, never derived from hostname, repo
+under `fx_engine.state_paths.STATE_DIR`, never derived from hostname, repo
 slug, MAC address, or `git config user.email`) and prints the field list
 above, the disclosure page (https://fulcrumaxe.dev/telemetry.html), and the
 erase command below — before the first report ever goes out. The id itself
@@ -705,7 +705,7 @@ Build an **interactive, production-grade autonomous development team** that:
 ```
 autonomous-forever/
 ├── tui/              # TypeScript/ink interactive terminal UI
-├── backend/          # Python: stdlib HTTP server + Claude Agent SDK prompt lane
+├── fx_engine/          # Python: stdlib HTTP server + Claude Agent SDK prompt lane
 │   ├── server.py     # Reads JSON prompts from stdin/FIFO, streams events
 │   └── trigger.py    # Cron-side: writes loop trigger to FIFO
 ├── .autonomous-team/ # Team state (config.json, now.md, loop.log)
@@ -720,10 +720,10 @@ cd tui && npm install && npm run build
 npm start
 
 # Backend server mode
-python3 backend/server.py
+python3 fx_engine/server.py
 
 # Run loop trigger (called by cron)
-python3 backend/trigger.py "run /loop iteration"
+python3 fx_engine/trigger.py "run /loop iteration"
 
 # Dashboard (start/stop all 4 services)
 bash scripts/start-dashboard.sh
@@ -734,11 +734,11 @@ cd tui && npm run lint
 cd tui && npm run typecheck
 
 # Quick at-a-glance team status
-python3 backend/team_status.py
+python3 fx_engine/team_status.py
 
 # Context manager
-python3 backend/context_manager.py show
-python3 backend/context_manager.py prompt
+python3 fx_engine/context_manager.py show
+python3 fx_engine/context_manager.py prompt
 
 # Sync wiki to GitHub Wiki (no-op if wiki isn't present, e.g. in the open-source export)
 bash scripts/sync-wiki.sh
@@ -761,6 +761,6 @@ When adding a new feature/tile/metric/RPC handler/hook/classifier, create a NEW 
 | Surface | Hub | Per-feature module |
 |---|---|---|
 | Dashboard tile | `dashboard/src/pages/StatsPage.tsx` | `dashboard/src/pages/stats/<Name>Tile.tsx` |
-| RPC handler | `backend/server.py` | `backend/rpc/stats_<name>.py` |
-| Stats reader/writer | `backend/stats_writer.py` | `backend/stats/<name>.py` |
+| RPC handler | `fx_engine/server.py` | `fx_engine/rpc/stats_<name>.py` |
+| Stats reader/writer | `fx_engine/stats_writer.py` | `fx_engine/stats/<name>.py` |
 | Hook step | `scripts/post-agent-hook.sh` | `scripts/hooks/post-agent.d/<feature>.sh` |

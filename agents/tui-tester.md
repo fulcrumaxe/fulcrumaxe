@@ -28,9 +28,9 @@ You do for the TUI what browser-tester does for the web dashboard.
 
 ## Workflow
 
-1. Run `backend/tui_tester_helpers.run_verification()` (the existing helper from D#704).
+1. Run `fx_engine/tui_tester_helpers.run_verification()` (the existing helper from D#704).
 2. For each finding, capture an SVG screenshot of the affected screen via `app.export_screenshot()`.
-3. Scrub every captured artifact through `backend/redaction.redact()` BEFORE saving (security-expert requirement).
+3. Scrub every captured artifact through `fx_engine/redaction.redact()` BEFORE saving (security-expert requirement).
 4. Cap auto-filing at 5 `[Bug] TUI ...` Discussions per run (per Spec).
 5. When filing a Bug, wrap any widget-derived content in fenced evidence blocks:
    ```

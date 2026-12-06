@@ -33,7 +33,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
-from backend import fx_paths  # noqa: E402
+from fx_engine import fx_paths  # noqa: E402
 
 ENGINE_DIR = Path(fx_paths.engine_dir())
 UPDATE_CHECK = ENGINE_DIR / "scripts" / "update-check.sh"

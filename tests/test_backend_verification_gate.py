@@ -4,8 +4,8 @@ Tests for scripts/check-pr-cli-touched.sh's detection logic (D#508).
 D#2008, sixth code-review round (owner ruling): the execution-side gate
 this file used to test — scripts/run-backend-verification.sh extracting
 commands from a Spec's `## Real-world verification` block and running them
-— is gone. Classification alone (backend/spec_verification_substance.py,
-tested in backend/tests/test_spec_verification_substance.py) is what
+— is gone. Classification alone (fx_engine/spec_verification_substance.py,
+tested in fx_engine/tests/test_spec_verification_substance.py) is what
 unblocks a PR whose frozen Spec lacks the literal heading; execution was
 never the requirement and cost five review rounds trying to make it safe.
 See archive/run-backend-verification-2026-08-20/README.md for the full
@@ -13,7 +13,7 @@ history and archive/run-backend-verification-2026-08-20/run-backend-verification
 for the removed script.
 
 check-pr-cli-touched.sh itself is unaffected by that removal — it only
-decides whether a PR touches backend/scripts/schema files, which is still
+decides whether a PR touches fx_engine/scripts/schema files, which is still
 used to decide whether to run the (now execution-free) classification
 step at all — so its tests stay.
 """
@@ -41,11 +41,11 @@ class TestCheckPrCliTouched:
         content = "\n".join(files)
 
         # Replicate the exact grep patterns from the script
-        if any(re.match(r'^backend/(api|server)\.py$', f) for f in files):
+        if any(re.match(r'^fx_engine/(api|server)\.py$', f) for f in files):
             return True
-        if any(re.match(r'^backend/[^/]+\.py$', f) for f in files):
+        if any(re.match(r'^fx_engine/[^/]+\.py$', f) for f in files):
             return True
-        if any(f.startswith('backend/rpc/') for f in files):
+        if any(f.startswith('fx_engine/rpc/') for f in files):
             return True
         if any(re.match(r'^scripts/[^/]+\.sh$', f) for f in files):
             return True
@@ -54,16 +54,16 @@ class TestCheckPrCliTouched:
         return False
 
     def test_backend_api_triggers(self):
-        assert self._matches(["backend/api.py"])
+        assert self._matches(["fx_engine/api.py"])
 
     def test_backend_server_triggers(self):
-        assert self._matches(["backend/server.py"])
+        assert self._matches(["fx_engine/server.py"])
 
     def test_backend_rpc_triggers(self):
-        assert self._matches(["backend/rpc/stats_loop.py"])
+        assert self._matches(["fx_engine/rpc/stats_loop.py"])
 
     def test_backend_any_py_triggers(self):
-        assert self._matches(["backend/kpi_engine.py"])
+        assert self._matches(["fx_engine/kpi_engine.py"])
 
     def test_scripts_sh_triggers(self):
         assert self._matches(["scripts/run-pr-tests.sh"])
@@ -79,13 +79,13 @@ class TestCheckPrCliTouched:
         assert not self._matches(["wiki/Home.md"])
 
     def test_tests_dir_triggers(self):
-        """tests/ is not in the detection list — only backend/, scripts/, schemas/."""
-        # tests/ Python files do NOT trigger (they live in tests/, not backend/)
+        """tests/ is not in the detection list — only fx_engine/, scripts/, schemas/."""
+        # tests/ Python files do NOT trigger (they live in tests/, not fx_engine/)
         assert not self._matches(["tests/test_foo.py"])
 
     def test_dashboard_plus_backend_triggers(self):
         """Combined PR: both backend and dashboard files → gate fires (AC #4)."""
         assert self._matches([
             "dashboard/src/pages/StatsPage.tsx",
-            "backend/kpi_engine.py",
+            "fx_engine/kpi_engine.py",
         ])

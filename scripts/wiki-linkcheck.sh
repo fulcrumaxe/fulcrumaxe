@@ -3,7 +3,7 @@
 # README actually exists in the working tree.
 #
 # Extracts backtick-quoted tokens matching known repo-path prefixes
-# (scripts/*, backend/*, wiki/*, dashboard/*, hooks/*, .autonomous-team/*,
+# (scripts/*, fx_engine/*, wiki/*, dashboard/*, hooks/*, .autonomous-team/*,
 # LICENSE) from wiki/**/*.md (all subdirs) plus README.md, resolves each
 # against the working tree, and exits non-zero listing every path that
 # doesn't exist. Dependency-free — pure bash + grep + test.
@@ -29,7 +29,7 @@ done < <(find wiki -type f -name '*.md' -print0 2>/dev/null)
 
 # Prefixes we consider a "repo path" worth checking. LICENSE is matched as a
 # bare filename (no trailing slash prefix).
-PREFIX_PATTERN='(scripts|backend|wiki|dashboard|hooks|\.autonomous-team)/[A-Za-z0-9_./*-]+|LICENSE'
+PREFIX_PATTERN='(scripts|fx_engine|wiki|dashboard|hooks|\.autonomous-team)/[A-Za-z0-9_./*-]+|LICENSE'
 
 TOTAL=0
 MISSING=0

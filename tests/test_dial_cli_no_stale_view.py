@@ -28,7 +28,7 @@ def isolated_registry(tmp_path, monkeypatch):
     state_dir = tmp_path / "state"
     state_dir.mkdir()
 
-    import backend.dial_registry as dr
+    import fx_engine.dial_registry as dr
     monkeypatch.setattr(dr, "_state_dir", lambda: state_dir)
 
     allowlist = state_dir / "dial-directive-allowlist.json"
@@ -41,7 +41,7 @@ def isolated_registry(tmp_path, monkeypatch):
 
 @pytest.fixture()
 def cp(tmp_path):
-    from backend.control_plane import ControlPlane
+    from fx_engine.control_plane import ControlPlane
     instance = ControlPlane(config_path=tmp_path / "config.json")
     instance.load()
     return instance
@@ -53,7 +53,7 @@ def cp(tmp_path):
 
 def _get_cli_level_for_class(cp, capsys, class_name: str) -> tuple[int, int]:
     """Run cmd_dials and extract (level, directive_count) for class_name."""
-    from backend.dial_cli import cmd_dials
+    from fx_engine.dial_cli import cmd_dials
     import re
 
     capsys.readouterr()  # clear buffer
@@ -83,7 +83,7 @@ def test_dial_cli_no_stale_view(cp, isolated_registry, capsys):
     - After set: CLI shows the elevated level and directives >= 1.
     - After revert: CLI shows the default level and directives == 0.
     """
-    import backend.dial_registry as dr
+    import fx_engine.dial_registry as dr
 
     # Use cost.spend: default level 2, ceiling 5.
     class_name = "cost.spend"
@@ -120,7 +120,7 @@ def test_dial_cli_no_stale_view(cp, isolated_registry, capsys):
 
 def test_dial_cli_no_stale_view_after_revert_expired(cp, isolated_registry, capsys):
     """revert_expired() clears an expired directive and CLI reflects that."""
-    import backend.dial_registry as dr
+    import fx_engine.dial_registry as dr
     from datetime import datetime, timedelta, timezone
 
     # Set a directive with a TTL 1 second in the past (already expired)

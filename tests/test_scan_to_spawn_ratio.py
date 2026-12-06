@@ -161,7 +161,7 @@ class TestScanToSpawnReader:
     def test_empty_db(self, tmp_path):
         """scan_to_spawn returns empty result when DB has no rows."""
         import importlib
-        import backend.stats_reader as sr
+        import fx_engine.stats_reader as sr
 
         db = tmp_path / "stats.duckdb"
         os.environ["STATS_DB_PATH"] = str(db)
@@ -174,8 +174,8 @@ class TestScanToSpawnReader:
 
     def test_populated_db(self, tmp_path):
         """scan_to_spawn returns correct rolling mean from DB."""
-        import backend.stats_writer as sw
-        import backend.stats_reader as sr
+        import fx_engine.stats_writer as sw
+        import fx_engine.stats_reader as sr
 
         db = tmp_path / "stats.duckdb"
         os.environ["STATS_DB_PATH"] = str(db)
@@ -205,8 +205,8 @@ class TestScanToSpawnReader:
 
     def test_window_iterations_cap(self, tmp_path):
         """scan_to_spawn respects window_iterations limit."""
-        import backend.stats_writer as sw
-        import backend.stats_reader as sr
+        import fx_engine.stats_writer as sw
+        import fx_engine.stats_reader as sr
 
         db = tmp_path / "stats.duckdb"
         os.environ["STATS_DB_PATH"] = str(db)
@@ -232,8 +232,8 @@ class TestScanToSpawnReader:
 class TestStatsWriterRoundTrip:
     def test_record_and_read_back(self, tmp_path):
         """record() writes a row that stats_reader.series() can retrieve."""
-        import backend.stats_writer as sw
-        import backend.stats_reader as sr
+        import fx_engine.stats_writer as sw
+        import fx_engine.stats_reader as sr
 
         db = tmp_path / "stats.duckdb"
         os.environ["STATS_DB_PATH"] = str(db)

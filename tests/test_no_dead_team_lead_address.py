@@ -9,7 +9,7 @@ the original D#2045 fix (#2157) because that fix's check was scoped to
 
   - `.autonomous-team/intervention-library.json` (wrong_premise_retries) —
     written straight to a stuck agent's FIFO by live_analyst_daemon.py.
-  - `backend/spawn_templates/project-manager.tmpl` — wrapped across a
+  - `fx_engine/spawn_templates/project-manager.tmpl` — wrapped across a
     newline (`SendMessage →\nteam-lead`), which a line-scoped grep can't see.
 
 This test is the widened, newline-spanning check from item 14, plus the
@@ -41,7 +41,7 @@ from testsupport.git_tracked import git_tracked_files
 # layer. Item 14: widened path list AND a matcher that spans newlines.
 SCAN_DIRS = [
     REPO_ROOT / ".claude" / "agents",
-    REPO_ROOT / "backend" / "spawn_templates",
+    REPO_ROOT / "fx_engine" / "spawn_templates",
     REPO_ROOT / ".autonomous-team",
 ]
 SCAN_SUFFIXES = {".md", ".tmpl", ".json"}
@@ -90,7 +90,7 @@ def test_intervention_library_wrong_premise_retries_has_no_dead_address():
 
 def test_project_manager_tmpl_needs_boss_branch_has_no_dead_address():
     """Item 13 (Residual B): the 'no named role fits' STOP branch must not point at team-lead."""
-    text = (REPO_ROOT / "backend" / "spawn_templates" / "project-manager.tmpl").read_text()
+    text = (REPO_ROOT / "fx_engine" / "spawn_templates" / "project-manager.tmpl").read_text()
     assert not DEAD_ADDRESS_RE.search(text), "project-manager.tmpl still instructs SendMessage to team-lead"
 
 

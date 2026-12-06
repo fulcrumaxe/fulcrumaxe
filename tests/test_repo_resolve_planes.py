@@ -106,11 +106,11 @@ def test_discussion_repo_key_wins_over_repo(tmp_path):
 
 
 def test_config_keys_outrank_the_env_var_here(tmp_path):
-    """Deliberately the opposite of backend/_repo.py's accessors.
+    """Deliberately the opposite of fx_engine/_repo.py's accessors.
 
     repo-resolve.sh documents config.json ahead of AUTONOMOUS_TEAM_REPO, and
     ts-backend/src/config/repo.ts freezes the same order under D#1632, while
-    backend/_repo.py documents the environment as highest priority. Each
+    fx_engine/_repo.py documents the environment as highest priority. Each
     accessor obeys the resolver it lives in rather than being unified, because
     unifying them means breaking one of the two documented contracts. This test
     exists so that asymmetry reads as a decision, not an oversight — if you are

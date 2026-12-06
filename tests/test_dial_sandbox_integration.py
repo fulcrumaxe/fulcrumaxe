@@ -67,7 +67,7 @@ class TestIsDialProtectedPath:
         f"{FIXTURE_MAIN_REPO}/.autonomous-team/audit.jsonl.bak",
         "notaudit.jsonl",
         "dial-registry.json.bak",
-        "src/backend.py",
+        "src/fx_engine.py",
     ])
     def test_non_protected_paths_pass(self, path: str) -> None:
         assert _is_dial_protected_path(path) is False, f"Expected {path!r} to be unprotected"
@@ -191,5 +191,5 @@ class TestSandboxRulesUnchanged:
         assert "file_path outside worktree" in d.reason
 
     def test_normal_write_inside_worktree_allowed(self) -> None:
-        d = classify_path_write(f"{_WT_CLAUDE}/backend/myfile.py", _WT_CLAUDE)
+        d = classify_path_write(f"{_WT_CLAUDE}/fx_engine/myfile.py", _WT_CLAUDE)
         assert d.allow

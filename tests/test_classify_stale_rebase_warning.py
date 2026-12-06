@@ -1,6 +1,6 @@
 """tests/test_classify_stale_rebase_warning.py
 
-Tests for classify_stale_rebase_warning (backend/classifiers/stale_rebase_warning.py).
+Tests for classify_stale_rebase_warning (fx_engine/classifiers/stale_rebase_warning.py).
 
 ACs from D#655 PR-a:
   AC1 — negative: transcript with git rebase before push → no findings
@@ -18,9 +18,9 @@ import pytest
 
 _REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_REPO))
-sys.path.insert(0, str(_REPO / "backend"))
+sys.path.insert(0, str(_REPO / "fx_engine"))
 
-from backend.classifiers.stale_rebase_warning import classify_stale_rebase_warning  # noqa: E402
+from fx_engine.classifiers.stale_rebase_warning import classify_stale_rebase_warning  # noqa: E402
 import run_analyst  # noqa: E402
 
 Finding = run_analyst.Finding
@@ -117,7 +117,7 @@ def test_push_without_rebase_fires():
     """git push with no prior rebase → finding with severity=high."""
     turns = [
         _user_turn(),
-        _bash("git add backend/foo.py", turn_idx=1),
+        _bash("git add fx_engine/foo.py", turn_idx=1),
         _bash("git commit -m 'add foo'", turn_idx=2),
         _bash("git push -u origin HEAD", turn_idx=3),
     ]

@@ -23,11 +23,11 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
-from backend.task_specs import (
+from fx_engine.task_specs import (
     _parse_completion_block,
     _parse_completion_summary,
 )
-from backend.kpi_engine import (
+from fx_engine.kpi_engine import (
     extract_actual_hours_from_body,
     compute_estimation_metrics,
 )

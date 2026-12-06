@@ -56,7 +56,7 @@ copy_engine() { # dir
   mkdir -p "$1/scripts" "$1/tests/fixtures"
   cp -r "$ROOT/scripts/lib" "$ROOT/scripts/hooks" "$1/scripts/"
   cp "$ROOT/scripts/rotate-team-log.sh" "$1/scripts/" 2>/dev/null || true
-  cp -r "$ROOT/backend" "$ROOT/schemas" "$1/" 2>/dev/null
+  cp -r "$ROOT/fx_engine" "$ROOT/schemas" "$1/" 2>/dev/null
   cp -r "$ROOT/tests/fixtures/engine_agent_hooks" "$1/tests/fixtures/"
 }
 git_commit_all() { git -C "$1" add -A >/dev/null 2>&1; git -C "$1" -c user.email=a@b -c user.name=t commit -q -m i; }

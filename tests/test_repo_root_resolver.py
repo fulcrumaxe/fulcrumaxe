@@ -1,7 +1,7 @@
 """tests/test_repo_root_resolver.py
 
 Tests for the canonical checkout-path resolver (D#1997):
-  - backend/repo_root.py            repo_root() / main_repo_root()
+  - fx_engine/repo_root.py            repo_root() / main_repo_root()
   - scripts/lib/repo-root-resolve.sh _resolve_repo_root / _resolve_main_repo_root
 
 Every expectation here is computed *independently* of the module under test —
@@ -47,7 +47,7 @@ _ANCHOR = _TESTS_DIR.parent
 
 sys.path.insert(0, str(_ANCHOR))
 
-from backend import repo_root as resolver  # noqa: E402
+from fx_engine import repo_root as resolver  # noqa: E402
 
 SHELL_RESOLVER = _ANCHOR / "scripts" / "lib" / "repo-root-resolve.sh"
 _SHELL_RELPATH = "scripts/lib/repo-root-resolve.sh"
@@ -90,7 +90,7 @@ def _clean_env(**overrides: str) -> dict:
 _PY_SNIPPET = (
     "import sys\n"
     "sys.path.insert(0, sys.argv[1])\n"
-    "from backend.repo_root import repo_root, main_repo_root\n"
+    "from fx_engine.repo_root import repo_root, main_repo_root\n"
     "print(repo_root())\n"
     "print(main_repo_root())\n"
 )
@@ -161,7 +161,7 @@ class TestPythonResolverShape:
 
     def test_repo_root_contains_the_resolver_module(self):
         """Whatever it answers must actually be this tree, not a neighbour."""
-        assert (resolver.repo_root() / "backend" / "repo_root.py").is_file()
+        assert (resolver.repo_root() / "fx_engine" / "repo_root.py").is_file()
 
     def test_main_repo_root_contains_a_git_directory(self):
         assert (resolver.main_repo_root() / ".git").exists()
@@ -225,10 +225,10 @@ def linked_tree(tmp_path_factory):
     """
     base = Path(tmp_path_factory.mktemp("repo_root_linked")).resolve()
     repo = base / "repo"
-    (repo / "backend").mkdir(parents=True)
+    (repo / "fx_engine").mkdir(parents=True)
     (repo / "scripts" / "lib").mkdir(parents=True)
 
-    shutil.copy2(_ANCHOR / "backend" / "repo_root.py", repo / "backend" / "repo_root.py")
+    shutil.copy2(_ANCHOR / "fx_engine" / "repo_root.py", repo / "fx_engine" / "repo_root.py")
     shutil.copy2(SHELL_RESOLVER, repo / _SHELL_RELPATH)
 
     # The fixture's own git calls are isolated from operator/system config:
@@ -253,7 +253,7 @@ def linked_tree(tmp_path_factory):
     linked = base / "linked"
     git("worktree", "add", "-q", "--detach", str(linked), "HEAD")
 
-    assert (linked / "backend" / "repo_root.py").is_file(), "fixture did not populate"
+    assert (linked / "fx_engine" / "repo_root.py").is_file(), "fixture did not populate"
     assert (repo / ".git").is_dir(), "main checkout .git should be a directory"
     assert (linked / ".git").is_file(), "linked tree .git should be a file"
     return repo, linked

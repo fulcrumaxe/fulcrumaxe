@@ -1,7 +1,7 @@
 {
   "name": "fulcrumaxe-tui",
   "version": "0.1.0",
-  "description": "Interactive terminal UI for the autonomous team — wraps the backend/server.py Python backend",
+  "description": "Interactive terminal UI for the autonomous team — wraps the fx_engine/server.py Python backend",
   "type": "module",
   "main": "dist/index.js",
   "scripts": {

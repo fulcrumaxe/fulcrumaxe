@@ -36,7 +36,7 @@ def _default_metrics() -> Path:
     """The project's loop-metrics.jsonl, resolved when asked (Ruling 150)."""
     if str(_ENGINE_ROOT) not in sys.path:
         sys.path.insert(0, str(_ENGINE_ROOT))
-    from backend import project_paths
+    from fx_engine import project_paths
 
     return Path(project_paths.root()) / ".autonomous-team" / "loop-metrics.jsonl"
 

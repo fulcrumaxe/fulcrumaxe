@@ -1,7 +1,7 @@
 /**
  * orchestrator/dispatch.ts — Spawn router for the hybrid orchestrator.
  *
- * Mirrors backend/orchestrator/dispatch.py 1:1.
+ * Mirrors fx_engine/orchestrator/dispatch.py 1:1.
  *
  * Receives a spawn spec JSON on stdin from spawn-agent.sh when ROUTE_VIA_DISPATCHER=1.
  * Reads credit balance and routes to:
@@ -114,7 +114,7 @@ interface CreditBalance {
 }
 
 function _readCreditBalance(repoRoot: string): CreditBalance {
-  const script = join(repoRoot, "backend", "orchestrator", "credit_tracker.py");
+  const script = join(repoRoot, "fx_engine", "orchestrator", "credit_tracker.py");
   if (!existsSync(script)) {
     // No credit tracker available — treat as unlimited (CC path).
     return { remainingUsd: 200.0 };
@@ -237,7 +237,7 @@ function _makeAgentId(spec: SpawnSpec): string {
 function _recordCcRoute(agentId: string, spec: SpawnSpec, repoRoot: string): void {
   // Best-effort: shell to agent_run_tracker.py start_run + complete_run
   // to record routed_via="cc" so routing counts work without the used_usd proxy.
-  const script = join(repoRoot, "backend", "agent_run_tracker.py");
+  const script = join(repoRoot, "fx_engine", "agent_run_tracker.py");
   if (!existsSync(script)) return;
   try {
     const role = spec.role ?? "unknown";

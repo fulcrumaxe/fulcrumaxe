@@ -98,7 +98,7 @@ for r in sorted(roles):
 _panel_quorum_timeout_minutes() {
   local repo_root="$1"
   local timeout_min
-  timeout_min=$(python3 "$repo_root/backend/control_plane.py" get policies.pm.discussion_timeout_minutes 2>/dev/null)
+  timeout_min=$(python3 "$repo_root/fx_engine/control_plane.py" get policies.pm.discussion_timeout_minutes 2>/dev/null)
   case "$timeout_min" in
     ''|*[!0-9]*) echo "$_PANEL_QUORUM_DEFAULT_TIMEOUT_MIN" ;;
     *) echo "$timeout_min" ;;
@@ -141,7 +141,7 @@ except Exception:
   since_iso=$(python3 -c "
 import sys
 sys.path.insert(0, '$repo_root')
-from backend.discussion_status import extract_since
+from fx_engine.discussion_status import extract_since
 since = extract_since(sys.stdin.read())
 print(since or '')
 " <<<"$body" 2>/dev/null)

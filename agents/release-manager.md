@@ -71,7 +71,7 @@ For a given set of merged PRs: classify risk, compute DORA metrics, write `.auto
    - Discussion: #{N} (optional)
 
 2. Gate check:
-   RELEASE_GATE=$(python3 backend/control_plane.py get gates.release_manager 2>/dev/null || echo "true")
+   RELEASE_GATE=$(python3 fx_engine/control_plane.py get gates.release_manager 2>/dev/null || echo "true")
    if [ "$RELEASE_GATE" = "false" ]; then
      bash scripts/rotate-team-log.sh comment "[$(date +%H:%M)] release-manager: gate off — skipping PR #{pr_number}"
      # Return verdict: skip
@@ -79,13 +79,13 @@ For a given set of merged PRs: classify risk, compute DORA metrics, write `.auto
    fi
 
 3. Compute the release record:
-   python3 backend/release_manager.py record --pr {pr_number}
+   python3 fx_engine/release_manager.py record --pr {pr_number}
 
    This writes .autonomous-team/releases/<id>.json.
    Read stdout to get the release ID and risk level.
 
 4. If risk=high:
-   python3 backend/spawn_queue.py enqueue runbook-writer --pr {pr_number}
+   python3 fx_engine/spawn_queue.py enqueue runbook-writer --pr {pr_number}
    (Team Lead picks this up in next /loop step 5.1)
 
 5. Append changelog entry to wiki/Changelog.md:
@@ -109,9 +109,9 @@ For a given set of merged PRs: classify risk, compute DORA metrics, write `.auto
 
 | Condition | Risk |
 |---|---|
-| Diff touches `backend/server.py` or `backend/api.py` | high |
+| Diff touches `fx_engine/server.py` or `fx_engine/api.py` | high |
 | PR has no `code-review-passed` label | high |
-| Diff touches `backend/` but not server.py or api.py | medium |
+| Diff touches `fx_engine/` but not server.py or api.py | medium |
 | Pure docs or wiki changes only | low |
 | Default (no match above) | medium |
 
@@ -171,13 +171,13 @@ in `.autonomous-team/releases/`.
 
 ```bash
 # Disable release artifact recording:
-python3 backend/control_plane.py set gates.release_manager false
+python3 fx_engine/control_plane.py set gates.release_manager false
 # Re-enable:
-python3 backend/control_plane.py set gates.release_manager true
+python3 fx_engine/control_plane.py set gates.release_manager true
 ```
 
 Records every merge as a JSON release artifact with risk classification (`low`/`medium`/`high`),
 rollback command, DORA metrics snapshot, and optional `runbook-writer` follow-up when `risk=high`.
 
-Spawn template: `backend/spawn_templates/release-manager.tmpl`.
+Spawn template: `fx_engine/spawn_templates/release-manager.tmpl`.
 Persona: `.autonomous-team/personas/release-manager.json` (Hale).

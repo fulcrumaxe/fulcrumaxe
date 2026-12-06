@@ -1,7 +1,7 @@
 /**
  * spawn/dial-registry.ts — Runtime autonomy dial system.
  *
- * Mirrors backend/dial_registry.py 1:1.
+ * Mirrors fx_engine/dial_registry.py 1:1.
  *
  * Each "dial class" has a numeric level 1–5. check() allows/denies an action
  * based on whether the current dial level meets the requested threshold.
@@ -570,7 +570,7 @@ export function setDial(
     _emitDialRejection(className, level, source, "unauthenticated_source");
     // SEC-1 (D#1883 security review round 2): worded at the operator, not
     // the caller — a rejected call should not be told to go authorize
-    // itself. See the mirror in backend/dial_registry.py for the full note.
+    // itself. See the mirror in fx_engine/dial_registry.py for the full note.
     throw new Error(
       `source ${JSON.stringify(source)} is not in the directive allowlist. ` +
       SOURCE_NOT_ALLOWLISTED_REMEDY

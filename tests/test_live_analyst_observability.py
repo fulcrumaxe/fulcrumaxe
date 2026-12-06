@@ -26,10 +26,10 @@ import pytest
 
 _REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_REPO))
-sys.path.insert(0, str(_REPO / "backend"))
+sys.path.insert(0, str(_REPO / "fx_engine"))
 
 # Import stats_writer directly from file — not as a package — so we can patch DB path
-_stats_writer_path = _REPO / "backend" / "stats_writer.py"
+_stats_writer_path = _REPO / "fx_engine" / "stats_writer.py"
 _spec = importlib.util.spec_from_file_location("stats_writer", _stats_writer_path)
 stats_writer = importlib.util.module_from_spec(_spec)  # type: ignore[arg-type]
 _spec.loader.exec_module(stats_writer)  # type: ignore[union-attr]

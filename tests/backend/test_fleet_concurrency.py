@@ -23,7 +23,7 @@ import pytest
 @pytest.fixture(autouse=True)
 def isolated_fleet_dir(tmp_path, monkeypatch):
     """Redirect all fleet state to a per-test temp directory."""
-    import backend.fleet.concurrency as fc
+    import fx_engine.fleet.concurrency as fc
 
     monkeypatch.setattr(fc, "FLEET_STATE_DIR", tmp_path)
     monkeypatch.setattr(fc, "FLEET_DB_PATH", tmp_path / "fleet.db")
@@ -37,7 +37,7 @@ def _insert_row(tmp_path, project: str, agent_id: str, role: str,
                 started_at: str, pid: int) -> None:
     """Insert a raw fleet row, bypassing register() so we control all fields."""
     import sqlite3
-    from backend.fleet.concurrency import _open_db
+    from fx_engine.fleet.concurrency import _open_db
     conn = _open_db()
     try:
         conn.execute(
@@ -58,7 +58,7 @@ def _ts(offset_seconds: float = 0.0) -> str:
 
 def test_orphan_pid_past_grace_is_reaped(tmp_path):
     """A row with a non-existent PID older than 60s must be reaped."""
-    from backend.fleet.concurrency import reap_stale, count_fleet
+    from fx_engine.fleet.concurrency import reap_stale, count_fleet
 
     # PID 99999 is extremely unlikely to exist; started 5 minutes ago (past 60s grace).
     dead_pid = 99999
@@ -77,7 +77,7 @@ def test_orphan_pid_past_grace_is_reaped(tmp_path):
 
 def test_alive_process_not_reaped(tmp_path):
     """A row whose PID is this running process must never be reaped."""
-    from backend.fleet.concurrency import reap_stale, count_fleet
+    from fx_engine.fleet.concurrency import reap_stale, count_fleet
 
     our_pid = os.getpid()
     # Row started 10 minutes ago — well past grace. But the PID is alive.
@@ -94,7 +94,7 @@ def test_alive_process_not_reaped(tmp_path):
 
 def test_dead_pid_within_grace_not_reaped(tmp_path):
     """A dead-PID row created only 10s ago must survive the 60s grace window."""
-    from backend.fleet.concurrency import reap_stale, count_fleet
+    from fx_engine.fleet.concurrency import reap_stale, count_fleet
 
     dead_pid = 99999
     assert not os.path.exists(f"/proc/{dead_pid}"), "test assumption: PID 99999 must not exist"
@@ -113,7 +113,7 @@ def test_dead_pid_within_grace_not_reaped(tmp_path):
 
 def test_legacy_pid_zero_uses_age_backstop(tmp_path):
     """A row with pid=0 (pre-migration) is reaped when started_at > max_age_seconds old."""
-    from backend.fleet.concurrency import reap_stale, count_fleet
+    from fx_engine.fleet.concurrency import reap_stale, count_fleet
 
     # 3 hours old, pid=0
     _insert_row(tmp_path, "test-proj", "legacy-agent", "executor",
@@ -127,7 +127,7 @@ def test_legacy_pid_zero_uses_age_backstop(tmp_path):
 
 def test_legacy_pid_zero_young_row_not_reaped(tmp_path):
     """A pid=0 row that is only 5 minutes old must survive the 2h backstop."""
-    from backend.fleet.concurrency import reap_stale, count_fleet
+    from fx_engine.fleet.concurrency import reap_stale, count_fleet
 
     _insert_row(tmp_path, "test-proj", "young-legacy", "executor",
                 _ts(-300), 0)
@@ -143,7 +143,7 @@ def test_legacy_pid_zero_young_row_not_reaped(tmp_path):
 def test_register_writes_pid():
     """register() must store the caller's PID so reap_stale() can check liveness."""
     import sqlite3
-    from backend.fleet.concurrency import register, FLEET_DB_PATH
+    from fx_engine.fleet.concurrency import register, FLEET_DB_PATH
 
     assert register("test-proj", "pid-check-agent", "executor") is True
 
@@ -165,7 +165,7 @@ def test_register_writes_pid():
 def test_register_explicit_pid_stored():
     """register() must honour an explicit pid argument."""
     import sqlite3
-    from backend.fleet.concurrency import register, FLEET_DB_PATH
+    from fx_engine.fleet.concurrency import register, FLEET_DB_PATH
 
     custom_pid = 42
     assert register("test-proj", "custom-pid-agent", "executor", pid=custom_pid) is True
@@ -186,7 +186,7 @@ def test_register_explicit_pid_stored():
 
 def test_migration_idempotent(tmp_path):
     """Calling _open_db() twice on the same database must not raise."""
-    from backend.fleet.concurrency import _open_db
+    from fx_engine.fleet.concurrency import _open_db
 
     conn1 = _open_db()
     conn1.close()
@@ -199,7 +199,7 @@ def test_migration_idempotent(tmp_path):
 
 def test_no_reap_when_all_alive(tmp_path):
     """When every row has a live PID, reap_stale() must return 0."""
-    from backend.fleet.concurrency import reap_stale, count_fleet
+    from fx_engine.fleet.concurrency import reap_stale, count_fleet
 
     our_pid = os.getpid()
     for i in range(3):

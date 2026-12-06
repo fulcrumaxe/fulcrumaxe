@@ -26,7 +26,7 @@ def handler(tmp_path, monkeypatch):
     """Reload stats_pre_write_burn with STATS_DB_PATH pointing at a temp file."""
     db = str(tmp_path / "test_pre_write_burn.duckdb")
     monkeypatch.setenv("STATS_DB_PATH", db)
-    import backend.rpc.stats_pre_write_burn as mod
+    import fx_engine.rpc.stats_pre_write_burn as mod
     importlib.reload(mod)
     return mod
 
@@ -34,7 +34,7 @@ def handler(tmp_path, monkeypatch):
 @pytest.fixture
 def tracker(tmp_path, monkeypatch):
     """Reload agent_run_tracker with the same STATS_DB_PATH."""
-    import backend.agent_run_tracker as mod
+    import fx_engine.agent_run_tracker as mod
     importlib.reload(mod)
     return mod
 

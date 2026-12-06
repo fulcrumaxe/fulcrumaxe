@@ -1,7 +1,7 @@
 /**
  * tests/spawn/budget.parity.test.ts
  *
- * Parity tests for src/spawn/budget.ts vs backend/budget.py.
+ * Parity tests for src/spawn/budget.ts vs fx_engine/budget.py.
  *
  * Strategy:
  *  1. Create an isolated temp blackboard directory for each test.
@@ -25,7 +25,7 @@ import { BudgetTracker } from "../../src/spawn/budget.js";
 const _thisFile = new URL(import.meta.url).pathname;
 const REPO_ROOT = join(_thisFile, "..", "..", "..", "..");
 const TS_ENTRY = join(REPO_ROOT, "ts-backend", "src", "spawn", "budget.ts");
-const PY_ENTRY = join(REPO_ROOT, "backend", "budget.py");
+const PY_ENTRY = join(REPO_ROOT, "fx_engine", "budget.py");
 
 function makeTempDir(label: string): string {
   const dir = join(

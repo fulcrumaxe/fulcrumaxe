@@ -17,7 +17,7 @@ The Agent tool exposes named subagent_types that match CLAUDE.md's role definiti
 - Open-ended research, codebase exploration with no implementation: `subagent_type="Explore"` (NOT general-purpose)
 - `general-purpose` is reserved for tasks unrelated to autonomous-forever's protocol (e.g. answering a question about an external library)
 
-When two or more agents will touch the same file in parallel, ALWAYS pass `isolation: "worktree"`. The harness creates a fresh git worktree per agent so backend/api.py edits don't collide. Without it, the second agent's commit fails or overwrites the first.
+When two or more agents will touch the same file in parallel, ALWAYS pass `isolation: "worktree"`. The harness creates a fresh git worktree per agent so fx_engine/api.py edits don't collide. Without it, the second agent's commit fails or overwrites the first.
 
 **Worktree isolation is also REQUIRED for any executor that runs `gh pr checkout`, `git checkout <branch>`, `git rebase`, or otherwise touches branch state.** Without isolation, those commands run in the SHARED main repo and switch the branch out from under everyone else. On 2026-05-10 a rebase executor without `isolation: "worktree"` left the main repo on `feature/410-ideas-live-data` for an extended period, causing confusion and risking commits-on-wrong-branch. Default-on rule: if the executor brief mentions any of `gh pr checkout`, `git checkout`, `git rebase`, `git merge`, `git push`, ALWAYS pass `isolation: "worktree"`. No exceptions.
 

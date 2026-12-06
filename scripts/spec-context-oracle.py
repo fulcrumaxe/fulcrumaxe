@@ -28,21 +28,21 @@ from typing import Any
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_REPO_ROOT))
 
-from backend import fx_paths  # noqa: E402
-from backend import state_paths as _state_paths  # noqa: E402
-from backend._repo import REPO  # noqa: E402
+from fx_engine import fx_paths  # noqa: E402
+from fx_engine import state_paths as _state_paths  # noqa: E402
+from fx_engine._repo import REPO  # noqa: E402
 
 # GraphQL wants the owner and name halves separately. Two queries below used
 # to spell them out as literals — and, being the pre-rename slug, they kept
 # working only through GitHub's rename redirect, so a wrong target would have
 # resolved silently rather than erroring. Derived from REPO instead so both
-# queries follow whatever backend._repo resolves for this checkout.
+# queries follow whatever fx_engine._repo resolves for this checkout.
 _REPO_OWNER, _REPO_NAME = REPO.split("/", 1)
 
 # ---------------------------------------------------------------------------
 # STATE_DIR / AUDIT_LOG / STATS_DB — resolved at call time (D#1810)
 # ---------------------------------------------------------------------------
-# These used to be `from backend.state_paths import STATE_DIR, AUDIT_LOG,
+# These used to be `from fx_engine.state_paths import STATE_DIR, AUDIT_LOG,
 # STATS_DB` at module scope, which froze each value at import time and
 # defeated a later AUTONOMOUS_TEAM_STATE_DIR override. Module __getattr__
 # (PEP 562) makes external access (`oracle.STATE_DIR`) resolve fresh on every
@@ -84,7 +84,7 @@ def _attr(name: str):
 # ---------------------------------------------------------------------------
 def _project_root() -> Path:
     """The project the oracle reads, resolved at use (Ruling 150)."""
-    from backend import project_paths
+    from fx_engine import project_paths
 
     return Path(project_paths.root())
 
@@ -97,7 +97,7 @@ def _child_env() -> dict:
 
 
 def _retros_file() -> Path:
-    from backend import project_paths  # Ruling 150: resolved at use
+    from fx_engine import project_paths  # Ruling 150: resolved at use
 
     return Path(project_paths.root()) / ".autonomous-team" / "agent-retros.jsonl"
 _SUB_TIMEOUT = 2  # seconds per subquery
@@ -142,9 +142,9 @@ class Budget:
 
 def parse_references(body: str) -> dict[str, list]:
     """Extract file paths, D#N refs, PR#N refs, and backticked symbols."""
-    # File paths: relative paths like backend/foo.py, scripts/bar.sh, tui/src/X.tsx
+    # File paths: relative paths like fx_engine/foo.py, scripts/bar.sh, tui/src/X.tsx
     file_pattern = re.compile(
-        r"(?<!\w)(?:backend|scripts|tests|tui|dashboard|hooks|templates|wiki|archive)"
+        r"(?<!\w)(?:fx_engine|scripts|tests|tui|dashboard|hooks|templates|wiki|archive)"
         r"(?:/[A-Za-z0-9_./-]+)+(?:\.[A-Za-z]{1,6})?"
     )
     files = list(dict.fromkeys(file_pattern.findall(body)))[:_MAX_FILE_REFS]
@@ -361,7 +361,7 @@ def gather_discussion_context(dnums: list[int], budget: Budget) -> list[dict]:
         timeout = min(_SUB_TIMEOUT, budget.remaining())
         try:
             proc = subprocess.run(
-                [sys.executable, str(Path(fx_paths.engine_dir()) / "backend" / "discussion_cache.py"), "get-body", str(dnum)],
+                [sys.executable, str(Path(fx_paths.engine_dir()) / "fx_engine" / "discussion_cache.py"), "get-body", str(dnum)],
                 capture_output=True, text=True, timeout=timeout,
                 cwd=str(_project_root()), env=_child_env(),
             )
@@ -421,7 +421,7 @@ def gather_symbol_context(symbols: list[str], budget: Budget) -> list[dict]:
         def_pattern = rf"def {re.escape(sym)}|function {re.escape(sym)}|const {re.escape(sym)}\s*="
         stdout, timed_out = _run_with_timeout(
             ["grep", "-rIn", "--include=*.py", "--include=*.ts",
-             "-E", def_pattern, "backend/", "scripts/"],
+             "-E", def_pattern, "fx_engine/", "scripts/"],
             timeout=timeout,
         )
         if timed_out:
@@ -441,7 +441,7 @@ def gather_symbol_context(symbols: list[str], budget: Budget) -> list[dict]:
         timeout2 = min(_SUB_TIMEOUT, budget.remaining())
         stdout2, timed_out2 = _run_with_timeout(
             ["grep", "-rIl", "--include=*.py", "--include=*.ts", "--include=*.sh",
-             sym, "backend/", "scripts/"],
+             sym, "fx_engine/", "scripts/"],
             timeout=timeout2,
         )
         callers_count = len(stdout2.strip().splitlines()) if not timed_out2 else 0
@@ -651,7 +651,7 @@ def render_markdown(artifact: dict, discussion: int, incomplete: bool = False) -
                     f"referenced in {s.get('callers_count', 0)} file(s)"
                 )
             else:
-                lines.append(f"- `{name}` — no definition found in backend/scripts")
+                lines.append(f"- `{name}` — no definition found in fx_engine/scripts")
         lines.append("")
 
     # Classifier signals
@@ -791,7 +791,7 @@ def main() -> int:
     # Read discussion body
     try:
         proc = subprocess.run(
-            [sys.executable, str(Path(fx_paths.engine_dir()) / "backend" / "discussion_cache.py"),
+            [sys.executable, str(Path(fx_paths.engine_dir()) / "fx_engine" / "discussion_cache.py"),
              "get-body", str(args.discussion)],
             capture_output=True, text=True, timeout=10,
             cwd=str(_project_root()), env=_child_env(),

@@ -7,7 +7,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from backend.quality_scorer import QualityScorer
+from fx_engine.quality_scorer import QualityScorer
 
 
 # ---------------------------------------------------------------------------
@@ -41,10 +41,10 @@ index 0000000..1111111 100755
 """
 
 PYTHON_DIFF = """\
-diff --git a/backend/foo.py b/backend/foo.py
+diff --git a/fx_engine/foo.py b/fx_engine/foo.py
 index 0000000..1111111 100644
---- a/backend/foo.py
-+++ b/backend/foo.py
+--- a/fx_engine/foo.py
++++ b/fx_engine/foo.py
 @@ -1,3 +1,12 @@
  # foo module
 +
@@ -67,10 +67,10 @@ index 0000000..1111111 100644
 @@ -1,2 +1,3 @@
  # project
 +More docs.
-diff --git a/backend/utils.py b/backend/utils.py
+diff --git a/fx_engine/utils.py b/fx_engine/utils.py
 index 0000000..1111111 100644
---- a/backend/utils.py
-+++ b/backend/utils.py
+--- a/fx_engine/utils.py
++++ b/fx_engine/utils.py
 @@ -1,2 +1,5 @@
  # utils
 +
@@ -196,7 +196,7 @@ class TestApplicable:
 class TestStatsExcludesNonApplicable:
     def test_stats_ignores_not_applicable_entries(self, tmp_path, monkeypatch):
         """Adding non-applicable PR scores must not change avg_total."""
-        from backend.blackboard import Blackboard
+        from fx_engine.blackboard import Blackboard
 
         bb = Blackboard(root=tmp_path / "blackboard")
 
@@ -213,7 +213,7 @@ class TestStatsExcludesNonApplicable:
                 "review_rounds": {"score": 20, "max": 25},
                 "size": {"score": 15, "max": 20},
             },
-            "files_changed": ["backend/foo.py"],
+            "files_changed": ["fx_engine/foo.py"],
         }
         bb.write("quality/1", applicable_entry, updated_by="test")
 
@@ -264,7 +264,7 @@ _FRESH_SCORE = {
         "review_rounds": {"score": 20, "max": 25},
         "size": {"score": 15, "max": 20},
     },
-    "files_changed": ["backend/foo.py"],
+    "files_changed": ["fx_engine/foo.py"],
 }
 
 _HEAD_SHA = "abc123def456abc123def456abc123def456abc1"
@@ -276,7 +276,7 @@ class TestScorePrCache:
 
     def _make_scorer_with_bb(self, tmp_path):
         """Return a QualityScorer whose blackboard lives in tmp_path."""
-        from backend.blackboard import Blackboard
+        from fx_engine.blackboard import Blackboard
 
         scorer = QualityScorer()
         bb = Blackboard(root=tmp_path / "blackboard")

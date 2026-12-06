@@ -141,14 +141,14 @@ _WTC_MERGED_HEADS_AVAILABLE=1
 # ── policy lookups ───────────────────────────────────────────────────────────
 wtc_stale_commits_threshold() {
   local v
-  v=$(python3 "$_WTC_REPO_ROOT/backend/control_plane.py" get policies.team_lead.claim_gate_stale_commits 2>/dev/null | tr -d '"')
+  v=$(python3 "$_WTC_REPO_ROOT/fx_engine/control_plane.py" get policies.team_lead.claim_gate_stale_commits 2>/dev/null | tr -d '"')
   [[ "$v" =~ ^[0-9]+$ ]] || v=20
   printf '%s' "$v"
 }
 
 wtc_stale_days_threshold() {
   local v
-  v=$(python3 "$_WTC_REPO_ROOT/backend/control_plane.py" get policies.team_lead.claim_gate_stale_days 2>/dev/null | tr -d '"')
+  v=$(python3 "$_WTC_REPO_ROOT/fx_engine/control_plane.py" get policies.team_lead.claim_gate_stale_days 2>/dev/null | tr -d '"')
   [[ "$v" =~ ^[0-9]+$ ]] || v=14
   printf '%s' "$v"
 }
@@ -158,7 +158,7 @@ wtc_stale_days_threshold() {
 # same shape as claim_gate_stale_days above.
 wtc_abandoned_hours_threshold() {
   local v
-  v=$(python3 "$_WTC_REPO_ROOT/backend/control_plane.py" get policies.team_lead.claim_gate_abandoned_hours 2>/dev/null | tr -d '"')
+  v=$(python3 "$_WTC_REPO_ROOT/fx_engine/control_plane.py" get policies.team_lead.claim_gate_abandoned_hours 2>/dev/null | tr -d '"')
   [[ "$v" =~ ^[0-9]+$ ]] || v=24
   printf '%s' "$v"
 }

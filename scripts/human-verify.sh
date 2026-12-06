@@ -45,7 +45,7 @@ check_api() {
 start_api() {
   echo "Starting Python API on port ${API_PORT}..."
   cd "${REPO_ROOT}"
-  python3 backend/api.py &
+  python3 fx_engine/api.py &
   API_PID=$!
   echo "$API_PID" > "$API_PID_FILE"
   API_STARTED=true
@@ -106,7 +106,7 @@ echo "Starting human verification session..."
 echo "Checklist: ${CHECKLIST}"
 echo ""
 
-python3 backend/human_verification.py \
+python3 fx_engine/human_verification.py \
   --checklist "${CHECKLIST}" \
   --skip-service-check \
   $EXTRA_ARGS

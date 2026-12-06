@@ -48,13 +48,13 @@ echo "=== Test 2: injected cursor_type=cell anti-pattern exits 1 ==="
 
 # Create a temporary fake repo layout:
 #   tmp_root/
-#     backend/                 ← symlink to real backend (for imports)
+#     fx_engine/                 ← symlink to real backend (for imports)
 #     dashboard_tui/screens/   ← one synthetic screen with the anti-pattern
 TMP_ROOT=$(mktemp -d)
 trap 'rm -rf "$TMP_ROOT"' EXIT
 
 # Symlink the real backend so Python imports work
-ln -s "$REPO_ROOT/backend" "$TMP_ROOT/backend"
+ln -s "$REPO_ROOT/fx_engine" "$TMP_ROOT/fx_engine"
 
 # Create a minimal dashboard_tui/screens dir
 mkdir -p "$TMP_ROOT/dashboard_tui/screens"
@@ -83,8 +83,8 @@ SWEEP_JSON=\$(cd "\$REPO_ROOT_REAL" && python3 - <<'PYEOF' 2>&1
 import json, sys
 sys.path.insert(0, ".")
 from pathlib import Path
-import backend.tui_tester_helpers as h
-import backend.tui_tester_kpi_registry as registry
+import fx_engine.tui_tester_helpers as h
+import fx_engine.tui_tester_kpi_registry as registry
 
 # Redirect the screen map to the injected screen only
 tmp = Path("$TMP_ROOT")

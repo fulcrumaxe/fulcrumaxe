@@ -2,12 +2,12 @@
  * rpc/stats-dora.ts — Native TS implementation of the stats.dora RPC method.
  *
  * Mirrors Python's call chain exactly:
- *   backend/rpc/stats_dora.py:handle()
- *     → backend/analytics_engineer.compute_snapshot()
- *       → backend/release_manager.compute_dora_snapshot()   (deploy_freq + lead_time)
- *       → backend/analytics_engineer._compute_cfr()         (change_failure_rate_pct)
- *       → backend/kpi_engine.compute_velocity()             (velocity_all_time_per_day)
- *       → backend/kpi_engine.compute_pr_cycle_time()        (cycle_time_median_hours)
+ *   fx_engine/rpc/stats_dora.py:handle()
+ *     → fx_engine/analytics_engineer.compute_snapshot()
+ *       → fx_engine/release_manager.compute_dora_snapshot()   (deploy_freq + lead_time)
+ *       → fx_engine/analytics_engineer._compute_cfr()         (change_failure_rate_pct)
+ *       → fx_engine/kpi_engine.compute_velocity()             (velocity_all_time_per_day)
+ *       → fx_engine/kpi_engine.compute_pr_cycle_time()        (cycle_time_median_hours)
  *
  * Response shape (verbatim from stats_dora.py):
  * {
@@ -30,7 +30,7 @@
  * Project scoping (D#2540, porting D#2518)
  * -----------------------------------------
  * `handleDora()` now honors a `project` param, matching
- * backend/rpc/stats_dora.py: the repo slug is resolved per request via
+ * fx_engine/rpc/stats_dora.py: the repo slug is resolved per request via
  * config/project-repo-slug.ts's resolveProjectRepoSlug(), and releases/
  * registry.json are read from that project's own checkout root
  * (resolveProjectRoot()) instead of this serving checkout's. When a named
@@ -406,7 +406,7 @@ function loadRegistry(teamDir: string = autonomousTeamDir()): Array<Record<strin
  * (rpc_code -32001) rather than reporting the serving checkout's DORA/CFR
  * numbers under that project's name — distinguishable from a genuinely
  * empty response for a resolvable-but-dataless project. Mirrors
- * backend/rpc/stats_dora.py's handle() exactly.
+ * fx_engine/rpc/stats_dora.py's handle() exactly.
  */
 export async function handleDora(
   params: Record<string, unknown>

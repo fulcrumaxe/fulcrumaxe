@@ -1,4 +1,4 @@
-"""Tests for backend/fleet/cost_summary.py and backend/rpc/fleet_cost.py.
+"""Tests for fx_engine/fleet/cost_summary.py and fx_engine/rpc/fleet_cost.py.
 
 Acceptance Criteria:
 1. update_cost_summary records input+output tokens into cost_summary.json.
@@ -23,7 +23,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
-from backend.fleet.cost_summary import update_cost_summary, read_cost_summary
+from fx_engine.fleet.cost_summary import update_cost_summary, read_cost_summary
 
 
 # ---------------------------------------------------------------------------
@@ -166,9 +166,9 @@ def test_fleet_cost_rpc_aggregates_projects(tmp_path):
         {"name": "gamma", "state_dir": str(gamma), "status": "down"},
     ]
 
-    from backend.rpc import fleet_cost
+    from fx_engine.rpc import fleet_cost
 
-    with patch("backend.fleet.fleet_set.resolve_fleet_set", return_value=fake_projects):
+    with patch("fx_engine.fleet.fleet_set.resolve_fleet_set", return_value=fake_projects):
         result = fleet_cost.handle({})
 
     assert result["total_today_utc"] == 21_500  # 12000 + 6000 + 3500
@@ -191,14 +191,14 @@ def test_fleet_cost_etag_304(tmp_path):
 
     fake_projects = [{"name": "alpha", "state_dir": str(alpha), "status": "ok"}]
 
-    from backend.rpc import fleet_cost
+    from fx_engine.rpc import fleet_cost
 
-    with patch("backend.fleet.fleet_set.resolve_fleet_set", return_value=fake_projects):
+    with patch("fx_engine.fleet.fleet_set.resolve_fleet_set", return_value=fake_projects):
         first = fleet_cost.handle({})
 
     etag = first["etag"]
 
-    with patch("backend.fleet.fleet_set.resolve_fleet_set", return_value=fake_projects):
+    with patch("fx_engine.fleet.fleet_set.resolve_fleet_set", return_value=fake_projects):
         second = fleet_cost.handle({"if_none_match": etag})
 
     assert second.get("not_modified") is True
@@ -222,9 +222,9 @@ def test_fleet_cost_corrupted_project_included(tmp_path):
          "status": "error", "error": "JSON parse error"},
     ]
 
-    from backend.rpc import fleet_cost
+    from fx_engine.rpc import fleet_cost
 
-    with patch("backend.fleet.fleet_set.resolve_fleet_set", return_value=fake_projects):
+    with patch("fx_engine.fleet.fleet_set.resolve_fleet_set", return_value=fake_projects):
         result = fleet_cost.handle({})
 
     assert len(result["per_project"]) == 2

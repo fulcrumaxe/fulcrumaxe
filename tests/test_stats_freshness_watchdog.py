@@ -1,6 +1,6 @@
 """tests/test_stats_freshness_watchdog.py
 
-Unit tests for backend/stats_freshness_watchdog.py (Discussion #613).
+Unit tests for fx_engine/stats_freshness_watchdog.py (Discussion #613).
 
 Covers:
   - check() returns correct stale entry when metric last_ts is 3h ago
@@ -24,7 +24,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 _REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(_REPO, "backend"))
+sys.path.insert(0, os.path.join(_REPO, "fx_engine"))
 
 import stats_freshness_watchdog as sfw
 from stats_freshness_watchdog import (

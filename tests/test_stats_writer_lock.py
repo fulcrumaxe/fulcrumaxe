@@ -1,7 +1,7 @@
 """
 tests/test_stats_writer_lock.py — regression test for D#888 PR-a.
 
-D#888 scenario: backend.server holds a long-lived DuckDB connection.
+D#888 scenario: fx_engine.server holds a long-lived DuckDB connection.
 When stats_writer tries to write, DuckDB's file lock conflicts.
 
 Pre-fix behavior: the exception was silently swallowed by the bash hook,
@@ -24,7 +24,7 @@ def sw(tmp_path, monkeypatch):
     db = str(tmp_path / "test_lock.duckdb")
     monkeypatch.setenv("STATS_DB_PATH", db)
     import importlib
-    import backend.stats_writer as _sw
+    import fx_engine.stats_writer as _sw
     importlib.reload(_sw)
     return _sw
 
@@ -32,7 +32,7 @@ def sw(tmp_path, monkeypatch):
 def test_writer_raises_ioerror_on_lock_conflict(sw):
     """
     When duckdb.connect() raises IOException (lock conflict from another process
-    holding the DB open, e.g. backend.server), record() must re-raise as IOError.
+    holding the DB open, e.g. fx_engine.server), record() must re-raise as IOError.
 
     Pre-fix: duckdb.IOException propagated as a non-IOError type; the bash hook
     did not detect it and silently marked the step complete anyway.

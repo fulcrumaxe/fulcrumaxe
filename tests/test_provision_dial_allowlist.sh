@@ -180,7 +180,7 @@ p.mkdir(parents=True, exist_ok=True)
 (p / 'dial-directive-allowlist.json').write_text('[]')
 "
 DENIED10=$(AUTONOMOUS_TEAM_STATE_DIR="$DIR10" python3 -c "
-from backend.rpc import dial_control
+from fx_engine.rpc import dial_control
 try:
     dial_control.handle_set({'name': 'docs.write', 'level': 2, 'ttl': None})
     print('PERMITTED')
@@ -205,7 +205,7 @@ p.mkdir(parents=True, exist_ok=True)
 (p / 'dial-directive-allowlist.json').write_text('[]')
 "
 MSG13=$(AUTONOMOUS_TEAM_STATE_DIR="$DIR13" python3 -c "
-from backend.rpc import dial_control
+from fx_engine.rpc import dial_control
 try:
     dial_control.handle_set({'name': 'docs.write', 'level': 2, 'ttl': None})
     print('NOT_RAISED')

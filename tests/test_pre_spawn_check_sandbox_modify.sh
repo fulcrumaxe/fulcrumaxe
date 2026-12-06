@@ -6,7 +6,7 @@
 # stdout JSON field, and a hash-chained audit.jsonl row. Also verifies the
 # no-touchpoints path stays completely silent on all three channels.
 #
-# Runs against the real backend/dial_registry.py and dial_operation_class.py
+# Runs against the real fx_engine/dial_registry.py and dial_operation_class.py
 # (not mocked) with an isolated AUTONOMOUS_TEAM_STATE_DIR so the audit log
 # and dial-registry.json never touch real state.
 #

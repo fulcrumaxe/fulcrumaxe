@@ -382,7 +382,7 @@ def test_bash_two_plane_files_keep_both_planes(rel):
 
 
 PY_SPLITS = {
-    "backend/spawn_queue.py": [
+    "fx_engine/spawn_queue.py": [
         ("gh pr view", audit.CODE),
         # The team-log Issue. An over-broad rename would have moved it.
         ("gh issue list --label team-log", audit.UNDIFFERENTIATED),
@@ -411,16 +411,16 @@ def test_python_two_plane_files_keep_both_planes(rel):
 # `gh` call sites each must now bind to CODE_REPO. Counts, not just "no
 # defects": a call site that disappeared would also produce zero defects.
 PY_CODE_PLANE_SITES = {
-    "backend/changelog.py": 1,
-    "backend/corpus_drift/claims/two_gate.py": 2,
-    "backend/cost_per_outcome.py": 1,
-    "backend/loop_metrics_counters.py": 1,
-    "backend/quality_scorer.py": 2,
-    "backend/red_main_check.py": 1,
-    "backend/release_manager.py": 2,
-    "backend/run_analyst.py": 3,
-    "backend/spawn_queue.py": 1,
-    "backend/team_status.py": 2,
+    "fx_engine/changelog.py": 1,
+    "fx_engine/corpus_drift/claims/two_gate.py": 2,
+    "fx_engine/cost_per_outcome.py": 1,
+    "fx_engine/loop_metrics_counters.py": 1,
+    "fx_engine/quality_scorer.py": 2,
+    "fx_engine/red_main_check.py": 1,
+    "fx_engine/release_manager.py": 2,
+    "fx_engine/run_analyst.py": 3,
+    "fx_engine/spawn_queue.py": 1,
+    "fx_engine/team_status.py": 2,
 }
 
 
@@ -446,7 +446,7 @@ def test_python_code_plane_sites_bind_the_code_plane(rel):
 # The Python half actually reaches `gh` with the code plane
 # ---------------------------------------------------------------------------
 #
-# The checks above read the source. This one runs it. backend/changelog.py is
+# The checks above read the source. This one runs it. fx_engine/changelog.py is
 # the representative because it is the file that had to keep BOTH names — its
 # merged-PR query and /pull/ URLs are code plane, its /discussions/ URL is not
 # — so a single rename would have been visibly wrong here first.
@@ -455,7 +455,7 @@ def _python_env(tmp_path, config: dict):
     """A scratch state dir carrying project.json, plus a `gh` shim on PATH.
 
     ``AUTONOMOUS_TEAM_REPO`` is deliberately unset: it collapses Python's two
-    planes onto one value by design (see backend/tests/test_repo_planes.py),
+    planes onto one value by design (see fx_engine/tests/test_repo_planes.py),
     so setting it here would make the two planes agree for the wrong reason.
     """
     state = tmp_path / "state"
@@ -485,7 +485,7 @@ def _python_env(tmp_path, config: dict):
 _CHANGELOG_DRIVER = (
     "import sys\n"
     "sys.path.insert(0, %r)\n"
-    "from backend import changelog\n"
+    "from fx_engine import changelog\n"
     "changelog.load_merged_prs(5)\n"
     "print('PR_URL', changelog.generate_changelog("
     "[{'number': 7, 'title': 't', 'mergedAt': '2026-01-01T00:00:00Z',"
@@ -535,7 +535,7 @@ def test_python_code_repo_cannot_be_empty():
     ``gh`` an empty ``--repo``, so the bash guard has no Python counterpart —
     stated as a test rather than as a claim in a PR body.
     """
-    from backend._repo import CODE_REPO, REPO
+    from fx_engine._repo import CODE_REPO, REPO
 
     assert CODE_REPO, "CODE_REPO resolved empty — the bash guard's premise"
     assert REPO

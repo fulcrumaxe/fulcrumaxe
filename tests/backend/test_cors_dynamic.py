@@ -1,5 +1,5 @@
-"""Tests for the dynamic CORS allowlist in backend/server.py and
-_get_dashboard_config() in backend/api.py.
+"""Tests for the dynamic CORS allowlist in fx_engine/server.py and
+_get_dashboard_config() in fx_engine/api.py.
 
 Verifies that _compute_allowed_origins():
  - always includes the static defaults (5173 / 4173)
@@ -28,14 +28,14 @@ import pytest
 
 
 def _reload_server_module():
-    """Import (or re-import) backend.server, resetting the cache each time.
+    """Import (or re-import) fx_engine.server, resetting the cache each time.
 
-    The origins cache lives in backend.dashboard_origins (moved there per
-    D#2251) — re-importing backend.server alone no longer resets it, since
+    The origins cache lives in fx_engine.dashboard_origins (moved there per
+    D#2251) — re-importing fx_engine.server alone no longer resets it, since
     server.py just holds a one-line alias to the already-imported module.
 
-    Popping "backend.dashboard_origins" from sys.modules is *not* enough on
-    its own: server.py re-acquires it via `from backend import
+    Popping "fx_engine.dashboard_origins" from sys.modules is *not* enough on
+    its own: server.py re-acquires it via `from fx_engine import
     dashboard_origins`, and that statement resolves through the `backend`
     package's own namespace, which still holds a stale attribute reference
     from the previous import even after the sys.modules entry is gone — so
@@ -43,9 +43,9 @@ def _reload_server_module():
     cache intact. Call reset_cache() explicitly so the cache is invalidated
     regardless of that reimport quirk.
     """
-    sys.modules.pop("backend.server", None)
-    sys.modules.pop("backend.dashboard_origins", None)
-    import backend.server as _srv  # noqa: PLC0415
+    sys.modules.pop("fx_engine.server", None)
+    sys.modules.pop("fx_engine.dashboard_origins", None)
+    import fx_engine.server as _srv  # noqa: PLC0415
     _srv._dashboard_origins.reset_cache()
     return _srv
 
@@ -229,7 +229,7 @@ class TestComputeAllowedOrigins:
         assert "http://localhost:7700" in first
 
         # Force cache expiry by backdating the cached timestamp beyond TTL.
-        # The cache itself lives in backend.dashboard_origins (moved there
+        # The cache itself lives in fx_engine.dashboard_origins (moved there
         # per D#2251) — server.py only re-exports compute_allowed_origins.
         do = srv._dashboard_origins
         old_origins, old_ts = do._origins_cache
@@ -354,7 +354,7 @@ class TestLogRejectedOrigin:
     def test_emits_one_warn_naming_origin_and_allowlist(self, caplog):
         """AC-6: WARN message contains the rejected origin and an allowed origin."""
         allowed = {"http://localhost:5173"}
-        with caplog.at_level("WARNING", logger="backend.dashboard_origins"):
+        with caplog.at_level("WARNING", logger="fx_engine.dashboard_origins"):
             self.do.log_rejected_origin("http://127.0.0.1:5188", allowed)
 
         warnings = [r for r in caplog.records if r.levelname == "WARNING"]
@@ -365,7 +365,7 @@ class TestLogRejectedOrigin:
     def test_repeated_rejection_logs_once_per_cache_period(self, caplog):
         """AC-7: the same rejected origin, requested 3 times, logs exactly once."""
         allowed = {"http://localhost:5173"}
-        with caplog.at_level("WARNING", logger="backend.dashboard_origins"):
+        with caplog.at_level("WARNING", logger="fx_engine.dashboard_origins"):
             for _ in range(3):
                 self.do.log_rejected_origin("http://127.0.0.1:5188", allowed)
 
@@ -375,7 +375,7 @@ class TestLogRejectedOrigin:
     def test_empty_origin_logs_nothing(self, caplog):
         """AC-8: no Origin header (curl / same-origin) must not generate noise."""
         allowed = {"http://localhost:5173"}
-        with caplog.at_level("WARNING", logger="backend.dashboard_origins"):
+        with caplog.at_level("WARNING", logger="fx_engine.dashboard_origins"):
             self.do.log_rejected_origin("", allowed)
 
         assert len([r for r in caplog.records if r.levelname == "WARNING"]) == 0
@@ -400,7 +400,7 @@ class TestLogRejectedOrigin:
     def test_cache_reset_clears_warn_dedup(self, caplog):
         """A fresh cache period (reset_cache()) allows the same origin to WARN again."""
         allowed = {"http://localhost:5173"}
-        with caplog.at_level("WARNING", logger="backend.dashboard_origins"):
+        with caplog.at_level("WARNING", logger="fx_engine.dashboard_origins"):
             self.do.log_rejected_origin("http://127.0.0.1:5188", allowed)
             self.do.reset_cache()
             self.do.log_rejected_origin("http://127.0.0.1:5188", allowed)
@@ -412,7 +412,7 @@ class TestLogRejectedOrigin:
         """AC-9: CR/LF in an attacker-controlled origin never reaches the log line."""
         allowed = {"http://localhost:5173"}
         malicious = "http://evil\r\nINJECTED: 1"
-        with caplog.at_level("WARNING", logger="backend.dashboard_origins"):
+        with caplog.at_level("WARNING", logger="fx_engine.dashboard_origins"):
             self.do.log_rejected_origin(malicious, allowed)
 
         warnings = [r for r in caplog.records if r.levelname == "WARNING"]
@@ -425,7 +425,7 @@ class TestLogRejectedOrigin:
         """AC-9: an origin longer than 200 chars is truncated in the log line."""
         allowed = {"http://localhost:5173"}
         long_origin = "http://" + "a" * 300 + ".example.com"
-        with caplog.at_level("WARNING", logger="backend.dashboard_origins"):
+        with caplog.at_level("WARNING", logger="fx_engine.dashboard_origins"):
             self.do.log_rejected_origin(long_origin, allowed)
 
         warnings = [r for r in caplog.records if r.levelname == "WARNING"]
@@ -449,22 +449,22 @@ class TestGetDashboardConfig:
     def _import_api(self, monkeypatch, tmp_state_dir: Path, tmp_repo_dir: Path):
         """Return api module with STATE_DIR and _REPO_ROOT pointed at temp dirs."""
         # Force a fresh import so module-level path constants are re-evaluated.
-        # We must restore the original sys.modules["backend.api"] entry at teardown
-        # so that other test modules which imported `backend.api` at module level
+        # We must restore the original sys.modules["fx_engine.api"] entry at teardown
+        # so that other test modules which imported `fx_engine.api` at module level
         # continue to hold a live reference — without this, their unittest.mock
         # patches target the wrong (stale) module object.
         #
-        # Pattern: ensure "backend.api" is in sys.modules first (so monkeypatch can
+        # Pattern: ensure "fx_engine.api" is in sys.modules first (so monkeypatch can
         # capture and restore it), then pop-and-reimport for our fresh copy.
         import importlib  # noqa: PLC0415
-        if "backend.api" not in sys.modules:
-            importlib.import_module("backend.api")
+        if "fx_engine.api" not in sys.modules:
+            importlib.import_module("fx_engine.api")
         # monkeypatch.setitem saves the current value and schedules restoration.
-        monkeypatch.setitem(sys.modules, "backend.api", sys.modules["backend.api"])
+        monkeypatch.setitem(sys.modules, "fx_engine.api", sys.modules["fx_engine.api"])
         # Pop the entry so the next import creates a fresh module object.
-        sys.modules.pop("backend.api")
-        import backend.api as api_mod  # noqa: PLC0415
-        # sys.modules["backend.api"] now points to api_mod (the fresh copy).
+        sys.modules.pop("fx_engine.api")
+        import fx_engine.api as api_mod  # noqa: PLC0415
+        # sys.modules["fx_engine.api"] now points to api_mod (the fresh copy).
         # monkeypatch teardown will restore it to the original module object.
 
         monkeypatch.setattr(api_mod, "_STATE_DIR", tmp_state_dir)

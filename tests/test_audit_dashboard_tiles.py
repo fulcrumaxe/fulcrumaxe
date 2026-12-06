@@ -80,7 +80,7 @@ export default function GoodMetricsTile() {
 """
 
 GOOD_HANDLER_SRC = """
-from backend.stats_writer import role_success_rate_24h as _rate
+from fx_engine.stats_writer import role_success_rate_24h as _rate
 
 def handle(params: dict) -> dict:
     rows = _rate()
@@ -194,7 +194,7 @@ def handle(params):
 
     def test_handler_with_agent_run_reader_passes(self):
         src = """
-import backend.agent_run_reader as _reader
+import fx_engine.agent_run_reader as _reader
 def handle_recent(params):
     rows = _reader.recent(limit=50)
     return {"runs": rows}
@@ -356,10 +356,10 @@ class TestExtractRpcMethod:
 
 class TestResolveHandlerFile:
     def test_known_methods_resolve(self):
-        assert _resolve_handler_file("stats.weekly_velocity") == "backend/rpc/stats_weekly_velocity.py"
-        assert _resolve_handler_file("fleet.projects") == "backend/rpc/fleet_projects.py"
-        assert _resolve_handler_file("runs.recent") == "backend/rpc/agent_runs.py"
-        assert _resolve_handler_file("kpi.history") == "backend/server.py"
+        assert _resolve_handler_file("stats.weekly_velocity") == "fx_engine/rpc/stats_weekly_velocity.py"
+        assert _resolve_handler_file("fleet.projects") == "fx_engine/rpc/fleet_projects.py"
+        assert _resolve_handler_file("runs.recent") == "fx_engine/rpc/agent_runs.py"
+        assert _resolve_handler_file("kpi.history") == "fx_engine/server.py"
 
     def test_unknown_method_returns_unknown(self):
         assert _resolve_handler_file("nonexistent.method") == "(unknown)"
@@ -461,7 +461,7 @@ def handle(params):
         # the pytest session unless explicitly deleted afterward, so restore
         # by delattr (letting __getattr__ reclaim it) rather than by
         # snapshotting/restoring a value.
-        import backend.state_paths as _sp
+        import fx_engine.state_paths as _sp
         _sp.STATS_DB = stale_db
         try:
             ok, ev = _check_b_live_writer(f"stats.{metric_name}", handler_src)
@@ -494,7 +494,7 @@ def handle(params):
     conn.close()
     return {{"rows": rows}}
 """
-        import backend.state_paths as _sp
+        import fx_engine.state_paths as _sp
         _sp.STATS_DB = fresh_db
         try:
             ok, ev = _check_b_live_writer(f"stats.{metric_name}", handler_src)
@@ -567,13 +567,13 @@ class TestBuildRpcMethodMap:
 
     def _make_rpc_dir(self, tmp_path: Path) -> Path:
         """Create a minimal fake repo structure under tmp_path."""
-        backend_rpc = tmp_path / "backend" / "rpc"
+        backend_rpc = tmp_path / "fx_engine" / "rpc"
         backend_rpc.mkdir(parents=True)
-        (tmp_path / "backend" / "rpc" / "__init__.py").write_text("")
+        (tmp_path / "fx_engine" / "rpc" / "__init__.py").write_text("")
         return backend_rpc
 
     def test_builder_finds_decorator_in_rpc_file(self, tmp_path):
-        """A file in backend/rpc/ with @_rpc_method("stats.foo") is discovered."""
+        """A file in fx_engine/rpc/ with @_rpc_method("stats.foo") is discovered."""
         rpc_dir = self._make_rpc_dir(tmp_path)
         foo_py = rpc_dir / "foo.py"
         foo_py.write_text(
@@ -592,7 +592,7 @@ class TestBuildRpcMethodMap:
             _mod._RPC_METHOD_MAP_CACHE = None
 
         assert "stats.foo" in mapping, f"Expected stats.foo in mapping, got: {mapping}"
-        assert mapping["stats.foo"] == "backend/rpc/foo.py"
+        assert mapping["stats.foo"] == "fx_engine/rpc/foo.py"
 
     def test_file_without_decorator_not_included(self, tmp_path):
         """A rpc/ file with no @_rpc_method decorator produces no entries."""
@@ -655,7 +655,7 @@ class TestBuildRpcMethodMap:
         assert "stats.dial_rejections" in mapping, (
             "stats.dial_rejections not found — auto-discovery missed it"
         )
-        assert mapping["stats.dial_rejections"] == "backend/rpc/stats_dial_rejections.py", (
+        assert mapping["stats.dial_rejections"] == "fx_engine/rpc/stats_dial_rejections.py", (
             f"Wrong handler file: {mapping['stats.dial_rejections']!r}"
         )
 

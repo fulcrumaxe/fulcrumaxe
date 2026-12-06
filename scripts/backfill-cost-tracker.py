@@ -29,8 +29,8 @@ from pathlib import Path
 # Allow running from repo root
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from backend.blackboard import Blackboard  # noqa: E402
-from backend.cost_tracker import CostTracker, _DEFAULT_PRICING, _compute_cost  # noqa: E402
+from fx_engine.blackboard import Blackboard  # noqa: E402
+from fx_engine.cost_tracker import CostTracker, _DEFAULT_PRICING, _compute_cost  # noqa: E402
 
 # Old pricing table (pre-fix) — used to compute what we were reporting before
 _OLD_PRICING: dict[str, dict[str, float]] = {

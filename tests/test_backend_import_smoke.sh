@@ -48,12 +48,12 @@ assert_contains() {
 }
 
 # Build a fresh fixture tree with scripts/ci/backend-import-smoke.py copied
-# in at the right depth, and empty backend/ + scripts/lib/ dirs. Prints the
+# in at the right depth, and empty fx_engine/ + scripts/lib/ dirs. Prints the
 # fixture root on stdout.
 new_fixture() {
   local dir
   dir="$(mktemp -d)"
-  mkdir -p "$dir/scripts/ci" "$dir/backend" "$dir/scripts/lib"
+  mkdir -p "$dir/scripts/ci" "$dir/fx_engine" "$dir/scripts/lib"
   cp "$SCRIPT" "$dir/scripts/ci/backend-import-smoke.py"
   printf '%s\n' "$dir"
 }

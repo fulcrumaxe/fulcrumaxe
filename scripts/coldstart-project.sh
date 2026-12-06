@@ -220,7 +220,7 @@ fi
 # a fresh --mode new scaffold) or `origin` isn't a github.com URL. Never
 # invent an owner here — a hard-coded org literal would silently point an
 # adopter's project.json at someone else's GitHub org. Leave "repo" unset
-# instead; backend/_repo.py already fails loudly the first time something
+# instead; fx_engine/_repo.py already fails loudly the first time something
 # actually needs it, with an actionable message telling the operator to set
 # AUTONOMOUS_TEAM_REPO or add a "repo" field by hand.
 if [[ -z "$REPO_SLUG" ]]; then
@@ -323,7 +323,7 @@ done
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 # Call Python to get language defaults as JSON, then merge into project.json
-DEFAULTS_JSON="$(python3 "$REPO_ROOT/backend/project_config.py" defaults "$LANGUAGE" 2>/dev/null || echo '{}')"
+DEFAULTS_JSON="$(python3 "$REPO_ROOT/fx_engine/project_config.py" defaults "$LANGUAGE" 2>/dev/null || echo '{}')"
 
 # ---------------------------------------------------------------------------
 # project.json — generate or merge
@@ -341,7 +341,7 @@ repo_abs = "$REPO_ABS"
 project_name = "$PROJECT_NAME"
 # D#1905: empty when 'origin' has no derivable github.com owner/name (see
 # the bash WARN emitted above). Deliberately NOT defaulted to a hard-coded
-# org — "repo" is simply omitted below, and backend/_repo.py fails loudly
+# org — "repo" is simply omitted below, and fx_engine/_repo.py fails loudly
 # the first time something actually needs it instead of silently pointing
 # at an org the operator doesn't own.
 repo_slug = "$REPO_SLUG"
@@ -445,7 +445,7 @@ sys.exit(0 if isinstance(port, int) else 1)
 " 2>/dev/null; then
     echo "[=] dashboard_port already set — skipping port claim"
 else
-    CLAIMED_PORT="$(PYTHONPATH="$REPO_ROOT" python3 -m backend.fleet.port_claim "$PROJECT_NAME" "$STATE_DIR" 2>&1)" || {
+    CLAIMED_PORT="$(PYTHONPATH="$REPO_ROOT" python3 -m fx_engine.fleet.port_claim "$PROJECT_NAME" "$STATE_DIR" 2>&1)" || {
         echo "[!] WARN: could not claim dashboard port: $CLAIMED_PORT" >&2
         echo "    Dashboard will fall back to default port 5173." >&2
     }

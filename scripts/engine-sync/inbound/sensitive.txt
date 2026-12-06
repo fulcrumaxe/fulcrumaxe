@@ -58,4 +58,4 @@ commands/
 requirements.txt
 loop-bootstrap/
 .claude-plugin/
-backend/spawn_templates/
+fx_engine/spawn_templates/

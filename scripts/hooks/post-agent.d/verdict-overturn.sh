@@ -47,8 +47,8 @@ try:
     import sys as _sys
     _sys.path.insert(0, repo_root)
     from pathlib import Path
-    from backend.stats_writer import _db_path
-    from backend.stats_connection import get_read_connection
+    from fx_engine.stats_writer import _db_path
+    from fx_engine.stats_connection import get_read_connection
 except Exception as e:
     print(json.dumps({"error": str(e)}), file=sys.stderr)
     sys.exit(0)
@@ -114,7 +114,7 @@ _VO_EVIDENCE_REF=".autonomous-team/pr-artifacts/${PR}/${_VO_SHA:-unknown}.jsonl"
 python3 - "$REPO_ROOT" "$PR" "$_VO_PRIOR_ROLE" "$_VO_PRIOR_VERDICT" "$ROLE" "$_VO_EVIDENCE_REF" <<'_PYEOF' 2>/dev/null || true
 import sys
 sys.path.insert(0, sys.argv[1])
-from backend.verdict_overturn import record_overturn
+from fx_engine.verdict_overturn import record_overturn
 
 pr          = int(sys.argv[2])
 prior_role  = sys.argv[3]

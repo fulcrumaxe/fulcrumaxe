@@ -79,7 +79,7 @@ jobs:
           # Start the Python FastAPI backend on loopback port 18099.
           # Set up state dir first.
           bash scripts/setup-state-dir.sh
-          python3 -m uvicorn backend.asgi_app:app --host 127.0.0.1 --port 18099 &
+          python3 -m uvicorn fx_engine.asgi_app:app --host 127.0.0.1 --port 18099 &
           PYTHON_PID=$!
           echo "PYTHON_PID=$PYTHON_PID" >> $GITHUB_ENV
           # Wait for it to be ready

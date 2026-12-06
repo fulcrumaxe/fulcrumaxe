@@ -15,7 +15,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, ROOT)
 os.environ.setdefault("AUTONOMOUS_TEAM_STATE_DIR", tempfile.mkdtemp(prefix="fxgate-state-"))
 from testsupport.fake_cloud_decide import FakeDecide  # noqa: E402
-from backend import discussion_outbox as ob  # noqa: E402
+from fx_engine import discussion_outbox as ob  # noqa: E402
 
 PAYLOAD = os.path.join(ROOT, "tests", "fixtures", "engine_agent_hooks", "pretooluse-agent.synthetic.json")
 LIBS = ("cloud_decide.py", "cloud_engine_gate.py", "cloud-spawn-gate.sh", "engine_agent_events.py", "engine_emit.py",
@@ -39,7 +39,7 @@ class World:
         os.chmod(self.run_dir, 0o700)
         self.sock = os.path.join(self.run_dir, "fx-runner", "engine-bridge.sock")
         self.tlog = str(tmp_path / "teamlog.txt")
-        for d in ("scripts/lib", "scripts/hooks", ".autonomous-team", "schemas", "backend"):
+        for d in ("scripts/lib", "scripts/hooks", ".autonomous-team", "schemas", "fx_engine"):
             os.makedirs(os.path.join(self.root, d))
         os.makedirs(self.state, mode=0o700)
         for f in LIBS:
@@ -47,7 +47,7 @@ class World:
         for f in ("engine-emit.sh", "pre-spawn-check.sh", "agent-feed-append.sh", "hooks/engine-agent-start.sh"):
             shutil.copy(os.path.join(ROOT, "scripts", f), self.root + "/scripts/" + f)
         shutil.copy(os.path.join(ROOT, "schemas/engine-events.v1.json"), self.root + "/schemas/")
-        shutil.copy(os.path.join(ROOT, "backend/agent_feed.py"), self.root + "/backend/")
+        shutil.copy(os.path.join(ROOT, "fx_engine/agent_feed.py"), self.root + "/fx_engine/")
         with open(self.root + "/scripts/lib/external_intake_gate.py", "w") as f:
             f.write('import json\nprint(json.dumps({"blocked": False, "reason": "stub"}))\n')
         with open(self.root + "/scripts/rotate-team-log.sh", "w") as f:

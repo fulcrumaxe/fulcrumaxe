@@ -39,8 +39,8 @@ def _invoke_dispatch(spec_dict: dict, shadow_mode: str = "cc") -> dict:
         "import sys, unittest.mock, os\n"
         "mock_tracker = unittest.mock.MagicMock()\n"
         "mock_tracker.remaining_usd.return_value = 100.0\n"
-        "with unittest.mock.patch('backend.orchestrator.dispatch.CreditTracker', return_value=mock_tracker):\n"
-        "    import backend.orchestrator.dispatch as d\n"
+        "with unittest.mock.patch('fx_engine.orchestrator.dispatch.CreditTracker', return_value=mock_tracker):\n"
+        "    import fx_engine.orchestrator.dispatch as d\n"
         "    import json\n"
         "    raw = sys.stdin.read()\n"
         "    result = d.route(json.loads(raw))\n"
@@ -73,7 +73,7 @@ class TestOffloadRoutingCLI:
         """docs-writer + sdk_eligible=True → sdk (with mocked runner)."""
         # Use the unit-level test for this — CLI with SDK path needs a real runner mock.
         # Instead verify _should_use_sdk directly to keep this fast and reliable.
-        from backend.orchestrator.dispatch import _should_use_sdk
+        from fx_engine.orchestrator.dispatch import _should_use_sdk
         result = _should_use_sdk(
             discussion=None,
             remaining_usd=100.0,
@@ -133,7 +133,7 @@ class TestOffloadRoutingCLI:
 
     def test_security_reviewer_with_flag_stays_cc_under_default_mode(self):
         """security-reviewer+sdk_eligible=True stays CC under the selective policy."""
-        from backend.orchestrator.dispatch import _should_use_sdk
+        from fx_engine.orchestrator.dispatch import _should_use_sdk
         result = _should_use_sdk(
             discussion=None,
             remaining_usd=100.0,
@@ -158,7 +158,7 @@ class TestForceModeRoleGate:
 
     def test_force_sdk_executor_routes_cc(self):
         """SHADOW_MODE=sdk + role=executor → cc (role gate is unconditional)."""
-        from backend.orchestrator.dispatch import _should_use_sdk
+        from fx_engine.orchestrator.dispatch import _should_use_sdk
         result = _should_use_sdk(
             discussion=None,
             remaining_usd=100.0,
@@ -171,7 +171,7 @@ class TestForceModeRoleGate:
 
     def test_force_sdk_code_reviewer_routes_cc(self):
         """SHADOW_MODE=sdk + role=code-reviewer → cc."""
-        from backend.orchestrator.dispatch import _should_use_sdk
+        from fx_engine.orchestrator.dispatch import _should_use_sdk
         result = _should_use_sdk(
             discussion=None,
             remaining_usd=100.0,
@@ -184,7 +184,7 @@ class TestForceModeRoleGate:
 
     def test_force_sdk_security_reviewer_routes_cc(self):
         """SHADOW_MODE=sdk + role=security-reviewer → cc."""
-        from backend.orchestrator.dispatch import _should_use_sdk
+        from fx_engine.orchestrator.dispatch import _should_use_sdk
         result = _should_use_sdk(
             discussion=None,
             remaining_usd=100.0,
@@ -197,7 +197,7 @@ class TestForceModeRoleGate:
 
     def test_force_sdk_acceptance_tester_routes_cc(self):
         """SHADOW_MODE=sdk + role=acceptance-tester → cc."""
-        from backend.orchestrator.dispatch import _should_use_sdk
+        from fx_engine.orchestrator.dispatch import _should_use_sdk
         result = _should_use_sdk(
             discussion=None,
             remaining_usd=100.0,
@@ -210,7 +210,7 @@ class TestForceModeRoleGate:
 
     def test_force_sdk_unknown_role_routes_cc(self):
         """SHADOW_MODE=sdk + unknown/control role → cc."""
-        from backend.orchestrator.dispatch import _should_use_sdk
+        from fx_engine.orchestrator.dispatch import _should_use_sdk
         result = _should_use_sdk(
             discussion=None,
             remaining_usd=100.0,
@@ -223,7 +223,7 @@ class TestForceModeRoleGate:
 
     def test_force_sdk_eligible_role_bypasses_flag(self):
         """SHADOW_MODE=sdk + eligible role → sdk even without sdk_eligible flag."""
-        from backend.orchestrator.dispatch import _should_use_sdk
+        from fx_engine.orchestrator.dispatch import _should_use_sdk
         result = _should_use_sdk(
             discussion=None,
             remaining_usd=100.0,
@@ -238,7 +238,7 @@ class TestForceModeRoleGate:
 
     def test_force_both_executor_routes_cc(self):
         """SHADOW_MODE=both + role=executor → cc (SDK side not run for ineligible roles)."""
-        from backend.orchestrator.dispatch import _should_use_sdk
+        from fx_engine.orchestrator.dispatch import _should_use_sdk
         result = _should_use_sdk(
             discussion=None,
             remaining_usd=100.0,
@@ -251,7 +251,7 @@ class TestForceModeRoleGate:
 
     def test_default_mode_unchanged_eligible_with_flag_routes_sdk(self):
         """Default mode: eligible+flag → sdk (regression guard)."""
-        from backend.orchestrator.dispatch import _should_use_sdk
+        from fx_engine.orchestrator.dispatch import _should_use_sdk
         result = _should_use_sdk(
             discussion=None,
             remaining_usd=100.0,
@@ -264,7 +264,7 @@ class TestForceModeRoleGate:
 
     def test_default_mode_eligible_no_flag_routes_cc(self):
         """Default mode: eligible role without flag → cc (no auto-spill; regression guard)."""
-        from backend.orchestrator.dispatch import _should_use_sdk
+        from fx_engine.orchestrator.dispatch import _should_use_sdk
         result = _should_use_sdk(
             discussion=None,
             remaining_usd=100.0,
@@ -277,7 +277,7 @@ class TestForceModeRoleGate:
 
     def test_default_mode_ineligible_routes_cc(self):
         """Default mode: ineligible role → cc regardless of flag (regression guard)."""
-        from backend.orchestrator.dispatch import _should_use_sdk
+        from fx_engine.orchestrator.dispatch import _should_use_sdk
         result = _should_use_sdk(
             discussion=None,
             remaining_usd=100.0,
@@ -348,7 +348,7 @@ class TestExistingRoutingUnchanged:
 
     def test_credit_blocked_returns_blocked(self):
         """Credit-exhausted path still returns route==blocked under new policy."""
-        import backend.orchestrator.dispatch as dispatch_mod
+        import fx_engine.orchestrator.dispatch as dispatch_mod
 
         mock_tracker = MagicMock()
         mock_tracker.remaining_usd.return_value = 0.0
@@ -359,7 +359,7 @@ class TestExistingRoutingUnchanged:
             "discussion": 1322,
         }
 
-        with patch("backend.orchestrator.dispatch.CreditTracker", return_value=mock_tracker):
+        with patch("fx_engine.orchestrator.dispatch.CreditTracker", return_value=mock_tracker):
             result = dispatch_mod.route(spec)
 
         assert result["route"] == "blocked"

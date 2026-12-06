@@ -11,7 +11,7 @@ sibling field:
 
     {"ts": 1784925063, "iso": "2026-07-24T20:31:00Z", "event_count": 3, ...}
 
-`backend/stats_writer.py:loop_idle_ratio_24h` used to call
+`fx_engine/stats_writer.py:loop_idle_ratio_24h` used to call
 `datetime.fromisoformat(ts_str.replace("Z", "+00:00"))` on that value
 unconditionally, raising `AttributeError: 'int' object has no attribute
 'replace'` straight into its RPC caller (surfaced as JSON-RPC `-32000`,
@@ -19,11 +19,11 @@ which the Stats-page tile then rendered as "N/A -- no data yet" -- a
 separate bug, fixed on the dashboard side; see the tile test under
 dashboard/src/pages/stats/__tests__/).
 
-`backend/server.py`'s `loop.timeline` RPC and `backend/health_monitor.py`
+`fx_engine/server.py`'s `loop.timeline` RPC and `fx_engine/health_monitor.py`
 each mishandled the same row differently: one passed the raw int straight
 through into a payload typed as a string, the other silently zeroed a
 freshness comparison with no signal. The fix is one shared parser
-(`backend/loop_metrics_ts.py`) with *skip, don't recover* semantics: an
+(`fx_engine/loop_metrics_ts.py`) with *skip, don't recover* semantics: an
 unparseable timestamp value is skipped and reported on stderr, never
 raised, and never repaired from a row's `iso` sibling field (no live writer
 produces this row shape, so `ts` and `iso` agreeing here is a guess about a
@@ -38,7 +38,7 @@ the pre-fix, naive implementation) and confirms the SAME fixture then
 fails -- proving the fixture is load-bearing rather than something that
 would pass regardless of whether the fix is present (the D#1984 trap).
 
-Why this lives here and not backend/tests/: no CI job runs that directory
+Why this lives here and not fx_engine/tests/: no CI job runs that directory
 today (ci.yml, D#1477, ~151 known failures) -- a test placed there would
 never execute in CI. This script runs as a new step in the existing
 "backend (import-smoke)" job instead (do not rename that job -- its name is
@@ -48,7 +48,7 @@ Run from the repo root:
 
     python3 scripts/ci/loop-idle-ratio-timestamp-guard.py
 
-A fourth reader was added later (D#2331): `backend/kpi_engine.compute_idle_rate`
+A fourth reader was added later (D#2331): `fx_engine/kpi_engine.compute_idle_rate`
 carried the same missing guard one line away from a second, worse bug -- it
 substituted the *current time* for any timestamp it could not parse
 (`(_parse_iso(...) or _now_utc()) >= cutoff`), so a row whose age was unknown
@@ -183,7 +183,7 @@ def check_loop_idle_ratio(fixture_path: Path, loop_metrics_ts, loop_idle_ratio_2
 def check_loop_timeline(fixture_path: Path) -> list[str]:
     """AC D.9: loop.timeline emits no non-string in a row's timestamp field."""
     failures: list[str] = []
-    import backend.server as server  # noqa: PLC0415
+    import fx_engine.server as server  # noqa: PLC0415
 
     tmp_repo_root = fixture_path.parent / "timeline-repo-root"
     (tmp_repo_root / ".autonomous-team").mkdir(parents=True, exist_ok=True)
@@ -217,7 +217,7 @@ def check_health_monitor(fixture_path: Path) -> list[str]:
     """AC D.10: health_monitor.get_loop_metrics()'s loop_last_run is never a
     non-string, and its skip is reported, not silent."""
     failures: list[str] = []
-    import backend.health_monitor as health_monitor  # noqa: PLC0415
+    import fx_engine.health_monitor as health_monitor  # noqa: PLC0415
 
     # BAD_ROW must be the LAST row for get_loop_metrics(), which reads
     # last_entry = parsed[-1] -- already true of build_fixture()'s output.
@@ -263,7 +263,7 @@ def _write_kpi_fixture(path: Path, *, good_rows: int, good_age_hours: float, bad
 
     *good_rows* rows carrying real ISO timestamps (``datetime.isoformat()``
     form, i.e. a "+00:00" offset -- the shape the existing
-    backend/tests/test_kpi_engine.py fixtures use), aged *good_age_hours* back
+    fx_engine/tests/test_kpi_engine.py fixtures use), aged *good_age_hours* back
     from now, alternating idle True/False. Then one row per entry in *bad*,
     each carrying that raw value under "timestamp" and ``idle: true``.
 
@@ -442,9 +442,9 @@ def check_kpi_idle_rate(tmp_dir: Path, kpi_engine) -> list[str]:
 
 def main() -> int:
     sys.path.insert(0, str(REPO_ROOT))
-    import backend.kpi_engine as kpi_engine  # noqa: PLC0415
-    import backend.loop_metrics_ts as loop_metrics_ts  # noqa: PLC0415
-    from backend.stats_writer import loop_idle_ratio_24h  # noqa: PLC0415
+    import fx_engine.kpi_engine as kpi_engine  # noqa: PLC0415
+    import fx_engine.loop_metrics_ts as loop_metrics_ts  # noqa: PLC0415
+    from fx_engine.stats_writer import loop_idle_ratio_24h  # noqa: PLC0415
 
     all_failures: list[str] = []
 

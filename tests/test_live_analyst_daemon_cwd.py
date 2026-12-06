@@ -2,13 +2,13 @@
 
 Regression test for the cwd bug in live_analyst_daemon.process_transcript.
 
-Root cause: subprocess.run([..., "backend/run_analyst.py", "--live", ...]) had
+Root cause: subprocess.run([..., "fx_engine/run_analyst.py", "--live", ...]) had
 no cwd= argument and no PYTHONPATH in the child env, so the child Python could
-not resolve `from backend._repo import ...` when the daemon was launched from
+not resolve `from fx_engine._repo import ...` when the daemon was launched from
 a temp dir (or any non-repo cwd).
 
 Fix: pass cwd=the engine dir and env with PYTHONPATH=the engine dir to the
-subprocess.run call so the child can always import backend.* regardless of
+subprocess.run call so the child can always import fx_engine.* regardless of
 where the daemon was launched.
 
 This test verifies that:
@@ -28,10 +28,10 @@ from unittest.mock import patch
 
 import pytest
 
-# Allow imports from repo root and backend/
+# Allow imports from repo root and fx_engine/
 _REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_REPO))
-sys.path.insert(0, str(_REPO / "backend"))
+sys.path.insert(0, str(_REPO / "fx_engine"))
 
 import live_analyst_daemon as daemon  # noqa: E402
 
@@ -87,14 +87,14 @@ class TestProcessTranscriptCwdFix:
         kwargs = captured[0]
 
         assert "cwd" in kwargs, (
-            "subprocess.run must receive cwd= so child can import backend.*"
+            "subprocess.run must receive cwd= so child can import fx_engine.*"
         )
         assert kwargs["cwd"] == str(daemon._engine_root()), (
             f"cwd should be the engine dir ({daemon._engine_root()!r}), got {kwargs['cwd']!r}"
         )
 
     def test_pythonpath_set_in_child_env(self, tmp_path, monkeypatch):
-        """subprocess.run must pass PYTHONPATH=the engine dir so `from backend.*` resolves."""
+        """subprocess.run must pass PYTHONPATH=the engine dir so `from fx_engine.*` resolves."""
         transcript = tmp_path / "agent.output"
         _write_minimal_transcript(transcript)
 
@@ -130,7 +130,7 @@ class TestProcessTranscriptCwdFix:
         child_env = kwargs.get("env", {})
 
         assert "PYTHONPATH" in child_env, (
-            "subprocess.run must pass env with PYTHONPATH so backend.* imports work"
+            "subprocess.run must pass env with PYTHONPATH so fx_engine.* imports work"
         )
         assert str(daemon._engine_root()) in child_env["PYTHONPATH"], (
             f"PYTHONPATH must include the engine dir ({daemon._engine_root()}). "
@@ -181,7 +181,7 @@ class TestProcessTranscriptCwdFix:
         result = subprocess.run(
             [
                 sys.executable,
-                str(daemon._engine_root() / "backend" / "run_analyst.py"),
+                str(daemon._engine_root() / "fx_engine" / "run_analyst.py"),
                 "--live",
                 "--transcript", str(transcript),
             ],

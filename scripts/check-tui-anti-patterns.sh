@@ -37,7 +37,7 @@ SWEEP_JSON=$(cd "$REPO_ROOT" && python3 - <<'SWEEP_SCRIPT' 2>&1
 import json, sys
 sys.path.insert(0, ".")
 try:
-    from backend.tui_tester_helpers import run_full_sweep
+    from fx_engine.tui_tester_helpers import run_full_sweep
     result = run_full_sweep()
     print(json.dumps(result))
 except Exception as exc:

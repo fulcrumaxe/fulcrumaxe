@@ -1,7 +1,7 @@
 /**
  * spawn/discussion-cache.ts — SQLite cache for GitHub Discussion reads.
  *
- * Faithful 1:1 port of backend/discussion_cache.py (401 LOC).
+ * Faithful 1:1 port of fx_engine/discussion_cache.py (401 LOC).
  *
  * Mirrors:
  *   get_body(number) → getBody(number): string
@@ -29,7 +29,7 @@ import { execFileSync } from "node:child_process";
 import { stateDir as sharedStateDir } from "../config/state-paths.js";
 
 // ---------------------------------------------------------------------------
-// Paths — mirrors backend/state_paths.py resolution order
+// Paths — mirrors fx_engine/state_paths.py resolution order
 // ---------------------------------------------------------------------------
 
 function stateDir(): string {
@@ -56,7 +56,7 @@ function ensureStateDir(): void {
 }
 
 // ---------------------------------------------------------------------------
-// Repo resolution — mirrors backend/_repo.py resolution order
+// Repo resolution — mirrors fx_engine/_repo.py resolution order
 // ---------------------------------------------------------------------------
 
 function loadRepo(): { owner: string; name: string } {

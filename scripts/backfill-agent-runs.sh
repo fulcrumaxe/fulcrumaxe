@@ -42,4 +42,4 @@ cd "$REPO_ROOT"
 
 # Run the backfill — non-fatal failures are already handled inside the module,
 # but we still surface any unexpected Python exceptions as exit code 1.
-python3 -m backend.agent_run_tracker backfill $AUDIT_ARG $DB_ARG
+python3 -m fx_engine.agent_run_tracker backfill $AUDIT_ARG $DB_ARG

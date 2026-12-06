@@ -29,7 +29,7 @@ fail() { echo "  FAIL: $1"; FAIL=$((FAIL + 1)); }
 new_fixture() {
   local dir
   dir=$(mktemp -d)
-  mkdir -p "$dir/scripts/fixtures" "$dir/scripts/ci" "$dir/backend"
+  mkdir -p "$dir/scripts/fixtures" "$dir/scripts/ci" "$dir/fx_engine"
   cp "$GUARD_SRC" "$dir/$GUARD_REL"
   : > "$dir/$ALLOWLIST_REL"
   git -C "$dir" init -q
@@ -80,13 +80,13 @@ rm -rf "$D1"
 echo ""
 echo "--- Test 2: unlisted single-line read ---"
 D2=$(new_fixture)
-add_module "$D2" "backend/single.py" 'import os
+add_module "$D2" "fx_engine/single.py" 'import os
 
 
 def f():
     return os.environ.get("AUTONOMOUS_TEAM_STATE_DIR")'
 run_guard "$D2"
-if [[ "$RC" -ne 0 ]] && echo "$OUT" | grep -qF "backend/single.py: reads AUTONOMOUS_TEAM_STATE_DIR directly at line(s) 5"; then
+if [[ "$RC" -ne 0 ]] && echo "$OUT" | grep -qF "fx_engine/single.py: reads AUTONOMOUS_TEAM_STATE_DIR directly at line(s) 5"; then
   pass "unlisted single-line read: fails and names file:line"
 else
   fail "unlisted single-line read: expected a named failure, got rc=$RC out=$OUT"
@@ -97,7 +97,7 @@ rm -rf "$D2"
 echo ""
 echo "--- Test 3: unlisted multi-line read (line-oriented grep would miss this) ---"
 D3=$(new_fixture)
-add_module "$D3" "backend/multi.py" 'import os
+add_module "$D3" "fx_engine/multi.py" 'import os
 
 
 def f():
@@ -106,7 +106,7 @@ def f():
         "/some/default",
     )'
 run_guard "$D3"
-if [[ "$RC" -ne 0 ]] && echo "$OUT" | grep -qF "backend/multi.py: reads AUTONOMOUS_TEAM_STATE_DIR directly at line(s) 5"; then
+if [[ "$RC" -ne 0 ]] && echo "$OUT" | grep -qF "fx_engine/multi.py: reads AUTONOMOUS_TEAM_STATE_DIR directly at line(s) 5"; then
   pass "unlisted multi-line read: still flagged (AST, not line-oriented)"
 else
   fail "unlisted multi-line read: expected a named failure, got rc=$RC out=$OUT"
@@ -117,7 +117,7 @@ rm -rf "$D3"
 echo ""
 echo "--- Test 4: allowlisted read passes ---"
 D4=$(new_fixture)
-add_module "$D4" "backend/multi.py" 'import os
+add_module "$D4" "fx_engine/multi.py" 'import os
 
 
 def f():
@@ -126,7 +126,7 @@ def f():
         "/some/default",
     )'
 write_allowlist "$D4" \
-  "backend/multi.py:AUTONOMOUS_TEAM_STATE_DIR:synthetic fixture, deliberately reads the variable for this test."
+  "fx_engine/multi.py:AUTONOMOUS_TEAM_STATE_DIR:synthetic fixture, deliberately reads the variable for this test."
 run_guard "$D4"
 if [[ "$RC" -eq 0 ]]; then
   pass "allowlisted read: exits 0"
@@ -140,7 +140,7 @@ rm -rf "$D4"
 echo ""
 echo "--- Test 5: save/restore override utility is not flagged ---"
 D5=$(new_fixture)
-add_module "$D5" "backend/env_scope.py" 'import os
+add_module "$D5" "fx_engine/env_scope.py" 'import os
 
 
 class Scope:
@@ -166,7 +166,7 @@ rm -rf "$D5"
 echo ""
 echo "--- Test 6: archive/ read is not flagged ---"
 D6=$(new_fixture)
-add_module "$D6" "backend/archive/frozen.py" 'import os
+add_module "$D6" "fx_engine/archive/frozen.py" 'import os
 
 
 def f():
@@ -183,16 +183,16 @@ rm -rf "$D6"
 echo ""
 echo "--- Test 7: stale allowlist entry fails ---"
 D7=$(new_fixture)
-add_module "$D7" "backend/fixed.py" 'import os
+add_module "$D7" "fx_engine/fixed.py" 'import os
 
 
 def f():
-    from backend.state_paths import STATE_DIR
+    from fx_engine.state_paths import STATE_DIR
     return STATE_DIR'
 write_allowlist "$D7" \
-  "backend/fixed.py:AUTONOMOUS_TEAM_STATE_DIR:no longer reads the variable directly — stale on purpose for this test."
+  "fx_engine/fixed.py:AUTONOMOUS_TEAM_STATE_DIR:no longer reads the variable directly — stale on purpose for this test."
 run_guard "$D7"
-if [[ "$RC" -ne 0 ]] && echo "$OUT" | grep -qF "stale allowlist entry 'backend/fixed.py:AUTONOMOUS_TEAM_STATE_DIR'"; then
+if [[ "$RC" -ne 0 ]] && echo "$OUT" | grep -qF "stale allowlist entry 'fx_engine/fixed.py:AUTONOMOUS_TEAM_STATE_DIR'"; then
   pass "stale allowlist entry: fails and names it"
 else
   fail "stale allowlist entry: expected a named failure, got rc=$RC out=$OUT"
@@ -204,9 +204,9 @@ echo ""
 echo "--- Test 8: dangling allowlist entry fails ---"
 D8=$(new_fixture)
 write_allowlist "$D8" \
-  "backend/does_not_exist.py:AUTONOMOUS_TEAM_STATE_DIR:this file was never added to the fixture repo."
+  "fx_engine/does_not_exist.py:AUTONOMOUS_TEAM_STATE_DIR:this file was never added to the fixture repo."
 run_guard "$D8"
-if [[ "$RC" -ne 0 ]] && echo "$OUT" | grep -qF "dangling allowlist entry 'backend/does_not_exist.py:AUTONOMOUS_TEAM_STATE_DIR'"; then
+if [[ "$RC" -ne 0 ]] && echo "$OUT" | grep -qF "dangling allowlist entry 'fx_engine/does_not_exist.py:AUTONOMOUS_TEAM_STATE_DIR'"; then
   pass "dangling allowlist entry: fails and names it"
 else
   fail "dangling allowlist entry: expected a named failure, got rc=$RC out=$OUT"
@@ -217,13 +217,13 @@ rm -rf "$D8"
 echo ""
 echo "--- Test 9: banned reason fails ---"
 D9=$(new_fixture)
-add_module "$D9" "backend/single.py" 'import os
+add_module "$D9" "fx_engine/single.py" 'import os
 
 
 def f():
     return os.environ.get("AUTONOMOUS_TEAM_STATE_DIR")'
 write_allowlist "$D9" \
-  "backend/single.py:AUTONOMOUS_TEAM_STATE_DIR:TODO figure out why this needs it"
+  "fx_engine/single.py:AUTONOMOUS_TEAM_STATE_DIR:TODO figure out why this needs it"
 run_guard "$D9"
 if [[ "$RC" -ne 0 ]] && echo "$OUT" | grep -qi "banned reason"; then
   pass "banned reason: fails"
@@ -236,13 +236,13 @@ rm -rf "$D9"
 echo ""
 echo "--- Test 10: --allowlist override is honoured ---"
 D10=$(new_fixture)
-add_module "$D10" "backend/single.py" 'import os
+add_module "$D10" "fx_engine/single.py" 'import os
 
 
 def f():
     return os.environ.get("AUTONOMOUS_TEAM_STATE_DIR")'
 ALT="$D10/alt-allowlist.txt"
-printf '%s\n' "backend/single.py:AUTONOMOUS_TEAM_STATE_DIR:override allowlist for this test." > "$ALT"
+printf '%s\n' "fx_engine/single.py:AUTONOMOUS_TEAM_STATE_DIR:override allowlist for this test." > "$ALT"
 OUT="$(cd "$D10" && python3 "$GUARD_REL" --allowlist "$ALT" 2>&1)"
 RC=$?
 if [[ "$RC" -eq 0 ]]; then

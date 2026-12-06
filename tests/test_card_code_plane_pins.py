@@ -5,7 +5,7 @@ WHY THIS EXISTS (D#2348 PR-j, finding E5)
 The cards were first written with `--repo "$CODE_REPO"`. That reads as a pin and
 greps as a pin, and it was neither:
 
-  * nothing in `scripts/`, `backend/` or `hooks/` exports a bare `CODE_REPO` —
+  * nothing in `scripts/`, `fx_engine/` or `hooks/` exports a bare `CODE_REPO` —
     the four assignments that exist are `_CODE_REPO`, script-local
   * an agent's shell state does not survive between tool calls, so a variable
     set by an earlier command is empty in the next one

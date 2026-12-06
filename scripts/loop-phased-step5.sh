@@ -29,7 +29,7 @@
 #                            so a mocked read can never feed a real write.
 #   SPAWN_AGENT=echo       — replace spawn-agent.sh with "echo" to capture args without running
 #   SNAPSHOT_PATH=...      — override the loop snapshot path (default: whatever
-#                            `python3 backend/snapshot_path.py` resolves to)
+#                            `python3 fx_engine/snapshot_path.py` resolves to)
 #   REPO_ROOT=...          — override repo root
 #   AF_BLACKBOARD_PATH=... — override blackboard DB path (forwarded to pr_state.py)
 #   GH_MERGE=echo          — replace gh pr merge with "echo" (for merge-phase
@@ -53,9 +53,9 @@ source "$SCRIPT_DIR/lib/project-root.sh" || exit 1
 # Authorisation inputs (the cloud operate switch) come from the trusted main checkout,
 # never from the cwd, a preset REPO_ROOT or a PR checkout.
 TRUSTED_ROOT="$(fx_trusted_main_root)" || exit 1
-# Default comes from backend/snapshot_path.py — the one definition. An explicit
+# Default comes from fx_engine/snapshot_path.py — the one definition. An explicit
 # SNAPSHOT_PATH in the environment still wins (both here and inside that module).
-SNAPSHOT_PATH="${SNAPSHOT_PATH:-$(python3 "$REPO_ROOT/backend/snapshot_path.py" 2>/dev/null)}"
+SNAPSHOT_PATH="${SNAPSHOT_PATH:-$(python3 "$REPO_ROOT/fx_engine/snapshot_path.py" 2>/dev/null)}"
 source "$SCRIPT_DIR/lib/repo-resolve.sh"
 source "$SCRIPT_DIR/lib/sanitize-echo.sh"
 # Two planes, two slugs. Commits, PRs, labels, CI and merges resolve through
@@ -82,12 +82,12 @@ _DISCUSSION_NAME="${_DISCUSSION_REPO##*/}"
 # -----------------------------------------------------------------------
 # Gate check — exit immediately if phased_orchestration is off
 # -----------------------------------------------------------------------
-PHASED_GATE=$(python3 "$REPO_ROOT/backend/control_plane.py" get gates.phased_orchestration 2>/dev/null || echo "false")
+PHASED_GATE=$(python3 "$REPO_ROOT/fx_engine/control_plane.py" get gates.phased_orchestration 2>/dev/null || echo "false")
 if [ "$PHASED_GATE" != "true" ]; then
   exit 0
 fi
 
-CODE_REVIEW_GATE=$(python3 "$REPO_ROOT/backend/control_plane.py" get gates.phased_code_review 2>/dev/null || echo "false")
+CODE_REVIEW_GATE=$(python3 "$REPO_ROOT/fx_engine/control_plane.py" get gates.phased_code_review 2>/dev/null || echo "false")
 
 # -----------------------------------------------------------------------
 # Discussion-plane check — every Discussion query and every Discussion URL in
@@ -347,7 +347,7 @@ _step5_write_seam_refusal_audit() {
 import sys
 sys.path.insert(0, sys.argv[1])
 try:
-    from backend.state_paths import AUDIT_LOG
+    from fx_engine.state_paths import AUDIT_LOG
     print(str(AUDIT_LOG))
 except Exception:
     print(sys.argv[1] + '/.autonomous-team/audit.jsonl')
@@ -488,7 +488,7 @@ _check_nack_labels() {
 # In test mode (SPAWN_AGENT=echo), no file is written at all -- every
 # caller in test mode asserts on the "MERGE_AUDIT: ..." stdout line, never
 # on a file (grep -rn "merge-audit-test.jsonl" across tests/, scripts/,
-# backend/ has zero readers). This used to append to a fixed
+# fx_engine/ has zero readers). This used to append to a fixed
 # /tmp/merge-audit-test.jsonl, which raced between any two concurrently-
 # running copies of a suite exercising the "merging" phase (D#2254) --
 # dropping the unread file write removes the race instead of relocating
@@ -526,7 +526,7 @@ print(json.dumps({
 import sys
 sys.path.insert(0, '$REPO_ROOT')
 try:
-    from backend.state_paths import AUDIT_LOG
+    from fx_engine.state_paths import AUDIT_LOG
     print(str(AUDIT_LOG))
 except Exception:
     print('$PROJECT_ROOT/.autonomous-team/audit.jsonl')
@@ -787,7 +787,7 @@ _invalidate_stale_pass_labels() {
 
 # Read gates.debater_pass once per invocation (cheap).
 _debater_gate() {
-  python3 "$REPO_ROOT/backend/control_plane.py" get gates.debater_pass 2>/dev/null \
+  python3 "$REPO_ROOT/fx_engine/control_plane.py" get gates.debater_pass 2>/dev/null \
     | tr -d '"' || echo "false"
 }
 
@@ -815,7 +815,7 @@ _debater_already_ran() {
   fi
   # Check debate_cycle_count in pr_state — non-zero means at least one debate ran.
   local count
-  count=$(python3 "$REPO_ROOT/backend/pr_state.py" get "$pr" 2>/dev/null \
+  count=$(python3 "$REPO_ROOT/fx_engine/pr_state.py" get "$pr" 2>/dev/null \
     | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('debate_cycle_count',0) if d else 0)" 2>/dev/null || echo 0)
   [ "${count:-0}" -gt 0 ] && return 0 || return 1
 }
@@ -941,8 +941,8 @@ End your final message with this AGENT_OUTPUT envelope and nothing else:
 import sys, json
 from pathlib import Path
 sys.path.insert(0, sys.argv[2])
-from backend.pr_state import get_entry, set_fields
-from backend.blackboard import Blackboard
+from fx_engine.pr_state import get_entry, set_fields
+from fx_engine.blackboard import Blackboard
 bb = Blackboard()
 pr = int(sys.argv[1])
 entry = get_entry(pr, bb=bb)
@@ -982,7 +982,7 @@ _process_debater_envelope() {
       ;;
     needs-fix)
       _log "D#$disc PR#$pr: debater verdict=needs-fix — routing back to executing"
-      python3 "$REPO_ROOT/backend/pr_state.py" advance "$pr" --to executing 2>/dev/null || true
+      python3 "$REPO_ROOT/fx_engine/pr_state.py" advance "$pr" --to executing 2>/dev/null || true
       return 0
       ;;
     skip|"")
@@ -1029,10 +1029,10 @@ _get_spec_ready_discussions() {
     snap_result=$(python3 - "$SNAPSHOT_PATH" "$REPO_ROOT" <<'PYEOF'
 import json, sys, os
 sys.path.insert(0, sys.argv[2])
-sys.path.insert(0, os.path.join(sys.argv[2], 'backend'))
-from backend.blocked_by import partition_spec_ready
-from backend.snapshot_path import MAX_AGE_SECONDS
-from backend.loop_snapshot import SnapshotStale, load
+sys.path.insert(0, os.path.join(sys.argv[2], 'fx_engine'))
+from fx_engine.blocked_by import partition_spec_ready
+from fx_engine.snapshot_path import MAX_AGE_SECONDS
+from fx_engine.loop_snapshot import SnapshotStale, load
 try:
     data = load(path=sys.argv[1], max_age_seconds=MAX_AGE_SECONDS)
     result, blocked = partition_spec_ready(data.get('discussions', []))
@@ -1067,8 +1067,8 @@ PYEOF
     }' 2>/dev/null | python3 -c '
 import json, sys, os
 sys.path.insert(0, sys.argv[1])
-sys.path.insert(0, os.path.join(sys.argv[1], "backend"))
-from backend.blocked_by import partition_spec_ready
+sys.path.insert(0, os.path.join(sys.argv[1], "fx_engine"))
+from fx_engine.blocked_by import partition_spec_ready
 try:
     data = json.load(sys.stdin)
     nodes = data.get("data", {}).get("repository", {}).get("discussions", {}).get("nodes", [])
@@ -1122,7 +1122,7 @@ except Exception:
 # -----------------------------------------------------------------------
 _discussion_entry_count() {
   local disc_num="$1"
-  python3 "$REPO_ROOT/backend/pr_state.py" list --discussion "$disc_num" 2>/dev/null \
+  python3 "$REPO_ROOT/fx_engine/pr_state.py" list --discussion "$disc_num" 2>/dev/null \
     | python3 -c "import json,sys; print(len(json.load(sys.stdin)))" 2>/dev/null \
     || echo 0
 }
@@ -1244,7 +1244,7 @@ HARD RULES:
       DISCUSSING-needs-panel)
         # D#1924 PR-b: gate on roles, not comment count — a duplicate can't
         # conceal a missing role. Logic lives in scripts/lib/panel-quorum.sh.
-        EXPECTED_ROLES=$(python3 "$REPO_ROOT/backend/consensus_panel.py" get-panel --title "$P_DISC_TITLE" 2>/dev/null | python3 -c "import json,sys; print(','.join(json.load(sys.stdin).get('specialists',[])))" 2>/dev/null)
+        EXPECTED_ROLES=$(python3 "$REPO_ROOT/fx_engine/consensus_panel.py" get-panel --title "$P_DISC_TITLE" 2>/dev/null | python3 -c "import json,sys; print(','.join(json.load(sys.stdin).get('specialists',[])))" 2>/dev/null)
         if [ -z "$EXPECTED_ROLES" ] || ! DECISION=$(panel_gate_decide "$P_DISC_NUM" "$EXPECTED_ROLES" 2>/dev/null); then
           _log "D#$P_DISC_NUM: WARNING — panel_gate_decide query failed; cannot determine panel status this iteration"
         elif [ "$DECISION" = ready ] || [[ "$DECISION" == timeout:* ]]; then
@@ -1360,7 +1360,7 @@ while IFS=$'\t' read -r DISC_NUM DISC_TITLE; do
 
   else
     # Entry exists — read phase and act accordingly
-    ENTRY_JSON=$(python3 "$REPO_ROOT/backend/pr_state.py" list --discussion "$DISC_NUM" 2>/dev/null || echo "[]")
+    ENTRY_JSON=$(python3 "$REPO_ROOT/fx_engine/pr_state.py" list --discussion "$DISC_NUM" 2>/dev/null || echo "[]")
     PHASE=$(echo "$ENTRY_JSON" | python3 -c "
 import json, sys
 entries = json.load(sys.stdin)
@@ -1409,7 +1409,7 @@ print(entries[0].get('pr', 0) if entries else 0)
 import sys
 sys.path.insert(0, '$REPO_ROOT')
 try:
-    from backend.state_paths import AUDIT_LOG
+    from fx_engine.state_paths import AUDIT_LOG
     print(str(AUDIT_LOG))
 except Exception:
     print('$PROJECT_ROOT/.autonomous-team/audit.jsonl')
@@ -1430,10 +1430,10 @@ print(json.dumps({'event': 'two_gate_marker_missing', 'pr': int(sys.argv[1]), 'd
         elif _has_label "$PR_NUM" "code-review-passed"; then
           if [ "$(_debater_gate)" = "true" ]; then
             _log "D#$DISC_NUM PR#$PR_NUM: code-review-passed present, debater_pass=on — advancing to debate"
-            python3 "$REPO_ROOT/backend/pr_state.py" advance "$PR_NUM" --to debate 2>/dev/null || true
+            python3 "$REPO_ROOT/fx_engine/pr_state.py" advance "$PR_NUM" --to debate 2>/dev/null || true
           else
             _log "D#$DISC_NUM PR#$PR_NUM: code-review-passed present, debater_pass=off — advancing to security_review"
-            python3 "$REPO_ROOT/backend/pr_state.py" advance "$PR_NUM" --to security_review 2>/dev/null || true
+            python3 "$REPO_ROOT/fx_engine/pr_state.py" advance "$PR_NUM" --to security_review 2>/dev/null || true
           fi
         elif [ "$CODE_REVIEW_GATE" = "true" ]; then
           # PR-c: Team Lead drives code-reviewer directly.
@@ -1449,7 +1449,7 @@ print(entries[0].get('fix_cycle_count', 0) if entries else 0)
             _log "D#$DISC_NUM PR#$PR_NUM: fix_cycle_count=$FIX_CYCLES >= 3 — escalating to needs-boss"
             gh api -X POST "repos/"$_CODE_REPO"/issues/${PR_NUM}/labels" \
               -f "labels[]=needs-boss" 2>/dev/null || true
-            python3 "$REPO_ROOT/backend/pr_state.py" advance "$PR_NUM" --to blocked 2>/dev/null || true
+            python3 "$REPO_ROOT/fx_engine/pr_state.py" advance "$PR_NUM" --to blocked 2>/dev/null || true
           else
             _log "D#$DISC_NUM PR#$PR_NUM: phase=code_review, phased_code_review=true — spawning code-reviewer directly"
 
@@ -1567,7 +1567,7 @@ print('true' if entries and entries[0].get('needs_security_review', False) else 
               fi
               if [ "$SEC_DONE" = "true" ]; then
                 _log "D#$DISC_NUM PR#$PR_NUM: debater-confirmed + security done — advancing to merging"
-                python3 "$REPO_ROOT/backend/pr_state.py" advance "$PR_NUM" --to merging 2>/dev/null || true
+                python3 "$REPO_ROOT/fx_engine/pr_state.py" advance "$PR_NUM" --to merging 2>/dev/null || true
               else
                 _log "D#$DISC_NUM PR#$PR_NUM: debater-confirmed, waiting for concurrent security-review-passed"
               fi
@@ -1606,7 +1606,7 @@ print('true' if entries and entries[0].get('needs_security_review', False) else 
         if [ "$NEEDS_SEC" != "true" ]; then
           # No security review required — advance directly to merging
           _log "D#$DISC_NUM PR#$PR_NUM: phase=security_review but needs_security_review=false — advancing to merging"
-          python3 "$REPO_ROOT/backend/pr_state.py" advance "$PR_NUM" --to merging 2>/dev/null || true
+          python3 "$REPO_ROOT/fx_engine/pr_state.py" advance "$PR_NUM" --to merging 2>/dev/null || true
         else
           FIX_CYCLES=$(echo "$ENTRY_JSON" | python3 -c "
 import json, sys
@@ -1617,7 +1617,7 @@ print(entries[0].get('fix_cycle_count', 0) if entries else 0)
           if [ "$FIX_CYCLES" -ge 3 ]; then
             _log "D#$DISC_NUM PR#$PR_NUM: security fix_cycle_count=$FIX_CYCLES >= 3 — escalating to needs-boss"
             _apply_label "$PR_NUM" "needs-boss"
-            python3 "$REPO_ROOT/backend/pr_state.py" advance "$PR_NUM" --to blocked 2>/dev/null || true
+            python3 "$REPO_ROOT/fx_engine/pr_state.py" advance "$PR_NUM" --to blocked 2>/dev/null || true
           else
             _log "D#$DISC_NUM PR#$PR_NUM: phase=security_review — spawning security-reviewer"
 
@@ -1759,7 +1759,7 @@ print('true' if entries and entries[0].get('needs_security_review', False) else 
             _log "D#$DISC_NUM PR#$PR_NUM: merging blocked — security-review-passed label missing (security trigger detected in diff)"
           fi
           # Advance back to security_review and spawn a reviewer so the gate can be cleared next iteration.
-          python3 "$REPO_ROOT/backend/pr_state.py" advance "$PR_NUM" --to security_review 2>/dev/null || true
+          python3 "$REPO_ROOT/fx_engine/pr_state.py" advance "$PR_NUM" --to security_review 2>/dev/null || true
 
           SEC_TASK="Security review PR #${PR_NUM} for Discussion #${DISC_NUM}. Focus on triggered patterns in the diff (auth, secrets, exec, fetch, localStorage, etc.). End with AGENT_OUTPUT envelope (verdict: pass|needs-fix|skip)."
           SEC_TASK="$SEC_TASK Discussion: https://github.com/${_DISCUSSION_REPO}/discussions/${DISC_NUM}"
@@ -1875,9 +1875,9 @@ ${_ci_gate_detail}"
             _log "D#$DISC_NUM PR#$PR_NUM: merged successfully"
             # D#2271 PR-a: no-op when _check_ci_passed's last call actually
             # verified CI or already recorded a decline reason; otherwise
-            # leaves the fallback marker backend/gate_streak.py counts.
+            # leaves the fallback marker fx_engine/gate_streak.py counts.
             ci_note_merge_if_unverified "$PR_NUM" "${_GATE_SHA:-}" "${_CI_GATE_AUDIT_WRITTEN:-false}"
-            python3 "$REPO_ROOT/backend/pr_state.py" advance "$PR_NUM" --to merged 2>/dev/null || true
+            python3 "$REPO_ROOT/fx_engine/pr_state.py" advance "$PR_NUM" --to merged 2>/dev/null || true
 
             # Post-merge hook (wiki sync, Discussion close, team-log)
             if [ "${HOOKS_DISABLED:-}" != "1" ]; then

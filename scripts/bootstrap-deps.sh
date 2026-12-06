@@ -18,7 +18,7 @@
 #     present, else `npm install`.
 #   - Python backend: create (or reuse) .venv/ at the repo root and
 #     `pip install -r requirements.txt`, using the root requirements.txt
-#     and falling back to backend/requirements.txt if the root file is
+#     and falling back to fx_engine/requirements.txt if the root file is
 #     absent.
 #
 # Idempotent: a component whose node_modules/.bin already has real binaries
@@ -107,11 +107,11 @@ bootstrap_deps_python() {
   local req="$REPO_ROOT/requirements.txt"
 
   if [[ ! -f "$req" ]]; then
-    req="$REPO_ROOT/backend/requirements.txt"
+    req="$REPO_ROOT/fx_engine/requirements.txt"
   fi
 
   if [[ ! -f "$req" ]]; then
-    echo "[bootstrap-deps] python: no requirements.txt found at repo root or backend/ — skipping"
+    echo "[bootstrap-deps] python: no requirements.txt found at repo root or fx_engine/ — skipping"
     return 0
   fi
 

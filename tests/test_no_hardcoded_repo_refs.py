@@ -28,19 +28,19 @@ HARDCODED = "autonomous-agent-7/autonomous-forever"
 # ──────────────────────────────────────────────────────────────────────────────
 ALLOWED_PATHS: list[str] = [
     # Canonical resolvers — they ARE the fallback, by design
-    "backend/_repo.py",
+    "fx_engine/_repo.py",
     "scripts/lib/repo-resolve.sh",
     # Docstring examples that reference the real repo as illustration
-    "backend/spawn_prompt.py",
-    "backend/spawn_templates.py",
+    "fx_engine/spawn_prompt.py",
+    "fx_engine/spawn_templates.py",
     # Snapshot mirrors — kept in sync with originals, checked separately
     "loop-bootstrap/",
     # Test fixtures — reference the real repo for test assertions
     "tests/",
-    "backend/tests/",
-    # Inline test files in backend/ (test_*.py files co-located with modules)
+    "fx_engine/tests/",
+    # Inline test files in fx_engine/ (test_*.py files co-located with modules)
     # These are test fixtures/assertions and legitimately reference the real repo slug.
-    "backend/test_",
+    "fx_engine/test_",
     # Training scripts that reference the model/adapter by full name, not repo slug
     # (only the git-clone URL should be dynamic; model adapter names are not repo slugs)
     # Documentation and memory files
@@ -122,9 +122,9 @@ def _collect_files(extensions: tuple[str, ...]) -> list[Path]:
 
 
 def test_no_hardcoded_repo_in_backend_python():
-    """All backend/*.py files (except allowed) must not contain operative hardcoded repo refs."""
+    """All fx_engine/*.py files (except allowed) must not contain operative hardcoded repo refs."""
     files = _collect_files((".py",))
-    backend_files = [f for f in files if str(f.relative_to(REPO_ROOT)).startswith("backend/")]
+    backend_files = [f for f in files if str(f.relative_to(REPO_ROOT)).startswith("fx_engine/")]
 
     all_violations: list[str] = []
     for path in sorted(backend_files):
@@ -134,7 +134,7 @@ def test_no_hardcoded_repo_in_backend_python():
             all_violations.append(f"{rel}:{lineno}: {line}")
 
     assert not all_violations, (
-        f"Found {len(all_violations)} operative hardcoded repo ref(s) in backend/:\n"
+        f"Found {len(all_violations)} operative hardcoded repo ref(s) in fx_engine/:\n"
         + "\n".join(f"  {v}" for v in all_violations)
     )
 
@@ -158,8 +158,8 @@ def test_no_hardcoded_repo_in_scripts():
 
 
 def test_no_hardcoded_repo_in_spawn_templates():
-    """All backend/spawn_templates/*.tmpl files must use {{REPO}} not hardcoded slug."""
-    tmpl_dir = REPO_ROOT / "backend" / "spawn_templates"
+    """All fx_engine/spawn_templates/*.tmpl files must use {{REPO}} not hardcoded slug."""
+    tmpl_dir = REPO_ROOT / "fx_engine" / "spawn_templates"
     all_violations: list[str] = []
 
     for path in sorted(tmpl_dir.rglob("*.tmpl")) + sorted(tmpl_dir.rglob("*.md")):

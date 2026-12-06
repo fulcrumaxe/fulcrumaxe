@@ -17,8 +17,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from backend.blackboard import Blackboard  # noqa: E402
-from backend.budget import _AGENTS_PREFIX, _KEY_SESSION_SPENT  # noqa: E402
+from fx_engine.blackboard import Blackboard  # noqa: E402
+from fx_engine.budget import _AGENTS_PREFIX, _KEY_SESSION_SPENT  # noqa: E402
 
 DOLLARS_PER_INPUT_MILLION = 3.0   # rough Sonnet-4 pricing; used for display only
 DOLLARS_PER_OUTPUT_MILLION = 15.0

@@ -320,8 +320,8 @@ export async function runPythonHandler(
   const script = `
 import sys, json
 sys.path.insert(0, ${JSON.stringify(REPO_ROOT_FOR_PY)})
-from backend.blackboard import Blackboard
-from backend.budget import BudgetTracker
+from fx_engine.blackboard import Blackboard
+from fx_engine.budget import BudgetTracker
 
 # Use file-based Blackboard pointed at the temp directory.
 bb = Blackboard(root=${JSON.stringify(tempBbRoot)})

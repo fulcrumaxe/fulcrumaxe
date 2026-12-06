@@ -40,7 +40,7 @@ def _agent_feed() -> Path:
 
     if str(_REPO_ROOT) not in sys.path:
         sys.path.insert(0, str(_REPO_ROOT))
-    from backend import project_paths
+    from fx_engine import project_paths
 
     return Path(project_paths.root()) / ".autonomous-team" / "agent-feed.jsonl"
 
@@ -211,10 +211,10 @@ async def handle_events(request: web.Request) -> web.StreamResponse:
 
 
 async def handle_prompt(request: web.Request) -> web.Response:
-    """POST /api/prompt — LLM prompts require a running backend/server.py subprocess.
+    """POST /api/prompt — LLM prompts require a running fx_engine/server.py subprocess.
 
     Since dashboard/server.py no longer spawns that subprocess, LLM-dependent
-    RPCs return a structured error. Use backend/server.py --http on port 8765
+    RPCs return a structured error. Use fx_engine/server.py --http on port 8765
     for JSON-RPC LLM access.
     """
     return web.json_response(

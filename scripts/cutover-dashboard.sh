@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/cutover-dashboard.sh — safe, verified, one-command dashboard cutover
 #
-# Launches the unified FastAPI app (backend.asgi_app:app) on NEW port :18100
+# Launches the unified FastAPI app (fx_engine.asgi_app:app) on NEW port :18100
 # (configurable via AF_ASGI_PORT).  Updates .autonomous-team/dashboard-runtime.json
 # so rpcBaseUrl + REST/api port both point at :18100.
 #
@@ -22,8 +22,8 @@
 # PROXY BACKSTOP:
 #   FastAPI's reverse-proxy catch-all forwards unmigrated routes to
 #   http://127.0.0.1:18099 (legacy api.py).  That target is hard-coded in
-#   backend/asgi_app.py as _LEGACY_BASE_URL.  Confirm:
-#     grep _LEGACY_BASE_URL backend/asgi_app.py
+#   fx_engine/asgi_app.py as _LEGACY_BASE_URL.  Confirm:
+#     grep _LEGACY_BASE_URL fx_engine/asgi_app.py
 #
 # Usage:
 #   bash scripts/cutover-dashboard.sh
@@ -101,10 +101,10 @@ fi
 #         AF_THREADPOOL_TOKENS, not process count).
 # ---------------------------------------------------------------------------
 
-log "Launching FastAPI app (backend.asgi_app:app) on port $ASGI_PORT..."
+log "Launching FastAPI app (fx_engine.asgi_app:app) on port $ASGI_PORT..."
 
 nohup env PYTHONPATH="$REPO_ROOT" \
-  python3 -m uvicorn backend.asgi_app:app \
+  python3 -m uvicorn fx_engine.asgi_app:app \
     --host 127.0.0.1 \
     --port "$ASGI_PORT" \
     --workers 1 \

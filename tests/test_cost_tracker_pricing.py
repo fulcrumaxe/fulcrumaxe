@@ -20,9 +20,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from backend.blackboard import Blackboard
-from backend.budget import BudgetTracker
-from backend.cost_tracker import (
+from fx_engine.blackboard import Blackboard
+from fx_engine.budget import BudgetTracker
+from fx_engine.cost_tracker import (
     CostTracker,
     _DEFAULT_PRICING,
     _WARNED_UNKNOWN_MODELS,
@@ -312,7 +312,7 @@ def test_backfill_dry_run_no_error(tmp_path, monkeypatch):
     spec.loader.exec_module(backfill_mod)  # type: ignore[union-attr]
 
     # Patch Blackboard in the backfill module and cost_tracker to use our tmp bb
-    import backend.cost_tracker as ct_mod
+    import fx_engine.cost_tracker as ct_mod
     monkeypatch.setattr(ct_mod, "Blackboard", lambda *a, **kw: bb)
     monkeypatch.setattr(backfill_mod, "Blackboard", lambda *a, **kw: bb)
 

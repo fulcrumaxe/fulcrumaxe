@@ -3,7 +3,7 @@
 Tests for per-project request scoping.
 
 Covers:
-  - backend.state_paths.for_project() resolves state_dir and repo correctly
+  - fx_engine.state_paths.for_project() resolves state_dir and repo correctly
   - _resolve_repo_for_project() in server.py falls back to default when project
     is None or unknown
   - discussions.list cache key includes project repo so AF and projectb don't share
@@ -25,15 +25,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 
 # ---------------------------------------------------------------------------
-# backend.state_paths.for_project
+# fx_engine.state_paths.for_project
 # ---------------------------------------------------------------------------
 
 class TestForProject:
     def test_returns_conventional_state_dir_when_no_config(self, tmp_path: Path) -> None:
         """When no dashboard-runtime.json or project.json exists, fall back to ~/.<name>-state."""
-        from backend.state_paths import for_project
+        from fx_engine.state_paths import for_project
 
-        with patch("backend.state_paths.Path.home", return_value=tmp_path):
+        with patch("fx_engine.state_paths.Path.home", return_value=tmp_path):
             paths = for_project("nonexistent")
 
         assert paths.name == "nonexistent"
@@ -54,9 +54,9 @@ class TestForProject:
         }
         (state_dir / "dashboard-runtime.json").write_text(json.dumps(runtime))
 
-        from backend.state_paths import for_project
+        from fx_engine.state_paths import for_project
 
-        with patch("backend.state_paths.Path.home", return_value=tmp_path):
+        with patch("fx_engine.state_paths.Path.home", return_value=tmp_path):
             paths = for_project("myproject")
 
         assert paths.repo == "my-org/myproject"
@@ -73,9 +73,9 @@ class TestForProject:
         }
         (state_dir / "project.json").write_text(json.dumps(project_data))
 
-        from backend.state_paths import for_project
+        from fx_engine.state_paths import for_project
 
-        with patch("backend.state_paths.Path.home", return_value=tmp_path):
+        with patch("fx_engine.state_paths.Path.home", return_value=tmp_path):
             paths = for_project("anotherproj")
 
         assert paths.repo == "someone/anotherproj"
@@ -92,9 +92,9 @@ class TestForProject:
             "version": 1,
         }))
 
-        from backend.state_paths import for_project
+        from fx_engine.state_paths import for_project
 
-        with patch("backend.state_paths.Path.home", return_value=tmp_path):
+        with patch("fx_engine.state_paths.Path.home", return_value=tmp_path):
             paths = for_project("overlap")
 
         assert paths.repo == "org/from-runtime"
@@ -105,9 +105,9 @@ class TestForProject:
         state_dir.mkdir()
         (state_dir / "dashboard-runtime.json").write_text("NOT JSON {{{")
 
-        from backend.state_paths import for_project
+        from fx_engine.state_paths import for_project
 
-        with patch("backend.state_paths.Path.home", return_value=tmp_path):
+        with patch("fx_engine.state_paths.Path.home", return_value=tmp_path):
             paths = for_project("bad")
 
         assert paths.repo is None  # no crash, just unknown repo
@@ -121,12 +121,12 @@ class TestResolveRepoForProject:
     def _get_resolver(self):
         """Import the private helper from server.py."""
         import importlib
-        import backend.server as _srv
+        import fx_engine.server as _srv
         # Re-import to ensure fresh module state
         return _srv._resolve_repo_for_project  # noqa: SLF001
 
     def test_none_returns_default(self) -> None:
-        from backend._repo import REPO_NAME, REPO_OWNER
+        from fx_engine._repo import REPO_NAME, REPO_OWNER
 
         resolver = self._get_resolver()
         owner, name = resolver(None)
@@ -134,7 +134,7 @@ class TestResolveRepoForProject:
         assert name == REPO_NAME
 
     def test_empty_string_returns_default(self) -> None:
-        from backend._repo import REPO_NAME, REPO_OWNER
+        from fx_engine._repo import REPO_NAME, REPO_OWNER
 
         resolver = self._get_resolver()
         owner, name = resolver("")
@@ -143,10 +143,10 @@ class TestResolveRepoForProject:
 
     def test_unknown_project_raises(self, tmp_path: Path) -> None:
         """Unknown project name (no state dir) raises, never falls back to default."""
-        from backend.rpc_project_scope import UnresolvableProjectError
+        from fx_engine.rpc_project_scope import UnresolvableProjectError
 
         resolver = self._get_resolver()
-        with patch("backend.state_paths.Path.home", return_value=tmp_path):
+        with patch("fx_engine.state_paths.Path.home", return_value=tmp_path):
             with pytest.raises(UnresolvableProjectError, match="totally-unknown-project-xyz"):
                 resolver("totally-unknown-project-xyz")
 
@@ -159,7 +159,7 @@ class TestResolveRepoForProject:
         }))
 
         resolver = self._get_resolver()
-        with patch("backend.state_paths.Path.home", return_value=tmp_path):
+        with patch("fx_engine.state_paths.Path.home", return_value=tmp_path):
             owner, name = resolver("projectb")
         assert owner == "my-org"
         assert name == "projectb"
@@ -174,7 +174,7 @@ class TestDiscussionsCacheKeyIsolation:
 
     def test_cache_keys_differ_for_different_projects(self, tmp_path: Path) -> None:
         """Cache keys for AF and projectb must be distinct."""
-        import backend.server as srv
+        import fx_engine.server as srv
 
         # Simulate two projects with different repos
         af_state = tmp_path / ".autonomous-forever-state"
@@ -189,7 +189,7 @@ class TestDiscussionsCacheKeyIsolation:
             {"repo": "my-org/projectb"}
         ))
 
-        with patch("backend.state_paths.Path.home", return_value=tmp_path):
+        with patch("fx_engine.state_paths.Path.home", return_value=tmp_path):
             af_owner, af_name = srv._resolve_repo_for_project("autonomous-forever")  # noqa: SLF001
             projectb_owner, projectb_name = srv._resolve_repo_for_project("projectb")  # noqa: SLF001
 
@@ -208,7 +208,7 @@ class TestStatsDbScoping:
 
     def test_project_stats_db_returns_none_for_no_project(self) -> None:
         """No project param → _project_stats_db returns None (use default DB)."""
-        import backend.server as srv
+        import fx_engine.server as srv
         result = srv._project_stats_db(None)  # noqa: SLF001
         assert result is None
 
@@ -220,8 +220,8 @@ class TestStatsDbScoping:
             {"state_dir": str(state_dir), "repo": "org/myproj"}
         ))
 
-        import backend.server as srv
-        with patch("backend.state_paths.Path.home", return_value=tmp_path):
+        import fx_engine.server as srv
+        with patch("fx_engine.state_paths.Path.home", return_value=tmp_path):
             result = srv._project_stats_db("myproj")  # noqa: SLF001
 
         assert result is not None
@@ -235,7 +235,7 @@ class TestStatsDbScoping:
             {"state_dir": str(state_dir)}
         ))
 
-        import backend.server as srv
+        import fx_engine.server as srv
 
         captured: list[str] = []
 
@@ -244,7 +244,7 @@ class TestStatsDbScoping:
             return {"captured": True}
 
         original = os.environ.get("STATS_DB_PATH")
-        with patch("backend.state_paths.Path.home", return_value=tmp_path):
+        with patch("fx_engine.state_paths.Path.home", return_value=tmp_path):
             srv._with_project_stats_db("envtest", _capture)  # noqa: SLF001
 
         # After the call, env is restored
@@ -261,11 +261,11 @@ class TestStatsDbScoping:
             {"state_dir": str(state_dir)}
         ))
 
-        import backend.server as srv
+        import fx_engine.server as srv
 
         original = os.environ.get("STATS_DB_PATH")
         with pytest.raises(RuntimeError, match="boom"):
-            with patch("backend.state_paths.Path.home", return_value=tmp_path):
+            with patch("fx_engine.state_paths.Path.home", return_value=tmp_path):
                 srv._with_project_stats_db("extest", lambda: (_ for _ in ()).throw(RuntimeError("boom")))  # noqa: SLF001
 
         assert os.environ.get("STATS_DB_PATH") == original
@@ -286,9 +286,9 @@ class TestLoopTimelineScoping:
             {"state_dir": str(state_dir)}
         ))
 
-        import backend.server as srv
+        import fx_engine.server as srv
 
-        with patch("backend.state_paths.Path.home", return_value=tmp_path):
+        with patch("fx_engine.state_paths.Path.home", return_value=tmp_path):
             result = srv._rpc_loop_timeline({"project": "noloop", "limit": 10})  # noqa: SLF001
 
         assert result == []
@@ -310,9 +310,9 @@ class TestLoopTimelineScoping:
             "\n".join(json.dumps(m) for m in metrics) + "\n"
         )
 
-        import backend.server as srv
+        import fx_engine.server as srv
 
-        with patch("backend.state_paths.Path.home", return_value=tmp_path):
+        with patch("fx_engine.state_paths.Path.home", return_value=tmp_path):
             result = srv._rpc_loop_timeline({"project": "looptest", "limit": 10})  # noqa: SLF001
 
         assert len(result) == 1
@@ -335,9 +335,9 @@ class TestKpiProjectGuard:
             {"state_dir": str(state_dir)}
         ))
 
-        import backend.server as srv
+        import fx_engine.server as srv
 
-        with patch("backend.state_paths.Path.home", return_value=tmp_path):
+        with patch("fx_engine.state_paths.Path.home", return_value=tmp_path):
             result = srv._rpc_kpi_history({"project": "unknownproj", "days": 7})  # noqa: SLF001
 
         assert result == []
@@ -352,9 +352,9 @@ class TestKpiProjectGuard:
             {"state_dir": str(state_dir)}
         ))
 
-        import backend.server as srv
+        import fx_engine.server as srv
 
-        with patch("backend.state_paths.Path.home", return_value=tmp_path):
+        with patch("fx_engine.state_paths.Path.home", return_value=tmp_path):
             result = srv._rpc_kpi_cycle_time({"project": "norepo"})  # noqa: SLF001
 
         assert isinstance(result, list)

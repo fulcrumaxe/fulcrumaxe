@@ -66,7 +66,7 @@ PYEOF
 # ── Helper: insert a start_run row ───────────────────────────────────────────
 start_run() {
   local agent_id="$1" role="$2"
-  STATS_DB_PATH="$TEST_DB" python3 "$REPO_ROOT/backend/agent_run_tracker.py" start \
+  STATS_DB_PATH="$TEST_DB" python3 "$REPO_ROOT/fx_engine/agent_run_tracker.py" start \
     --agent-id "$agent_id" \
     --role "$role" \
     --event-id "$agent_id" \

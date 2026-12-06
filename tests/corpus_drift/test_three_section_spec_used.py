@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from backend.corpus_drift.claims.three_section_spec_used import (
+from fx_engine.corpus_drift.claims.three_section_spec_used import (
     evaluate,
     CLAIM_ID,
     ROLE_SCOPE,

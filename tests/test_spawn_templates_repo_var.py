@@ -18,7 +18,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
-from backend import spawn_templates as st
+from fx_engine import spawn_templates as st
 
 # Templates that previously contained hardcoded autonomous-agent-7/autonomous-forever
 # Wave A: docs-writer, run-analyst, release-manager, security-reviewer, runbook-writer, tui-tester

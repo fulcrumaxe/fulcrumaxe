@@ -1,5 +1,5 @@
 """
-End-to-end smoke test for backend/api.py.
+End-to-end smoke test for fx_engine/api.py.
 
 Starts the API server as a subprocess on a random port, waits for readiness,
 exercises every endpoint, and tears down the process cleanly after all tests.
@@ -64,7 +64,7 @@ def _post(base_url: str, path: str, payload: dict) -> tuple[int, bytes]:
 def _start_server(port: int) -> subprocess.Popen:
     """Launch api.py on *port* and return the Popen handle."""
     return subprocess.Popen(
-        [sys.executable, "backend/api.py", "--port", str(port), "--no-enable-sse"],
+        [sys.executable, "fx_engine/api.py", "--port", str(port), "--no-enable-sse"],
         cwd=str(_REPO_ROOT),
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,

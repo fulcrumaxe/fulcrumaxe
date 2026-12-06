@@ -12,13 +12,13 @@ test:
 lint:
 	@if command -v ruff >/dev/null 2>&1; then \
 		echo "=== Running ruff ==="; \
-		ruff check backend/ tests/ scripts/ || exit 1; \
+		ruff check fx_engine/ tests/ scripts/ || exit 1; \
 	elif command -v flake8 >/dev/null 2>&1; then \
 		echo "=== Running flake8 ==="; \
-		flake8 backend/ tests/ || exit 1; \
+		flake8 fx_engine/ tests/ || exit 1; \
 	else \
 		echo "[INFO] ruff/flake8 not found — running py_compile check"; \
-		python3 -m py_compile backend/*.py; \
+		python3 -m py_compile fx_engine/*.py; \
 	fi
 	@echo "=== TypeScript typecheck ==="
 	cd tui && npm run typecheck
@@ -29,7 +29,7 @@ build:
 	cd tui && npm install && npm run build
 	@echo ""
 	@echo "=== Python package check ==="
-	python3 -c "import backend.api; print('[OK] backend.api importable')" 2>/dev/null || python3 -m py_compile backend/api.py && echo "[OK] backend/api.py compiles"
+	python3 -c "import fx_engine.api; print('[OK] fx_engine.api importable')" 2>/dev/null || python3 -m py_compile fx_engine/api.py && echo "[OK] fx_engine/api.py compiles"
 
 # Placeholder deploy target
 deploy:
@@ -45,7 +45,7 @@ deploy:
 # Generate coverage report
 coverage:
 	@echo "=== Running pytest with coverage ==="
-	python3 -m pytest tests/ --cov=backend --cov-report=html --cov-report=term-missing
+	python3 -m pytest tests/ --cov=fx_engine --cov-report=html --cov-report=term-missing
 	@echo ""
 	@echo "HTML report: htmlcov/index.html"
 

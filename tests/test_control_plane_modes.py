@@ -10,7 +10,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from backend.control_plane import ControlPlane, check_gate, check_policy, _MODE_PRESETS
+from fx_engine.control_plane import ControlPlane, check_gate, check_policy, _MODE_PRESETS
 
 
 @pytest.fixture()
@@ -205,7 +205,7 @@ def test_check_gate_after_strict(tmp_path):
     cp.apply_mode("strict")
 
     # Patch the module-level _resolve_config_path to point to our temp file
-    import backend.control_plane as cp_module
+    import fx_engine.control_plane as cp_module
     original_fn = cp_module._resolve_config_path
     cp_module._resolve_config_path = lambda: tmp_path / "config.json"
     try:
@@ -219,7 +219,7 @@ def test_check_gate_after_fast(tmp_path):
     cp.load()
     cp.apply_mode("fast")
 
-    import backend.control_plane as cp_module
+    import fx_engine.control_plane as cp_module
     original_fn = cp_module._resolve_config_path
     cp_module._resolve_config_path = lambda: tmp_path / "config.json"
     try:
@@ -238,7 +238,7 @@ def test_check_policy_strict_executor_ceiling(tmp_path):
     cp.load()
     cp.apply_mode("strict")
 
-    import backend.control_plane as cp_module
+    import fx_engine.control_plane as cp_module
     original_fn = cp_module._resolve_config_path
     cp_module._resolve_config_path = lambda: tmp_path / "config.json"
     try:
@@ -252,7 +252,7 @@ def test_check_policy_fast_executor_ceiling(tmp_path):
     cp.load()
     cp.apply_mode("fast")
 
-    import backend.control_plane as cp_module
+    import fx_engine.control_plane as cp_module
     original_fn = cp_module._resolve_config_path
     cp_module._resolve_config_path = lambda: tmp_path / "config.json"
     try:

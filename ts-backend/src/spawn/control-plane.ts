@@ -1,7 +1,7 @@
 /**
  * spawn/control-plane.ts — Runtime configuration, feature gates, and agent policies.
  *
- * Mirrors backend/control_plane.py 1:1.
+ * Mirrors fx_engine/control_plane.py 1:1.
  *
  * Reads/writes .autonomous-team/config.json under the `gates`, `policies`,
  * and `audit_log` keys. All changes are recorded in the audit log so every

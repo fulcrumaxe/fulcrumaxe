@@ -116,14 +116,14 @@ SH
   chmod +x "$tmpdir/scripts/lib/worktree-registry.sh"
 
   # Stub backend dir for lessons
-  mkdir -p "$tmpdir/backend"
-  cat > "$tmpdir/backend/__init__.py" <<'PY'
+  mkdir -p "$tmpdir/fx_engine"
+  cat > "$tmpdir/fx_engine/__init__.py" <<'PY'
 PY
-  cat > "$tmpdir/backend/lessons.py" <<'PY'
+  cat > "$tmpdir/fx_engine/lessons.py" <<'PY'
 class LessonsStore:
     def record(self, **kwargs): pass
 PY
-  cat > "$tmpdir/backend/blackboard.py" <<'PY'
+  cat > "$tmpdir/fx_engine/blackboard.py" <<'PY'
 def get_blackboard():
     class BB:
         def get(self, key): return None

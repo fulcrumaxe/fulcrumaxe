@@ -1,6 +1,6 @@
 /**
  * config/state-paths.ts — single source of truth for runtime-state file
- * paths, mirroring backend/state_paths.py exactly (see D#1632 Spec PR-1,
+ * paths, mirroring fx_engine/state_paths.py exactly (see D#1632 Spec PR-1,
  * item 2 — ts-backend had no equivalent SSOT before this file; ~17 call
  * sites each did their own `join(homedir(), ".<literal>", ...)` with the
  * AUTONOMOUS_TEAM_STATE_DIR override applied inconsistently).

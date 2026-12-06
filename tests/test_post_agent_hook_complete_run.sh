@@ -75,7 +75,7 @@ chmod +x "$HOOK_COPY"
 mkdir -p "$STUBS_DIR/lib"
 cp -r "$REPO_ROOT/scripts/lib/"* "$STUBS_DIR/lib/"
 
-# Patch REPO_ROOT in the copy to point at the real repo so backend/ is found
+# Patch REPO_ROOT in the copy to point at the real repo so fx_engine/ is found
 sed -i \
   's|REPO_ROOT="\$(cd "\$SCRIPT_DIR/.." && pwd)"|REPO_ROOT="${REPO_ROOT_OVERRIDE:-$(cd "$SCRIPT_DIR/.." \&\& pwd)}"|' \
   "$HOOK_COPY" 2>/dev/null || true
@@ -147,7 +147,7 @@ insert_start_run() {
 import sys, os
 from pathlib import Path
 sys.path.insert(0, str(Path(os.environ.get("REPO_ROOT_OVERRIDE", ".")).resolve()))
-from backend.agent_run_tracker import start_run
+from fx_engine.agent_run_tracker import start_run
 start_run(agent_id=sys.argv[1], role=sys.argv[2], discussion=int(sys.argv[3]))
 PYEOF
 }
@@ -276,7 +276,7 @@ STATS_DB_PATH="$STATS_DB" REPO_ROOT_OVERRIDE="$REPO_ROOT" python3 - "$EID5" <<'P
 import sys, os, time
 from pathlib import Path
 sys.path.insert(0, str(Path(os.environ.get("REPO_ROOT_OVERRIDE", ".")).resolve()))
-from backend.agent_run_tracker import start_run
+from fx_engine.agent_run_tracker import start_run
 start_run(agent_id=sys.argv[1], role="executor", discussion=635, event_id=sys.argv[1])
 time.sleep(0.1)
 PYEOF

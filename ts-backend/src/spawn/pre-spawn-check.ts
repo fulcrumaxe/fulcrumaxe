@@ -232,7 +232,7 @@ interface BudgetCheckResult {
 
 function checkBudget(repoRoot: string): BudgetCheckResult {
   try {
-    const budgetScript = join(repoRoot, "backend", "budget.py");
+    const budgetScript = join(repoRoot, "fx_engine", "budget.py");
     if (!existsSync(budgetScript)) {
       return { allowed: true, remaining: 0 };
     }
@@ -457,7 +457,7 @@ export async function runPreSpawnCheck(opts: PreSpawnOptions): Promise<PreSpawnR
   // We use agent_run DuckDB rows with end_ts IS NULL as the live count. This is
   // NOT the same underlying source as scripts/pre-spawn-check.sh, which counts
   // fleet.db rows scoped to the whole project (any role) via
-  // backend.fleet.concurrency.count_project_capped, and whose fleet-wide cap
+  // fx_engine.fleet.concurrency.count_project_capped, and whose fleet-wide cap
   // (fleet_cap()) excludes agent-tool- rows that this count does not.
   //
   // D#2450 PR-a recorded decisions for the five ways this gate and the bash

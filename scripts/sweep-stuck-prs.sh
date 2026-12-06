@@ -302,7 +302,7 @@ for pr_info in data:
     else:
         disc_arg = str(disc_num) if disc_num else ""
         cmd = [
-            "python3", f"{repo_root}/backend/spawn_queue.py", "enqueue",
+            "python3", f"{repo_root}/fx_engine/spawn_queue.py", "enqueue",
             "--requested-by", "sweep-stuck-prs",
             "--pr", str(pr_num),
         ]

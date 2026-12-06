@@ -112,7 +112,7 @@ fi
 
 python3 - <<PYEOF
 import sys
-sys.path.insert(0, "$REPO_ROOT/backend")
+sys.path.insert(0, "$REPO_ROOT/fx_engine")
 from stats_writer import record
 import json
 

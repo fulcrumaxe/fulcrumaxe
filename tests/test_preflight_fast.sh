@@ -3,7 +3,7 @@
 #
 # Tests:
 #   1. Exits 0 on a clean repo state
-#   2. Exits non-zero when an intentional SyntaxError is introduced to a backend/*.py file
+#   2. Exits non-zero when an intentional SyntaxError is introduced to a fx_engine/*.py file
 #   3. Diff-aware selector resolves to a strict subset of the full suite when only
 #      one test file is touched (collect-only count under fast < count under full)
 #
@@ -56,11 +56,11 @@ else
     fail "AC1b — expected PRESUM: pass, got: $LAST"
 fi
 
-# ── AC2: SyntaxError in backend/*.py exits non-zero ──────────────────────────
+# ── AC2: SyntaxError in fx_engine/*.py exits non-zero ──────────────────────────
 echo ""
-echo "--- AC2: SyntaxError in backend/*.py exits non-zero ---"
+echo "--- AC2: SyntaxError in fx_engine/*.py exits non-zero ---"
 
-BROKEN_FILE="$REPO_ROOT/backend/_test_syntax_error_temp_893.py"
+BROKEN_FILE="$REPO_ROOT/fx_engine/_test_syntax_error_temp_893.py"
 # Write a file with a deliberate syntax error
 printf 'def broken(\n    """syntax error here\n' > "$BROKEN_FILE"
 # Stage so it appears in git diff (syntax check only runs on changed files)

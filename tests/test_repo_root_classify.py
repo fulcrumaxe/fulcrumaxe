@@ -39,7 +39,7 @@ def _repo(tmp_path):
     git("config", "user.email", "t@example.com")
     git("config", "user.name", "t")
     (tmp_path / "scripts").mkdir()
-    (tmp_path / "scripts" / "a.sh").write_text('x="$REPO_ROOT/backend/y.py"\n')
+    (tmp_path / "scripts" / "a.sh").write_text('x="$REPO_ROOT/fx_engine/y.py"\n')
     git("add", "-A")
     return git
 

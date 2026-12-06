@@ -29,7 +29,7 @@ sys.path.insert(0, str(_REPO_ROOT))
 def _load_oracle(tmp_path: Path, monkeypatch):
     """Load oracle module with isolated state dir."""
     monkeypatch.setenv("AUTONOMOUS_TEAM_STATE_DIR", str(tmp_path))
-    import backend.state_paths as sp
+    import fx_engine.state_paths as sp
     importlib.reload(sp)
     # Load oracle after patching state paths
     spec = importlib.util.spec_from_file_location(
@@ -55,7 +55,7 @@ def _load_oracle(tmp_path: Path, monkeypatch):
 SAMPLE_BODY = """
 <!-- STATUS:SPEC_READY SINCE:2026-05-19T00:00:00Z -->
 
-This spec references `backend/spec_oracle.py` and `scripts/preflight.sh`.
+This spec references `fx_engine/spec_oracle.py` and `scripts/preflight.sh`.
 
 See also D#1122 and PR #954 for prior context.
 
@@ -76,7 +76,7 @@ def tmp_audit(tmp_path):
     audit_path = tmp_path / "audit.jsonl"
     events = [
         {"ts": "2026-05-15T10:00:00Z", "source": "blackboard", "action": "write",
-         "key": "backend/spec_oracle.py", "actor": "executor", "seq": 1},
+         "key": "fx_engine/spec_oracle.py", "actor": "executor", "seq": 1},
         {"ts": "2026-05-16T11:00:00Z", "source": "blackboard", "action": "write",
          "key": "scripts/preflight.sh", "actor": "project-manager", "seq": 2},
     ]
@@ -122,7 +122,7 @@ def tmp_retros(tmp_path):
 class TestParseReferences:
     def test_parses_file_paths(self, oracle):
         result = oracle.parse_references(SAMPLE_BODY)
-        assert "backend/spec_oracle.py" in result["files"]
+        assert "fx_engine/spec_oracle.py" in result["files"]
         assert "scripts/preflight.sh" in result["files"]
 
     def test_parses_discussion_refs(self, oracle):
@@ -139,12 +139,12 @@ class TestParseReferences:
         assert "for_project" in result["symbols"]
 
     def test_deduplicates_files(self, oracle):
-        body = "backend/foo.py backend/foo.py backend/bar.py"
+        body = "fx_engine/foo.py fx_engine/foo.py fx_engine/bar.py"
         result = oracle.parse_references(body)
-        assert result["files"].count("backend/foo.py") == 1
+        assert result["files"].count("fx_engine/foo.py") == 1
 
     def test_excludes_common_words(self, oracle):
-        body = "`true` `false` `None` `json` backend/foo.py"
+        body = "`true` `false` `None` `json` fx_engine/foo.py"
         result = oracle.parse_references(body)
         assert "true" not in result["symbols"]
         assert "false" not in result["symbols"]
@@ -192,15 +192,15 @@ class TestGatherFileContext:
         """Mock git log returns valid commits."""
         def fake_run(cmd, timeout, cwd=None):
             if cmd[0] == "git":
-                return "abc12345 2026-05-15 fix backend/spec_oracle.py\n", False
+                return "abc12345 2026-05-15 fix fx_engine/spec_oracle.py\n", False
             return "", False
 
         with patch.object(oracle, "_run_with_timeout", side_effect=fake_run):
             budget = oracle.Budget(10.0)
-            result = oracle.gather_file_context(["backend/spec_oracle.py"], budget)
+            result = oracle.gather_file_context(["fx_engine/spec_oracle.py"], budget)
 
         assert len(result) == 1
-        assert result[0]["path"] == "backend/spec_oracle.py"
+        assert result[0]["path"] == "fx_engine/spec_oracle.py"
         assert len(result[0]["recent_commits"]) == 1
         assert result[0]["recent_commits"][0]["sha"] == "abc12345"
 
@@ -213,7 +213,7 @@ class TestGatherFileContext:
 
         with patch.object(oracle, "_run_with_timeout", side_effect=fake_run):
             budget = oracle.Budget(10.0)
-            result = oracle.gather_file_context(["backend/slow.py"], budget)
+            result = oracle.gather_file_context(["fx_engine/slow.py"], budget)
 
         assert result[0]["partial"] is True
         assert budget.incomplete
@@ -229,7 +229,7 @@ class TestGatherFileContext:
 
         with patch.object(oracle, "_run_with_timeout", side_effect=fake_run):
             budget = oracle.Budget(10.0)
-            result = oracle.gather_file_context(["backend/spec_oracle.py"], budget)
+            result = oracle.gather_file_context(["fx_engine/spec_oracle.py"], budget)
 
         assert "scripts/preflight.sh" in result[0]["also_called_by"]
 
@@ -302,16 +302,16 @@ class TestGatherAuditSignals:
     def test_finds_matching_file_references(self, oracle, tmp_path, tmp_audit):
         oracle.AUDIT_LOG = tmp_audit
         budget = oracle.Budget(10.0)
-        files = [{"path": "backend/spec_oracle.py"}]
+        files = [{"path": "fx_engine/spec_oracle.py"}]
         result = oracle.gather_audit_signals(files, budget)
 
         assert len(result) >= 1
-        assert any(h["file"] == "backend/spec_oracle.py" for h in result)
+        assert any(h["file"] == "fx_engine/spec_oracle.py" for h in result)
 
     def test_returns_empty_when_no_audit(self, oracle, tmp_path):
         oracle.AUDIT_LOG = tmp_path / "nonexistent.jsonl"
         budget = oracle.Budget(10.0)
-        result = oracle.gather_audit_signals([{"path": "backend/foo.py"}], budget)
+        result = oracle.gather_audit_signals([{"path": "fx_engine/foo.py"}], budget)
         assert result == []
 
     def test_returns_empty_when_no_files(self, oracle, tmp_path, tmp_audit):
@@ -335,7 +335,7 @@ class TestHasFindings:
 
     def test_true_when_files(self, oracle):
         artifact = {
-            "files": [{"path": "backend/foo.py"}],
+            "files": [{"path": "fx_engine/foo.py"}],
             "discussions_referenced": [], "symbols": [],
             "classifier_signals": {}, "audit_signals": [],
         }
@@ -384,14 +384,14 @@ class TestRenderMarkdown:
     def test_files_section(self, oracle):
         artifact = self._make_artifact(
             files=[{
-                "path": "backend/spec_oracle.py",
+                "path": "fx_engine/spec_oracle.py",
                 "partial": False,
                 "recent_commits": [{"sha": "abc12345", "date": "2026-05-15", "subject": "fix spec oracle"}],
                 "also_called_by": ["scripts/preflight.sh"],
             }]
         )
         md = oracle.render_markdown(artifact, 1127)
-        assert "backend/spec_oracle.py" in md
+        assert "fx_engine/spec_oracle.py" in md
         assert "fix spec oracle" in md
         assert "scripts/preflight.sh" in md
 
@@ -430,7 +430,7 @@ class TestRenderMarkdown:
 
     def test_partial_file_shows_timeout(self, oracle):
         artifact = self._make_artifact(
-            files=[{"path": "backend/slow.py", "partial": True, "reason": "timeout"}]
+            files=[{"path": "fx_engine/slow.py", "partial": True, "reason": "timeout"}]
         )
         md = oracle.render_markdown(artifact, 1127)
         assert "timed out" in md
@@ -538,7 +538,7 @@ class TestBudgetFaultInjection:
             return "", False
 
         with patch.object(oracle, "_run_with_timeout", side_effect=fake_run_with_fault):
-            files = oracle.gather_file_context(["backend/spec_oracle.py"], budget)
+            files = oracle.gather_file_context(["fx_engine/spec_oracle.py"], budget)
 
         elapsed = time.monotonic() - start
         # Should complete well within 10s since per-subquery timeout is 2s
@@ -675,7 +675,7 @@ class TestGraphQLTargetRepo:
         return seen
 
     def test_discussion_title_query_targets_the_resolved_repo(self, oracle, monkeypatch):
-        from backend._repo import REPO
+        from fx_engine._repo import REPO
 
         owner, name = REPO.split("/", 1)
         seen = self._capture_argv(
@@ -690,7 +690,7 @@ class TestGraphQLTargetRepo:
         assert f'name:"{name}"' in query
 
     def test_node_id_query_targets_the_resolved_repo(self, oracle, monkeypatch):
-        from backend._repo import REPO
+        from fx_engine._repo import REPO
 
         owner, name = REPO.split("/", 1)
         seen = self._capture_argv(

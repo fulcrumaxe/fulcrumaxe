@@ -30,8 +30,8 @@ _REPO_ROOT = Path(__file__).resolve().parent.parent
 
 # Directories to scan. Paths are relative to repo root.
 _SCAN_DIRS = [
-    "backend/tests",
-    "backend",           # legacy test_*.py files at the top of backend/
+    "fx_engine/tests",
+    "fx_engine",           # legacy test_*.py files at the top of fx_engine/
     "tests",
     "tests/orchestrator",
     "tests/backend",
@@ -63,91 +63,91 @@ _EXCLUDE_DIR_NAMES = {
 # cleanup.  The goal is to shrink this list over time, not grow it.
 #
 _ALLOWLIST: set = {
-    # backend/test_anomaly_detector.py  vs  backend/tests/test_anomaly_detector.py
+    # fx_engine/test_anomaly_detector.py  vs  fx_engine/tests/test_anomaly_detector.py
     # Legacy root-level file predates the tests/ sub-dir; tracked for cleanup.
     "test_anomaly_detector.py",
 
-    # backend/test_cost_tracker.py  vs  tests/test_cost_tracker.py
+    # fx_engine/test_cost_tracker.py  vs  tests/test_cost_tracker.py
     "test_cost_tracker.py",
 
-    # backend/test_discussion_cache.py  vs  tests/test_discussion_cache.py
+    # fx_engine/test_discussion_cache.py  vs  tests/test_discussion_cache.py
     "test_discussion_cache.py",
 
-    # backend/test_quality_scorer.py  vs  backend/tests/test_quality_scorer.py
+    # fx_engine/test_quality_scorer.py  vs  fx_engine/tests/test_quality_scorer.py
     #   vs  tests/test_quality_scorer.py  (THREE copies — extra bad)
     "test_quality_scorer.py",
 
-    # backend/test_replay.py  vs  backend/tests/test_replay.py
+    # fx_engine/test_replay.py  vs  fx_engine/tests/test_replay.py
     "test_replay.py",
 
-    # backend/test_server.py  vs  backend/tests/test_server.py
+    # fx_engine/test_server.py  vs  fx_engine/tests/test_server.py
     "test_server.py",
 
-    # backend/test_session_manager.py  vs  backend/tests/test_session_manager.py
+    # fx_engine/test_session_manager.py  vs  fx_engine/tests/test_session_manager.py
     "test_session_manager.py",
 
-    # backend/test_spawn_guard.py  vs  backend/tests/test_spawn_guard.py
+    # fx_engine/test_spawn_guard.py  vs  fx_engine/tests/test_spawn_guard.py
     "test_spawn_guard.py",
 
-    # backend/test_status_page.py  vs  backend/tests/test_status_page.py
+    # fx_engine/test_status_page.py  vs  fx_engine/tests/test_status_page.py
     #   vs  tests/test_status_page.py
     "test_status_page.py",
 
-    # backend/test_websocket.py  vs  backend/tests/test_websocket.py
+    # fx_engine/test_websocket.py  vs  fx_engine/tests/test_websocket.py
     "test_websocket.py",
 
-    # backend/tests/test_a2a_broker.py  vs  tests/test_a2a_broker.py
+    # fx_engine/tests/test_a2a_broker.py  vs  tests/test_a2a_broker.py
     "test_a2a_broker.py",
 
-    # backend/tests/test_agent_retry.py  vs  tests/test_agent_retry.py
+    # fx_engine/tests/test_agent_retry.py  vs  tests/test_agent_retry.py
     "test_agent_retry.py",
 
-    # backend/tests/test_agent_run_tracker.py  vs  tests/test_agent_run_tracker.py
+    # fx_engine/tests/test_agent_run_tracker.py  vs  tests/test_agent_run_tracker.py
     "test_agent_run_tracker.py",
 
-    # backend/tests/test_blackboard.py  vs  tests/test_blackboard.py
+    # fx_engine/tests/test_blackboard.py  vs  tests/test_blackboard.py
     "test_blackboard.py",
 
-    # backend/tests/test_changelog.py  vs  tests/test_changelog.py
+    # fx_engine/tests/test_changelog.py  vs  tests/test_changelog.py
     "test_changelog.py",
 
-    # backend/tests/test_circuit_breaker.py  vs  tests/test_circuit_breaker.py
+    # fx_engine/tests/test_circuit_breaker.py  vs  tests/test_circuit_breaker.py
     "test_circuit_breaker.py",
 
-    # backend/tests/test_config_watcher.py  vs  tests/test_config_watcher.py
+    # fx_engine/tests/test_config_watcher.py  vs  tests/test_config_watcher.py
     "test_config_watcher.py",
 
-    # backend/tests/test_context_manager.py  vs  tests/test_context_manager.py
+    # fx_engine/tests/test_context_manager.py  vs  tests/test_context_manager.py
     "test_context_manager.py",
 
-    # backend/tests/test_dispatch_offload.py  vs  tests/orchestrator/test_dispatch_offload.py
+    # fx_engine/tests/test_dispatch_offload.py  vs  tests/orchestrator/test_dispatch_offload.py
     "test_dispatch_offload.py",
 
-    # backend/tests/test_event_bus.py  vs  tests/test_event_bus.py
+    # fx_engine/tests/test_event_bus.py  vs  tests/test_event_bus.py
     "test_event_bus.py",
 
-    # backend/tests/test_fleet_concurrency.py  vs  tests/backend/test_fleet_concurrency.py
+    # fx_engine/tests/test_fleet_concurrency.py  vs  tests/backend/test_fleet_concurrency.py
     "test_fleet_concurrency.py",
 
-    # backend/tests/test_health_monitor.py  vs  tests/test_health_monitor.py
+    # fx_engine/tests/test_health_monitor.py  vs  tests/test_health_monitor.py
     "test_health_monitor.py",
 
-    # backend/tests/test_import_epic_tasks.py  vs  tests/test_import_epic_tasks.py
+    # fx_engine/tests/test_import_epic_tasks.py  vs  tests/test_import_epic_tasks.py
     "test_import_epic_tasks.py",
 
-    # backend/tests/test_kpi_engine.py  vs  tests/test_kpi_engine.py
+    # fx_engine/tests/test_kpi_engine.py  vs  tests/test_kpi_engine.py
     "test_kpi_engine.py",
 
-    # backend/tests/test_loop_runs.py  vs  tests/backend/test_loop_runs.py
+    # fx_engine/tests/test_loop_runs.py  vs  tests/backend/test_loop_runs.py
     "test_loop_runs.py",
 
-    # backend/tests/test_pr_state.py  vs  tests/test_pr_state.py
+    # fx_engine/tests/test_pr_state.py  vs  tests/test_pr_state.py
     "test_pr_state.py",
 
-    # backend/tests/test_redaction.py  vs  tests/test_redaction.py
+    # fx_engine/tests/test_redaction.py  vs  tests/test_redaction.py
     "test_redaction.py",
 
-    # backend/tests/test_workflow_runner.py  vs  tests/test_workflow_runner.py
+    # fx_engine/tests/test_workflow_runner.py  vs  tests/test_workflow_runner.py
     "test_workflow_runner.py",
 }
 

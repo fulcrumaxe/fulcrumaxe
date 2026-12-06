@@ -3,7 +3,7 @@
 # make a crashed analyzer loud instead of silent (D#1753).
 #
 # The old one-liner in start-the-day.sh was:
-#   python3 backend/run_analyst.py --since=12h 2>&1 | tail -3 | sed 's/^/    /' \
+#   python3 fx_engine/run_analyst.py --since=12h 2>&1 | tail -3 | sed 's/^/    /' \
 #     || echo "    (run-analyst failed)"
 #
 # Two problems with it beyond volume: `2>&1 | tail -3` means a crash prints
@@ -28,7 +28,7 @@
 # Defaults to the real analyzer call.
 
 run_analyst_sweep() {
-  local cmd="${RUN_ANALYST_CMD:-python3 backend/run_analyst.py --since=12h}"
+  local cmd="${RUN_ANALYST_CMD:-python3 fx_engine/run_analyst.py --since=12h}"
   local output exit_code
 
   output=$(eval "$cmd" 2>&1)

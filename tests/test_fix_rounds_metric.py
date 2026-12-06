@@ -33,7 +33,7 @@ def tmp_db(tmp_path):
 
 def _write_fix_rounds(pr: int, rounds: int, ts: datetime | None = None) -> None:
     """Helper: write one fix_rounds_per_pr row."""
-    from backend.stats_writer import record
+    from fx_engine.stats_writer import record
 
     record(
         metric="fix_rounds_per_pr",
@@ -47,7 +47,7 @@ def _write_fix_rounds(pr: int, rounds: int, ts: datetime | None = None) -> None:
 
 class TestAvgFixRoundsEmpty:
     def test_returns_zero_on_empty_db(self, tmp_db):
-        from backend.stats_writer import avg_fix_rounds_24h
+        from fx_engine.stats_writer import avg_fix_rounds_24h
 
         result = avg_fix_rounds_24h()
         assert result["sample_size"] == 0
@@ -58,7 +58,7 @@ class TestAvgFixRoundsEmpty:
 class TestAvgFixRoundsInsufficientSamples:
     def test_na_when_fewer_than_five(self, tmp_db):
         """avg_last_24h must be None when sample_size < 5."""
-        from backend.stats_writer import avg_fix_rounds_24h
+        from fx_engine.stats_writer import avg_fix_rounds_24h
 
         # Write 2 events with 2 fix rounds each
         _write_fix_rounds(pr=101, rounds=2)
@@ -74,7 +74,7 @@ class TestAvgFixRoundsInsufficientSamples:
 class TestAvgFixRoundsSufficientSamples:
     def test_avg_and_distribution_correct(self, tmp_db):
         """Synthetic test: 5 PRs (2+2+2+1+0 rounds) → avg=1.4, distribution correct."""
-        from backend.stats_writer import avg_fix_rounds_24h
+        from fx_engine.stats_writer import avg_fix_rounds_24h
 
         rounds_list = [2, 2, 2, 1, 0]  # sum=7, avg=1.4
         for i, r in enumerate(rounds_list):
@@ -90,7 +90,7 @@ class TestAvgFixRoundsSufficientSamples:
 
     def test_distribution_key_is_string(self, tmp_db):
         """Distribution keys must be strings (JSON-serialisable)."""
-        from backend.stats_writer import avg_fix_rounds_24h
+        from fx_engine.stats_writer import avg_fix_rounds_24h
 
         for i in range(5):
             _write_fix_rounds(pr=300 + i, rounds=i)
@@ -103,7 +103,7 @@ class TestAvgFixRoundsSufficientSamples:
 class TestAvgFixRoundsOldRowsExcluded:
     def test_rows_older_than_24h_excluded(self, tmp_db):
         """Rows written >24h ago must not appear in the window."""
-        from backend.stats_writer import avg_fix_rounds_24h
+        from fx_engine.stats_writer import avg_fix_rounds_24h
 
         old_ts = datetime.now(timezone.utc) - timedelta(hours=25)
         for i in range(5):
@@ -118,7 +118,7 @@ class TestAvgFixRoundsOldRowsExcluded:
 class TestRpcHandler:
     def test_rpc_handler_returns_expected_shape(self, tmp_db):
         """stats.avg_fix_rounds_per_pr RPC handler returns the correct keys."""
-        from backend.stats_writer import avg_fix_rounds_24h
+        from fx_engine.stats_writer import avg_fix_rounds_24h
 
         # Write 6 rows so avg is not None
         for i in range(6):
@@ -134,7 +134,7 @@ class TestRpcHandler:
 
     def test_result_is_json_serialisable(self, tmp_db):
         """The response must round-trip through JSON without errors."""
-        from backend.stats_writer import avg_fix_rounds_24h
+        from fx_engine.stats_writer import avg_fix_rounds_24h
 
         for i in range(5):
             _write_fix_rounds(pr=600 + i, rounds=i)

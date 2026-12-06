@@ -9,7 +9,7 @@
 # nothing ever puts an entry in it. This script is that "something" — the
 # one seeding point, run once from coldstart-project.sh. It never runs
 # inside set_dial() itself or the long-lived server process (see the
-# module docstring in backend/dial_registry.py for why: STATE_DIR is
+# module docstring in fx_engine/dial_registry.py for why: STATE_DIR is
 # resolved once per process, so in-process seeding there would target a
 # stale directory).
 #

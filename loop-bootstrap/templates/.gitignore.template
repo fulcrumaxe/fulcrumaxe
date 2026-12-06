@@ -1,7 +1,7 @@
 # >>> AUTONOMOUS_TEAM_BOOTSTRAP_GITIGNORE_START >>>
 # Installed by loop-bootstrap. Everything below is runtime state the team
 # regenerates — never commit it. Everything bootstrap installed that is NOT
-# listed below (CLAUDE.md, .claude/, .mcp.json, backend/, scripts/, hooks/,
+# listed below (CLAUDE.md, .claude/, .mcp.json, fx_engine/, scripts/, hooks/,
 # requirements.txt, .autonomous-team/config.json, .autonomous-team/project.json,
 # .autonomous-team/jsonl-rotation.json) is yours to edit and commit.
 #
@@ -52,7 +52,7 @@
 #
 # Leading slash on every entry so they anchor to the repo root and cannot
 # match a nested path: `blackboard` unanchored would also swallow
-# backend/blackboard.py.
+# fx_engine/blackboard.py.
 /state.db
 /state.db-shm
 /state.db-wal

@@ -18,10 +18,10 @@ PID_FILE="$PROJECT_ROOT/.autonomous-team/live-analyst.pid"
 LOG_FILE="$PROJECT_ROOT/.autonomous-team/live-analyst.log"
 
 # --- Gate check ---------------------------------------------------------------
-GATE=$(python3 "$REPO_ROOT/backend/control_plane.py" get gates.live_run_analyst 2>/dev/null | tr -d '"' || echo "false")
+GATE=$(python3 "$REPO_ROOT/fx_engine/control_plane.py" get gates.live_run_analyst 2>/dev/null | tr -d '"' || echo "false")
 if [ "$GATE" != "true" ]; then
   echo "ERROR: gates.live_run_analyst is not enabled."
-  echo "  Enable with: python3 backend/control_plane.py set gates.live_run_analyst true"
+  echo "  Enable with: python3 fx_engine/control_plane.py set gates.live_run_analyst true"
   exit 1
 fi
 
@@ -44,7 +44,7 @@ done
 
 # --- Start daemon in background -----------------------------------------------
 mkdir -p "$(dirname "$LOG_FILE")"
-nohup python3 "$REPO_ROOT/backend/live_analyst_daemon.py" \
+nohup python3 "$REPO_ROOT/fx_engine/live_analyst_daemon.py" \
   "${DAEMON_ARGS[@]}" \
   >> "$LOG_FILE" 2>&1 &
 

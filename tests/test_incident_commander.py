@@ -36,16 +36,16 @@ _NO_POSTMORTEMS = pytest.mark.skipif(
 
 def test_incident_commander_gate_default_is_false():
     """gates.incident_commander must default to False in _DEFAULT_GATES."""
-    from backend.control_plane import _DEFAULT_GATES
+    from fx_engine.control_plane import _DEFAULT_GATES
     assert _DEFAULT_GATES.get("incident_commander") is False, (
         "gates.incident_commander must default to False in _DEFAULT_GATES"
     )
 
 
 def test_incident_commander_gate_readable_via_cli():
-    """python3 backend/control_plane.py get gates.incident_commander returns 'false'."""
+    """python3 fx_engine/control_plane.py get gates.incident_commander returns 'false'."""
     result = subprocess.run(
-        [sys.executable, "backend/control_plane.py", "get", "gates.incident_commander"],
+        [sys.executable, "fx_engine/control_plane.py", "get", "gates.incident_commander"],
         capture_output=True,
         text=True,
         cwd=str(REPO_ROOT),
@@ -58,7 +58,7 @@ def test_incident_commander_gate_readable_via_cli():
 
 def test_incident_commander_policy_registered():
     """policies.incident_commander must be in _DEFAULT_POLICIES with correct keys."""
-    from backend.control_plane import _DEFAULT_POLICIES
+    from fx_engine.control_plane import _DEFAULT_POLICIES
     assert "incident_commander" in _DEFAULT_POLICIES, (
         "incident_commander must be in _DEFAULT_POLICIES"
     )
@@ -176,7 +176,7 @@ def test_spawn_prompt_renders_incident_commander():
     result = subprocess.run(
         [
             sys.executable,
-            "backend/spawn_prompt.py",
+            "fx_engine/spawn_prompt.py",
             "incident-commander",
             "--var", "trigger_type=circuit_breaker",
             "--var", 'evidence_json={"tripped_roles":["executor","code-reviewer"]}',
@@ -202,13 +202,13 @@ def test_spawn_prompt_renders_incident_commander():
 
 def test_spawn_templates_knows_incident_commander_role():
     """spawn_templates.KNOWN_ROLES must include 'incident-commander'."""
-    from backend.spawn_templates import KNOWN_ROLES
+    from fx_engine.spawn_templates import KNOWN_ROLES
     assert "incident-commander" in KNOWN_ROLES
 
 
 def test_incident_commander_tmpl_exists():
-    """backend/spawn_templates/incident-commander.tmpl must exist."""
-    tmpl = REPO_ROOT / "backend" / "spawn_templates" / "incident-commander.tmpl"
+    """fx_engine/spawn_templates/incident-commander.tmpl must exist."""
+    tmpl = REPO_ROOT / "fx_engine" / "spawn_templates" / "incident-commander.tmpl"
     assert tmpl.exists(), f"Missing template: {tmpl}"
     assert tmpl.stat().st_size > 100, "Template file is suspiciously empty"
 
@@ -218,7 +218,7 @@ def test_incident_commander_tmpl_no_unresolved_placeholders():
     result = subprocess.run(
         [
             sys.executable,
-            "backend/spawn_prompt.py",
+            "fx_engine/spawn_prompt.py",
             "incident-commander",
             "--var", "trigger_type=circuit_breaker",
             "--var", 'evidence_json={"tripped_roles":["executor","code-reviewer"]}',

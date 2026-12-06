@@ -39,12 +39,12 @@
 #   /start-the-day   ← runs scripts/start-the-day.sh and drives the day
 #
 # --- D#1890: derived, not hand-maintained -----------------------------------
-# The payload this script installs (backend/, scripts/, hooks/,
+# The payload this script installs (fx_engine/, scripts/, hooks/,
 # .claude/agents/*.md, .claude/commands/*.md, requirements.txt* — see
 # open-source/MANIFEST.md's BOOTSTRAP_PATHS block) is derived directly from
 # the live tree at install time, not from a second hand-frozen copy living
 # under loop-bootstrap/. A hand-frozen copy is what this repo shipped for
-# three months without anyone noticing 79 of 239 backend/*.py files had
+# three months without anyone noticing 79 of 239 fx_engine/*.py files had
 # drifted and the shipped engine's server.py imported a package that had
 # already been archived. A file that isn't a second copy can't drift from
 # the first. See the Discussion for the full case.
@@ -52,7 +52,7 @@
 # One file remains hand-maintained on purpose, not by oversight (D#2598):
 # scripts/start-dashboard.sh is a DELIBERATE project-agnostic variant of a
 # file that also exists live, not a stale copy of it — it delegates to a real
-# fulcrumaxe checkout for the actual dashboard code (backend/, dashboard/),
+# fulcrumaxe checkout for the actual dashboard code (fx_engine/, dashboard/),
 # neither of which ships to a bootstrapped target (dashboard/ — the Vite
 # frontend and SSE bridge — is not part of BOOTSTRAP_PATHS at all). The live
 # copy at the same path has no such fallback; it assumes the frontend it
@@ -106,7 +106,7 @@ GENERATED_PATHS_FILE="$SCRIPT_DIR/bootstrap-paths.generated"
 # searches for and replaces with --repo's value in every installed file.
 #
 # This MUST equal whatever slug is actually embedded in the BOOTSTRAP_PATHS
-# corpus (backend/, scripts/, hooks/, agents/, commands/) today — not "the
+# corpus (fx_engine/, scripts/, hooks/, agents/, commands/) today — not "the
 # current correct repo identity". Those two sound the same but aren't: large
 # parts of the corpus still literally carry the pre-rename
 # "autonomous-agent-7/autonomous-forever" slug (it was never migrated to
@@ -823,8 +823,8 @@ preflight_scan() {
     fi
   done
   if [[ -f "$SCRIPT_DIR/templates/PLAN-template.md" ]]; then
-    _pf_payload "backend/spawn_templates/PLAN-template.md" "$LB_REL/templates/PLAN-template.md"
-    _pf_candidate "$SCRIPT_DIR/templates/PLAN-template.md" "backend/spawn_templates/PLAN-template.md"
+    _pf_payload "fx_engine/spawn_templates/PLAN-template.md" "$LB_REL/templates/PLAN-template.md"
+    _pf_candidate "$SCRIPT_DIR/templates/PLAN-template.md" "fx_engine/spawn_templates/PLAN-template.md"
   fi
   if [[ -d "$REPO_ROOT/scripts/memory-triage" ]]; then
     for f in "$REPO_ROOT/scripts/memory-triage"/*.md; do
@@ -847,7 +847,7 @@ preflight_scan() {
   done
   (
     TARGET="$stage"
-    for d in backend scripts hooks .claude/agents .claude/commands; do
+    for d in fx_engine scripts hooks .claude/agents .claude/commands; do
       rewrite_tree_identifiers "$stage/$d"
     done
   )
@@ -1081,7 +1081,7 @@ fx_mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 # install would write through them. Fills PF_BLOCKERS like the A1 preflight.
 fx_symlink_preflight() {
   local r l real
-  local -a roots=(backend scripts hooks templates .claude .claude/agents
+  local -a roots=(fx_engine scripts hooks templates .claude .claude/agents
     .claude/commands .claude/projects .autonomous-team)
   for r in "${roots[@]}"; do
     [[ -L "$TARGET/$r" ]] && PF_BLOCKERS+=("$r (a symlink; the engine will not write through links)")
@@ -1092,7 +1092,7 @@ fx_symlink_preflight() {
       case "$real" in "$TARGET"/*) ;; *) PF_BLOCKERS+=("$r (a symlink that leaves the repo)") ;; esac
     fi
   done
-  for r in backend scripts hooks templates .claude .autonomous-team; do
+  for r in fx_engine scripts hooks templates .claude .autonomous-team; do
     [[ -d "$TARGET/$r" && ! -L "$TARGET/$r" ]] || continue
     while IFS= read -r l; do
       # A2's own test plants this one on purpose; the manifest writer replaces it.
@@ -1258,7 +1258,7 @@ else
   shopt -u nullglob
 fi
 
-# 2. BOOTSTRAP_PATHS-derived paths: backend/, scripts/, hooks/,
+# 2. BOOTSTRAP_PATHS-derived paths: fx_engine/, scripts/, hooks/,
 #    .claude/agents/*.md, .claude/commands/*.md, requirements.txt.
 for entry in "${BOOTSTRAP_PATHS[@]}"; do
   case "$entry" in
@@ -1334,7 +1334,7 @@ for entry in "${BOOTSTRAP_PATHS[@]}"; do
       # in BOOTSTRAP_PATHS documents that it is, in principle, a subset of
       # what the export ships (checked by bootstrap_subset.py); it does not
       # obligate this script to derive its exact content from the live
-      # root file the same way backend/ or scripts/ are derived. See the PR
+      # root file the same way fx_engine/ or scripts/ are derived. See the PR
       # description for the full reasoning.
       if [[ "$entry" == "requirements.txt" ]]; then
         continue
@@ -1398,9 +1398,9 @@ for f in "$SCRIPT_DIR/scripts/generate-initial-plan.py" "$SCRIPT_DIR/scripts/set
   fi
 done
 
-# 4b. PLAN-template.md → backend/spawn_templates/ (D#2218).
+# 4b. PLAN-template.md → fx_engine/spawn_templates/ (D#2218).
 #     generate-initial-plan.py's load_template() checks
-#     backend/spawn_templates/PLAN-template.md as its "installed target"
+#     fx_engine/spawn_templates/PLAN-template.md as its "installed target"
 #     candidate — that comment has existed since the function was written,
 #     but nothing ever actually copied the file there. loop-bootstrap/ as a
 #     whole is never installed into the target (it's a PATHS carve-out — see
@@ -1412,9 +1412,9 @@ done
 #     substitutes into — every Discussion the generator fetched got silently
 #     discarded even though the run reported success.
 echo ""
-echo "==> PLAN-template.md → $TARGET/backend/spawn_templates"
+echo "==> PLAN-template.md → $TARGET/fx_engine/spawn_templates"
 if [[ -f "$SCRIPT_DIR/templates/PLAN-template.md" ]]; then
-  do_install "$SCRIPT_DIR/templates/PLAN-template.md" "$TARGET/backend/spawn_templates"
+  do_install "$SCRIPT_DIR/templates/PLAN-template.md" "$TARGET/fx_engine/spawn_templates"
 else
   echo "WARNING: $SCRIPT_DIR/templates/PLAN-template.md not found on this checkout — generate-initial-plan.py will hard-fail on the target without it." >&2
 fi
@@ -1732,7 +1732,7 @@ else
 fi
 
 # 15. requirements.txt template + setup-deps.sh (I3).
-#     Provides the list of Python packages backend/ needs. Operator runs
+#     Provides the list of Python packages fx_engine/ needs. Operator runs
 #     `bash scripts/setup-deps.sh` to install after bootstrap. Deliberately
 #     curated (see the BOOTSTRAP_PATHS loop's comment above) rather than
 #     copied verbatim from the live root requirements.txt.
@@ -1770,11 +1770,11 @@ fi
 
 # 16. Control-plane defaults (I6) — conservative fork defaults for config.json.
 #     Written to <target>/.autonomous-team/config.json if absent.
-#     backend/control_plane.py reads THIS exact filename (config.json, not
-#     control-plane.json — see backend/control_plane.py's _CONFIG_PATH) and
+#     fx_engine/control_plane.py reads THIS exact filename (config.json, not
+#     control-plane.json — see fx_engine/control_plane.py's _CONFIG_PATH) and
 #     merges it over its hardcoded defaults. Getting the filename wrong here
 #     meant the file installed but was never actually read: server startup
-#     (backend/spawn_guard.py's assert_gate_present()) hard-fails whenever
+#     (fx_engine/spawn_guard.py's assert_gate_present()) hard-fails whenever
 #     gates.allow_claude_spawn is absent from config.json, which it always
 #     was, because nothing else in this pipeline creates config.json either
 #     (D#1872 item 19b — reproduced via PR #1880's README walkthrough).
@@ -1854,7 +1854,7 @@ fi
 #      hardcoded DEFAULT_REPO fallback). Neither --mode actually wrote this
 #      field before this step existed -- step 19 below only ever wrote
 #      project.json's "repo", a separate file with separate readers
-#      (backend/_repo.py and friends). --mode existing repos that appeared
+#      (fx_engine/_repo.py and friends). --mode existing repos that appeared
 #      to have config.json's "repo" set were carrying a value someone added
 #      by hand, not something either mode's script path produced; a fork
 #      relying on the documented precedence order would otherwise silently
@@ -1914,13 +1914,13 @@ else
 fi
 
 # 19. Minimal .autonomous-team/project.json "repo" field, if absent.
-#     backend/_repo.py (D#1870) resolves the repo slug at import time with
+#     fx_engine/_repo.py (D#1870) resolves the repo slug at import time with
 #     no hardcoded fallback — AUTONOMOUS_TEAM_REPO env, then
 #     <state_dir>/project.json, then repo-root .autonomous-team/project.json,
 #     then a loud RuntimeError. Full project.json (dashboard_port, language,
 #     hub_files, ...) is scripts/coldstart-project.sh's job, run as a
 #     separate step after bootstrap per the "Next steps" printed below — but
-#     without at least a "repo" field here, backend.server cannot import
+#     without at least a "repo" field here, fx_engine.server cannot import
 #     until the operator remembers to run that second script, which is
 #     exactly the kind of silent gap D#1890's own import-smoke-test (step 20
 #     below) exists to catch rather than assume away. coldstart-project.sh
@@ -2047,7 +2047,7 @@ fi
 if [[ "$DRY_RUN" != "true" ]]; then
   echo ""
   echo "==> rewriting ${SOURCE_REPO} → ${TARGET_REPO} across the installed tree"
-  rewrite_tree_identifiers "$TARGET/backend"
+  rewrite_tree_identifiers "$TARGET/fx_engine"
   rewrite_tree_identifiers "$TARGET/scripts"
   rewrite_tree_identifiers "$TARGET/hooks"
   rewrite_tree_identifiers "$TARGET/.claude/agents"
@@ -2168,7 +2168,7 @@ fi
 #     derived payload actually starts instead of printing "Bootstrap
 #     complete" over a broken install, which is what this script did before
 #     this PR: it exited 0 and printed "Bootstrap complete" over an install
-#     whose backend/server.py could not import (D#1890 body). Fails loudly
+#     whose fx_engine/server.py could not import (D#1890 body). Fails loudly
 #     and non-zero, naming the failed import on stderr, rather than leaving
 #     the adopter to discover it themselves on their first real command.
 if [[ "$DRY_RUN" != "true" ]]; then
@@ -2181,11 +2181,11 @@ if [[ "$DRY_RUN" != "true" ]]; then
   # PYTHONDONTWRITEBYTECODE: this check must not itself break the
   # idempotency this script documents at the top ("re-running on an
   # already-bootstrapped repo produces no diff") — without it, each
-  # `import backend.server` here writes fresh __pycache__/*.pyc files whose
+  # `import fx_engine.server` here writes fresh __pycache__/*.pyc files whose
   # bytes are not stable run-to-run, so a second bootstrap looks like it
   # changed files it didn't.
-  if IMPORT_ERR=$(cd "$TARGET" && PYTHONDONTWRITEBYTECODE=1 python3 -c "import backend.server" 2>&1 >/dev/null); then
-    echo "OK: backend.server imports cleanly in the installed target."
+  if IMPORT_ERR=$(cd "$TARGET" && PYTHONDONTWRITEBYTECODE=1 python3 -c "import fx_engine.server" 2>&1 >/dev/null); then
+    echo "OK: fx_engine.server imports cleanly in the installed target."
   else
     echo "ERROR: installed backend failed to import — the install is broken:" >&2
     echo "$IMPORT_ERR" >&2

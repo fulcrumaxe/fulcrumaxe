@@ -1,5 +1,5 @@
 """
-Tests for backend/agent_profiler.py — AgentProfiler class.
+Tests for fx_engine/agent_profiler.py — AgentProfiler class.
 
 Covers:
 - Empty data sources
@@ -20,8 +20,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from backend.blackboard import Blackboard
-from backend.agent_profiler import AgentProfiler, _KNOWN_ROLES
+from fx_engine.blackboard import Blackboard
+from fx_engine.agent_profiler import AgentProfiler, _KNOWN_ROLES
 
 
 # ---------------------------------------------------------------------------
@@ -51,7 +51,7 @@ def _seed_lesson(
     (AgentMemory keys are keyed on discussion+timestamp, which collides within
     the same second).
     """
-    from backend.agent_memory import AgentMemory
+    from fx_engine.agent_memory import AgentMemory
     _seed_counter[0] += 1
     disc = discussion if discussion is not None else _seed_counter[0]
     mem = AgentMemory(bb=profiler._bb)
@@ -249,9 +249,9 @@ def test_aggregate_null_when_no_data(tmp_path):
 
 
 def test_cli_compute(tmp_path):
-    """python backend/agent_profiler.py compute must exit 0 and write the file."""
+    """python fx_engine/agent_profiler.py compute must exit 0 and write the file."""
     result = subprocess.run(
-        [sys.executable, "backend/agent_profiler.py", "compute"],
+        [sys.executable, "fx_engine/agent_profiler.py", "compute"],
         capture_output=True,
         text=True,
         cwd=str(Path(__file__).resolve().parent.parent),
@@ -261,15 +261,15 @@ def test_cli_compute(tmp_path):
 
 
 def test_cli_show(tmp_path):
-    """python backend/agent_profiler.py show must exit 0 and print a table header."""
+    """python fx_engine/agent_profiler.py show must exit 0 and print a table header."""
     # First compute so the snapshot exists
     subprocess.run(
-        [sys.executable, "backend/agent_profiler.py", "compute"],
+        [sys.executable, "fx_engine/agent_profiler.py", "compute"],
         capture_output=True,
         cwd=str(Path(__file__).resolve().parent.parent),
     )
     result = subprocess.run(
-        [sys.executable, "backend/agent_profiler.py", "show"],
+        [sys.executable, "fx_engine/agent_profiler.py", "show"],
         capture_output=True,
         text=True,
         cwd=str(Path(__file__).resolve().parent.parent),
@@ -281,14 +281,14 @@ def test_cli_show(tmp_path):
 
 
 def test_cli_show_role(tmp_path):
-    """python backend/agent_profiler.py show --role executor must mention executor."""
+    """python fx_engine/agent_profiler.py show --role executor must mention executor."""
     subprocess.run(
-        [sys.executable, "backend/agent_profiler.py", "compute"],
+        [sys.executable, "fx_engine/agent_profiler.py", "compute"],
         capture_output=True,
         cwd=str(Path(__file__).resolve().parent.parent),
     )
     result = subprocess.run(
-        [sys.executable, "backend/agent_profiler.py", "show", "--role", "executor"],
+        [sys.executable, "fx_engine/agent_profiler.py", "show", "--role", "executor"],
         capture_output=True,
         text=True,
         cwd=str(Path(__file__).resolve().parent.parent),

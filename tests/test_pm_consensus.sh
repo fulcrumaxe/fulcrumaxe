@@ -17,7 +17,7 @@ echo "=== test_pm_consensus.sh ==="
 
 # 1. Critical panel
 echo "--- 1. Critical tag ---"
-J=$(python3 "$REPO_ROOT/backend/consensus_panel.py" get-panel --title "[Critical] PM consensus")
+J=$(python3 "$REPO_ROOT/fx_engine/consensus_panel.py" get-panel --title "[Critical] PM consensus")
 check "tag=critical"    "$(echo "$J" | python3 -c 'import sys,json; print(json.load(sys.stdin)["tag"])')"       "critical"
 check "mandatory=True"  "$(echo "$J" | python3 -c 'import sys,json; print(json.load(sys.stdin)["mandatory"])')" "True"
 check "3 specialists"   "$(echo "$J" | python3 -c 'import sys,json; print(len(json.load(sys.stdin)["specialists"]))')" "3"
@@ -27,7 +27,7 @@ has "has cost-analyst"        "$J" "cost-analyst"
 
 # 2. Feature panel
 echo "--- 2. Feature tag ---"
-J=$(python3 "$REPO_ROOT/backend/consensus_panel.py" get-panel --title "[Feature] Add KPI tiles")
+J=$(python3 "$REPO_ROOT/fx_engine/consensus_panel.py" get-panel --title "[Feature] Add KPI tiles")
 check "feature mandatory" "$(echo "$J" | python3 -c 'import sys,json; print(json.load(sys.stdin)["mandatory"])')" "True"
 has "has product-owner"      "$J" "product-owner"
 has "has performance-expert" "$J" "performance-expert"
@@ -35,7 +35,7 @@ has "has performance-expert" "$J" "performance-expert"
 # 3. Small/Bug/Doc → no panel
 echo "--- 3. Small/Bug/Doc: empty panel ---"
 for tag in Small Bug Doc; do
-  J=$(python3 "$REPO_ROOT/backend/consensus_panel.py" get-panel --title "[$tag] test")
+  J=$(python3 "$REPO_ROOT/fx_engine/consensus_panel.py" get-panel --title "[$tag] test")
   check "$tag: 0 specialists" \
     "$(echo "$J" | python3 -c 'import sys,json; print(len(json.load(sys.stdin)["specialists"]))')" "0"
 done
@@ -43,9 +43,9 @@ done
 # 4. Budget guardrail
 echo "--- 4. Budget ---"
 check "budget allowed at 0" \
-  "$(python3 "$REPO_ROOT/backend/consensus_panel.py" check-budget --panel "[Critical] test" --spent 0 \
+  "$(python3 "$REPO_ROOT/fx_engine/consensus_panel.py" check-budget --panel "[Critical] test" --spent 0 \
      | python3 -c 'import sys,json; print(json.load(sys.stdin)["allowed"])')" "True"
-python3 "$REPO_ROOT/backend/consensus_panel.py" check-budget --panel "[Critical] test" --spent 999999 \
+python3 "$REPO_ROOT/fx_engine/consensus_panel.py" check-budget --panel "[Critical] test" --spent 999999 \
   > /dev/null 2>&1 && { echo "  FAIL: should exit 1 when over cap"; FAIL=$((FAIL+1)); } \
   || ok "budget exits 1 when over cap"
 
@@ -53,7 +53,7 @@ python3 "$REPO_ROOT/backend/consensus_panel.py" check-budget --panel "[Critical]
 echo "--- 5. Mocked parsing ---"
 RESULT=$(python3 - <<'EOF'
 import sys; sys.path.insert(0, ".")
-from backend.consensus_panel import parse_specialist_output
+from fx_engine.consensus_panel import parse_specialist_output
 raw = "### perspective\nModular design recommended.\n\n### concerns\nMissing error handling.\n\n### questions\nShould X be async?\n"
 out = parse_specialist_output("technical-architect", 446, 1, raw)
 print("perspective_ok:", "Modular" in out.perspective)
@@ -69,7 +69,7 @@ check "questions parsed"   "$(echo "$RESULT" | grep questions_ok   | awk '{print
 echo "--- 6. round2_needed ---"
 R2=$(python3 - <<'EOF'
 import sys; sys.path.insert(0, ".")
-from backend.consensus_panel import SpecialistOutput, round2_needed
+from fx_engine.consensus_panel import SpecialistOutput, round2_needed
 print("with_q:", round2_needed([SpecialistOutput("ta", 1, 1, questions="Should X be Y?")]))
 print("no_q:",   round2_needed([SpecialistOutput("ca", 1, 1, questions="")]))
 EOF
@@ -81,7 +81,7 @@ check "round2 False when no questions" "$(echo "$R2" | grep no_q | awk '{print $
 echo "--- 7. Consensus summary ---"
 BLOCK=$(python3 - <<'EOF'
 import sys; sys.path.insert(0, ".")
-from backend.consensus_panel import ConsensusResult, SpecialistOutput
+from fx_engine.consensus_panel import ConsensusResult, SpecialistOutput
 r = ConsensusResult(446, "critical", ["technical-architect", "security-expert"], 1,
     outputs=[SpecialistOutput("technical-architect", 446, 1, perspective="Use modular design."),
              SpecialistOutput("security-expert", 446, 1, perspective="Sanitize Discussion body.")])
@@ -95,7 +95,7 @@ has "Round 2 run: No"          "$BLOCK" "Round 2 run: No"
 
 # 8. project-manager.tmpl has consensus keywords
 echo "--- 8. PM template ---"
-TMPL="$REPO_ROOT/backend/spawn_templates/project-manager.tmpl"
+TMPL="$REPO_ROOT/fx_engine/spawn_templates/project-manager.tmpl"
 check "tmpl exists" "$(test -f "$TMPL" && echo yes)" "yes"
 has "Consensus Panel Protocol" "$(cat "$TMPL")" "Consensus Panel Protocol"
 has "triggering rule"          "$(cat "$TMPL")" "Critical"
@@ -104,7 +104,7 @@ has "Consensus Summary"        "$(cat "$TMPL")" "Consensus Summary"
 
 # 9. All 5 specialist templates exist with required sections
 echo "--- 9. Specialist templates ---"
-TMPL_DIR="$REPO_ROOT/backend/spawn_templates"
+TMPL_DIR="$REPO_ROOT/fx_engine/spawn_templates"
 for role in technical-architect product-owner cost-analyst performance-expert security-expert; do
   check "$role.tmpl exists" "$(test -f "$TMPL_DIR/$role.tmpl" && echo yes)" "yes"
   for sec in perspective concerns questions; do

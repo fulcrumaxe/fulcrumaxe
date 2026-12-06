@@ -6,7 +6,7 @@
 #   - The interactive /loop skill (end of step 7.5)
 #
 # Both callers pass counters directly. When counters are omitted this script
-# computes agents_spawned and prs_merged via backend/loop_metrics_counters.py.
+# computes agents_spawned and prs_merged via fx_engine/loop_metrics_counters.py.
 #
 # Usage:
 #   bash scripts/append-loop-metrics.sh \
@@ -145,7 +145,7 @@ fi
 if [[ -z "$AGENTS_SPAWNED" ]] || [[ -z "$PRS_MERGED" ]] || \
    [[ -z "$DISCUSSIONS_SCANNED" ]] || [[ -z "$PRS_SCANNED" ]]; then
   COUNTERS=$(cd "$REPO_ROOT" && python3 -c \
-    "from backend.loop_metrics_counters import compute_counters; import json; \
+    "from fx_engine.loop_metrics_counters import compute_counters; import json; \
      print(json.dumps(compute_counters('${ITER_START_ISO}', '${ITER_END_ISO}')))" \
     2>/dev/null || echo '{"agents_spawned":0,"prs_merged":0,"discussions_scanned":0,"prs_scanned":0}')
   [[ -z "$AGENTS_SPAWNED" ]] && \
@@ -161,13 +161,13 @@ fi
 # ── Best-effort subsystem status reads ───────────────────────────────────
 
 # Budget: summarize to {spent, remaining, ceiling} only — drop agents[] blob (~30KB per row)
-BUDGET_FULL=$(cd "$REPO_ROOT" && python3 backend/budget.py status 2>/dev/null || echo '{}')
+BUDGET_FULL=$(cd "$REPO_ROOT" && python3 fx_engine/budget.py status 2>/dev/null || echo '{}')
 echo "$BUDGET_FULL" | jq empty 2>/dev/null || BUDGET_FULL='{}'
 BUDGET_STATUS=$(echo "$BUDGET_FULL" | jq '{spent: (.spent // 0), remaining: (.remaining // 0), ceiling: (.ceiling // 0)}' 2>/dev/null || echo '{"spent":0,"remaining":0,"ceiling":0}')
 
-COST_STATUS=$(cd "$REPO_ROOT" && python3 backend/cost_tracker.py summary 2>/dev/null \
+COST_STATUS=$(cd "$REPO_ROOT" && python3 fx_engine/cost_tracker.py summary 2>/dev/null \
   || echo '{}')
-QUALITY_STATUS=$(cd "$REPO_ROOT" && python3 backend/quality_scorer.py stats 2>/dev/null \
+QUALITY_STATUS=$(cd "$REPO_ROOT" && python3 fx_engine/quality_scorer.py stats 2>/dev/null \
   || echo '{}')
 
 # Validate that status outputs are valid JSON; reset to {} on failure
@@ -214,7 +214,7 @@ fi
 
 TL_USAGE=$(cd "$REPO_ROOT" && python3 -c \
   "import json, sys; \
-   from backend.subscription_usage import team_lead_usage; \
+   from fx_engine.subscription_usage import team_lead_usage; \
    result = team_lead_usage(since_ts=float('${ITER_TS_PREV}'), until_ts=float('${ITER_TS_NOW}')); \
    print(json.dumps(result))" \
   2>/dev/null || echo '')
@@ -304,11 +304,11 @@ fi
 
 if [[ "$DRY_RUN" != "true" ]]; then
   (cd "$REPO_ROOT" && python3 -c \
-    "from backend.stats_writer import record; record('loop_iteration_duration_seconds', ${DURATION_SECONDS}, 'seconds', source='loop')" \
+    "from fx_engine.stats_writer import record; record('loop_iteration_duration_seconds', ${DURATION_SECONDS}, 'seconds', source='loop')" \
     2>/dev/null || true)
 
   (cd "$REPO_ROOT" && python3 -c \
-    "from backend.stats_writer import record_loop_iter; \
+    "from fx_engine.stats_writer import record_loop_iter; \
      record_loop_iter( \
        duration_s=${DURATION_SECONDS}, \
        team_lead_input_tokens=${TL_INPUT}, \

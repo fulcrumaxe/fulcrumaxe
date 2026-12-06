@@ -55,7 +55,7 @@ audit = _load()
 LEDGER_WITH_DEFECTS = (
     "# REPO-PLANE-LEDGER-V1\n"
     "# header prose\n"
-    "backend/team_status.py   2\n"
+    "fx_engine/team_status.py   2\n"
     "scripts/auto-plan.sh     2\n"
 )
 LEDGER_ALL_CLEAR = (
@@ -146,7 +146,7 @@ def test_missing_ledger_raises_rather_than_reading_as_no_defects(tmp_path):
 
 def test_ledger_without_the_marker_raises(tmp_path):
     """Truncated-to-nothing and all-defects-fixed must not look the same."""
-    root = _tree(tmp_path, "backend/team_status.py 2\n",
+    root = _tree(tmp_path, "fx_engine/team_status.py 2\n",
                  config={"repo": "owner/private", "code_repo": "public/repo"})
     with pytest.raises(audit.LedgerError) as exc:
         audit.cutover_violations(root)

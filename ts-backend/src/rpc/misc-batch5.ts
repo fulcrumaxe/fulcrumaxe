@@ -26,15 +26,15 @@
  * Deferred (remain proxied — see rpc.ts PROXY_METHODS comments):
  *   dashboard.pr_detail     — gh pr view + gh api graphql (complex gh-GraphQL chain)
  *   dashboard.pr_list       — gh pr list + gh api graphql + blackboard quality/
- *   team_status.snapshot    — imports backend.team_status (Python-only module)
- *   claude_spawn_tracker.summary — shells to python3 backend/claude_spawn_tracker.py
+ *   team_status.snapshot    — imports fx_engine.team_status (Python-only module)
+ *   claude_spawn_tracker.summary — shells to python3 fx_engine/claude_spawn_tracker.py
  *   discussions.list        — gh api graphql (rate-limit-prone)
  *   discussions.get         — gh api graphql (rate-limit-prone)
  *   stats.sdk_lane          — depends on CreditTracker (sdk_credit.json) + billing_regime env combo
  *   stats.cost_per_outcome  — depends on CostTracker + DuckDB project scoping
- *   fleet.projects          — backend.fleet.discovery (Python-specific state scanning)
+ *   fleet.projects          — fx_engine.fleet.discovery (Python-specific state scanning)
  *   fleet.cost              — depends on fleet.discovery + cost_summary Python modules
- *   fleet.concurrency       — backend.fleet.concurrency (fleet.db SQLite + reap logic)
+ *   fleet.concurrency       — fx_engine.fleet.concurrency (fleet.db SQLite + reap logic)
  *
  * Design notes:
  *   - dial.list: mirrors Python dial_control.handle_list() → list_directives() → _load_registry()
@@ -96,7 +96,7 @@ function autonomousTeamDir(): string {
 
 // ---------------------------------------------------------------------------
 // dial.list
-// Mirrors: backend/rpc/dial_control.py handle_list() → dial_registry.list_directives()
+// Mirrors: fx_engine/rpc/dial_control.py handle_list() → dial_registry.list_directives()
 // Response: {"dials": [{name, level, ceiling, active_directives, ttl_revert_at}, ...]}
 // ---------------------------------------------------------------------------
 
@@ -204,7 +204,7 @@ export function handleDialList(
 
 // ---------------------------------------------------------------------------
 // auth_retry.summary
-// Mirrors: backend/rpc/auth_retry_counter.py handle_summary()
+// Mirrors: fx_engine/rpc/auth_retry_counter.py handle_summary()
 // Data source: SQLite state.db blackboard table (auth_retry_count, auth_retry_timestamps)
 // Response: {count_24h: int, count_total: int, last_seen: iso8601 | null}
 // ---------------------------------------------------------------------------
@@ -296,7 +296,7 @@ export function handleAuthRetrySummary(
 
 // ---------------------------------------------------------------------------
 // circuit_breaker.summary
-// Mirrors: backend/circuit_breaker.py _collect_tripped() + summary CLI output
+// Mirrors: fx_engine/circuit_breaker.py _collect_tripped() + summary CLI output
 // Data source: file-based blackboard failures/ + failures_meta/ directories
 // Response: {tripped: [...], warnings: [...], threshold: 3}
 // ---------------------------------------------------------------------------
@@ -443,7 +443,7 @@ export function handleCircuitBreakerSummary(
 
 // ---------------------------------------------------------------------------
 // circuitBreaker.history
-// Mirrors: backend/circuit_breaker.py history(role, limit)
+// Mirrors: fx_engine/circuit_breaker.py history(role, limit)
 // Data source: STATE_DIR/circuit-breaker-history.jsonl (or autonomousTeamDir)
 // Response: list of transition objects for the given role, newest last, up to limit
 // ---------------------------------------------------------------------------
@@ -518,7 +518,7 @@ export function handleCircuitBreakerHistory(
 
 // ---------------------------------------------------------------------------
 // kpi.history
-// Mirrors: backend/kpi_engine.py history(days, repo_root)
+// Mirrors: fx_engine/kpi_engine.py history(days, repo_root)
 // Data source: git log with fixed argv
 // Response: [{"date": "YYYY-MM-DD", "count": int}, ...] sorted by date asc
 // ---------------------------------------------------------------------------
@@ -611,7 +611,7 @@ export function handleKpiHistory(
 
 // ---------------------------------------------------------------------------
 // kpi.cycle_time
-// Mirrors: backend/kpi_engine.py cycle_time_histogram(days, repo_root)
+// Mirrors: fx_engine/kpi_engine.py cycle_time_histogram(days, repo_root)
 // Data source: .autonomous-team/registry.json + file-based blackboard discussions/
 // Response: [{"bucket": str, "count": int}, ...] — 4 fixed buckets
 // ---------------------------------------------------------------------------
@@ -740,7 +740,7 @@ export function handleKpiCycleTime(
 
 // ---------------------------------------------------------------------------
 // CostTracker helpers (shared by cost.per_discussion and cost.by_discussion)
-// Mirrors: backend/cost_tracker.py _compute_cost() + CostTracker.get_session_cost()
+// Mirrors: fx_engine/cost_tracker.py _compute_cost() + CostTracker.get_session_cost()
 // Data source: file-based blackboard budget/agents/ + config.json pricing
 // ---------------------------------------------------------------------------
 
@@ -943,7 +943,7 @@ function readAgentRecords(
 
 // ---------------------------------------------------------------------------
 // cost.per_discussion
-// Mirrors: backend/server.py _rpc_cost_per_discussion()
+// Mirrors: fx_engine/server.py _rpc_cost_per_discussion()
 // → CostTracker().get_session_cost() → filter by_discussion[disc_num]
 // Response: single cost entry dict or null
 // ---------------------------------------------------------------------------
@@ -1059,7 +1059,7 @@ export function handleCostPerDiscussion(
 
 // ---------------------------------------------------------------------------
 // cost.by_discussion
-// Mirrors: backend/server.py _rpc_cost_by_discussion()
+// Mirrors: fx_engine/server.py _rpc_cost_by_discussion()
 // Response: [{discussion: int, tokens: int, usd: float}, ...] sorted by usd desc, top N
 // ---------------------------------------------------------------------------
 

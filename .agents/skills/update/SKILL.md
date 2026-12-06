@@ -40,8 +40,8 @@ This runs when Step 1 exited `10` (or `20`, if the user wants to reinstall regar
 
 ```bash
 ENGINE_ROOT='<paste the resolved engine checkout path here>'
-if [ ! -f "$ENGINE_ROOT/loop-bootstrap/bootstrap.sh" ] || [ ! -d "$ENGINE_ROOT/scripts" ] || [ ! -d "$ENGINE_ROOT/backend" ]; then
-  echo "ERROR: '$ENGINE_ROOT' does not look like the fulcrumaxe engine tree — missing loop-bootstrap/bootstrap.sh, scripts/, or backend/. Stop here and report it — do not run an apply from a tree that has not been verified to be the engine." >&2
+if [ ! -f "$ENGINE_ROOT/loop-bootstrap/bootstrap.sh" ] || [ ! -d "$ENGINE_ROOT/scripts" ] || [ ! -d "$ENGINE_ROOT/fx_engine" ]; then
+  echo "ERROR: '$ENGINE_ROOT' does not look like the fulcrumaxe engine tree — missing loop-bootstrap/bootstrap.sh, scripts/, or fx_engine/. Stop here and report it — do not run an apply from a tree that has not been verified to be the engine." >&2
   exit 1
 fi
 ```

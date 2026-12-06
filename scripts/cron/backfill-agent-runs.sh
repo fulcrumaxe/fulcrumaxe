@@ -13,7 +13,7 @@
 #   bash scripts/cron/backfill-agent-runs.sh --sessions-dir /path/to/sessions
 #   bash scripts/cron/backfill-agent-runs.sh --dry-run
 #
-# Also runs the audit.jsonl backfill pass (backend.agent_run_tracker backfill —
+# Also runs the audit.jsonl backfill pass (fx_engine.agent_run_tracker backfill —
 # the same module scripts/backfill-agent-runs.sh wraps, called directly here,
 # not by shelling out to that script) so one invocation does a full
 # reconciliation.
@@ -27,7 +27,7 @@ set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
-# `python3 -m backend...` resolves `backend` from sys.path[0], which is the
+# `python3 -m fx_engine...` resolves `fx_engine` from sys.path[0], which is the
 # caller's working directory. This script is built to run from cron, whose cwd
 # is / or $HOME, so the module call below found no package and the whole
 # audit-trail pass reported a WARN and did nothing. REPO_ROOT was already being
@@ -75,7 +75,7 @@ echo "[backfill-cron] Starting orphan reconciliation (dry_run=$DRY_RUN)"
 
 # ── 1. Full audit-trail backfill (existing logic) ─────────────────────────────
 echo "[backfill-cron] Running audit.jsonl backfill..."
-python3 -m backend.agent_run_tracker backfill 2>/dev/null \
+python3 -m fx_engine.agent_run_tracker backfill 2>/dev/null \
   || echo "[backfill-cron] WARN: audit backfill failed (non-fatal)" >&2
 
 # ── 2. Transcript scan for orphan rows ────────────────────────────────────────
@@ -99,7 +99,7 @@ sys.path.insert(0, os.path.join(repo_root, "scripts", "lib"))
 
 try:
     import duckdb
-    from backend.agent_run_tracker import _db_path, _ensure_schema, complete_run
+    from fx_engine.agent_run_tracker import _db_path, _ensure_schema, complete_run
     from transcript_event_id import extract_event_id
 except ImportError as e:
     print(f"[backfill-cron] SKIP: cannot import dependencies: {e}", file=sys.stderr)

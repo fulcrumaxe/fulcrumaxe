@@ -1,6 +1,6 @@
 """tests/test_classify_gate_check_skipped.py
 
-Tests for classify_gate_check_skipped (backend/classifiers/gate_check_skipped.py).
+Tests for classify_gate_check_skipped (fx_engine/classifiers/gate_check_skipped.py).
 
 ACs from D#655 PR-a:
   AC1 — negative: transcript with security gate before merge → no findings
@@ -16,9 +16,9 @@ from pathlib import Path
 
 _REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_REPO))
-sys.path.insert(0, str(_REPO / "backend"))
+sys.path.insert(0, str(_REPO / "fx_engine"))
 
-from backend.classifiers.gate_check_skipped import classify_gate_check_skipped  # noqa: E402
+from fx_engine.classifiers.gate_check_skipped import classify_gate_check_skipped  # noqa: E402
 import run_analyst  # noqa: E402
 
 Finding = run_analyst.Finding

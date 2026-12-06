@@ -7,7 +7,7 @@ for three quality checks:
   A) Read-only  — the RPC handler does NOT write to state files, does NOT
                   increment counters, does NOT trigger spawns.
   B) Live writer — the data source the handler reads from has a registered
-                   writer in backend.stats_writer.registered_metrics() or
+                   writer in fx_engine.stats_writer.registered_metrics() or
                    reads from a live system source (fleet discovery, agent_run
                    table, git log, GitHub API, etc.).
   C) Honest empty-state — the tile's TSX renders a proper empty-state component
@@ -41,8 +41,8 @@ TILE_DIRS = [
 ]
 
 RPC_HANDLER_DIRS = [
-    REPO_ROOT / "backend" / "rpc",
-    REPO_ROOT / "backend",  # server.py inline handlers
+    REPO_ROOT / "fx_engine" / "rpc",
+    REPO_ROOT / "fx_engine",  # server.py inline handlers
 ]
 
 # --------------------------------------------------------------------------- #
@@ -105,8 +105,8 @@ _LIVE_SOURCE_PATTERNS = [
     re.compile(r"conn\.execute"),              # DuckDB/SQLite read
     re.compile(r"\.fetchall\(\)"),
     re.compile(r"\.fetchone\(\)"),
-    re.compile(r"from backend\."),
-    re.compile(r"import backend\."),
+    re.compile(r"from fx_engine\."),
+    re.compile(r"import fx_engine\."),
     re.compile(r"discover_projects"),
     re.compile(r"fleet_cap"),
     re.compile(r"count_fleet"),
@@ -170,30 +170,30 @@ _SILENT_FAKE_PATTERNS = [
 
 # Pattern: @_rpc_method("method.name") or @_rpc_method('method.name')
 _RPC_DECORATOR_RE = re.compile(r"""@_rpc_method\(\s*["'](\S+?)["']\s*\)""")
-# Pattern: from backend.rpc import <module_name>
-_RPC_IMPORT_RE = re.compile(r"""from backend\.rpc import (\w+)""")
+# Pattern: from fx_engine.rpc import <module_name>
+_RPC_IMPORT_RE = re.compile(r"""from fx_engine\.rpc import (\w+)""")
 
 # Cached result — built once on first call to _resolve_handler_file
 _RPC_METHOD_MAP_CACHE: dict[str, str] | None = None
 
 
 def _build_rpc_method_map() -> dict[str, str]:
-    """Walk backend/server.py and backend/rpc/*.py to discover @_rpc_method decorators.
+    """Walk fx_engine/server.py and fx_engine/rpc/*.py to discover @_rpc_method decorators.
 
     For each decorated function in server.py, inspects the next ~10 lines of the
-    function body. If the body imports from ``backend.rpc import <module>``, the
-    handler is resolved to ``backend/rpc/<module>.py``. Otherwise it lives inline
-    in ``backend/server.py``.
+    function body. If the body imports from ``fx_engine.rpc import <module>``, the
+    handler is resolved to ``fx_engine/rpc/<module>.py``. Otherwise it lives inline
+    in ``fx_engine/server.py``.
 
-    Files in backend/rpc/*.py are also scanned in case any declare their own
+    Files in fx_engine/rpc/*.py are also scanned in case any declare their own
     @_rpc_method decorator directly (rare, but future-proof).
 
     Duplicate registrations are reported to stderr rather than silently overwritten.
     """
     mapping: dict[str, str] = {}
 
-    # ---- 1. Walk backend/rpc/*.py for any direct @_rpc_method decorators ----
-    rpc_dir = REPO_ROOT / "backend" / "rpc"
+    # ---- 1. Walk fx_engine/rpc/*.py for any direct @_rpc_method decorators ----
+    rpc_dir = REPO_ROOT / "fx_engine" / "rpc"
     if rpc_dir.exists():
         for py_file in sorted(rpc_dir.glob("*.py")):
             if py_file.name == "__init__.py":
@@ -215,8 +215,8 @@ def _build_rpc_method_map() -> dict[str, str]:
                 else:
                     mapping[method] = rel
 
-    # ---- 2. Walk backend/server.py — parse method + resolve delegate module --
-    server_py = REPO_ROOT / "backend" / "server.py"
+    # ---- 2. Walk fx_engine/server.py — parse method + resolve delegate module --
+    server_py = REPO_ROOT / "fx_engine" / "server.py"
     if server_py.exists():
         try:
             lines = server_py.read_text(encoding="utf-8").splitlines()
@@ -229,13 +229,13 @@ def _build_rpc_method_map() -> dict[str, str]:
             if dec_match:
                 method = dec_match.group(1)
                 # Look ahead up to 12 lines for the function body to find a
-                # "from backend.rpc import <module>" delegation.
-                delegate_file: str = "backend/server.py"
+                # "from fx_engine.rpc import <module>" delegation.
+                delegate_file: str = "fx_engine/server.py"
                 for j in range(i + 1, min(i + 13, len(lines))):
                     imp_match = _RPC_IMPORT_RE.search(lines[j])
                     if imp_match:
                         mod_name = imp_match.group(1)
-                        candidate = REPO_ROOT / "backend" / "rpc" / f"{mod_name}.py"
+                        candidate = REPO_ROOT / "fx_engine" / "rpc" / f"{mod_name}.py"
                         if candidate.exists():
                             delegate_file = str(candidate.relative_to(REPO_ROOT))
                         break
@@ -248,7 +248,7 @@ def _build_rpc_method_map() -> dict[str, str]:
                     print(
                         f"[warn] duplicate @_rpc_method({method!r}): "
                         f"already mapped to {mapping[method]!r}, "
-                        f"also found in backend/server.py",
+                        f"also found in fx_engine/server.py",
                         file=sys.stderr,
                     )
                 else:
@@ -294,11 +294,11 @@ class TileAudit:
 # Helpers
 # --------------------------------------------------------------------------- #
 def _load_registered_metrics() -> frozenset[str]:
-    """Load registered_metrics() from backend.stats_writer, silently skip on failure."""
+    """Load registered_metrics() from fx_engine.stats_writer, silently skip on failure."""
     global _REGISTERED_METRICS
     try:
         sys.path.insert(0, str(REPO_ROOT))
-        from backend.stats_writer import registered_metrics  # type: ignore[import]
+        from fx_engine.stats_writer import registered_metrics  # type: ignore[import]
         _REGISTERED_METRICS = registered_metrics()
     except Exception as exc:
         print(f"[warn] could not load registered_metrics: {exc}", file=sys.stderr)
@@ -366,7 +366,7 @@ def _handler_source(handler_rel: str, rpc_method: str | None = None) -> str:
     full_src = path.read_text(encoding="utf-8")
 
     # For server.py, extract only the relevant handler section
-    if handler_rel == "backend/server.py" and rpc_method:
+    if handler_rel == "fx_engine/server.py" and rpc_method:
         # Find the @_rpc_method("method") decorator and extract until the next one
         method_escaped = re.escape(rpc_method)
         pattern = re.compile(
@@ -433,7 +433,7 @@ def _db_freshness_check(handler_src: str, rpc_method: str) -> tuple[bool, str] |
     if re.search(r"agent_run_reader|agent_runs\b", handler_src):
         # Try to find the agent_runs DB (same duckdb or state.db SQLite)
         try:
-            from backend.state_paths import STATS_DB  # noqa: PLC0415
+            from fx_engine.state_paths import STATS_DB  # noqa: PLC0415
             if STATS_DB.exists():
                 conn = duckdb.connect(str(STATS_DB), read_only=True)
                 try:
@@ -460,7 +460,7 @@ def _db_freshness_check(handler_src: str, rpc_method: str) -> tuple[bool, str] |
     # ---- audit.jsonl -------------------------------------------------------
     if re.search(r"audit\.jsonl", handler_src):
         try:
-            from backend.state_paths import AUDIT_LOG  # noqa: PLC0415
+            from fx_engine.state_paths import AUDIT_LOG  # noqa: PLC0415
             if AUDIT_LOG.exists():
                 # Read last non-empty line
                 last_line: str | None = None
@@ -486,7 +486,7 @@ def _db_freshness_check(handler_src: str, rpc_method: str) -> tuple[bool, str] |
     # Trigger when handler reads duckdb directly OR delegates to stats_writer
     if re.search(
         r"duckdb\.connect|conn\.execute|\.fetchall\(\)|\.fetchone\(\)"
-        r"|from backend\.stats_writer|import backend\.stats_writer"
+        r"|from fx_engine\.stats_writer|import fx_engine\.stats_writer"
         r"|stats_writer\.\w+",
         handler_src,
     ):
@@ -497,7 +497,7 @@ def _db_freshness_check(handler_src: str, rpc_method: str) -> tuple[bool, str] |
                 suffix = rpc_method.split(".", 1)[1]
                 metric_guess = suffix  # e.g. "role_success_rate"
 
-            from backend.state_paths import STATS_DB  # noqa: PLC0415
+            from fx_engine.state_paths import STATS_DB  # noqa: PLC0415
             if STATS_DB.exists():
                 conn = duckdb.connect(str(STATS_DB), read_only=True)
                 try:
@@ -721,7 +721,7 @@ def generate_report(results: list[TileAudit]) -> str:
         b = _status(r.check_b_pass)
         c = _status(r.check_c_pass)
         notes = "; ".join(r.notes) if r.notes else ""
-        handler_short = r.handler_file.replace("backend/rpc/", "rpc/")
+        handler_short = r.handler_file.replace("fx_engine/rpc/", "rpc/")
         lines.append(
             f"| `{tile_name}` | `{r.rpc_method}` | `{handler_short}` "
             f"| {a} | {b} | {c} | {notes} |"

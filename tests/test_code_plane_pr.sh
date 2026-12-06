@@ -295,15 +295,15 @@ RENDER_ERR="$TEST_SCRATCH/render.err"
 (
   cd "$REPO_ROOT" && \
   SPAWN_PROMPT_JSON='{"role":"executor","discussion":1,"task_prompt":"X"}' \
-    PYTHONPATH="$REPO_ROOT" python3 -m backend.prompt_builder render \
+    PYTHONPATH="$REPO_ROOT" python3 -m fx_engine.prompt_builder render \
     > "$RENDER_OUT" 2> "$RENDER_ERR"
 )
 RENDER_RC=$?
 
 if [[ "$RENDER_RC" -eq 0 ]]; then
-  _pass "backend.prompt_builder render exits 0 for the executor role"
+  _pass "fx_engine.prompt_builder render exits 0 for the executor role"
 else
-  _fail "backend.prompt_builder render failed (exit $RENDER_RC): $(cat "$RENDER_ERR")"
+  _fail "fx_engine.prompt_builder render failed (exit $RENDER_RC): $(cat "$RENDER_ERR")"
 fi
 if grep -q 'scripts/lib/code-plane-pr.sh' "$RENDER_OUT"; then
   _pass "the rendered executor prompt names scripts/lib/code-plane-pr.sh"
@@ -315,7 +315,7 @@ if grep -q '_resolve_code_repo' "$RENDER_OUT"; then
 else
   _fail "the rendered executor prompt does not mention _resolve_code_repo"
 fi
-if grep -q 'gh pr create' "$REPO_ROOT/backend/spawn_templates/executor.tmpl"; then
+if grep -q 'gh pr create' "$REPO_ROOT/fx_engine/spawn_templates/executor.tmpl"; then
   _pass "executor.tmpl's step 5 names an actual gh pr create invocation"
 else
   _fail "executor.tmpl does not contain a gh pr create invocation"
@@ -325,7 +325,7 @@ if grep -q 'code-plane-pr.sh' "$REPO_ROOT/.claude/agents/executor.md"; then
 else
   _fail ".claude/agents/executor.md does not mention code-plane-pr.sh"
 fi
-if grep -q 'commit-tree' "$REPO_ROOT/backend/spawn_templates/executor.tmpl"; then
+if grep -q 'commit-tree' "$REPO_ROOT/fx_engine/spawn_templates/executor.tmpl"; then
   _fail "executor.tmpl restates the commit-tree recipe instead of pointing at the helper"
 else
   _pass "executor.tmpl does not restate commit-tree — the discipline lives in the script"
@@ -792,20 +792,20 @@ if ! $RUFF_ON_PATH; then
   echo "SKIP: item8 — ruff is absent from PATH, or its version does not match scripts/ruff-known-findings.txt's baseline; cannot exercise the real ruff refusal path on this host"
 else
   FX_RUFF="$(_fixture_repo)"
-  mkdir -p "$FX_RUFF/scripts/ci" "$FX_RUFF/backend" "$FX_RUFF/tests" "$FX_RUFF/scripts"
+  mkdir -p "$FX_RUFF/scripts/ci" "$FX_RUFF/fx_engine" "$FX_RUFF/tests" "$FX_RUFF/scripts"
   cp "$REPO_ROOT/scripts/ci/ruff-ratchet.py" "$FX_RUFF/scripts/ci/ruff-ratchet.py"
   cp "$REPO_ROOT/ruff.toml" "$FX_RUFF/ruff.toml"
-  : > "$FX_RUFF/backend/__init__.py"
+  : > "$FX_RUFF/fx_engine/__init__.py"
   : > "$FX_RUFF/tests/__init__.py"
   printf '"""Fixture file - clean."""\n\n\ndef noop() -> None:\n    return None\n' > "$FX_RUFF/scripts/fixture_lint_target.py"
   BASELINE_LINE_8=$'scripts/fixture_lint_target.py\tF401\t1\t`os` imported but unused'
   {
     printf '# RUFF-RATCHET-V1\n#\n# ruff-version: %s\n' "$RUFF_HOST_VERSION"
-    printf '# scope: backend/ tests/ scripts/ (must match Makefile'"'"'s `lint` target)\n#\n'
+    printf '# scope: fx_engine/ tests/ scripts/ (must match Makefile'"'"'s `lint` target)\n#\n'
     printf '%s\n' "$BASELINE_LINE_8"
   } > "$FX_RUFF/scripts/ruff-known-findings.txt"
   COMMIT_RUFF_BASE="$(_d2578_stage_and_commit "$FX_RUFF" "base with a stale ruff baseline over-allowance" \
-    scripts/ci/ruff-ratchet.py ruff.toml backend/__init__.py tests/__init__.py \
+    scripts/ci/ruff-ratchet.py ruff.toml fx_engine/__init__.py tests/__init__.py \
     scripts/fixture_lint_target.py scripts/ruff-known-findings.txt)"
 
   LOCAL_UNRELATED_8="$TEST_SCRATCH/d2578-ruff-unrelated.sh"
@@ -833,18 +833,18 @@ fi
 echo ""
 echo "=== D#2578 Case: ruff absent from PATH is a WARN, not a refusal (item 9) ==="
 FX_RUFF9="$(_fixture_repo)"
-mkdir -p "$FX_RUFF9/scripts/ci" "$FX_RUFF9/backend" "$FX_RUFF9/tests" "$FX_RUFF9/scripts"
+mkdir -p "$FX_RUFF9/scripts/ci" "$FX_RUFF9/fx_engine" "$FX_RUFF9/tests" "$FX_RUFF9/scripts"
 cp "$REPO_ROOT/scripts/ci/ruff-ratchet.py" "$FX_RUFF9/scripts/ci/ruff-ratchet.py"
 cp "$REPO_ROOT/ruff.toml" "$FX_RUFF9/ruff.toml"
-: > "$FX_RUFF9/backend/__init__.py"
+: > "$FX_RUFF9/fx_engine/__init__.py"
 : > "$FX_RUFF9/tests/__init__.py"
 printf '"""Fixture file - clean."""\n\n\ndef noop() -> None:\n    return None\n' > "$FX_RUFF9/scripts/fixture_lint_target.py"
 {
   printf '# RUFF-RATCHET-V1\n#\n# ruff-version: 999.999.999\n'
-  printf '# scope: backend/ tests/ scripts/ (must match Makefile'"'"'s `lint` target)\n#\n'
+  printf '# scope: fx_engine/ tests/ scripts/ (must match Makefile'"'"'s `lint` target)\n#\n'
 } > "$FX_RUFF9/scripts/ruff-known-findings.txt"
 COMMIT_RUFF9_BASE="$(_d2578_stage_and_commit "$FX_RUFF9" "base, ruff baseline present but irrelevant to this case" \
-  scripts/ci/ruff-ratchet.py ruff.toml backend/__init__.py tests/__init__.py \
+  scripts/ci/ruff-ratchet.py ruff.toml fx_engine/__init__.py tests/__init__.py \
   scripts/fixture_lint_target.py scripts/ruff-known-findings.txt)"
 
 NOPATH_9=""
@@ -910,19 +910,19 @@ if ! $RUFF_ON_PATH; then
   echo "SKIP: item11 — needs the same real-ruff fixture as item8"
 else
   FX_PUSH="$(_fixture_repo)"
-  mkdir -p "$FX_PUSH/scripts/ci" "$FX_PUSH/backend" "$FX_PUSH/tests" "$FX_PUSH/scripts"
+  mkdir -p "$FX_PUSH/scripts/ci" "$FX_PUSH/fx_engine" "$FX_PUSH/tests" "$FX_PUSH/scripts"
   cp "$REPO_ROOT/scripts/ci/ruff-ratchet.py" "$FX_PUSH/scripts/ci/ruff-ratchet.py"
   cp "$REPO_ROOT/ruff.toml" "$FX_PUSH/ruff.toml"
-  : > "$FX_PUSH/backend/__init__.py"
+  : > "$FX_PUSH/fx_engine/__init__.py"
   : > "$FX_PUSH/tests/__init__.py"
   printf '"""Fixture file - clean."""\n\n\ndef noop() -> None:\n    return None\n' > "$FX_PUSH/scripts/fixture_lint_target.py"
   {
     printf '# RUFF-RATCHET-V1\n#\n# ruff-version: %s\n' "$RUFF_HOST_VERSION"
-    printf '# scope: backend/ tests/ scripts/ (must match Makefile'"'"'s `lint` target)\n#\n'
+    printf '# scope: fx_engine/ tests/ scripts/ (must match Makefile'"'"'s `lint` target)\n#\n'
     printf 'scripts/fixture_lint_target.py\tF401\t1\t`os` imported but unused\n'
   } > "$FX_PUSH/scripts/ruff-known-findings.txt"
   COMMIT_PUSH="$(_d2578_stage_and_commit "$FX_PUSH" "commit whose tree fails the ruff guard" \
-    scripts/ci/ruff-ratchet.py ruff.toml backend/__init__.py tests/__init__.py \
+    scripts/ci/ruff-ratchet.py ruff.toml fx_engine/__init__.py tests/__init__.py \
     scripts/fixture_lint_target.py scripts/ruff-known-findings.txt)"
 
   OUT_PUSH="$(cd "$FX_PUSH" && code_plane_pr push --remote /nonexistent/path/does-not-exist --branch x --commit "$COMMIT_PUSH" 2>"$TEST_SCRATCH/d2578-push.err")"

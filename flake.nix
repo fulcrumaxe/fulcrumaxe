@@ -10,14 +10,14 @@
     in {
       devShells.${system}.default = pkgs.mkShell {
         packages = with pkgs; [
-          python312        # backend/: fastapi, pydantic, duckdb, textual (requirements.txt)
+          python312        # fx_engine/: fastapi, pydantic, duckdb, textual (requirements.txt)
           nodejs_22        # dashboard/ (vite+react), tui/ (ts-node+react)
           bun              # ts-backend/: `bun run|build|test`, @duckdb/node-api
           git
           jq               # team orchestration scripts (spawn, setup-state-dir, hooks)
           ruff             # linter referenced by the Makefile
           sqlite           # .autonomous-team/state.db and friends
-          duckdb           # stats.duckdb metrics store (backend/stats_writer.py)
+          duckdb           # stats.duckdb metrics store (fx_engine/stats_writer.py)
           rustc            # archived Rust perf component under archive/ (optional, `make test`)
           cargo
         ];

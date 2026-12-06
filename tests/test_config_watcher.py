@@ -1,5 +1,5 @@
 """
-Tests for backend/config_watcher.py — ConfigWatcher and compute_diff.
+Tests for fx_engine/config_watcher.py — ConfigWatcher and compute_diff.
 
 Covers: detect change, no change, callback invocation, multiple callbacks,
 missing file, malformed JSON, diff computation, and start/stop lifecycle.
@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from backend.config_watcher import ConfigWatcher, compute_diff
+from fx_engine.config_watcher import ConfigWatcher, compute_diff
 
 
 def _bump_mtime(p: Path) -> None:

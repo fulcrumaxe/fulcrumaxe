@@ -1,4 +1,4 @@
-"""Tests for the Prometheus metrics endpoint and backend/metrics.py module.
+"""Tests for the Prometheus metrics endpoint and fx_engine/metrics.py module.
 
 Covers:
 - GET /metrics status code
@@ -50,7 +50,7 @@ def api_server():
     """Start api.py on a random port without auth; yield base URL."""
     port = _free_port()
     proc = subprocess.Popen(
-        [sys.executable, "backend/api.py", "--port", str(port), "--no-enable-sse"],
+        [sys.executable, "fx_engine/api.py", "--port", str(port), "--no-enable-sse"],
         cwd=str(_REPO_ROOT),
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -139,7 +139,7 @@ def test_metrics_no_auth_required_with_auth_server():
     import os
     env = {**os.environ, "AF_API_AUTH_KEY": "test-secret-key"}
     proc = subprocess.Popen(
-        [sys.executable, "backend/api.py", "--port", str(port), "--no-enable-sse"],
+        [sys.executable, "fx_engine/api.py", "--port", str(port), "--no-enable-sse"],
         cwd=str(_REPO_ROOT),
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -173,27 +173,27 @@ def test_metrics_no_auth_required_with_auth_server():
 
 def test_generate_returns_string():
     """generate_prometheus_metrics() returns a str."""
-    from backend.metrics import generate_prometheus_metrics
+    from fx_engine.metrics import generate_prometheus_metrics
     result = generate_prometheus_metrics()
     assert isinstance(result, str)
 
 
 def test_generate_ends_with_newline():
     """Output ends with a newline as required by Prometheus exposition format."""
-    from backend.metrics import generate_prometheus_metrics
+    from fx_engine.metrics import generate_prometheus_metrics
     result = generate_prometheus_metrics()
     assert result.endswith("\n")
 
 
 def test_generate_graceful_on_all_failures():
     """generate_prometheus_metrics() does not raise even when all subsystems fail."""
-    from backend.metrics import generate_prometheus_metrics
+    from fx_engine.metrics import generate_prometheus_metrics
 
     def _raise(*args, **kwargs):
         raise RuntimeError("subsystem down")
 
     with (
-        patch("backend.metrics.logger") as _mock_log,
+        patch("fx_engine.metrics.logger") as _mock_log,
         patch("builtins.__import__", side_effect=_raise),
     ):
         # Should not raise — graceful empty output
@@ -206,13 +206,13 @@ def test_generate_graceful_on_all_failures():
 
 def test_gauge_lines_omits_none():
     """_gauge_lines returns [] when value is None (metric omitted gracefully)."""
-    from backend.metrics import _gauge_lines
+    from fx_engine.metrics import _gauge_lines
     assert _gauge_lines("af_test", "test help", None) == []
 
 
 def test_gauge_lines_returns_three_lines():
     """_gauge_lines returns exactly 3 lines (HELP, TYPE, value) for a valid value."""
-    from backend.metrics import _gauge_lines
+    from fx_engine.metrics import _gauge_lines
     result = _gauge_lines("af_test_metric", "A test metric", 42)
     assert len(result) == 3
     assert result[0] == "# HELP af_test_metric A test metric"

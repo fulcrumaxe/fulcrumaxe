@@ -9,7 +9,7 @@ AC-3 (the bash level-0 guard) and AC-7's bash half live in
 tests/test_telemetry_level0_bash.sh instead — a pytest socket guard proves
 nothing about scripts/lib/telemetry.sh, which is a separate process.
 
-Every test that touches backend.state_paths.STATE_DIR points
+Every test that touches fx_engine.state_paths.STATE_DIR points
 AUTONOMOUS_TEAM_STATE_DIR at a scratch dir first (tmp_path), per CLAUDE.md —
 never the production state directory.
 """
@@ -24,8 +24,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from backend.control_plane import ControlPlane, _DEFAULT_GATES  # noqa: E402
-from backend import telemetry_install_id, telemetry_report  # noqa: E402
+from fx_engine.control_plane import ControlPlane, _DEFAULT_GATES  # noqa: E402
+from fx_engine import telemetry_install_id, telemetry_report  # noqa: E402
 from hooks.spawn_tag_redaction import redact_literal  # noqa: E402
 
 
@@ -106,7 +106,7 @@ class TestInstallId:
         id_path = tmp_path / telemetry_install_id.ID_FILENAME
         assert id_path.is_file()
         assert (id_path.stat().st_mode & 0o777) == 0o600
-        assert id_path.parent == tmp_path  # under backend.state_paths.STATE_DIR
+        assert id_path.parent == tmp_path  # under fx_engine.state_paths.STATE_DIR
 
     def test_no_in_repo_path_can_reach_it(self):
         # The id's own filename never appears as a tracked or untracked

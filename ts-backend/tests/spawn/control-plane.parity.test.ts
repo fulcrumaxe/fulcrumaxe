@@ -1,13 +1,13 @@
 /**
  * tests/spawn/control-plane.parity.test.ts
  *
- * Parity tests for src/spawn/control-plane.ts vs backend/control_plane.py.
+ * Parity tests for src/spawn/control-plane.ts vs fx_engine/control_plane.py.
  *
  * Strategy:
  *  1. Write a shared config fixture to a temp dir.
  *  2. Point both Python (AF_CONTROL_PLANE_CONFIG) and TS (AF_CONTROL_PLANE_CONFIG)
  *     at the same file.
- *  3. For each key under test, run `python3 backend/control_plane.py get <key>`
+ *  3. For each key under test, run `python3 fx_engine/control_plane.py get <key>`
  *     and compare stdout + exit code against the TS implementation.
  *
  * Run: bun test tests/spawn/control-plane.parity.test.ts --timeout 60000
@@ -127,7 +127,7 @@ function runPy(args: string[]): { stdout: string; stderr: string; exitCode: numb
   const repoRoot = join(new URL(import.meta.url).pathname, "..", "..", "..", "..");
   const result = spawnSync(
     "python3",
-    [join(repoRoot, "backend", "control_plane.py"), ...args],
+    [join(repoRoot, "fx_engine", "control_plane.py"), ...args],
     {
       env: { ...process.env, AF_CONTROL_PLANE_CONFIG: configPath },
       encoding: "utf-8",

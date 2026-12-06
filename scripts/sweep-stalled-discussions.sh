@@ -6,7 +6,7 @@
 #
 # For each stalled Discussion:
 #   1. Posts a one-time nudge comment (marker: <!-- stalled-sweeper:nudge -->) — idempotent
-#   2. Enqueues a project-manager spawn via backend/spawn_queue.py — skips if already queued
+#   2. Enqueues a project-manager spawn via fx_engine/spawn_queue.py — skips if already queued
 #
 # Usage:
 #   bash scripts/sweep-stalled-discussions.sh
@@ -154,7 +154,7 @@ def get_queued_discussions(role="project-manager"):
     """Return set of discussion numbers already pending/active for role."""
     queued = set()
     for subcmd in ("pending", "active"):
-        result = run(["python3", f"{repo_root}/backend/spawn_queue.py", subcmd])
+        result = run(["python3", f"{repo_root}/fx_engine/spawn_queue.py", subcmd])
         if result.returncode != 0 or not result.stdout.strip():
             continue
         # Each output line may be JSON or a text representation; try JSON parse
@@ -226,7 +226,7 @@ for disc, age_hrs in stalled:
             f"for {age_label}. Drive consensus and advance it to SPEC_READY."
         )
         result = run([
-            "python3", f"{repo_root}/backend/spawn_queue.py", "enqueue",
+            "python3", f"{repo_root}/fx_engine/spawn_queue.py", "enqueue",
             "--priority", "15",
             "--requested-by", "sweep-stalled-discussions",
             "project-manager", str(disc_num), prompt_ctx,

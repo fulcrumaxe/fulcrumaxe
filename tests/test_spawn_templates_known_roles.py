@@ -1,5 +1,5 @@
 """
-Guard against KNOWN_ROLES drift: every .tmpl file in backend/spawn_templates/
+Guard against KNOWN_ROLES drift: every .tmpl file in fx_engine/spawn_templates/
 must be discoverable as a valid role.
 
 If this test fails, a new .tmpl was added without being reflected in
@@ -9,7 +9,7 @@ import pathlib
 
 import pytest
 
-TMPL_DIR = pathlib.Path(__file__).resolve().parents[1] / "backend" / "spawn_templates"
+TMPL_DIR = pathlib.Path(__file__).resolve().parents[1] / "fx_engine" / "spawn_templates"
 
 
 def _tmpl_roles() -> set[str]:
@@ -18,7 +18,7 @@ def _tmpl_roles() -> set[str]:
 
 def test_all_tmpl_files_in_known_roles():
     """Every .tmpl file must appear in KNOWN_ROLES."""
-    from backend.spawn_templates import KNOWN_ROLES
+    from fx_engine.spawn_templates import KNOWN_ROLES
 
     on_disk = _tmpl_roles()
     missing_from_known = on_disk - set(KNOWN_ROLES)
@@ -30,7 +30,7 @@ def test_all_tmpl_files_in_known_roles():
 
 def test_known_roles_not_larger_than_tmpl_files():
     """KNOWN_ROLES must not contain roles that have no .tmpl file."""
-    from backend.spawn_templates import KNOWN_ROLES
+    from fx_engine.spawn_templates import KNOWN_ROLES
 
     on_disk = _tmpl_roles()
     phantom_roles = set(KNOWN_ROLES) - on_disk
@@ -43,7 +43,7 @@ def test_known_roles_not_larger_than_tmpl_files():
 @pytest.mark.parametrize("role", sorted(_tmpl_roles()))
 def test_render_body_succeeds_for_every_tmpl(role):
     """render_body() must succeed (exit without ValueError) for every .tmpl file."""
-    from backend.spawn_templates import render_body
+    from fx_engine.spawn_templates import render_body
 
     result = render_body(role, {}, ignore_unknown=True)
     assert result, f"render_body returned empty output for role '{role}'"
@@ -57,7 +57,7 @@ def test_render_succeeds_for_every_tmpl(role):
     variable values.  This guards against _ENVELOPE_BY_ROLE / _GATE_CHECKS_BY_ROLE
     dicts being smaller than KNOWN_ROLES (which caused KeyError for 8 roles).
     """
-    from backend.spawn_templates import _REPO, render
+    from fx_engine.spawn_templates import _REPO, render
 
     result = render(role, {}, ignore_unknown=True)
     assert result, f"render returned empty output for role '{role}'"

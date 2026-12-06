@@ -18,7 +18,7 @@
 # the cutover.
 #
 # scripts/wiki-linkcheck.sh already covers backtick-quoted
-# scripts|backend|dashboard|hooks|.autonomous-team paths in README.md, but
+# scripts|fx_engine|dashboard|hooks|.autonomous-team paths in README.md, but
 # it does not parse markdown `[text](path)` link targets and its prefix
 # pattern does not include `.claude/`. This script closes exactly that gap
 # rather than duplicating what wiki-linkcheck.sh already checks. See D#1861.

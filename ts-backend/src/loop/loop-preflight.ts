@@ -18,11 +18,11 @@
  *   check budget allowed
  *
  * # Side effects NOT covered by parity tests (require external systems)
- *   - python3 backend/budget.py init           (state.db / budget tracking)
- *   - python3 backend/registry.py sync/show    (Discussion registry sync from GitHub)
- *   - python3 backend/context_manager.py show  (context file warm-up)
- *   - python3 backend/control_plane.py show    (config.json read)
- *   - python3 backend/budget.py status         (budget spend lookup)
+ *   - python3 fx_engine/budget.py init           (state.db / budget tracking)
+ *   - python3 fx_engine/registry.py sync/show    (Discussion registry sync from GitHub)
+ *   - python3 fx_engine/context_manager.py show  (context file warm-up)
+ *   - python3 fx_engine/control_plane.py show    (config.json read)
+ *   - python3 fx_engine/budget.py status         (budget spend lookup)
  *
  * CLI usage:
  *   bun run ts-backend/src/loop/loop-preflight.ts
@@ -107,22 +107,22 @@ export function runPreflight(root?: string): PreflightOutcome {
   let registryJson: Record<string, unknown> = {};
 
   // ── Step 1: Initialize budget (idempotent) ────────────────────────────────
-  // mirrors: if INIT_OUT=$(python3 backend/budget.py init 2>&1); then...
+  // mirrors: if INIT_OUT=$(python3 fx_engine/budget.py init 2>&1); then...
   {
-    const r = _runPython3(repoDir, ["backend/budget.py", "init"]);
+    const r = _runPython3(repoDir, ["fx_engine/budget.py", "init"]);
     if (!r.ok) {
       errors.push(`budget.py init failed: ${(r.stdout + r.stderr).trim()}`);
     }
   }
 
   // ── Step 2: Sync registry with latest Discussion state ────────────────────
-  // mirrors: if SYNC_OUT=$(python3 backend/registry.py sync 2>&1); then...
+  // mirrors: if SYNC_OUT=$(python3 fx_engine/registry.py sync 2>&1); then...
   {
-    const syncR = _runPython3(repoDir, ["backend/registry.py", "sync"]);
+    const syncR = _runPython3(repoDir, ["fx_engine/registry.py", "sync"]);
     if (!syncR.ok) {
       errors.push(`registry.py sync failed: ${(syncR.stdout + syncR.stderr).trim()}`);
     } else {
-      const showR = _runPython3(repoDir, ["backend/registry.py", "show"]);
+      const showR = _runPython3(repoDir, ["fx_engine/registry.py", "show"]);
       if (showR.ok && showR.stdout.trim()) {
         try {
           const data = JSON.parse(showR.stdout) as Record<string, unknown>;
@@ -152,18 +152,18 @@ export function runPreflight(root?: string): PreflightOutcome {
   }
 
   // ── Step 2.5: Warm up context manager cache ───────────────────────────────
-  // mirrors: python3 backend/context_manager.py show > /dev/null 2>&1 || ...
+  // mirrors: python3 fx_engine/context_manager.py show > /dev/null 2>&1 || ...
   {
-    const r = _runPython3(repoDir, ["backend/context_manager.py", "show"]);
+    const r = _runPython3(repoDir, ["fx_engine/context_manager.py", "show"]);
     if (!r.ok) {
       errors.push("context_manager warmup failed");
     }
   }
 
   // ── Step 3: Read feature gate states via control_plane show ───────────────
-  // mirrors: if CP_OUT=$(python3 backend/control_plane.py show 2>/dev/null); then...
+  // mirrors: if CP_OUT=$(python3 fx_engine/control_plane.py show 2>/dev/null); then...
   {
-    const r = _runPython3(repoDir, ["backend/control_plane.py", "show"]);
+    const r = _runPython3(repoDir, ["fx_engine/control_plane.py", "show"]);
     if (r.ok && r.stdout.trim()) {
       try {
         const data = JSON.parse(r.stdout) as Record<string, unknown>;
@@ -178,9 +178,9 @@ export function runPreflight(root?: string): PreflightOutcome {
   }
 
   // ── Step 4: Get current budget status ────────────────────────────────────
-  // mirrors: if BUDGET_OUT=$(python3 backend/budget.py status 2>/dev/null); then...
+  // mirrors: if BUDGET_OUT=$(python3 fx_engine/budget.py status 2>/dev/null); then...
   {
-    const r = _runPython3(repoDir, ["backend/budget.py", "status"]);
+    const r = _runPython3(repoDir, ["fx_engine/budget.py", "status"]);
     if (r.ok && r.stdout.trim()) {
       try {
         const data = JSON.parse(r.stdout) as Record<string, unknown>;

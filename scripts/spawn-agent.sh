@@ -12,7 +12,7 @@
 #   Agent(subagent_type="executor", prompt="$PROMPT")
 #
 # --worktree-path requires --pr (D#2222): it names a directory the caller
-# (the SDK-lane dispatcher; see backend/orchestrator/dispatch.py) has already
+# (the SDK-lane dispatcher; see fx_engine/orchestrator/dispatch.py) has already
 # provisioned, which this script sets up (state-dir sync, node_modules
 # symlinks) for that lane to run in. Passing --worktree-path without --pr is
 # rejected: nothing provisions a matching directory in that shape, so the
@@ -39,7 +39,7 @@
 #   1. Generates a stable event-id (<role>-<discussion>-<unix-ts>)
 #   2. Runs pre-spawn-check.sh and captures JSON output
 #   3. Verifies exit code 0 (budget OK, circuit breaker OK) — exits non-zero if blocked
-#   4. Passes PSC JSON + task metadata to backend.prompt_builder via env var
+#   4. Passes PSC JSON + task metadata to fx_engine.prompt_builder via env var
 #   5. Prints assembled prompt to stdout
 #
 # Team Lead then passes stdout into Agent():
@@ -293,8 +293,8 @@ fi
 # Caps are read from control_plane policies; defaults: 4 executors, 8 total.
 # Override with --override-cap flag (documented above) for emergency hot-path fixes.
 if [[ "${OVERRIDE_CAP:-0}" != "1" ]]; then
-  _CAP_EXECUTORS=$(python3 "$REPO_ROOT/backend/control_plane.py" get policies.team_lead.concurrency_cap_executors 2>/dev/null | tr -d '"' || echo "4")
-  _CAP_TOTAL=$(python3 "$REPO_ROOT/backend/control_plane.py" get policies.team_lead.concurrency_cap_total 2>/dev/null | tr -d '"' || echo "8")
+  _CAP_EXECUTORS=$(python3 "$REPO_ROOT/fx_engine/control_plane.py" get policies.team_lead.concurrency_cap_executors 2>/dev/null | tr -d '"' || echo "4")
+  _CAP_TOTAL=$(python3 "$REPO_ROOT/fx_engine/control_plane.py" get policies.team_lead.concurrency_cap_total 2>/dev/null | tr -d '"' || echo "8")
   # Defaults when policy is not set
   [[ "$_CAP_EXECUTORS" =~ ^[0-9]+$ ]] || _CAP_EXECUTORS=4
   [[ "$_CAP_TOTAL" =~ ^[0-9]+$ ]]     || _CAP_TOTAL=8
@@ -325,14 +325,14 @@ print(' '.join(ids))
   # (no SubagentStop hook wired), so the default grace window let completed
   # agents linger and eat cap slots. reconcile-grace.sh detects the hook and
   # returns 5 min (interactive) or 30 min (loop, unchanged) accordingly.
-  if [[ -f "$REPO_ROOT/backend/agent_run_tracker.py" ]]; then
+  if [[ -f "$REPO_ROOT/fx_engine/agent_run_tracker.py" ]]; then
     if [[ -f "$REPO_ROOT/scripts/lib/reconcile-grace.sh" ]]; then
       source "$REPO_ROOT/scripts/lib/reconcile-grace.sh"
       _GRACE=$(reconcile_grace_window "$PROJECT_ROOT/.claude/settings.local.json")
     else
       _GRACE=30
     fi
-    python3 "$REPO_ROOT/backend/agent_run_tracker.py" reconcile ${_LIVE_IDS:+--live-ids $_LIVE_IDS} \
+    python3 "$REPO_ROOT/fx_engine/agent_run_tracker.py" reconcile ${_LIVE_IDS:+--live-ids $_LIVE_IDS} \
       --stale-after-min "$_GRACE" \
       >/dev/null 2>&1 || true
     unset _GRACE
@@ -351,13 +351,13 @@ print(' '.join(ids))
   # -z "$NO_REGISTER" (SR-F: a build-only smoke invocation supersedes
   # nothing). No schema change — complete_run is already an idempotent
   # UPSERT that takes --verdict.
-  if [[ -n "$DISCUSSION" && -z "$NO_REGISTER" && -f "$REPO_ROOT/backend/agent_run_tracker.py" ]]; then
+  if [[ -n "$DISCUSSION" && -z "$NO_REGISTER" && -f "$REPO_ROOT/fx_engine/agent_run_tracker.py" ]]; then
     _SUPERSEDE_IDS=$(python3 - "$REPO_ROOT" "$ROLE" "$DISCUSSION" <<'_PYEOF_SUPERSEDE'
 import sys
 repo_root, role, discussion = sys.argv[1:4]
 sys.path.insert(0, repo_root)
 try:
-    from backend.agent_run_tracker import _db_path
+    from fx_engine.agent_run_tracker import _db_path
     import duckdb
     db_path = _db_path()
     if not db_path.exists():
@@ -379,7 +379,7 @@ _PYEOF_SUPERSEDE
       while IFS= read -r _old_id; do
         [[ -z "$_old_id" ]] && continue
         echo "Superseding open agent_run row $_old_id — a newer spawn for role=$ROLE discussion=$DISCUSSION replaces its draft (verdict=superseded)." >&2
-        python3 "$REPO_ROOT/backend/agent_run_tracker.py" complete --agent-id "$_old_id" --verdict superseded >/dev/null 2>&1 || true
+        python3 "$REPO_ROOT/fx_engine/agent_run_tracker.py" complete --agent-id "$_old_id" --verdict superseded >/dev/null 2>&1 || true
       done <<< "$_SUPERSEDE_IDS"
     fi
     unset _SUPERSEDE_IDS
@@ -395,7 +395,7 @@ cap_total = int(cap_total_s)
 
 try:
     sys.path.insert(0, repo_root)
-    from backend.agent_run_tracker import _db_path
+    from fx_engine.agent_run_tracker import _db_path
     import duckdb
     from datetime import datetime, timezone
     # D#2089: use the same STATS_DB_PATH-aware resolver as start_run/complete_run/
@@ -479,7 +479,7 @@ _PYEOF_CAPS
       echo "Counted (open agent_run rows in the last 2h):"
       [[ -n "$_CAP_ROWS" ]] && echo "$_CAP_ROWS"
       echo "If none of these is a running agent, clear them:"
-      echo "  python3 backend/agent_run_tracker.py reconcile --live-ids --stale-after-min 1"
+      echo "  python3 fx_engine/agent_run_tracker.py reconcile --live-ids --stale-after-min 1"
       echo "Use --override-cap to bypass for emergency spawns."
     } >&2
     exit 1
@@ -502,7 +502,7 @@ case "$ROLE" in
       # to the very next spawn, not read from a stale cache row (D#1778). Exit
       # code 3 means the live fetch failed and this is a STALE fallback — do not
       # trust it for the SPEC_READY check below.
-      DISC_BODY=$(python3 "$REPO_ROOT/backend/discussion_cache.py" get-body "$DISCUSSION" --fresh 2>/dev/null)
+      DISC_BODY=$(python3 "$REPO_ROOT/fx_engine/discussion_cache.py" get-body "$DISCUSSION" --fresh 2>/dev/null)
       DISC_BODY_RC=$?
       if [[ $DISC_BODY_RC -eq 3 ]]; then
         echo "Spawn blocked: could not get a live read of Discussion #$DISCUSSION (GraphQL fetch failed) — only a stale cached body is available, so SPEC_READY status cannot be confirmed. Retry the spawn, or check GitHub API connectivity. Set SPAWN_AGENT_ALLOW_NO_SPEC=1 to override." >&2
@@ -537,7 +537,7 @@ case "$ROLE" in
       unset _GATE_REASON
 
       # Soft warning: check for missing three-section template headers (non-blocking).
-      _MISSING_SECTIONS=$(python3 "$REPO_ROOT/backend/discussion_status.py" missing-sections "$DISCUSSION" 2>/dev/null | python3 -c "
+      _MISSING_SECTIONS=$(python3 "$REPO_ROOT/fx_engine/discussion_status.py" missing-sections "$DISCUSSION" 2>/dev/null | python3 -c "
 import sys, json
 data = json.load(sys.stdin)
 print(', '.join(data)) if data else print('')
@@ -562,7 +562,7 @@ case "$ROLE" in
     if [[ -n "$DISCUSSION" ]]; then
       # --fresh: same reasoning as the PM-gate read above — a marker the PM just
       # cleared must not still appear present from a stale cache row (D#1778).
-      _ED_DISC_BODY=$(python3 "$REPO_ROOT/backend/discussion_cache.py" get-body "$DISCUSSION" --fresh 2>/dev/null)
+      _ED_DISC_BODY=$(python3 "$REPO_ROOT/fx_engine/discussion_cache.py" get-body "$DISCUSSION" --fresh 2>/dev/null)
       _ED_DISC_BODY_RC=$?
       if [[ $_ED_DISC_BODY_RC -eq 3 ]]; then
         # NOTE (D#1799): this branch does not read ALLOW_MISSING_EXTERNAL_DOCS —
@@ -587,7 +587,7 @@ print(m.group(1).strip() if m else '')
             python3 -c "
 import sys
 sys.path.insert(0, sys.argv[1])
-from backend.spec_external_docs import write_override_audit
+from fx_engine.spec_external_docs import write_override_audit
 write_override_audit(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5].split(', '))
 " "$REPO_ROOT" "$ROLE" "$DISCUSSION" "$_ED_REASON" "$_ED_MISSING"
           else
@@ -668,7 +668,7 @@ fi
 # ── 0d. Ensure team substrate exists ─────────────────────────────────────────
 python3 -c "
 import sys; sys.path.insert(0, '${REPO_ROOT}')
-from backend.agent_teams_substrate import ensure_team_exists
+from fx_engine.agent_teams_substrate import ensure_team_exists
 try:
     ensure_team_exists()
 except Exception as e:
@@ -679,10 +679,10 @@ except Exception as e:
 EVENT_ID="${ROLE}-${DISCUSSION:-nod}-$(date +%s)"
 
 # ── 1a. Record the spawn registry row (D#2615 ENG-0) ──────────────────────────
-# The CLI (backend/spawn_registry.py) owns the WARN-on-failure handling; keep
+# The CLI (fx_engine/spawn_registry.py) owns the WARN-on-failure handling; keep
 # this call as the single line the Spec's 10-line cap requires.
 if [[ -z "$NO_REGISTER" ]]; then
-  PYTHONPATH="$REPO_ROOT" python3 -m backend.spawn_registry record "$EVENT_ID" "$ROLE" "${DISCUSSION:-}"
+  PYTHONPATH="$REPO_ROOT" python3 -m fx_engine.spawn_registry record "$EVENT_ID" "$ROLE" "${DISCUSSION:-}"
 fi
 
 # ── 1b. Resolve model from role agent card ────────────────────────────────────
@@ -773,7 +773,7 @@ verb_labels = {1: 'ask', 2: 'propose-confirm', 3: 'propose-timeout', 4: 'announc
 role = '${ROLE}'
 disc = '${DISCUSSION:-}'
 try:
-    from backend.dial_registry import list_directives, _ROLE_TO_DIAL_CLASS
+    from fx_engine.dial_registry import list_directives, _ROLE_TO_DIAL_CLASS
     from datetime import datetime, timezone
     directives = list_directives()
     # Determine dial class for this role
@@ -836,7 +836,7 @@ fi
 # ── 3b. Emit start_run event to agent_run_tracker ────────────────────────────
 # Skip when --no-register is set (smoke invocation — no Agent() will follow).
 if [[ -z "$NO_REGISTER" ]]; then
-  python3 "$REPO_ROOT/backend/agent_run_tracker.py" start \
+  python3 "$REPO_ROOT/fx_engine/agent_run_tracker.py" start \
     --agent-id "$EVENT_ID" \
     --role "$ROLE" \
     ${DISCUSSION:+--discussion "$DISCUSSION"} \
@@ -851,7 +851,7 @@ if [[ -z "$NO_REGISTER" ]]; then
 
   python3 -c "
 import sys; sys.path.insert(0, '${REPO_ROOT}')
-from backend.agent_teams_substrate import append_team_member
+from fx_engine.agent_teams_substrate import append_team_member
 try:
     append_team_member('${EVENT_ID}', '${ROLE}', discussion='${DISCUSSION:-}' or None)
 except Exception as e:
@@ -860,7 +860,7 @@ except Exception as e:
 
   python3 -c "
 import sys; sys.path.insert(0, '${REPO_ROOT}')
-from backend.agent_teams_substrate import write_task
+from fx_engine.agent_teams_substrate import write_task
 try:
     write_task('${EVENT_ID}', {
         'owner': '${ROLE}',
@@ -973,7 +973,7 @@ if [[ -n "$PR_ARG" ]]; then
   # this same hard-fail path — a silently emptied {{pr_branch}} on these
   # three roles is exactly the failure class this block exists to catch.
   if [[ -n "$_PA_API_FAILED" || -n "$_PA_BRANCH_INVALID" ]]; then
-    _PB_TMPL="$REPO_ROOT/backend/spawn_templates/${ROLE}.tmpl"
+    _PB_TMPL="$REPO_ROOT/fx_engine/spawn_templates/${ROLE}.tmpl"
     if [[ -f "$_PB_TMPL" ]] && grep -q '{{pr_branch}}' "$_PB_TMPL"; then
       if [[ -n "$_PA_BRANCH_INVALID" ]]; then
         echo "Spawn blocked: role=$ROLE requires {{pr_branch}}, but PR #${PR_ARG}'s head branch name failed validation (see WARN above)." >&2
@@ -1014,13 +1014,13 @@ fi
 # renders that same "resolve your own root" block, tagged with
 # reason="pr_amend" so prompt_builder can also explain how to reach the
 # PR's head content from that self-resolved tree (fetch by URL +
-# scripts/lib/code-plane-pr.sh — see backend/prompt_builder.py). Auto-
+# scripts/lib/code-plane-pr.sh — see fx_engine/prompt_builder.py). Auto-
 # provisioning a pr-tree purely to describe it is gone with it: nothing
 # ever ran in that directory (the CC lane never cd's there, and nothing
 # else read it), so provisioning one was waste that only grew
 # .claude/worktrees/ for the reaper to later collect. scripts/lib/pr-tree.sh
 # itself is untouched — it still backs scripts/lib/pr-dependents.sh and
-# backend/spawn_templates/docs-writer.tmpl.
+# fx_engine/spawn_templates/docs-writer.tmpl.
 #
 # --worktree-path is unaffected in one respect: when given, its directory
 # is still set up here (state-dir sync, node_modules symlinks), because the
@@ -1028,7 +1028,7 @@ fi
 # Only the CC prompt's claim about the agent's own location changes.
 _WORKTREE_PATH_JSON="null"
 _WT_UNPROVISIONED=""
-# D#2222: WHY no path was resolved — see backend/prompt_builder.py's
+# D#2222: WHY no path was resolved — see fx_engine/prompt_builder.py's
 # _build_unprovisioned_worktree_block for how this changes the emitted block.
 _WT_UNPROVISIONED_REASON=""
 if [[ "$ISOLATION" == "worktree" ]]; then
@@ -1077,7 +1077,7 @@ unset _PA_SHA_FULL
 
 # ── 6. Assemble prompt via Python builder (D#977) ────────────────────────────
 # All data passed via SPAWN_PROMPT_JSON env var — no heredoc, no eval.
-# backend.prompt_builder reads SPAWN_PROMPT_JSON and writes the assembled
+# fx_engine.prompt_builder reads SPAWN_PROMPT_JSON and writes the assembled
 # prompt to stdout.
 if [[ -n "$_ENV_SCRUB_SNIPPET" ]]; then
   echo "[spawn-agent] env-scrub: injecting unset for ${_ENV_SCRUB_COUNT} secret-pattern var(s)" >&2
@@ -1086,7 +1086,7 @@ unset _ENV_SCRUB_VARS _ENV_SCRUB_COUNT _ENV_SCRUB_ALLOWLIST
 
 # D#1788: the payload used to be built by an inline `python3 -c` heredoc here,
 # wrapped in `2>/dev/null` — that combination is why a missing `pr` key went
-# unreviewed for as long as it did. It's now backend/spawn_payload.py: an
+# unreviewed for as long as it did. It's now fx_engine/spawn_payload.py: an
 # importable, testable module. Stderr is captured (not discarded) so a
 # genuine failure reaches the operator instead of just producing an empty
 # SPAWN_PROMPT_JSON.
@@ -1107,7 +1107,7 @@ SPAWN_PROMPT_JSON=$(
   _PR="${PR_ARG:-}" \
   _PR_BRANCH="${PR_BRANCH:-}" \
   _PR_REPO="${_PR_REPO:-}" \
-  PYTHONPATH="$REPO_ROOT" python3 -m backend.spawn_payload 2>"$_PAYLOAD_ERR"
+  PYTHONPATH="$REPO_ROOT" python3 -m fx_engine.spawn_payload 2>"$_PAYLOAD_ERR"
 )
 _PAYLOAD_EXIT=$?
 unset _ENV_SCRUB_SNIPPET
@@ -1121,7 +1121,7 @@ rm -f "$_PAYLOAD_ERR"
 unset _PAYLOAD_ERR _PAYLOAD_EXIT
 
 _BUILDER_ERR="$(mktemp)"
-ASSEMBLED=$(SPAWN_PROMPT_JSON="$SPAWN_PROMPT_JSON" PYTHONPATH="$REPO_ROOT" python3 -m backend.prompt_builder render 2>"$_BUILDER_ERR")
+ASSEMBLED=$(SPAWN_PROMPT_JSON="$SPAWN_PROMPT_JSON" PYTHONPATH="$REPO_ROOT" python3 -m fx_engine.prompt_builder render 2>"$_BUILDER_ERR")
 BUILDER_EXIT=$?
 
 if [[ $BUILDER_EXIT -ne 0 || -z "$ASSEMBLED" ]]; then
@@ -1158,7 +1158,7 @@ fi
 #
 # When set to 1:
 #   1. Build a SpawnSpec JSON from already-resolved inputs.
-#   2. Pipe it to python3 -m backend.orchestrator.dispatch.
+#   2. Pipe it to python3 -m fx_engine.orchestrator.dispatch.
 #   3. Parse the JSON result envelope:
 #      - route=="sdk"  → the SDK already handled the run; emit telemetry + exit 0.
 #      - route=="cc"   → continue to step 7 (the existing Agent()/spawn path).
@@ -1217,7 +1217,7 @@ print(json.dumps(spec))
     echo "[spawn-agent] dispatcher: failed to build SpawnSpec JSON — falling back to CC path" >&2
     _DISPATCH_ROUTE="cc"
   else
-    _DISPATCH_RESULT=$(printf '%s' "$_DISPATCH_SPEC" | PYTHONPATH="$REPO_ROOT" python3 -m backend.orchestrator.dispatch 2>/dev/null)
+    _DISPATCH_RESULT=$(printf '%s' "$_DISPATCH_SPEC" | PYTHONPATH="$REPO_ROOT" python3 -m fx_engine.orchestrator.dispatch 2>/dev/null)
     _DISPATCH_EXIT=$?
 
     # Parse route from JSON FIRST.  If the JSON is valid and carries a 'route'

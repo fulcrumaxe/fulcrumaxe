@@ -1,4 +1,4 @@
-"""tests/test_transcript_tailer.py — Tests for backend/transcript_tailer.py (Discussion #835 PR-a).
+"""tests/test_transcript_tailer.py — Tests for fx_engine/transcript_tailer.py (Discussion #835 PR-a).
 
 Covers:
   - Secret scrubbing (5 original attack strings + 6 bypass fix cases)
@@ -22,7 +22,7 @@ import pytest
 
 _REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_REPO))
-sys.path.insert(0, str(_REPO / "backend"))
+sys.path.insert(0, str(_REPO / "fx_engine"))
 
 import transcript_tailer as tt
 

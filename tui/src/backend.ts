@@ -63,7 +63,7 @@ export class BackendClient extends EventEmitter {
 
   start(): void {
     this.intentionalStop = false;
-    const serverPath = path.join(REPO_ROOT, 'backend', 'server.py');
+    const serverPath = path.join(REPO_ROOT, 'fx_engine', 'server.py');
 
     this.child = spawn('python3', [serverPath], {
       cwd: REPO_ROOT,

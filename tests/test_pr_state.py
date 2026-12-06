@@ -1,5 +1,5 @@
 """
-Tests for backend/pr_state.py — PR lifecycle state machine.
+Tests for fx_engine/pr_state.py — PR lifecycle state machine.
 
 All tests use an isolated Blackboard backed by tmp_path so the real
 .autonomous-team/blackboard/ directory is never touched.
@@ -15,8 +15,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from backend.blackboard import Blackboard
-from backend.pr_state import (
+from fx_engine.blackboard import Blackboard
+from fx_engine.pr_state import (
     TERMINAL_PHASES,
     VALID_PHASES,
     advance,
@@ -204,7 +204,7 @@ class TestAdvanceInvalid:
         advance(405, "merging", bb=bb)
         advance(405, "merged", bb=bb)
 
-        import backend.pr_state as ps
+        import fx_engine.pr_state as ps
         original = ps._get_bb
         ps._get_bb = lambda: bb
         try:
@@ -390,7 +390,7 @@ class TestStaleDetection:
 class TestCLI:
     @pytest.fixture(autouse=True)
     def patch_bb(self, bb, monkeypatch):
-        import backend.pr_state as ps
+        import fx_engine.pr_state as ps
         monkeypatch.setattr(ps, "_get_bb", lambda: bb)
 
     def test_cli_init(self, capsys):

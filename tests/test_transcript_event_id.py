@@ -412,7 +412,7 @@ def test_short_timestamp_digit_count_rejected(tmp_path):
     is added, at which point the mutant run fails here and only here.
 
     This pin is more load-bearing than "reject garbage" suggests. There is a
-    live file in the tree — backend/tests/test_prompt_builder.py, in
+    live file in the tree — fx_engine/tests/test_prompt_builder.py, in
     test_hook_event_id_line — that contains the tag prefix immediately
     followed by "executor-42-9999" as an inline literal. That is a contiguous,
     otherwise-canonical adjacency; it is inert only because 9999 is four

@@ -1,7 +1,7 @@
 """tests/test_classify_silent_subprocess_failure.py
 
 Tests for classify_silent_subprocess_failure
-(backend/classifiers/silent_subprocess_failure.py).
+(fx_engine/classifiers/silent_subprocess_failure.py).
 
 ACs from D#655 PR-b:
   AC1 — positive: subprocess.run without check=True + .stdout access + no
@@ -23,9 +23,9 @@ from pathlib import Path
 
 _REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_REPO))
-sys.path.insert(0, str(_REPO / "backend"))
+sys.path.insert(0, str(_REPO / "fx_engine"))
 
-from backend.classifiers.silent_subprocess_failure import classify_silent_subprocess_failure  # noqa: E402
+from fx_engine.classifiers.silent_subprocess_failure import classify_silent_subprocess_failure  # noqa: E402
 import run_analyst  # noqa: E402
 
 Finding = run_analyst.Finding
@@ -138,7 +138,7 @@ def run_cmd(args):
 
 def test_silent_failure_no_check_fires():
     """subprocess.run with no check=True + .stdout access + no returncode → fires."""
-    turns = [_write_turn("backend/runner.py", _SILENT_FAILURE_CONTENT)]
+    turns = [_write_turn("fx_engine/runner.py", _SILENT_FAILURE_CONTENT)]
     findings = _run(turns)
     assert len(findings) >= 1, f"expected ≥1 finding, got {findings}"
     f = findings[0]
@@ -165,7 +165,7 @@ def test_explicit_check_false_fires():
 
 def test_check_true_no_finding():
     """subprocess.run(check=True) does not fire — CalledProcessError handles it."""
-    turns = [_write_turn("backend/runner.py", _CHECK_TRUE_CONTENT)]
+    turns = [_write_turn("fx_engine/runner.py", _CHECK_TRUE_CONTENT)]
     findings = _run(turns)
     assert findings == [], f"check=True should not fire, got {findings}"
 
@@ -176,7 +176,7 @@ def test_check_true_no_finding():
 
 def test_returncode_check_no_finding():
     """Code that checks .returncode in the same window does not fire."""
-    turns = [_write_turn("backend/runner.py", _WITH_RETURNCODE_CHECK_CONTENT)]
+    turns = [_write_turn("fx_engine/runner.py", _WITH_RETURNCODE_CHECK_CONTENT)]
     findings = _run(turns)
     assert findings == [], f"returncode check should suppress finding, got {findings}"
 
@@ -187,7 +187,7 @@ def test_returncode_check_no_finding():
 
 def test_no_output_consumption_no_finding():
     """subprocess.run with no .stdout/.stderr access does not fire."""
-    turns = [_write_turn("backend/runner.py", _NO_OUTPUT_CONSUMPTION_CONTENT)]
+    turns = [_write_turn("fx_engine/runner.py", _NO_OUTPUT_CONSUMPTION_CONTENT)]
     findings = _run(turns)
     assert findings == [], f"no output consumption should not fire, got {findings}"
 
@@ -237,7 +237,7 @@ def test_bash_tool_not_scanned():
 
 def test_edit_tool_fires():
     """Edit (not Write) with the silent-failure pattern also fires."""
-    turns = [_edit_turn("backend/runner.py", _SILENT_FAILURE_CONTENT)]
+    turns = [_edit_turn("fx_engine/runner.py", _SILENT_FAILURE_CONTENT)]
     findings = _run(turns)
     assert len(findings) >= 1, f"expected ≥1 finding for Edit tool, got {findings}"
     assert findings[0].classifier == "silent_subprocess_failure"

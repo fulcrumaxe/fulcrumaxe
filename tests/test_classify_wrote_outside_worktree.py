@@ -1,6 +1,6 @@
 """tests/test_classify_wrote_outside_worktree.py
 
-Tests for the `wrote_outside_worktree` classifier in backend/run_analyst.py
+Tests for the `wrote_outside_worktree` classifier in fx_engine/run_analyst.py
 (Discussion #592 PR-a).
 
 Covers:
@@ -22,11 +22,11 @@ import pytest
 
 _REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_REPO))
-sys.path.insert(0, str(_REPO / "backend"))
+sys.path.insert(0, str(_REPO / "fx_engine"))
 
 import run_analyst  # noqa: E402
 
-from backend.repo_root import main_repo_root  # noqa: E402
+from fx_engine.repo_root import main_repo_root  # noqa: E402
 
 classify_wrote_outside_worktree = run_analyst.classify_wrote_outside_worktree
 Finding = run_analyst.Finding
@@ -45,7 +45,7 @@ def _edit_turn(
     try:
         from transcript_reader import TranscriptTurn
     except ImportError:
-        sys.path.insert(0, str(_REPO / "backend"))
+        sys.path.insert(0, str(_REPO / "fx_engine"))
         from transcript_reader import TranscriptTurn  # type: ignore[import]
 
     return TranscriptTurn(
@@ -73,7 +73,7 @@ def _bash_turn(cmd: str, turn_idx: int = 99) -> "run_analyst.TranscriptTurn":  #
     try:
         from transcript_reader import TranscriptTurn
     except ImportError:
-        sys.path.insert(0, str(_REPO / "backend"))
+        sys.path.insert(0, str(_REPO / "fx_engine"))
         from transcript_reader import TranscriptTurn  # type: ignore[import]
 
     return TranscriptTurn(
@@ -102,7 +102,7 @@ _AGENT_ID = "testdeadbeef1234"
 # every "should fire" case quietly asserted against an empty finding list, and
 # this suite sat at 6 failed / 8 passed while the classifier was broken too.
 #
-# _MAIN_ROOT comes from backend.repo_root directly rather than from
+# _MAIN_ROOT comes from fx_engine.repo_root directly rather than from
 # run_analyst._MAIN_REPO_ROOT on purpose: reading the subject's own constant
 # would make every path below agree with the classifier by construction, and
 # the suite would then pass no matter what that constant said. Sourcing it
@@ -111,11 +111,11 @@ _AGENT_ID = "testdeadbeef1234"
 _MAIN_ROOT = str(main_repo_root())
 
 _WORKTREE_ROOT = f"{_MAIN_ROOT}/.claude/worktrees/agent-{_AGENT_ID}"
-_MAIN_BACKEND = f"{_MAIN_ROOT}/backend/server.py"
-_WORKTREE_BACKEND = f"{_WORKTREE_ROOT}/backend/server.py"
+_MAIN_BACKEND = f"{_MAIN_ROOT}/fx_engine/server.py"
+_WORKTREE_BACKEND = f"{_WORKTREE_ROOT}/fx_engine/server.py"
 _SHARED_PATH = f"{_MAIN_ROOT}/.autonomous-team/config.json"
 _TMP_PATH = "/tmp/somefile.txt"
-_RELATIVE_PATH = "backend/server.py"
+_RELATIVE_PATH = "fx_engine/server.py"
 
 
 # ---------------------------------------------------------------------------
@@ -202,7 +202,7 @@ class TestFindings:
     def test_multiple_contaminated_writes(self):
         """Three contaminated writes → three separate findings (one per occurrence)."""
         turns = [
-            _edit_turn(f"{_MAIN_ROOT}/backend/api.py", turn_idx=0),
+            _edit_turn(f"{_MAIN_ROOT}/fx_engine/api.py", turn_idx=0),
             _edit_turn(f"{_MAIN_ROOT}/tui/src/App.tsx", turn_idx=1),
             _edit_turn(f"{_MAIN_ROOT}/scripts/preflight.sh", turn_idx=2),
         ]
@@ -217,7 +217,7 @@ class TestFindings:
             _edit_turn(_WORKTREE_BACKEND, turn_idx=0),       # correct — no finding
             _edit_turn(_MAIN_BACKEND, turn_idx=1),            # contaminated — finding
             _edit_turn(_SHARED_PATH, turn_idx=2),             # shared — no finding
-            _edit_turn(f"{_MAIN_ROOT}/backend/cost_tracker.py", turn_idx=3),  # contaminated
+            _edit_turn(f"{_MAIN_ROOT}/fx_engine/cost_tracker.py", turn_idx=3),  # contaminated
         ]
         findings = classify_wrote_outside_worktree(iter(turns), agent_id=_AGENT_ID)
         assert len(findings) == 2

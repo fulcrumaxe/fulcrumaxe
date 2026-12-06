@@ -6,7 +6,7 @@
 # path CONTENT was always empty, check_impossible_sources always saw
 # sources_count=0, and the detector never fired. This suite pins the fix:
 # scripts/lib/subagent_payload.py now computes sources_count / claimed_artifact
-# from the PARSED envelope (backend.envelope_check's own extract_sources_count
+# from the PARSED envelope (fx_engine.envelope_check's own extract_sources_count
 # / extract_claimed_artifact — never raw prose), and
 # scripts/subagent-stop-hook.sh threads them to post-agent-hook.sh as
 # --sources-count / --claimed-artifact.
@@ -108,14 +108,14 @@ echo "Item 3: sources-count/claimed-artifact wiring present in both scripts"
 # produces a finding through the real SubagentStop path end to end. This is
 # what PR 2 could not demonstrate (the default path never forwarded
 # sources_count at all) and the reason PR 3 exists. Reads the same two real
-# 2026-09-12 transcripts backend/tests/test_envelope_check.py replays
+# 2026-09-12 transcripts fx_engine/tests/test_envelope_check.py replays
 # (ENVELOPE_CHECK_FABRICATION_EVIDENCE_DIR, not AUTONOMOUS_TEAM_STATE_DIR —
 # see that file's docstring for why), skipping loudly when absent. Wires the
 # first file's own copy into the tasks/<agent_id> fixture convention
 # find_own_transcript already supports (tests/test_subagent_tool_use_count.sh
 # item 4), so tool_uses resolves to a REAL 0, then feeds the hook's own
 # resolved tool_uses/sources_count into the real
-# `python3 -m backend.envelope_check` CLI, exactly as
+# `python3 -m fx_engine.envelope_check` CLI, exactly as
 # scripts/hooks/post-agent.d/envelope-check.sh would.
 echo "Item 4: real captured fabrication envelopes produce a finding end-to-end"
 {
@@ -180,7 +180,7 @@ print(json.dumps({'payload1': payload1, 'f2_sources': sources_len(f2_text)}))
     [[ "$SOURCES_COUNT" -gt 0 ]] && _pass "real envelope resolves sources_count=$SOURCES_COUNT (>0)" || _fail "expected sources_count>0, got $SOURCES_COUNT"
     [[ "$F2_SOURCES" -gt 0 ]] && _pass "second real envelope also has a non-empty sources array ($F2_SOURCES)" || _fail "expected second file's sources>0, got $F2_SOURCES"
 
-    FINDING_JSON=$(cd "$REPO_ROOT" && python3 -m backend.envelope_check --tool-uses "$TOOL_USES" --sources-count "$SOURCES_COUNT" --json)
+    FINDING_JSON=$(cd "$REPO_ROOT" && python3 -m fx_engine.envelope_check --tool-uses "$TOOL_USES" --sources-count "$SOURCES_COUNT" --json)
     FINDING=$(python3 -c "import json,sys; print(json.loads(sys.argv[1]).get('finding'))" "$FINDING_JSON")
     [[ "$FINDING" == "impossible_sources_without_tool_calls" ]] \
       && _pass "end-to-end: real fabrication envelope through the real SubagentStop path now produces a finding" \

@@ -309,7 +309,7 @@ class TestResolveLogRoot:
     scripts/merge-and-hook.sh (the only writer) never runs inside one — so
     resolving log_root from this file's own __file__ location silently
     scanned the wrong checkout. resolve_log_root() goes through
-    backend.repo_root.main_repo_root() instead, which is git-common-dir
+    fx_engine.repo_root.main_repo_root() instead, which is git-common-dir
     aware and correct from inside a worktree.
     """
 
@@ -322,21 +322,21 @@ class TestResolveLogRoot:
         repo_dir = SCRIPT_PATH.resolve().parent.parent
         if str(repo_dir) not in _sys.path:
             _sys.path.insert(0, str(repo_dir))
-        from backend.repo_root import main_repo_root
+        from fx_engine.repo_root import main_repo_root
 
         assert resolve_log_root(fallback=Path("/should-not-be-used")) == main_repo_root()
 
     def test_falls_back_when_backend_repo_root_is_unimportable(self, monkeypatch, tmp_path):
         # Simulate this file having been copied out on its own, with no
-        # sibling backend/ package — the exact scenario the Team Lead
+        # sibling fx_engine/ package — the exact scenario the Team Lead
         # review reproduced by extracting the script alone.
         import builtins
 
         real_import = builtins.__import__
 
         def fake_import(name, *args, **kwargs):
-            if name == "backend.repo_root" or name.startswith("backend.repo_root"):
-                raise ImportError("simulated: no sibling backend/ package")
+            if name == "fx_engine.repo_root" or name.startswith("fx_engine.repo_root"):
+                raise ImportError("simulated: no sibling fx_engine/ package")
             return real_import(name, *args, **kwargs)
 
         monkeypatch.setattr(builtins, "__import__", fake_import)

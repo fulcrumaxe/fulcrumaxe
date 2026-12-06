@@ -66,8 +66,8 @@ function toCutoffStr(d: Date): string {
  * Response: {"avg": float|null, "p50": float|null, "p95": float|null, "sample_size": int}
  * When sample_size < 5, avg/p50/p95 are null (mirrors Python's UI "N/A" rule).
  *
- * Mirrors: backend/stats_writer.team_lead_tokens_percentiles()
- *          backend/rpc/stats_team_lead_tokens.handle()
+ * Mirrors: fx_engine/stats_writer.team_lead_tokens_percentiles()
+ *          fx_engine/rpc/stats_team_lead_tokens.handle()
  */
 export async function handleTeamLeadTokens(params: Record<string, unknown>): Promise<unknown> {
   const empty = { avg: null, p50: null, p95: null, sample_size: 0 };
@@ -153,8 +153,8 @@ export async function handleTeamLeadTokens(params: Record<string, unknown>): Pro
  *   "last_spike_iso": str|null
  * }
  *
- * Mirrors: backend/stats_writer.cost_spike_history()
- *          backend/rpc/stats_cost_spike_history.handle()
+ * Mirrors: fx_engine/stats_writer.cost_spike_history()
+ *          fx_engine/rpc/stats_cost_spike_history.handle()
  */
 export async function handleCostSpikeHistory(params: Record<string, unknown>): Promise<unknown> {
   const hours = parseInt(String(params["hours"] ?? 24), 10) || 24;
@@ -233,8 +233,8 @@ export async function handleCostSpikeHistory(params: Record<string, unknown>): P
  * success_rate is null when sample_size < 5.
  * Sorted: lowest success_rate first, null-rate rows last.
  *
- * Mirrors: backend/stats_writer.role_success_rate_24h()
- *          backend/rpc/stats_role_success_rate.handle()
+ * Mirrors: fx_engine/stats_writer.role_success_rate_24h()
+ *          fx_engine/rpc/stats_role_success_rate.handle()
  *
  * NOTE: Python uses NOW() - INTERVAL 24 HOURS (not a placeholder cutoff string)
  * for this query. Faithful mirror: use the same DuckDB expression.
@@ -311,8 +311,8 @@ export async function handleRoleSuccessRate(_params: Record<string, unknown>): P
  * retry_rate is null when sample_size < 5.
  * Sorted: highest retry_rate first, null-rate rows last.
  *
- * Mirrors: backend/stats_writer.role_retry_rate_24h()
- *          backend/rpc/stats_role_retry_rate.handle()
+ * Mirrors: fx_engine/stats_writer.role_retry_rate_24h()
+ *          fx_engine/rpc/stats_role_retry_rate.handle()
  */
 export async function handleRoleRetryRate(_params: Record<string, unknown>): Promise<unknown> {
   let h;
@@ -397,8 +397,8 @@ export async function handleRoleRetryRate(_params: Record<string, unknown>): Pro
  * would silently drag a real number toward one no PR ever reported.
  * error_count surfaces that failure instead of hiding it in the mean.
  *
- * Mirrors: backend/stats_writer.avg_fix_rounds_24h()
- *          backend/rpc/stats_avg_fix_rounds_per_pr.handle()
+ * Mirrors: fx_engine/stats_writer.avg_fix_rounds_24h()
+ *          fx_engine/rpc/stats_avg_fix_rounds_per_pr.handle()
  */
 export async function handleAvgFixRoundsPerPr(_params: Record<string, unknown>): Promise<unknown> {
   const empty = { avg_last_24h: null, sample_size: 0, distribution: {}, error_count: 0 };
@@ -478,8 +478,8 @@ export async function handleAvgFixRoundsPerPr(_params: Record<string, unknown>):
  *                       total_turns, ratio_pct, input_tok, event_id}, ...]}
  * Sorted by ratio_pct DESC (worst offenders first).
  *
- * Mirrors: backend/rpc/stats_pre_write_burn.pre_write_burn_rows()
- *          backend/rpc/stats_pre_write_burn.handle()
+ * Mirrors: fx_engine/rpc/stats_pre_write_burn.pre_write_burn_rows()
+ *          fx_engine/rpc/stats_pre_write_burn.handle()
  */
 export async function handlePreWriteBurn(params: Record<string, unknown>): Promise<unknown> {
   const limit = parseInt(String(params["limit"] ?? 20), 10) || 20;
@@ -536,7 +536,7 @@ export async function handlePreWriteBurn(params: Record<string, unknown>): Promi
  * Priority: AF_HOOK_EVENTS_DIR env → AUTONOMOUS_TEAM_STATE_DIR/hook-events
  *           → <REPO_ROOT>/.autonomous-team/hook-events (repo-relative fallback)
  *
- * Mirrors Python's backend/stats/cosmetic_blocks.py _default_hook_events_dir().
+ * Mirrors Python's fx_engine/stats/cosmetic_blocks.py _default_hook_events_dir().
  */
 function hookEventsDir(): string {
   const env = process.env.AF_HOOK_EVENTS_DIR;
@@ -579,7 +579,7 @@ function parseBlockEntry(line: string): { ts: Date; tsStr: string } | null {
  * Return hourly cosmetic block counts for the last 7 days.
  * Only hours with at least one block are included. Returns [] when no logs exist.
  *
- * Mirrors: backend/stats/cosmetic_blocks.blocks_per_hour()
+ * Mirrors: fx_engine/stats/cosmetic_blocks.blocks_per_hour()
  */
 function cosmeticBlocksPerHour(eventsDir: string, sinceDays: number = 7): Array<{ hour_iso: string; count: number }> {
   const cutoff = new Date(Date.now() - sinceDays * 24 * 3600 * 1000);
@@ -618,7 +618,7 @@ function cosmeticBlocksPerHour(eventsDir: string, sinceDays: number = 7): Array<
 /**
  * Return total cosmetic block count in the last 24 hours.
  *
- * Mirrors: backend/stats/cosmetic_blocks.total_blocks_24h()
+ * Mirrors: fx_engine/stats/cosmetic_blocks.total_blocks_24h()
  */
 function cosmeticTotalBlocks24h(eventsDir: string): number {
   const cutoff = new Date(Date.now() - 24 * 3600 * 1000);
@@ -656,7 +656,7 @@ function cosmeticTotalBlocks24h(eventsDir: string): number {
  *   "hourly_7d": [{"hour_iso": str, "count": int}, ...]  — oldest first
  * }
  *
- * Mirrors: backend/rpc/stats_cosmetic_blocks.handle()
+ * Mirrors: fx_engine/rpc/stats_cosmetic_blocks.handle()
  */
 export function handleCosmeticBlocks(_params: Record<string, unknown>): unknown {
   const eventsDir = hookEventsDir();
@@ -690,8 +690,8 @@ function loopMetricsPath(): string {
  * Response: {"ratio": float|null, "idle_count": int, "sample_size": int}
  * ratio is null when sample_size < 5.
  *
- * Mirrors: backend/stats_writer.loop_idle_ratio_24h()
- *          backend/rpc/stats_loop_idle_ratio.handle()
+ * Mirrors: fx_engine/stats_writer.loop_idle_ratio_24h()
+ *          fx_engine/rpc/stats_loop_idle_ratio.handle()
  */
 export function handleLoopIdleRatio(_params: Record<string, unknown>): unknown {
   const metricsPath = loopMetricsPath();
@@ -760,7 +760,7 @@ export function handleLoopIdleRatio(_params: Record<string, unknown>): unknown {
 
 /**
  * Resolve the parity-history.jsonl path.
- * Mirrors Python's PARITY_HISTORY from backend/state_paths.py:
+ * Mirrors Python's PARITY_HISTORY from fx_engine/state_paths.py:
  *   PARITY_HISTORY_PATH env → <repo_root>/.autonomous-team/parity-history.jsonl
  */
 function parityHistoryPath(): string {
@@ -784,7 +784,7 @@ function parityHistoryPath(): string {
  *   "history_path": str
  * }
  *
- * Mirrors: backend/rpc/stats_parity_trend.handle()
+ * Mirrors: fx_engine/rpc/stats_parity_trend.handle()
  */
 export function handleParityTrend(params: Record<string, unknown>): unknown {
   const limit = parseInt(String(params["limit"] ?? 20), 10) || 20;

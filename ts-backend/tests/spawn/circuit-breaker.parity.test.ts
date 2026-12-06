@@ -1,7 +1,7 @@
 /**
  * tests/spawn/circuit-breaker.parity.test.ts
  *
- * Parity tests for src/spawn/circuit-breaker.ts vs backend/circuit_breaker.py.
+ * Parity tests for src/spawn/circuit-breaker.ts vs fx_engine/circuit_breaker.py.
  *
  * Strategy:
  *  1. Create isolated temp state dirs per test.
@@ -31,7 +31,7 @@ import {
 const _thisFile = new URL(import.meta.url).pathname;
 const REPO_ROOT = join(_thisFile, "..", "..", "..", "..");
 const TS_ENTRY = join(REPO_ROOT, "ts-backend", "src", "spawn", "circuit-breaker.ts");
-const PY_ENTRY = join(REPO_ROOT, "backend", "circuit_breaker.py");
+const PY_ENTRY = join(REPO_ROOT, "fx_engine", "circuit_breaker.py");
 
 function makeTempDir(label: string): string {
   const dir = join(

@@ -32,14 +32,14 @@ make_sandbox() {
 }
 
 mock_budget() {  # $1 ws, $2 allowed (True|False)
-  cat > "$1/backend/budget.py" << PYEOF
+  cat > "$1/fx_engine/budget.py" << PYEOF
 import json, sys
 print(json.dumps({"allowed": $2, "remaining": 0}))
 sys.exit(0 if $2 else 1)
 PYEOF
 }
 mock_circuit() {  # $1 ws, $2 failures
-  printf 'import sys\nprint("%s")\n' "$2" > "$1/backend/circuit_breaker.py"
+  printf 'import sys\nprint("%s")\n' "$2" > "$1/fx_engine/circuit_breaker.py"
 }
 
 run() {  # $1 ws, rest = pre-spawn args; extra env passes through the caller's environment

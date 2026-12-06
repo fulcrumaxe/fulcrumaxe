@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from backend.orchestrator.tool_proxy import (
+from fx_engine.orchestrator.tool_proxy import (
     UnknownToolError,
     EnvLeakError,
     validate_env,

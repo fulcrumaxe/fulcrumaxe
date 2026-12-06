@@ -9,7 +9,7 @@ Cold-start kit for deploying the autonomous development loop to a new project.
 | `memories/` | Transferable memory files (tier:transferable) — cross-project agent behavior lessons | `$target/.claude/projects/-<name>-projects/memory/` |
 | `scripts/` | Canonical orchestration scripts: spawn-agent.sh, pre-spawn-check.sh, post-agent-hook.sh, subagent-stop-hook.sh, lib/* | `$target/scripts/` |
 | `agents/` | Role definitions for all 24 agent roles (executor, code-reviewer, etc.) | `$target/.claude/agents/` |
-| `templates/` | Spawn prompt templates for each role | `$target/backend/spawn_templates/` |
+| `templates/` | Spawn prompt templates for each role | `$target/fx_engine/spawn_templates/` |
 
 ## Usage
 
@@ -77,7 +77,7 @@ bash loop-bootstrap/bootstrap.sh --dry-run /path/to/target-repo
   `adopted-originals/` first. A corrupt manifest is kept in `adopted-originals/`
   when the run writes a fresh one.
 - `$target/.claude/agents/` will be created if absent.
-- `$target/backend/spawn_templates/` will be created if absent.
+- `$target/fx_engine/spawn_templates/` will be created if absent.
 - A minimal `$target/CLAUDE.md` is created only if one doesn't already exist.
 - The memory destination path is derived from the target repo's basename:
   `/path/to/my-project` → `$target/.claude/projects/-path-to-my-project/memory/`
@@ -90,7 +90,7 @@ overwritten with identical content each time.
 ## Keeping it current
 
 The files in this directory are snapshots. When the source files in `scripts/`,
-`.claude/agents/`, `backend/spawn_templates/`, or `scripts/memory-triage/` change,
+`.claude/agents/`, `fx_engine/spawn_templates/`, or `scripts/memory-triage/` change,
 re-copy them here. There is no automated sync — by design, the kit is a stable
 snapshot, not a live mirror.
 

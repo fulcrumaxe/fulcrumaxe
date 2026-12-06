@@ -1,8 +1,8 @@
 """
-Tests for backend/api.py _enrich_project() — ACs 1-5 of Discussion #611.
+Tests for fx_engine/api.py _enrich_project() — ACs 1-5 of Discussion #611.
 
 ACs covered:
-  1. grep -rn 'from backend.registry import Registry\\b' returns no matches
+  1. grep -rn 'from fx_engine.registry import Registry\\b' returns no matches
   2. check_loop_health returning {"healthy": False, "reason": "no loop-runs logs found"}
      yields health: "healthy"
   3. DiscussionRegistry.stats → {total: 28, in_progress: 2} → momentum: "steady"
@@ -21,7 +21,7 @@ import pytest
 # Make backend importable from tests/
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import backend.api as api_module
+import fx_engine.api as api_module
 
 
 # ---------------------------------------------------------------------------
@@ -56,21 +56,21 @@ def _call_enrich(
     mock_agent_cards_instance.list_agents.return_value = ["x"] * active_agents
 
     with (
-        patch("backend.registry.DiscussionRegistry", return_value=mock_reg_instance),
-        patch("backend.api.check_loop_health", return_value=loop_health),
-        patch("backend.api.AgentCards", return_value=mock_agent_cards_instance),
+        patch("fx_engine.registry.DiscussionRegistry", return_value=mock_reg_instance),
+        patch("fx_engine.api.check_loop_health", return_value=loop_health),
+        patch("fx_engine.api.AgentCards", return_value=mock_agent_cards_instance),
     ):
         return api_module._enrich_project(_minimal_project())
 
 
 # ---------------------------------------------------------------------------
-# AC 1 — no "from backend.registry import Registry" references
+# AC 1 — no "from fx_engine.registry import Registry" references
 # ---------------------------------------------------------------------------
 
 class TestNoLegacyRegistryImport:
     def test_no_plain_registry_import_in_backend(self) -> None:
-        """AC-1: grep for 'from backend.registry import Registry' returns no matches."""
-        backend_dir = Path(__file__).resolve().parent.parent / "backend"
+        """AC-1: grep for 'from fx_engine.registry import Registry' returns no matches."""
+        backend_dir = Path(__file__).resolve().parent.parent / "fx_engine"
         matches = []
         for py_file in backend_dir.rglob("*.py"):
             try:
@@ -79,10 +79,10 @@ class TestNoLegacyRegistryImport:
                 continue
             for lineno, line in enumerate(text.splitlines(), start=1):
                 # Match the old wrong name but not DiscussionRegistry
-                if "from backend.registry import Registry" in line and "DiscussionRegistry" not in line:
+                if "from fx_engine.registry import Registry" in line and "DiscussionRegistry" not in line:
                     matches.append(f"{py_file.relative_to(backend_dir.parent)}:{lineno}: {line.strip()}")
         assert matches == [], (
-            "Found legacy 'from backend.registry import Registry' (non-Discussion) imports:\n"
+            "Found legacy 'from fx_engine.registry import Registry' (non-Discussion) imports:\n"
             + "\n".join(matches)
         )
 
@@ -172,9 +172,9 @@ class TestEnrichProjectHealthDegradedOnStale:
         mock_agent_cards_instance.list_agents.return_value = []
 
         with (
-            patch("backend.registry.DiscussionRegistry", return_value=mock_reg_instance),
-            patch("backend.api.check_loop_health", side_effect=RuntimeError("boom")),
-            patch("backend.api.AgentCards", return_value=mock_agent_cards_instance),
+            patch("fx_engine.registry.DiscussionRegistry", return_value=mock_reg_instance),
+            patch("fx_engine.api.check_loop_health", side_effect=RuntimeError("boom")),
+            patch("fx_engine.api.AgentCards", return_value=mock_agent_cards_instance),
         ):
             result = api_module._enrich_project(_minimal_project())
 

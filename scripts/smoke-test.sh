@@ -51,19 +51,19 @@ echo ""
 # 1. Python backend — import every non-test module
 # ---------------------------------------------------------------------------
 echo "[1/5] Python backend imports"
-BACKEND_MODULES=$(find backend/ -maxdepth 1 -name "*.py" \
+BACKEND_MODULES=$(find fx_engine/ -maxdepth 1 -name "*.py" \
   ! -name "__*" \
   ! -name "test_*" \
   | sort \
-  | sed 's|backend/||; s|\.py$||')
+  | sed 's|fx_engine/||; s|\.py$||')
 
 for mod in $BACKEND_MODULES; do
-  result=$(python3 -c "import backend.${mod}" 2>&1)
+  result=$(python3 -c "import fx_engine.${mod}" 2>&1)
   if [[ $? -eq 0 ]]; then
-    _pass "backend.${mod}"
+    _pass "fx_engine.${mod}"
   else
     msg=$(echo "$result" | grep -E "^(ModuleNotFoundError|ImportError|SyntaxError)" | head -1 || echo "$result" | tail -1)
-    _fail "backend.${mod}" "$msg"
+    _fail "fx_engine.${mod}" "$msg"
   fi
 done
 
@@ -75,7 +75,7 @@ echo "[2/5] CLI entry points (--help)"
 
 CLI_MODULES=(api registry cli spawn_queue workflow_runner)
 for mod in "${CLI_MODULES[@]}"; do
-  result=$(timeout --kill-after=5s 5 python3 "backend/${mod}.py" --help 2>&1)
+  result=$(timeout --kill-after=5s 5 python3 "fx_engine/${mod}.py" --help 2>&1)
   status=$?
   if [[ $status -eq 124 ]]; then
     _fail "$mod --help" "timed out after 5s"
@@ -97,7 +97,7 @@ SMOKE_PORT=18099
 # Kill any stale process on the port
 fuser -k "${SMOKE_PORT}/tcp" 2>/dev/null || true
 
-python3 backend/api.py --port "$SMOKE_PORT" &
+python3 fx_engine/api.py --port "$SMOKE_PORT" &
 API_PID=$!
 sleep 2
 

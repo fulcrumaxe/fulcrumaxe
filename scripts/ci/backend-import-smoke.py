@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Import-smoke check for backend/*.py and scripts/lib/*.py — CI gate for
+"""Import-smoke check for fx_engine/*.py and scripts/lib/*.py — CI gate for
 D#1608, widened by D#2588.
 
-Imports every top-level backend/*.py module (by dotted module name) and every
+Imports every top-level fx_engine/*.py module (by dotted module name) and every
 top-level scripts/lib/*.py module (by file path — several of those stems,
 e.g. cross-file-detector.py, are not legal Python identifiers) and fails
 loudly if any of them raise on import. This is deliberately NOT the full
-backend/tests suite: that suite is known red (D#1477, ~151 failures from the
+fx_engine/tests suite: that suite is known red (D#1477, ~151 failures from the
 unreconciled D#1411 FastAPI migration) and would make the job permanently
 red on main. Import health is a much cheaper, green-able signal that still
 catches the most common fork-PR regression (a broken import).
@@ -14,7 +14,7 @@ catches the most common fork-PR regression (a broken import).
 scripts/lib/ holds the trust-boundary modules (external_intake_gate.py,
 pr_intake_gate.py, trust_id_resolver.py, pr_comment_trust.py, ...) that ruff
 parses and lints but never imports — a module-level `raise`, a symbol an
-upstream `backend.*` change removed, or a missing third-party dependency all
+upstream `fx_engine.*` change removed, or a missing third-party dependency all
 parse cleanly and fail only once something actually imports the module. On
 the code plane, at a gate, nothing did (D#2588).
 
@@ -27,16 +27,16 @@ import re
 import sys
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
-BACKEND_DIR = REPO_ROOT / "backend"
+BACKEND_DIR = REPO_ROOT / "fx_engine"
 SCRIPTS_LIB_DIR = REPO_ROOT / "scripts" / "lib"
 
-# Modules that are intentionally excluded from the backend/ import-smoke
+# Modules that are intentionally excluded from the fx_engine/ import-smoke
 # check, with the reason each one is excluded. Keep this list short — an
 # entry here should mean "this module cannot be import-smoke-tested
 # standalone", not "this module is currently broken" (a broken module
 # belongs in the failure list, not here).
 EXCLUDE = {
-    # (none today — every top-level backend/*.py module imports cleanly.
+    # (none today — every top-level fx_engine/*.py module imports cleanly.
     # If a future module needs to be excluded, e.g. a daemon that binds a
     # socket at import time, add it here with a one-line reason.)
 }
@@ -101,7 +101,7 @@ def main():
     modules = discover_modules()
     failures = []
     for mod in modules:
-        qualified = f"backend.{mod}"
+        qualified = f"fx_engine.{mod}"
         try:
             importlib.import_module(qualified)
         except Exception as exc:  # noqa: BLE001 - we want to catch and report everything
@@ -116,7 +116,7 @@ def main():
 
     total = len(modules) + len(lib_files)
     print(f"backend import-smoke: {total} modules checked, {len(failures)} failed")
-    print(f"  backend/*.py: {len(modules)} modules")
+    print(f"  fx_engine/*.py: {len(modules)} modules")
     if lib_files:
         print(f"  scripts/lib/*.py: {len(lib_files)} modules")
     else:

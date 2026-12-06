@@ -44,7 +44,7 @@ engine_copy() {
   mkdir -p "$d"
   cp -r "$REPO_ROOT/scripts" "$d/scripts"
   cp -r "$REPO_ROOT/loop-bootstrap" "$d/loop-bootstrap"
-  cp -r "$REPO_ROOT/backend" "$d/backend"
+  cp -r "$REPO_ROOT/fx_engine" "$d/fx_engine"
   cp -r "$REPO_ROOT/hooks" "$d/hooks"
   echo "$d"
 }

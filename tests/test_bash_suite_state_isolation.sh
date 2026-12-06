@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # tests/test_bash_suite_state_isolation.sh — D#2148: prove that a bash suite
-# shelling out to a state-writing backend/*.py tool leaves the real
+# shelling out to a state-writing fx_engine/*.py tool leaves the real
 # ~/.autonomous-forever-state/ byte-identical.
 #
-# backend/state_paths.py's production guard (UnsandboxedStatePathError) only
+# fx_engine/state_paths.py's production guard (UnsandboxedStatePathError) only
 # fires when PYTEST_CURRENT_TEST is set. A bash suite that shells out to
-# `python3 backend/<tool>.py` never sets that, so an un-isolated suite falls
+# `python3 fx_engine/<tool>.py` never sets that, so an un-isolated suite falls
 # straight through to the real state dir. The fix is NOT another heuristic in
 # state_paths.py (a wrong guess there blocks a real production write, the
 # dangerous direction) — it's the suite exporting AUTONOMOUS_TEAM_STATE_DIR
@@ -19,7 +19,7 @@
 #
 # Covers both halves of the gap measured for D#2148:
 #   1. the python-tool path — tests/test_hooks_idempotency.sh's AC9 test
-#      shells out to backend/budget.py (fixed in this same PR to export a
+#      shells out to fx_engine/budget.py (fixed in this same PR to export a
 #      scratch state dir before that call).
 #   2. the bash-hook path — tests/smoke-3spawn-d984.sh drives
 #      scripts/subagent-stop-hook.sh directly; its noise-drop path used to
@@ -35,14 +35,14 @@ set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
-# The real, production state dir — resolved the same way backend/state_paths.py
+# The real, production state dir — resolved the same way fx_engine/state_paths.py
 # resolves it (AUTONOMOUS_TEAM_STATE_DIR unset falls back to
 # ~/.autonomous-forever-state/), read through the module itself so this file
 # never hardcodes that path a second time. Explicitly unset both env vars
 # this process may have inherited, so the snapshot always targets the real
 # directory regardless of how this suite itself was invoked.
 REAL_STATE_DIR="$(env -u AUTONOMOUS_TEAM_STATE_DIR -u PYTEST_CURRENT_TEST \
-  python3 "$REPO_ROOT/backend/state_paths.py")"
+  python3 "$REPO_ROOT/fx_engine/state_paths.py")"
 
 PASS=0
 FAIL=0
@@ -83,9 +83,9 @@ assert_snapshot_unchanged() {
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 
-# ── Scenario 1: python-tool path (backend/budget.py via a bash suite) ──────
+# ── Scenario 1: python-tool path (fx_engine/budget.py via a bash suite) ──────
 
-TEST_NAME="scenario 1: test_hooks_idempotency.sh (backend/budget.py) leaves the real state dir untouched"
+TEST_NAME="scenario 1: test_hooks_idempotency.sh (fx_engine/budget.py) leaves the real state dir untouched"
 
 snapshot_dir "$REAL_STATE_DIR" >"$TMP/before-1.txt"
 env -u AUTONOMOUS_TEAM_STATE_DIR -u PYTEST_CURRENT_TEST \

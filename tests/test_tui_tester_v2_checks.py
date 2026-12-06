@@ -14,13 +14,13 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from backend.tui_tester_helpers import (
+from fx_engine.tui_tester_helpers import (
     _check_data_accuracy,
     _check_row_interactivity,
     _compare_refresh_snapshots,
     _snapshot_labels,
 )
-from backend.tui_tester_kpi_registry import ScreenShape, REGISTRY
+from fx_engine.tui_tester_kpi_registry import ScreenShape, REGISTRY
 
 
 # ---------------------------------------------------------------------------
@@ -177,7 +177,7 @@ def test_row_interactivity_skips_when_textual_absent(monkeypatch):
     original = sys.modules.get("textual.widgets")
     sys.modules["textual.widgets"] = None  # type: ignore[assignment]
     try:
-        import backend.tui_tester_helpers as helpers
+        import fx_engine.tui_tester_helpers as helpers
         importlib.reload(helpers)
         # Call with an empty pane
         pane = _make_pane_mock([])

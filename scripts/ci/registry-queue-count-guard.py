@@ -4,12 +4,12 @@ ignore `closed_at` (D#2310).
 
 Background
 ----------
-`backend/cli.py:69` and `scripts/loop-preflight.sh`'s registry summary each
+`fx_engine/cli.py:69` and `scripts/loop-preflight.sh`'s registry summary each
 used to re-derive queue-state counts (SPEC_READY, DISCUSSING, ...) from every
 row in the registry, with no filter on `closed_at`. The result overstated the
 live queue by roughly an order of magnitude — "304 DISCUSSING" was really 17
 open, "3 IMPLEMENTING" and "3 REVIEWING" were zero open. The correct filter
-already existed (`backend/registry.py`'s `stats()`); the bug was that two
+already existed (`fx_engine/registry.py`'s `stats()`); the bug was that two
 other call sites never used it. This guard is the regression test for that
 class of bug: it exercises `DiscussionRegistry.queue_summary()` — the one
 shared implementation both fixed call sites now read from — against a
@@ -135,7 +135,7 @@ def write_fixture_registry(state_dir: Path, discussions: list[dict]) -> None:
 
 def main() -> int:
     sys.path.insert(0, str(REPO_ROOT))
-    from backend.registry import DiscussionRegistry  # noqa: PLC0415
+    from fx_engine.registry import DiscussionRegistry  # noqa: PLC0415
 
     # Self-check: guard against someone weakening BUCKET_SPEC into a fixture
     # that can no longer discriminate (criterion: "a fixture of only open

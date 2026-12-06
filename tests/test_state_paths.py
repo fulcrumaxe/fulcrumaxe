@@ -1,5 +1,5 @@
 """
-Tests for backend/state_paths.py
+Tests for fx_engine/state_paths.py
 
 D#1810: STATE_DIR / STATS_DB / STATE_DB / AUDIT_LOG / CIRCUIT_BREAKER_HISTORY
 / BLACKBOARD_DIR / EXTERNAL_INTAKE_BASELINES / PARITY_HISTORY used to be
@@ -23,7 +23,7 @@ from pathlib import Path
 
 import pytest
 
-import backend.state_paths as sp
+import fx_engine.state_paths as sp
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -117,7 +117,7 @@ class TestPytestGuard:
 
     def test_real_world_verification_probe(self):
         """Mirrors the Discussion's own regression-gate command:
-        `PYTEST_CURRENT_TEST=x python3 -c "import backend.state_paths as s; s.STATS_DB"`
+        `PYTEST_CURRENT_TEST=x python3 -c "import fx_engine.state_paths as s; s.STATS_DB"`
         must exit non-zero — this was verified to print the production path
         and exit 0 on main before this Spec."""
         env = dict(os.environ)
@@ -125,7 +125,7 @@ class TestPytestGuard:
         env.pop("STATS_DB_PATH", None)
         env["PYTEST_CURRENT_TEST"] = "x"
         result = subprocess.run(
-            [sys.executable, "-c", "import backend.state_paths as s; s.STATS_DB"],
+            [sys.executable, "-c", "import fx_engine.state_paths as s; s.STATS_DB"],
             cwd=str(_REPO_ROOT),
             env=env,
             capture_output=True,
@@ -145,13 +145,13 @@ class TestPytestGuard:
 
 class TestCallTimeResolution:
     def test_ac3_agent_run_tracker_db_path_follows_late_env_set(self, monkeypatch, tmp_path):
-        """AC-3: backend.state_paths (and, transitively, agent_run_tracker)
+        """AC-3: fx_engine.state_paths (and, transitively, agent_run_tracker)
         is already imported at collection time in this process — in the
         buggy version that alone was enough to freeze STATS_DB. Set
         AUTONOMOUS_TEAM_STATE_DIR *after* that import and confirm
         agent_run_tracker._db_path() still follows it. This is the exact
         scenario that was broken on main."""
-        import backend.agent_run_tracker as art  # already-imported module, on purpose
+        import fx_engine.agent_run_tracker as art  # already-imported module, on purpose
 
         monkeypatch.delenv("STATS_DB_PATH", raising=False)
         monkeypatch.setenv("AUTONOMOUS_TEAM_STATE_DIR", str(tmp_path))
@@ -176,11 +176,11 @@ class TestCallTimeResolution:
 #   agent_run_reader, agent_run_tracker, migrations/001_drop_dead_metrics,
 #   stats/anomaly_detector, stats/scheduled_jobs, stats/sdk_vs_cc,
 #   stats_freshness_watchdog, stats_reader, stats_writer.
-# The last two — backend/blackboard.py and backend/migrate_to_sqlite.py (the
+# The last two — fx_engine/blackboard.py and fx_engine/migrate_to_sqlite.py (the
 # latter reserved by name only; it is an unrelated flat-file migration, not
 # touched by this work) — came off in D#1908 PR 3 itself, which deleted the
-# is_symlink() branch from backend/blackboard.py and backend/db.py (the only
-# two `grep -rn "is_symlink()" --include=*.py backend/` matches at spec time)
+# is_symlink() branch from fx_engine/blackboard.py and fx_engine/db.py (the only
+# two `grep -rn "is_symlink()" --include=*.py fx_engine/` matches at spec time)
 # and collapsed both onto state_paths.resolve(). The reservation is
 # discharged; the set stays empty rather than being deleted so a future PR
 # that reintroduces this pattern somewhere has an obvious place to add itself
@@ -233,7 +233,7 @@ class TestNoModuleLevelFreeze:
 
     def test_ac5_no_module_level_freeze_in_db_py(self):
         """AC-5 (db.py half): no `_?[A-Z_]+ *= *_?[a-z_]+\\(\\)` pattern
-        survives in backend/db.py. This is the one sanctioned D#1810
+        survives in fx_engine/db.py. This is the one sanctioned D#1810
         crossing into db.py (`_DB_PATH = _resolve_db_path()`) and it must
         not come back."""
         result = guard.scan(_REPO_ROOT)
@@ -254,16 +254,16 @@ class TestNoModuleLevelFreeze:
         pair is what separates enumerating from git from an exclusion list
         for whichever directory happened to hold the debris."""
         _init_repo(tmp_path)
-        _stage(tmp_path, "backend/db.py", "def _resolve_db_path():\n    return None\n")
-        _stage(tmp_path, "backend/staged.py", "from backend.state_paths import STATS_DB\n")
-        (tmp_path / "backend" / "untracked.py").write_text(
-            "from backend.state_paths import STATS_DB\n", encoding="utf-8"
+        _stage(tmp_path, "fx_engine/db.py", "def _resolve_db_path():\n    return None\n")
+        _stage(tmp_path, "fx_engine/staged.py", "from fx_engine.state_paths import STATS_DB\n")
+        (tmp_path / "fx_engine" / "untracked.py").write_text(
+            "from fx_engine.state_paths import STATS_DB\n", encoding="utf-8"
         )
 
         result = guard.scan(tmp_path)
 
         assert result.import_offenders == [
-            "backend/staged.py:1: from backend.state_paths import STATS_DB"
+            "fx_engine/staged.py:1: from fx_engine.state_paths import STATS_DB"
         ]
 
     def test_scan_of_an_empty_index_raises(self, tmp_path):
@@ -289,7 +289,7 @@ class TestNoModuleLevelFreeze:
         reads is named by a constant, so a rename would leave that half
         silently checking a path that no longer exists."""
         _init_repo(tmp_path)
-        _stage(tmp_path, "backend/other.py", "x = 1\n")
+        _stage(tmp_path, "fx_engine/other.py", "x = 1\n")
         with pytest.raises(guard.ScanRefusal, match="db.py"):
             guard.scan(tmp_path)
 
@@ -300,9 +300,9 @@ class TestNoModuleLevelFreeze:
         on the real tree before this was fixed: identical index, `FAIL` with
         the file present and `PASS` with it deleted."""
         _init_repo(tmp_path)
-        _stage(tmp_path, "backend/db.py", "def _resolve_db_path():\n    return None\n")
-        _stage(tmp_path, "backend/vanished.py", "from backend.state_paths import STATS_DB\n")
-        (tmp_path / "backend" / "vanished.py").unlink()
+        _stage(tmp_path, "fx_engine/db.py", "def _resolve_db_path():\n    return None\n")
+        _stage(tmp_path, "fx_engine/vanished.py", "from fx_engine.state_paths import STATS_DB\n")
+        (tmp_path / "fx_engine" / "vanished.py").unlink()
 
         with pytest.raises(guard.ScanRefusal, match="could not be read"):
             guard.scan(tmp_path)
@@ -312,10 +312,10 @@ class TestNoModuleLevelFreeze:
         gone, the index intact. The old code printed the full enumerated
         total and passed, having opened no file at all."""
         _init_repo(tmp_path)
-        _stage(tmp_path, "backend/db.py", "def _resolve_db_path():\n    return None\n")
-        _stage(tmp_path, "backend/vanished.py", "from backend.state_paths import STATS_DB\n")
-        (tmp_path / "backend" / "db.py").unlink()
-        (tmp_path / "backend" / "vanished.py").unlink()
+        _stage(tmp_path, "fx_engine/db.py", "def _resolve_db_path():\n    return None\n")
+        _stage(tmp_path, "fx_engine/vanished.py", "from fx_engine.state_paths import STATS_DB\n")
+        (tmp_path / "fx_engine" / "db.py").unlink()
+        (tmp_path / "fx_engine" / "vanished.py").unlink()
 
         with pytest.raises(guard.ScanRefusal, match="read 0 of 2"):
             guard.scan(tmp_path)
@@ -330,7 +330,7 @@ class TestNoModuleLevelFreeze:
         repo = tmp_path / "repo"
         repo.mkdir()
         _init_repo(repo)
-        _stage(repo, "backend/db.py", "def _resolve_db_path():\n    return None\n")
+        _stage(repo, "fx_engine/db.py", "def _resolve_db_path():\n    return None\n")
         (repo / "link.py").symlink_to(outside / "elsewhere.py")
         subprocess.run(["git", "-C", str(repo), "add", "--", "link.py"], check=True)
 
@@ -341,7 +341,7 @@ class TestNoModuleLevelFreeze:
         """The regex is the guard's, not a copy — this pins what it matches,
         so a change that silently narrows it fails here."""
         assert guard.DB_PY_FREEZE_RE.match("_DB_PATH = _resolve_db_path()")
-        assert guard.BANNED_IMPORT_RE.match("from backend.state_paths import STATS_DB")
+        assert guard.BANNED_IMPORT_RE.match("from fx_engine.state_paths import STATS_DB")
 
     def test_ac4_no_pr3_forbidden_file_in_diff(self):
         """AC-4: git diff --name-only origin/main...HEAD must not contain a

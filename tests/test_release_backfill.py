@@ -30,7 +30,7 @@ sys.path.insert(0, str(REPO_ROOT))
 
 def test_parse_pr_numbers_from_typical_squash_merge():
     """Standard squash-merge subject '...title (#123)' extracts PR 123."""
-    from backend.release_backfill import _PR_NUMBER_RE
+    from fx_engine.release_backfill import _PR_NUMBER_RE
     subject = "add URL detection for Meet, Zoom, and Teams (#123)"
     matches = [int(m.group(1)) for m in _PR_NUMBER_RE.finditer(subject)]
     assert matches == [123]
@@ -38,7 +38,7 @@ def test_parse_pr_numbers_from_typical_squash_merge():
 
 def test_parse_pr_numbers_extracts_multiple():
     """Multiple PR refs in one subject are all extracted."""
-    from backend.release_backfill import _PR_NUMBER_RE
+    from fx_engine.release_backfill import _PR_NUMBER_RE
     subject = "merge cleanup (#456) and fix (#789)"
     matches = [int(m.group(1)) for m in _PR_NUMBER_RE.finditer(subject)]
     assert 456 in matches
@@ -47,7 +47,7 @@ def test_parse_pr_numbers_extracts_multiple():
 
 def test_parse_pr_numbers_skips_no_match():
     """Subjects without (#NNN) produce no matches."""
-    from backend.release_backfill import _PR_NUMBER_RE
+    from fx_engine.release_backfill import _PR_NUMBER_RE
     subject = "Initial commit"
     matches = [int(m.group(1)) for m in _PR_NUMBER_RE.finditer(subject)]
     assert matches == []
@@ -58,7 +58,7 @@ def test_git_log_pr_numbers_deduplicates():
     fake_log = "fix thing (#100)\nfix thing (#100)\n"
     with patch("subprocess.run") as mock_run:
         mock_run.return_value = MagicMock(returncode=0, stdout=fake_log, stderr="")
-        from backend.release_backfill import _git_log_pr_numbers
+        from fx_engine.release_backfill import _git_log_pr_numbers
         from datetime import timedelta
         since = datetime.now(timezone.utc) - timedelta(days=7)
         result = _git_log_pr_numbers(since)
@@ -69,7 +69,7 @@ def test_git_log_pr_numbers_empty_log():
     """Empty git log returns empty list."""
     with patch("subprocess.run") as mock_run:
         mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
-        from backend.release_backfill import _git_log_pr_numbers
+        from fx_engine.release_backfill import _git_log_pr_numbers
         from datetime import timedelta
         since = datetime.now(timezone.utc) - timedelta(days=7)
         result = _git_log_pr_numbers(since)
@@ -80,7 +80,7 @@ def test_git_log_failure_raises():
     """Non-zero git exit raises RuntimeError."""
     with patch("subprocess.run") as mock_run:
         mock_run.return_value = MagicMock(returncode=128, stdout="", stderr="not a repo")
-        from backend.release_backfill import _git_log_pr_numbers
+        from fx_engine.release_backfill import _git_log_pr_numbers
         from datetime import timedelta
         since = datetime.now(timezone.utc) - timedelta(days=7)
         with pytest.raises(RuntimeError, match="git log failed"):
@@ -100,7 +100,7 @@ def test_bulk_fetch_returns_merged_at_map():
     ])
     with patch("subprocess.run") as mock_run:
         mock_run.return_value = MagicMock(returncode=0, stdout=fake_gh_output, stderr="")
-        from backend.release_backfill import _bulk_fetch_merged_at
+        from fx_engine.release_backfill import _bulk_fetch_merged_at
         result = _bulk_fetch_merged_at([100, 200])
 
     # Only requested PRs are in the result
@@ -115,7 +115,7 @@ def test_bulk_fetch_returns_merged_at_map():
 def test_bulk_fetch_empty_list():
     """Empty pr_numbers list returns empty dict without calling gh."""
     with patch("subprocess.run") as mock_run:
-        from backend.release_backfill import _bulk_fetch_merged_at
+        from fx_engine.release_backfill import _bulk_fetch_merged_at
         result = _bulk_fetch_merged_at([])
     mock_run.assert_not_called()
     assert result == {}
@@ -128,7 +128,7 @@ def test_bulk_fetch_missing_pr_absent_from_map():
     ])
     with patch("subprocess.run") as mock_run:
         mock_run.return_value = MagicMock(returncode=0, stdout=fake_gh_output, stderr="")
-        from backend.release_backfill import _bulk_fetch_merged_at
+        from fx_engine.release_backfill import _bulk_fetch_merged_at
         result = _bulk_fetch_merged_at([100, 777])  # 777 not in gh output
 
     assert 100 in result
@@ -139,7 +139,7 @@ def test_bulk_fetch_gh_failure_raises():
     """Non-zero gh exit raises RuntimeError."""
     with patch("subprocess.run") as mock_run:
         mock_run.return_value = MagicMock(returncode=1, stdout="", stderr="API rate limit exceeded")
-        from backend.release_backfill import _bulk_fetch_merged_at
+        from fx_engine.release_backfill import _bulk_fetch_merged_at
         with pytest.raises(RuntimeError, match="gh pr list failed"):
             _bulk_fetch_merged_at([100])
 
@@ -149,7 +149,7 @@ def test_bulk_fetch_makes_single_call():
     fake_gh_output = json.dumps([{"number": n, "mergedAt": f"2026-05-01T{n:02d}:00:00Z"} for n in range(1, 51)])
     with patch("subprocess.run") as mock_run:
         mock_run.return_value = MagicMock(returncode=0, stdout=fake_gh_output, stderr="")
-        from backend.release_backfill import _bulk_fetch_merged_at
+        from fx_engine.release_backfill import _bulk_fetch_merged_at
         _bulk_fetch_merged_at(list(range(1, 51)))
 
     assert mock_run.call_count == 1
@@ -166,7 +166,7 @@ def test_already_recorded_reads_pr_numbers(tmp_path):
     record = {"id": "2026-05-21-001", "pr_numbers": [42, 43], "merged_at": "2026-05-21T00:00:00Z"}
     (releases_dir / "2026-05-21-001.json").write_text(json.dumps(record))
 
-    from backend import release_backfill as rb
+    from fx_engine import release_backfill as rb
     original_dir = rb._releases_dir
     rb._releases_dir = lambda: releases_dir
     try:
@@ -183,7 +183,7 @@ def test_already_recorded_empty_dir(tmp_path):
     releases_dir = tmp_path / "releases"
     releases_dir.mkdir()
 
-    from backend import release_backfill as rb
+    from fx_engine import release_backfill as rb
     original_dir = rb._releases_dir
     rb._releases_dir = lambda: releases_dir
     try:
@@ -198,7 +198,7 @@ def test_already_recorded_missing_dir(tmp_path):
     """Missing releases dir returns empty set without error."""
     releases_dir = tmp_path / "nonexistent"
 
-    from backend import release_backfill as rb
+    from fx_engine import release_backfill as rb
     original_dir = rb._releases_dir
     rb._releases_dir = lambda: releases_dir
     try:
@@ -224,14 +224,14 @@ def test_idempotency_second_run_skips_all(tmp_path):
 
     fake_log = "some feature (#100)\n"
 
-    from backend import release_backfill as rb
+    from fx_engine import release_backfill as rb
     original_dir = rb._releases_dir
     rb._releases_dir = lambda: releases_dir
 
     try:
         with patch("subprocess.run") as mock_run:
             mock_run.return_value = MagicMock(returncode=0, stdout=fake_log, stderr="")
-            with patch("backend.release_backfill.record_release") as mock_record:
+            with patch("fx_engine.release_backfill.record_release") as mock_record:
                 result = rb.backfill(since_str="7d", dry_run=False)
     finally:
         rb._releases_dir = original_dir
@@ -254,7 +254,7 @@ def test_idempotency_new_prs_are_written(tmp_path):
     fake_log_output = "feat A (#99)\nfeat B (#100)\n"
     fake_bulk_output = json.dumps([{"number": 100, "mergedAt": "2026-05-10T12:00:00Z"}])
 
-    from backend import release_backfill as rb
+    from fx_engine import release_backfill as rb
     original_dir = rb._releases_dir
     rb._releases_dir = lambda: releases_dir
 
@@ -267,7 +267,7 @@ def test_idempotency_new_prs_are_written(tmp_path):
             return MagicMock(returncode=0, stdout="", stderr="")
 
         with patch("subprocess.run", side_effect=fake_subprocess):
-            with patch("backend.release_backfill.record_release") as mock_record:
+            with patch("fx_engine.release_backfill.record_release") as mock_record:
                 mock_record.return_value = {"id": "2026-05-21-002", "pr_numbers": [100]}
                 result = rb.backfill(since_str="7d", dry_run=False)
     finally:
@@ -291,14 +291,14 @@ def test_empty_range_no_op(tmp_path):
     releases_dir = tmp_path / "releases"
     releases_dir.mkdir()
 
-    from backend import release_backfill as rb
+    from fx_engine import release_backfill as rb
     original_dir = rb._releases_dir
     rb._releases_dir = lambda: releases_dir
 
     try:
         with patch("subprocess.run") as mock_run:
             mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
-            with patch("backend.release_backfill.record_release") as mock_record:
+            with patch("fx_engine.release_backfill.record_release") as mock_record:
                 result = rb.backfill(since_str="7d", dry_run=False)
     finally:
         rb._releases_dir = original_dir
@@ -328,7 +328,7 @@ def test_merged_at_comes_from_bulk_map_not_now(tmp_path):
     real_merged_at = "2026-04-15T09:30:00Z"
     fake_bulk_output = json.dumps([{"number": 200, "mergedAt": real_merged_at}])
 
-    from backend import release_backfill as rb
+    from fx_engine import release_backfill as rb
     original_dir = rb._releases_dir
     rb._releases_dir = lambda: releases_dir
 
@@ -347,7 +347,7 @@ def test_merged_at_comes_from_bulk_map_not_now(tmp_path):
             return MagicMock(returncode=0, stdout="", stderr="")
 
         with patch("subprocess.run", side_effect=fake_subprocess):
-            with patch("backend.release_backfill.record_release", side_effect=capture_record_release):
+            with patch("fx_engine.release_backfill.record_release", side_effect=capture_record_release):
                 result = rb.backfill(since_str="7d", dry_run=False)
     finally:
         rb._releases_dir = original_dir
@@ -376,7 +376,7 @@ def test_pr_missing_from_bulk_map_is_skipped_not_now_stamped(tmp_path):
     # Bulk map only has PR 300, not 400
     fake_bulk_output = json.dumps([{"number": 300, "mergedAt": "2026-05-01T10:00:00Z"}])
 
-    from backend import release_backfill as rb
+    from fx_engine import release_backfill as rb
     original_dir = rb._releases_dir
     rb._releases_dir = lambda: releases_dir
 
@@ -395,7 +395,7 @@ def test_pr_missing_from_bulk_map_is_skipped_not_now_stamped(tmp_path):
             return MagicMock(returncode=0, stdout="", stderr="")
 
         with patch("subprocess.run", side_effect=fake_subprocess):
-            with patch("backend.release_backfill.record_release", side_effect=capture):
+            with patch("fx_engine.release_backfill.record_release", side_effect=capture):
                 with warnings.catch_warnings(record=True) as w:
                     warnings.simplefilter("always")
                     result = rb.backfill(since_str="7d", dry_run=False)
@@ -441,7 +441,7 @@ def test_bulk_fetch_not_called_per_pr(tmp_path):
         {"number": n, "mergedAt": f"2026-05-0{n % 9 + 1}T10:00:00Z"} for n in range(1, 11)
     ])
 
-    from backend import release_backfill as rb
+    from fx_engine import release_backfill as rb
     original_dir = rb._releases_dir
     rb._releases_dir = lambda: releases_dir
 
@@ -458,7 +458,7 @@ def test_bulk_fetch_not_called_per_pr(tmp_path):
 
     try:
         with patch("subprocess.run", side_effect=fake_subprocess):
-            with patch("backend.release_backfill.record_release") as mock_record:
+            with patch("fx_engine.release_backfill.record_release") as mock_record:
                 mock_record.return_value = {"id": "x", "pr_numbers": [1]}
                 rb.backfill(since_str="7d", dry_run=False)
     finally:
@@ -476,7 +476,7 @@ def test_bulk_fetch_not_called_per_pr(tmp_path):
 
 def test_parse_since_7d():
     """'7d' parses to roughly 7 days ago."""
-    from backend.release_backfill import _parse_since
+    from fx_engine.release_backfill import _parse_since
     before = datetime.now(timezone.utc)
     result = _parse_since("7d")
     after = datetime.now(timezone.utc)
@@ -486,14 +486,14 @@ def test_parse_since_7d():
 
 def test_parse_since_invalid():
     """Invalid since string raises ValueError."""
-    from backend.release_backfill import _parse_since
+    from fx_engine.release_backfill import _parse_since
     with pytest.raises(ValueError):
         _parse_since("2weeks")
 
 
 def test_parse_since_30d():
     """'30d' parses to roughly 30 days ago."""
-    from backend.release_backfill import _parse_since
+    from fx_engine.release_backfill import _parse_since
     before = datetime.now(timezone.utc)
     result = _parse_since("30d")
     delta = before - result
@@ -512,7 +512,7 @@ def test_dry_run_propagates_to_record_release(tmp_path):
     fake_log_output = "feat X (#300)\n"
     fake_bulk_output = json.dumps([{"number": 300, "mergedAt": "2026-05-01T10:00:00Z"}])
 
-    from backend import release_backfill as rb
+    from fx_engine import release_backfill as rb
     original_dir = rb._releases_dir
     rb._releases_dir = lambda: releases_dir
 
@@ -531,7 +531,7 @@ def test_dry_run_propagates_to_record_release(tmp_path):
             return MagicMock(returncode=0, stdout="", stderr="")
 
         with patch("subprocess.run", side_effect=fake_subprocess):
-            with patch("backend.release_backfill.record_release", side_effect=capture):
+            with patch("fx_engine.release_backfill.record_release", side_effect=capture):
                 result = rb.backfill(since_str="7d", dry_run=True)
     finally:
         rb._releases_dir = original_dir

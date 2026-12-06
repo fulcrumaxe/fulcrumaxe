@@ -37,7 +37,7 @@
 #      (see scripts/lib/pr-plane.sh's header) instead of teaching this stub's
 #      `gh` to answer a plane probe.
 #   2. The executor role alone also reads the Discussion body via
-#      backend/discussion_cache.py's GraphQL fetch (external_docs marker
+#      fx_engine/discussion_cache.py's GraphQL fetch (external_docs marker
 #      gate, spawn-agent.sh section 0b) — unrelated to the PM-gate this
 #      suite already bypasses with SPAWN_AGENT_ALLOW_NO_SPEC=1, which that
 #      gate deliberately does not read. The `gh` stub answered only the
@@ -104,7 +104,7 @@ export AUTONOMOUS_TEAM_STATE_DIR="$TEST_DIR/state"
 python3 -c "
 import sys
 sys.path.insert(0, '$REPO_ROOT')
-from backend import discussion_cache as dc
+from fx_engine import discussion_cache as dc
 con = dc._conn()
 dc._cache_row(con, {
     'number': 999,
@@ -156,7 +156,7 @@ chmod +x "$SCRIPTS_DIR/pre-spawn-check.sh"
 # docs-writer/runbook-writer (round 3's pr_branch fix). Everything else stays
 # a no-op success.
 #
-# D#2164: also answer `gh api graphql ...` — backend/discussion_cache.py's
+# D#2164: also answer `gh api graphql ...` — fx_engine/discussion_cache.py's
 # GraphQL Discussion-body read, used by the executor role's external_docs
 # marker gate (spawn-agent.sh section 0b). A body with no MISSING_EXTERNAL_DOCS
 # marker clears that gate.
@@ -208,7 +208,7 @@ cp "$REPO_ROOT/scripts/lib/fx-paths.sh" "$REPO_ROOT/scripts/lib/project-root.sh"
 # patch to be a no-op, then re-ran every check below against the real repo)
 # that whether the patch takes or not, AC1/AC2/AC3 produce byte-identical
 # PASS/FAIL results. That's because the "## Bash discipline" content comes
-# from backend/prompt_builder.py and backend/spawn_payload.py, which derive
+# from fx_engine/prompt_builder.py and fx_engine/spawn_payload.py, which derive
 # their own repo root from `Path(__file__)` at import time — not from the
 # PYTHONPATH="$REPO_ROOT" this patch controls — so a stale REPO_ROOT here
 # never reaches the template content these ACs check. The other code paths
@@ -317,7 +317,7 @@ echo "AC2: all 8 Bash-using roles produce prompts with '## Bash discipline'"
 # reconfirmed by D#2195's tests/test_no_dead_role_refs.py, which asserts zero
 # "impl-coordinator" references anywhere an agent reads from, and by memory
 # feedback_no_impl_coordinator.md — Team Lead orchestrates executor +
-# code-reviewer directly). Creating backend/spawn_templates/impl-coordinator.tmpl
+# code-reviewer directly). Creating fx_engine/spawn_templates/impl-coordinator.tmpl
 # just to make this assertion pass would fabricate a role that test actively
 # guards against.
 BASH_ROLES=(
@@ -351,7 +351,7 @@ echo "AC3: role with no .tmpl file does not inject '## Bash discipline'"
 # We verify with a role that is accepted by spawn-agent.sh but has no .tmpl.
 # Use researcher — it has a .tmpl (so skip it) — use mission-analyst instead
 # which has a .tmpl too. Check what roles have no .tmpl:
-#   ls backend/spawn_templates/*.tmpl → the list above; all specialist roles
+#   ls fx_engine/spawn_templates/*.tmpl → the list above; all specialist roles
 #   quality-sweep, feedback-scanner, visual-verifier have no .tmpl.
 # spawn-agent.sh has no role allowlist, so any --role value passes.
 NO_TMPL_ROLE="quality-sweep"

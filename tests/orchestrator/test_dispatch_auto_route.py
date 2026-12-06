@@ -22,7 +22,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
-from backend.orchestrator.dispatch import route, _should_use_sdk
+from fx_engine.orchestrator.dispatch import route, _should_use_sdk
 
 
 # ---------------------------------------------------------------------------
@@ -73,8 +73,8 @@ class TestAutoRouteGateOff:
             # sdk_eligible absent → defaults False
         }
         mock_tracker = _make_tracker()
-        with patch("backend.orchestrator.dispatch.CreditTracker", return_value=mock_tracker), \
-             patch("backend.orchestrator.dispatch._SHADOW_MODE", "default"):
+        with patch("fx_engine.orchestrator.dispatch.CreditTracker", return_value=mock_tracker), \
+             patch("fx_engine.orchestrator.dispatch._SHADOW_MODE", "default"):
             result = route(spec)
         assert result["route"] == "cc"
         assert result["verdict"] == "routed_to_cc"
@@ -82,12 +82,12 @@ class TestAutoRouteGateOff:
     def test_all_eligible_roles_no_flag_stay_cc_gate_off(self, monkeypatch):
         """All 5 eligible roles without flag stay on CC when gate is off."""
         monkeypatch.delenv("SDK_AUTO_ROUTE", raising=False)
-        from backend.orchestrator.offload_policy import SDK_ELIGIBLE_ROLES
+        from fx_engine.orchestrator.offload_policy import SDK_ELIGIBLE_ROLES
         mock_tracker = _make_tracker()
         for role in SDK_ELIGIBLE_ROLES:
             spec = {"role": role, "task_prompt": "work", "discussion": 1346}
-            with patch("backend.orchestrator.dispatch.CreditTracker", return_value=mock_tracker), \
-                 patch("backend.orchestrator.dispatch._SHADOW_MODE", "default"):
+            with patch("fx_engine.orchestrator.dispatch.CreditTracker", return_value=mock_tracker), \
+                 patch("fx_engine.orchestrator.dispatch._SHADOW_MODE", "default"):
                 result = route(spec)
             assert result["route"] == "cc", (
                 f"role={role!r}: expected cc with gate off, got {result['route']!r}"
@@ -97,8 +97,8 @@ class TestAutoRouteGateOff:
         monkeypatch.delenv("SDK_AUTO_ROUTE", raising=False)
         spec = {"role": "executor", "task_prompt": "implement", "discussion": 1346}
         mock_tracker = _make_tracker()
-        with patch("backend.orchestrator.dispatch.CreditTracker", return_value=mock_tracker), \
-             patch("backend.orchestrator.dispatch._SHADOW_MODE", "default"):
+        with patch("fx_engine.orchestrator.dispatch.CreditTracker", return_value=mock_tracker), \
+             patch("fx_engine.orchestrator.dispatch._SHADOW_MODE", "default"):
             result = route(spec)
         assert result["route"] == "cc"
 
@@ -125,10 +125,10 @@ class TestAutoRouteGateOn:
         mock_hook = MagicMock()
         mock_hook.pre_spawn.return_value = True
 
-        with patch("backend.orchestrator.dispatch.CreditTracker", return_value=mock_tracker), \
-             patch("backend.orchestrator.dispatch._SHADOW_MODE", "default"), \
-             patch("backend.orchestrator.dispatch._select_sdk_backend", return_value=mock_runner), \
-             patch("backend.orchestrator.dispatch.HookRunner", return_value=mock_hook):
+        with patch("fx_engine.orchestrator.dispatch.CreditTracker", return_value=mock_tracker), \
+             patch("fx_engine.orchestrator.dispatch._SHADOW_MODE", "default"), \
+             patch("fx_engine.orchestrator.dispatch._select_sdk_backend", return_value=mock_runner), \
+             patch("fx_engine.orchestrator.dispatch.HookRunner", return_value=mock_hook):
             result = route(spec)
 
         assert result["route"] == "sdk", (
@@ -151,10 +151,10 @@ class TestAutoRouteGateOn:
         mock_hook = MagicMock()
         mock_hook.pre_spawn.return_value = True
 
-        with patch("backend.orchestrator.dispatch.CreditTracker", return_value=mock_tracker), \
-             patch("backend.orchestrator.dispatch._SHADOW_MODE", "default"), \
-             patch("backend.orchestrator.dispatch._select_sdk_backend", return_value=mock_runner), \
-             patch("backend.orchestrator.dispatch.HookRunner", return_value=mock_hook):
+        with patch("fx_engine.orchestrator.dispatch.CreditTracker", return_value=mock_tracker), \
+             patch("fx_engine.orchestrator.dispatch._SHADOW_MODE", "default"), \
+             patch("fx_engine.orchestrator.dispatch._select_sdk_backend", return_value=mock_runner), \
+             patch("fx_engine.orchestrator.dispatch.HookRunner", return_value=mock_hook):
             result = route(spec)
 
         assert result["route"] == "sdk"
@@ -174,10 +174,10 @@ class TestAutoRouteGateOn:
         mock_hook = MagicMock()
         mock_hook.pre_spawn.return_value = True
 
-        with patch("backend.orchestrator.dispatch.CreditTracker", return_value=mock_tracker), \
-             patch("backend.orchestrator.dispatch._SHADOW_MODE", "default"), \
-             patch("backend.orchestrator.dispatch._select_sdk_backend", return_value=mock_runner), \
-             patch("backend.orchestrator.dispatch.HookRunner", return_value=mock_hook):
+        with patch("fx_engine.orchestrator.dispatch.CreditTracker", return_value=mock_tracker), \
+             patch("fx_engine.orchestrator.dispatch._SHADOW_MODE", "default"), \
+             patch("fx_engine.orchestrator.dispatch._select_sdk_backend", return_value=mock_runner), \
+             patch("fx_engine.orchestrator.dispatch.HookRunner", return_value=mock_hook):
             result = route(spec)
 
         assert result["route"] == "sdk"
@@ -196,11 +196,11 @@ class TestAutoRouteGateOn:
         mock_hook = MagicMock()
         mock_hook.pre_spawn.return_value = True
 
-        with caplog.at_level(logging.INFO, logger="backend.orchestrator.dispatch"), \
-             patch("backend.orchestrator.dispatch.CreditTracker", return_value=mock_tracker), \
-             patch("backend.orchestrator.dispatch._SHADOW_MODE", "default"), \
-             patch("backend.orchestrator.dispatch._select_sdk_backend", return_value=mock_runner), \
-             patch("backend.orchestrator.dispatch.HookRunner", return_value=mock_hook):
+        with caplog.at_level(logging.INFO, logger="fx_engine.orchestrator.dispatch"), \
+             patch("fx_engine.orchestrator.dispatch.CreditTracker", return_value=mock_tracker), \
+             patch("fx_engine.orchestrator.dispatch._SHADOW_MODE", "default"), \
+             patch("fx_engine.orchestrator.dispatch._select_sdk_backend", return_value=mock_runner), \
+             patch("fx_engine.orchestrator.dispatch.HookRunner", return_value=mock_hook):
             route(spec)
 
         auto_route_logs = [r for r in caplog.records if "SDK_AUTO_ROUTE" in r.message]
@@ -231,8 +231,8 @@ class TestAutoRouteIneligibleRoleGateOn:
             # No sdk_eligible flag — gate should NOT auto-set it for ineligible roles
         }
         mock_tracker = _make_tracker()
-        with patch("backend.orchestrator.dispatch.CreditTracker", return_value=mock_tracker), \
-             patch("backend.orchestrator.dispatch._SHADOW_MODE", "default"):
+        with patch("fx_engine.orchestrator.dispatch.CreditTracker", return_value=mock_tracker), \
+             patch("fx_engine.orchestrator.dispatch._SHADOW_MODE", "default"):
             result = route(spec)
 
         assert result["route"] == "cc", (
@@ -250,8 +250,8 @@ class TestAutoRouteIneligibleRoleGateOn:
             "sdk_eligible": True,  # explicit True — still blocked by role gate
         }
         mock_tracker = _make_tracker()
-        with patch("backend.orchestrator.dispatch.CreditTracker", return_value=mock_tracker), \
-             patch("backend.orchestrator.dispatch._SHADOW_MODE", "default"):
+        with patch("fx_engine.orchestrator.dispatch.CreditTracker", return_value=mock_tracker), \
+             patch("fx_engine.orchestrator.dispatch._SHADOW_MODE", "default"):
             result = route(spec)
 
         assert result["route"] == "cc"

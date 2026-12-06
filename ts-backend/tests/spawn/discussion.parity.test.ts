@@ -2,8 +2,8 @@
  * tests/spawn/discussion.parity.test.ts
  *
  * Parity tests for:
- *   src/spawn/discussion-cache.ts  ↔  backend/discussion_cache.py
- *   src/spawn/discussion-status.ts ↔  backend/discussion_status.py
+ *   src/spawn/discussion-cache.ts  ↔  fx_engine/discussion_cache.py
+ *   src/spawn/discussion-status.ts ↔  fx_engine/discussion_status.py
  *
  * Strategy: seed an identical SQLite fixture via the TS API, then verify
  * that both Python and TS produce identical stdout / exit codes / DB state
@@ -101,19 +101,19 @@ function seedRow(record: DiscussionRecord, cachedAt?: string): void {
 }
 
 /**
- * Resolve the main repo root (where backend/ lives).
+ * Resolve the main repo root (where fx_engine/ lives).
  *
  * Honors AF_REPO_ROOT env var if set (CI / explicit override).
  * Otherwise walks up from this file's directory until it finds a directory
- * that contains backend/agent_run_tracker.py — works whether the test runs
+ * that contains fx_engine/agent_run_tracker.py — works whether the test runs
  * from inside a worktree or directly from the main repo checkout.
  */
 const _mainRepoRoot: string = (() => {
   if (process.env["AF_REPO_ROOT"]) return process.env["AF_REPO_ROOT"];
 
   // Walk up from this file's directory looking for the repo root sentinel.
-  // sentinel: backend/agent_run_tracker.py (always present in the main repo)
-  const sentinel = join("backend", "agent_run_tracker.py");
+  // sentinel: fx_engine/agent_run_tracker.py (always present in the main repo)
+  const sentinel = join("fx_engine", "agent_run_tracker.py");
   let dir = new URL(import.meta.url).pathname;
   // strip filename to get directory
   dir = join(dir, "..");
@@ -135,7 +135,7 @@ function runPython(
   env: Record<string, string> = {}
 ): { stdout: string; stderr: string; status: number } {
   const repoRoot = _mainRepoRoot;
-  const result = spawnSync("python3", [join(repoRoot, "backend", script), ...args], {
+  const result = spawnSync("python3", [join(repoRoot, "fx_engine", script), ...args], {
     env: {
       ...process.env,
       AUTONOMOUS_TEAM_STATE_DIR: tempDir,

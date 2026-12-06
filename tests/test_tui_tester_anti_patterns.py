@@ -15,7 +15,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from backend.tui_tester_kpi_registry import (
+from fx_engine.tui_tester_kpi_registry import (
     Finding,
     _collect_app_level_binding_keys,
     check_all_datatables_row_cursor,
@@ -442,7 +442,7 @@ def test_hint_label_app_level_bindings_no_finding(tmp_path: Path, monkeypatch: A
     # Patch the cache so we control what app-level keys are returned
     # regardless of whether a real app.py is present on the test path.
     monkeypatch.setattr(
-        "backend.tui_tester_kpi_registry._collect_app_level_binding_keys",
+        "fx_engine.tui_tester_kpi_registry._collect_app_level_binding_keys",
         lambda: {"r", "q"},
     )
     # Clear any existing cache so the monkeypatch takes effect
@@ -473,7 +473,7 @@ def test_hint_label_unbound_key_still_flagged(tmp_path: Path, monkeypatch: Any) 
     Regression guard: the app-level awareness must not suppress genuine bugs.
     """
     monkeypatch.setattr(
-        "backend.tui_tester_kpi_registry._collect_app_level_binding_keys",
+        "fx_engine.tui_tester_kpi_registry._collect_app_level_binding_keys",
         lambda: {"r", "q"},
     )
     if hasattr(_collect_app_level_binding_keys, "_cache"):

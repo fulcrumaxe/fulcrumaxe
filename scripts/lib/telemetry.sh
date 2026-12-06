@@ -11,7 +11,7 @@
 #   - gate on, no install id yet  -> skip silently, never mint one here
 #                                    (AC-7 — minting happens only on the
 #                                    opt-in transition, in
-#                                    backend/telemetry_install_id.py)
+#                                    fx_engine/telemetry_install_id.py)
 # The once-a-day stamp check, the payload build, and the actual curl POST
 # are PR-b's job (AC-11 to AC-13, AC-17).
 #
@@ -23,7 +23,7 @@ set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
-GATE="$(python3 "$REPO_ROOT/backend/control_plane.py" get gates.telemetry_report 2>/dev/null)"
+GATE="$(python3 "$REPO_ROOT/fx_engine/control_plane.py" get gates.telemetry_report 2>/dev/null)"
 if [ "$GATE" != "true" ]; then
   exit 0
 fi
@@ -32,12 +32,12 @@ fi
 # missing id at send time means the day is skipped, not that a new install
 # is silently minted; that keeps a clobbered state dir from silently
 # splitting one install into two forever.
-INSTALL_ID="$(PYTHONPATH="$REPO_ROOT" python3 "$REPO_ROOT/backend/telemetry_install_id.py" --read 2>/dev/null)"
+INSTALL_ID="$(PYTHONPATH="$REPO_ROOT" python3 "$REPO_ROOT/fx_engine/telemetry_install_id.py" --read 2>/dev/null)"
 if [ -z "$INSTALL_ID" ]; then
   exit 0
 fi
 
 # PR-b adds here: the once-a-day stamp check, the payload build
-# (backend/telemetry_report.py), disclosure-at-first-send, and the curl
+# (fx_engine/telemetry_report.py), disclosure-at-first-send, and the curl
 # POST with --connect-timeout 1 --max-time 1.5 --retry 0.
 exit 0

@@ -1,4 +1,4 @@
-"""Tests for backend/team_status.py — --json output shape and --watch arg validation."""
+"""Tests for fx_engine/team_status.py — --json output shape and --watch arg validation."""
 
 from __future__ import annotations
 
@@ -10,11 +10,11 @@ from pathlib import Path
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-TEAM_STATUS = REPO_ROOT / "backend" / "team_status.py"
+TEAM_STATUS = REPO_ROOT / "fx_engine" / "team_status.py"
 
 sys.path.insert(0, str(REPO_ROOT))
 
-from backend.team_status import _spawn_breaker_line  # noqa: E402
+from fx_engine.team_status import _spawn_breaker_line  # noqa: E402
 
 
 def _run(*args: str, timeout: int = 30) -> tuple[int, str, str]:

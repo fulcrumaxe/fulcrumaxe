@@ -1,6 +1,6 @@
 """tests/test_run_analyst_live.py
 
-Tests for the live-mode classifier extension in backend/run_analyst.py
+Tests for the live-mode classifier extension in fx_engine/run_analyst.py
 (Discussion #574 PR-a).
 
 Covers:
@@ -21,12 +21,12 @@ from pathlib import Path
 
 import pytest
 
-# Allow imports from repo root and backend/
+# Allow imports from repo root and fx_engine/
 _REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_REPO))
-sys.path.insert(0, str(_REPO / "backend"))
+sys.path.insert(0, str(_REPO / "fx_engine"))
 
-import run_analyst  # noqa: E402  (backend/ added to path above)
+import run_analyst  # noqa: E402  (fx_engine/ added to path above)
 
 LIVE_ALLOWLIST = run_analyst.LIVE_ALLOWLIST
 LIVE_TOOL_OUTPUT_IGNORED_MIN_STREAK = run_analyst.LIVE_TOOL_OUTPUT_IGNORED_MIN_STREAK
@@ -113,7 +113,7 @@ class TestLiveGitRmUsage:
     def test_fires_on_git_rm(self, tmp_path):
         turns = [
             _user_text_turn("Please clean up the old file"),
-            _bash_turn("git rm backend/old_module.py"),
+            _bash_turn("git rm fx_engine/old_module.py"),
         ]
         path = _write_transcript(tmp_path, turns)
         result = run_live_mode(str(path))
@@ -124,7 +124,7 @@ class TestLiveGitRmUsage:
 
     def test_fires_on_git_rm_dash_r(self, tmp_path):
         turns = [
-            _bash_turn("git rm -r backend/old_dir/"),
+            _bash_turn("git rm -r fx_engine/old_dir/"),
         ]
         path = _write_transcript(tmp_path, turns)
         result = run_live_mode(str(path))
@@ -144,7 +144,7 @@ class TestLiveGitRmUsage:
 
     def test_does_not_fire_on_unrelated_bash(self, tmp_path):
         turns = [
-            _bash_turn("ls -la backend/"),
+            _bash_turn("ls -la fx_engine/"),
             _bash_turn("python3 -m pytest tests/ -v"),
         ]
         path = _write_transcript(tmp_path, turns)
@@ -224,7 +224,7 @@ class TestLiveWrongPremiseRetries:
                         "type": "tool_use",
                         "name": "Bash",
                         "id": tool_id,
-                        "input": {"command": "python3 backend/nonexistent.py"},
+                        "input": {"command": "python3 fx_engine/nonexistent.py"},
                     }
                 ],
             })
@@ -234,7 +234,7 @@ class TestLiveWrongPremiseRetries:
                     {
                         "type": "tool_result",
                         "tool_use_id": tool_id,
-                        "content": "Error: No such file or directory: 'backend/nonexistent.py'",
+                        "content": "Error: No such file or directory: 'fx_engine/nonexistent.py'",
                         "is_error": True,
                     }
                 ],
@@ -343,7 +343,7 @@ class TestLiveToolOutputIgnored:
                               "content": "Error: not found", "is_error": True}],
             },
             # Pivot: agent calls Bash (course correction)
-            _bash_turn("ls -la backend/"),
+            _bash_turn("ls -la fx_engine/"),
             # One more error after pivot — streak should have reset
             {
                 "role": "user",
@@ -412,7 +412,7 @@ class TestLiveAllowlistEnforcement:
     def test_only_allowlisted_categories_in_output(self, tmp_path):
         """All categories in the findings output must be members of LIVE_ALLOWLIST."""
         turns = [
-            _bash_turn("git rm backend/old.py"),
+            _bash_turn("git rm fx_engine/old.py"),
             _agent_turn_with_general_purpose("do work"),
             _bash_turn("gh pr create --base main --title 'x' --body 'y'"),  # preflight_skipped bait
         ]
@@ -522,7 +522,7 @@ class TestLiveEdgeCases:
 
     def test_result_is_json_serializable(self, tmp_path):
         turns = [
-            _bash_turn("git rm backend/x.py"),
+            _bash_turn("git rm fx_engine/x.py"),
             _agent_turn_with_general_purpose("work"),
         ]
         path = _write_transcript(tmp_path, turns)
@@ -542,7 +542,7 @@ class TestLiveEdgeCases:
 class TestLiveCLI:
     def _run_cli(self, *args: str) -> tuple[int, str, str]:
         result = subprocess.run(
-            [sys.executable, "backend/run_analyst.py", *args],
+            [sys.executable, "fx_engine/run_analyst.py", *args],
             capture_output=True,
             text=True,
             cwd=str(Path(__file__).resolve().parent.parent),

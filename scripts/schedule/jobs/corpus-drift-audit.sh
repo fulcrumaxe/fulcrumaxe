@@ -21,7 +21,7 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
 STATE_DIR="${AUTONOMOUS_TEAM_STATE_DIR:-$HOME/.autonomous-forever-state}"
 
 # ── 1. Control plane gate ─────────────────────────────────────────────────────
-GATE=$(python3 "$REPO_ROOT/backend/control_plane.py" get gates.corpus_drift_audit 2>/dev/null || echo "false")
+GATE=$(python3 "$REPO_ROOT/fx_engine/control_plane.py" get gates.corpus_drift_audit 2>/dev/null || echo "false")
 if [[ "$GATE" != "true" ]]; then
   echo "[corpus-drift-audit] gate=off — skipping (set gates.corpus_drift_audit=true to enable)"
   exit 0

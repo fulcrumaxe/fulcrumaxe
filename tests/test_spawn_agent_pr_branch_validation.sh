@@ -253,7 +253,7 @@ fi
 #     prompt_builder's own independent empty-required-var guard
 #
 # AC2's exit-code check alone does NOT discriminate this arm: prompt_builder
-# (backend/prompt_builder.py) independently refuses to render a template
+# (fx_engine/prompt_builder.py) independently refuses to render a template
 # that references an unset required var with no RENDER_EMPTY_BY_DESIGN
 # excuse — so even with spawn-agent.sh's own
 #   if [[ -n "$_PA_API_FAILED" || -n "$_PA_BRANCH_INVALID" ]]; then ... exit 1

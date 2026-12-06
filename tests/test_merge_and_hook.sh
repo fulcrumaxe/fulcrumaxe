@@ -1146,7 +1146,7 @@ rm -rf "$T_CD4"
 #    CI_STATUS_STATE reaching "pass" and without any decline-reason row
 #    already written leaves the fallback marker — this is the property that
 #    makes a FUTURE bypass which writes nothing of its own still visible to
-#    backend/gate_streak.py. There is no such bypass in this codebase today
+#    fx_engine/gate_streak.py. There is no such bypass in this codebase today
 #    (PR-a adds none — see CLAUDE.md Merge Gate Protocol / the Spec's
 #    Pushback section), so this exercises ci_note_merge_if_unverified
 #    directly rather than inventing a throwaway escape hatch just to drive
@@ -1177,7 +1177,7 @@ rm -f "$AUDIT_CD5"
 # A diff that trips check-pr-dashboard-touched.sh's `grep -q '^dashboard/'`.
 BT_DASHBOARD_DIFF='dashboard/src/api/client.ts
 dashboard/src/pages/stats/AnalystFindingsTile.tsx
-backend/server.py'
+fx_engine/server.py'
 
 # ── Test BT-1: dashboard PR, no browser-test-passed — refused ────────────────
 echo "Test BT-1: dashboard PR without browser-test-passed — refused, not merged"
@@ -1218,7 +1218,7 @@ echo "Test BT-3: PR touching no dashboard file — unaffected by the gate"
 T_BT3=$(mktemp -d)
 setup_stubs "$T_BT3" 0
 export TWO_GATE_PR_BODY_999="Gate 1: PASS\nGate 2: PASS"
-export STUB_PR_DIFF_FILES='backend/server.py
+export STUB_PR_DIFF_FILES='fx_engine/server.py
 scripts/merge-and-hook.sh'
 export STUB_PR_LABELS="code-review-passed"
 OUT_BT3=$(run_script "$T_BT3" --pr 999 2>&1)
@@ -1848,7 +1848,7 @@ echo "Test FN-3: --force-no-ci, no workflow files — bypass proceeds as before"
 T_FN3=$(mktemp -d)
 setup_stubs "$T_FN3" 0
 export TWO_GATE_PR_BODY_999="Gate 1: PASS\nGate 2: PASS"
-export STUB_PR_FILES="backend/server.py"
+export STUB_PR_FILES="fx_engine/server.py"
 export STUB_CI_CHECK_RUNS="$MISSING_MATRIX"
 export STUB_HEAD_SHA="cafebabe1944"
 OUT_FN3=$(run_script "$T_FN3" --pr 999 --force-no-ci --bypass-reason "x" 2>&1)

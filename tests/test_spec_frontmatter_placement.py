@@ -5,9 +5,9 @@ Reproduces D#1808's criterion 3: the project-manager spawn template's own
 worked frontmatter example must parse non-empty through BOTH frontmatter
 readers --
 
-  - backend/task_specs._parse_frontmatter, anchored to the
-    ``<!-- STATUS:... -->`` comment (backend/task_specs.py:46)
-  - backend/spec_file_list.extract_file_list, which matches the first bare
+  - fx_engine/task_specs._parse_frontmatter, anchored to the
+    ``<!-- STATUS:... -->`` comment (fx_engine/task_specs.py:46)
+  - fx_engine/spec_file_list.extract_file_list, which matches the first bare
     ``---`` block anywhere in the body
 
 This test reads the live template rather than embedding a copy of the
@@ -30,10 +30,10 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
-from backend.task_specs import _parse_frontmatter
-from backend.spec_file_list import extract_file_list
+from fx_engine.task_specs import _parse_frontmatter
+from fx_engine.spec_file_list import extract_file_list
 
-DEFAULT_TMPL_PATH = REPO_ROOT / "backend" / "spawn_templates" / "project-manager.tmpl"
+DEFAULT_TMPL_PATH = REPO_ROOT / "fx_engine" / "spawn_templates" / "project-manager.tmpl"
 _FENCE = "```"
 
 
@@ -59,7 +59,7 @@ def _worked_example_body() -> str:
 def test_worked_example_parses_via_task_specs():
     """task_specs._parse_frontmatter must return a non-empty dict for the
     template's own worked example -- the parser anchored to the STATUS
-    comment (backend/task_specs.py:46)."""
+    comment (fx_engine/task_specs.py:46)."""
     body = _worked_example_body()
     fm = _parse_frontmatter(body)
     assert fm, "task_specs returned empty"

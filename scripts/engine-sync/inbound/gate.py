@@ -138,7 +138,7 @@ def load_export_surface_patterns(manifest_md_path: Path = MANIFEST_MD_PATH) -> l
     twice, once directly and once via their .claude/ counterpart, which
     is harmless since is_in_export_surface is an OR across patterns).
 
-    A directory-style entry ("scripts/", "backend/") is converted to a
+    A directory-style entry ("scripts/", "fx_engine/") is converted to a
     glob covering its whole subtree ("scripts/*") before matching --
     fnmatch has no special-cased path separator, so "*" already spans
     "/", but the bare trailing-slash form on its own would only match the

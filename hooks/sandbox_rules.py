@@ -571,13 +571,13 @@ _FORBIDDEN_FRAGMENTS: tuple[str, ...] = (
     "_start_loop_run",
     "loop-trigger",
     "run-loop-iteration.sh",
-    "backend/trigger.py",
+    "fx_engine/trigger.py",
     "spawn-agent.sh",
 )
 
 # Interpreter / sourcing forms whose non-flag operands are executed, not just
-# read (D#2058). `python3 backend/trigger.py` runs the file named in its own
-# operand; `cat backend/trigger.py` only reads it — the distinguishing factor
+# read (D#2058). `python3 fx_engine/trigger.py` runs the file named in its own
+# operand; `cat fx_engine/trigger.py` only reads it — the distinguishing factor
 # is whether argv[0] is one of these.
 _INTERPRETER_TOKENS: frozenset[str] = frozenset(
     ["bash", "sh", "zsh", "python", "python3", "source", ".", "env", "exec"]
@@ -861,7 +861,7 @@ def _contains_forbidden_fragment(token: str) -> Optional[str]:
     substring-over-the-whole-string test this replaces (D#2058). Substring
     (not exact-equality) on the token is intentional: two of the five
     fragments (`_start_loop_run`, `loop-trigger`) are deliberately partial —
-    they match `backend/_start_loop_run.py` and `scripts/loop-trigger.sh`
+    they match `fx_engine/_start_loop_run.py` and `scripts/loop-trigger.sh`
     without their extensions, unchanged from the original fragment set.
     """
     for fragment in _FORBIDDEN_FRAGMENTS:
@@ -878,13 +878,13 @@ def _check_forbidden_fragment_positions(tokens: list[str]) -> Optional[str]:
       (a) it IS argv[0] of some command in the pipeline — `./run-loop-iteration.sh`
       (b) argv[0] is an interpreter/sourcing form (_INTERPRETER_TOKENS) and the
           fragment is one of THAT invocation's own non-flag operands —
-          `python3 backend/trigger.py`
+          `python3 fx_engine/trigger.py`
 
     A fragment appearing as an operand of an ordinary (non-interpreter)
-    command — `cat run-loop-iteration.sh`, `grep ... backend/trigger.py`,
+    command — `cat run-loop-iteration.sh`, `grep ... fx_engine/trigger.py`,
     `git log -- run-loop-iteration.sh` — or inside a quoted string argument
     that survived quote-stripping as plain words (`gh pr edit --body '...
-    backend/trigger.py'`, `echo '...spawn-agent.sh...'`) is a read or a
+    fx_engine/trigger.py'`, `echo '...spawn-agent.sh...'`) is a read or a
     mention, not an execution, and must NOT match either shape.
     """
     positions = _command_positions(tokens)
@@ -1788,7 +1788,7 @@ def is_real_git_rm_invocation(command: str, *, exempt_cached: bool = False) -> b
         `--cached` token is NOT treated as a real git-rm invocation. `git rm
         --cached <path>` only drops the index entry — it cannot remove a
         working-tree file, unlike a destructive `git rm`. Opt-in because one
-        consumer (backend/corpus_drift/claims/archive_protocol.py) counts
+        consumer (fx_engine/corpus_drift/claims/archive_protocol.py) counts
         `git rm --cached` on a tracked project file as a violation on
         purpose and must keep the current (non-exempt) behaviour.
 

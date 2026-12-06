@@ -919,7 +919,7 @@ fi
 
 echo ""
 echo "=== WC-N: claim_gate_abandoned_hours has a shipped default of 24, no enable flag (D#2155 PR-a) ==="
-DEFAULT_HOURS=$(python3 "$REAL_REPO_ROOT/backend/control_plane.py" get policies.team_lead.claim_gate_abandoned_hours 2>/dev/null | tr -d '"')
+DEFAULT_HOURS=$(python3 "$REAL_REPO_ROOT/fx_engine/control_plane.py" get policies.team_lead.claim_gate_abandoned_hours 2>/dev/null | tr -d '"')
 assert_eq "WC-N: control_plane default for claim_gate_abandoned_hours is 24" "24" "$DEFAULT_HOURS"
 # Inspect only the actual guarding `if` for the ABANDONED arm (not the
 # surrounding prose, which legitimately discusses-and-rejects an enable flag

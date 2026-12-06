@@ -394,7 +394,7 @@ check_bun_test_timeout() {
     fi
 }
 
-# Gate: Subsystems index completeness (only when backend/*.py changed)
+# Gate: Subsystems index completeness (only when fx_engine/*.py changed)
 check_subsystems_index() {
     CURRENT_CHECK="Subsystems Index Completeness"
     CURRENT_SLUG="subsystems-index"
@@ -406,8 +406,8 @@ check_subsystems_index() {
         return 1
     fi
 
-    if ! echo "$changed_files" | grep -qE '^backend/.*\.py$'; then
-        echo "[SKIP] $CURRENT_CHECK (no backend/*.py files changed)"
+    if ! echo "$changed_files" | grep -qE '^fx_engine/.*\.py$'; then
+        echo "[SKIP] $CURRENT_CHECK (no fx_engine/*.py files changed)"
         return 0
     fi
 
@@ -483,7 +483,7 @@ check_prompt_drift() {
         return 1
     fi
 
-    if ! echo "$changed_files" | grep -qE '^(CLAUDE\.md|backend/spawn_templates\.py|backend/spawn_templates/)'; then
+    if ! echo "$changed_files" | grep -qE '^(CLAUDE\.md|fx_engine/spawn_templates\.py|fx_engine/spawn_templates/)'; then
         echo "[SKIP] $CURRENT_CHECK (no CLAUDE.md or spawn_templates files changed)"
         return 0
     fi

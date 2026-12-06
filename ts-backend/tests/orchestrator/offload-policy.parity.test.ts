@@ -2,7 +2,7 @@
  * tests/orchestrator/offload-policy.parity.test.ts
  *
  * Parity tests for src/orchestrator/offload-policy.ts vs
- * backend/orchestrator/offload_policy.py.
+ * fx_engine/orchestrator/offload_policy.py.
  *
  * Strategy:
  *   - Run Python module's doctest examples and compare to TS function output.
@@ -19,7 +19,7 @@ import { isOffloadEligible, SDK_ELIGIBLE_ROLES } from "../../src/orchestrator/of
 
 const _thisFile = new URL(import.meta.url).pathname;
 const REPO_ROOT = join(_thisFile, "..", "..", "..", "..");
-const PY_ENTRY = join(REPO_ROOT, "backend", "orchestrator", "offload_policy.py");
+const PY_ENTRY = join(REPO_ROOT, "fx_engine", "orchestrator", "offload_policy.py");
 
 // ---------------------------------------------------------------------------
 // Helper: call Python isOffloadEligible via one-liner
@@ -30,7 +30,7 @@ function pyIsOffloadEligible(role: string, sdkEligible: boolean): boolean {
     "python3",
     [
       "-c",
-      `from backend.orchestrator.offload_policy import is_offload_eligible; ` +
+      `from fx_engine.orchestrator.offload_policy import is_offload_eligible; ` +
       `print(is_offload_eligible(${JSON.stringify(role)}, ${sdkEligible ? "True" : "False"}))`,
     ],
     { encoding: "utf-8", timeout: 15_000, cwd: REPO_ROOT }
@@ -43,7 +43,7 @@ function pyGetEligibleRoles(): string[] {
     "python3",
     [
       "-c",
-      `from backend.orchestrator.offload_policy import SDK_ELIGIBLE_ROLES; ` +
+      `from fx_engine.orchestrator.offload_policy import SDK_ELIGIBLE_ROLES; ` +
       `print(sorted(SDK_ELIGIBLE_ROLES))`,
     ],
     { encoding: "utf-8", timeout: 15_000, cwd: REPO_ROOT }

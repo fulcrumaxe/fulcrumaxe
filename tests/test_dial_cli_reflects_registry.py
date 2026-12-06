@@ -33,7 +33,7 @@ def isolated_registry(tmp_path, monkeypatch):
     state_dir = tmp_path / "state"
     state_dir.mkdir()
 
-    import backend.dial_registry as dr
+    import fx_engine.dial_registry as dr
     monkeypatch.setattr(dr, "_state_dir", lambda: state_dir)
 
     # Write an allowlist that permits the test source
@@ -48,7 +48,7 @@ def isolated_registry(tmp_path, monkeypatch):
 @pytest.fixture()
 def cp(tmp_path):
     """Fresh ControlPlane backed by a temp config file."""
-    from backend.control_plane import ControlPlane
+    from fx_engine.control_plane import ControlPlane
     instance = ControlPlane(config_path=tmp_path / "config.json")
     instance.load()
     return instance
@@ -65,7 +65,7 @@ def test_dial_cli_reflects_registry(cp, isolated_registry, capsys):
     After set_dial('methodology.change', 2, ...), the CLI must print level=2
     and directives>=1 for methodology.change.
     """
-    import backend.dial_registry as dr
+    import fx_engine.dial_registry as dr
     dr.set_dial(
         "methodology.change",
         2,
@@ -74,7 +74,7 @@ def test_dial_cli_reflects_registry(cp, isolated_registry, capsys):
     )
 
     # Run the dials subcommand
-    from backend.dial_cli import cmd_dials
+    from fx_engine.dial_cli import cmd_dials
     rc = cmd_dials(cp, None)
     assert rc == 0
 
@@ -95,7 +95,7 @@ def test_dial_cli_reflects_registry(cp, isolated_registry, capsys):
 
 def test_dial_cli_agent_spawn_default(cp, isolated_registry, capsys):
     """agent.spawn should show at default level=4 with directives=0 initially."""
-    from backend.dial_cli import cmd_dials
+    from fx_engine.dial_cli import cmd_dials
     rc = cmd_dials(cp, None)
     assert rc == 0
 
@@ -110,7 +110,7 @@ def test_dial_cli_agent_spawn_default(cp, isolated_registry, capsys):
 
 def test_dial_cli_shows_all_13_classes(cp, isolated_registry, capsys):
     """The CLI must list exactly 13 dial classes."""
-    from backend.dial_cli import cmd_dials
+    from fx_engine.dial_cli import cmd_dials
     rc = cmd_dials(cp, None)
     assert rc == 0
 

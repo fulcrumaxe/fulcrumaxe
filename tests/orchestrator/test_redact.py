@@ -1,7 +1,7 @@
 """tests/orchestrator/test_redact.py — Unit tests for orchestrator redaction (S7)."""
 
 import pytest
-from backend.orchestrator.redact import redact, scan, OrchestratorMatch
+from fx_engine.orchestrator.redact import redact, scan, OrchestratorMatch
 
 
 class TestRedactPatterns:

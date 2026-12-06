@@ -29,7 +29,7 @@ for _p in (str(_INBOUND_DIR), str(_REPO_ROOT)):
 
 import apply_inbound  # noqa: E402
 
-import backend.audit_trail as audit_trail_mod  # noqa: E402
+import fx_engine.audit_trail as audit_trail_mod  # noqa: E402
 
 
 # ---------------------------------------------------------------------------
@@ -68,8 +68,8 @@ def engine(tmp_path) -> dict:
     _git(repo, "checkout", "-q", "--orphan", "plane")
     _git(repo, "rm", "-rq", "--cached", ".")
     (repo / "keep" / "engine-only.txt").unlink()
-    plane_seed = _commit(repo, "plane seed", {"backend/shared.py": "v1\n"})
-    plane_tip = _commit(repo, "widen (#1)", {"backend/new.py": "brand new\n"})
+    plane_seed = _commit(repo, "plane seed", {"fx_engine/shared.py": "v1\n"})
+    plane_tip = _commit(repo, "widen (#1)", {"fx_engine/new.py": "brand new\n"})
 
     _git(repo, "checkout", "-q", "main")
     _git(repo, "update-ref", "refs/synced/code-plane", plane_seed)
@@ -120,7 +120,7 @@ def _classify(engine: dict, **overrides):
         resolve_prs_for_commit=_prs_for_commit,
         resolve_pr_author=lambda pr: "trusted",
         is_trusted_author=lambda login, allowlist: login in allowlist,
-        resolve_surface_patterns=lambda: ["backend/*"],
+        resolve_surface_patterns=lambda: ["fx_engine/*"],
         resolve_sensitive_prefixes=lambda: [],
     )
     kwargs.update(overrides)
@@ -160,8 +160,8 @@ def _audit_rows(path: Path) -> list[dict]:
 def scratch_audit(tmp_path):
     """Bind the module-level AuditTrail singleton to a private scratch file
     for the duration of one test, then restore whatever it was -- same
-    pattern backend/tests/test_audit_trail.py::TestSingleton uses. Passing
-    an explicit path bypasses backend.state_paths entirely (AuditTrail only
+    pattern fx_engine/tests/test_audit_trail.py::TestSingleton uses. Passing
+    an explicit path bypasses fx_engine.state_paths entirely (AuditTrail only
     reads AUTONOMOUS_TEAM_STATE_DIR when constructed with audit_path=None),
     so this never touches the production trail even if
     AUTONOMOUS_TEAM_STATE_DIR happens to be unset."""

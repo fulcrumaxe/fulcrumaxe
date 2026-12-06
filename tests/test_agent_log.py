@@ -1,5 +1,5 @@
 """
-Tests for backend/agent_log.py — log_event() and truncate_if_needed().
+Tests for fx_engine/agent_log.py — log_event() and truncate_if_needed().
 
 All tests use tmp_path — no writes to the real .autonomous-team/ directory.
 """
@@ -12,7 +12,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from backend.agent_log import log_event, truncate_if_needed, MAX_LINES, KEEP_LINES
+from fx_engine.agent_log import log_event, truncate_if_needed, MAX_LINES, KEEP_LINES
 
 
 # ---------------------------------------------------------------------------

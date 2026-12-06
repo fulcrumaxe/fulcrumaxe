@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # tests/test_gate_streak.sh — wiring tests for the D#2271 PR-a gate streak
 # design: scripts/lib/ci-status-check.sh's positive marker + fallback
-# writer, and backend/gate_streak.py's CLI.
+# writer, and fx_engine/gate_streak.py's CLI.
 #
 # The pure counting/rendering logic (compute_streak, render_line) has its
-# own suite: backend/test_gate_streak.py (pytest). This file covers the
+# own suite: fx_engine/test_gate_streak.py (pytest). This file covers the
 # shell-side wiring: where the markers get written, and that the module
 # they feed never names the pre-existing decline-reason kinds.
 #
@@ -13,11 +13,11 @@
 # Two decisions, recorded here because they were previously left to
 # omission and cost three agents a day of chasing (D#2458):
 #
-# 1. In a tree where backend/_repo.py cannot resolve a repo slug,
+# 1. In a tree where fx_engine/_repo.py cannot resolve a repo slug,
 #    team_status.py does not start, so AC-3 SKIPs rather than passes or
 #    fails. An assertion about a program's output cannot mean anything
 #    where the program never ran, and reporting that as a feature failure
-#    is what sent people to read backend/gate_streak.py. The other checks
+#    is what sent people to read fx_engine/gate_streak.py. The other checks
 #    here are greps and fixtures; they do not need a slug and still run.
 #
 # 2. Nothing runs this suite automatically — no CI job and no runner
@@ -32,7 +32,7 @@ REAL_REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CI_LIB="$REAL_REPO_ROOT/scripts/lib/ci-status-check.sh"
 MERGE_HOOK="$REAL_REPO_ROOT/scripts/merge-and-hook.sh"
 STEP5="$REAL_REPO_ROOT/scripts/loop-phased-step5.sh"
-GATE_STREAK_PY="$REAL_REPO_ROOT/backend/gate_streak.py"
+GATE_STREAK_PY="$REAL_REPO_ROOT/fx_engine/gate_streak.py"
 
 PASS=0
 FAIL=0
@@ -217,7 +217,7 @@ printf '%s\n' '{"kind": "ci_gate_stood_down", "pr": 1, "ts": "x"}' >> "$AUDIT_AC
 
 # D#2458. Both invocations below used to end in `2>/dev/null`, and neither
 # looked at the exit status. That mattered because team_status.py does not
-# always start: backend/_repo.py raises when it can resolve no repo slug —
+# always start: fx_engine/_repo.py raises when it can resolve no repo slug —
 # no .autonomous-team/project.json, no project.json in the state dir, no
 # origin remote in .git/config — which is the normal state of a tree
 # populated straight from the git ref. Both captures then came back empty,
@@ -236,7 +236,7 @@ printf '%s\n' '{"kind": "ci_gate_stood_down", "pr": 1, "ts": "x"}' >> "$AUDIT_AC
 # would re-hide the next, different crash.
 _run_team_status() {  # $1 = audit fixture. Sets TS_OUT / TS_RC / TS_ERR.
   TS_OUT=$(CI_STATUS_TEST_MODE=1 CI_STATUS_TEST_AUDIT_FILE="$1" \
-    python3 "$REAL_REPO_ROOT/backend/team_status.py" 2>"$AC3_STDERR")
+    python3 "$REAL_REPO_ROOT/fx_engine/team_status.py" 2>"$AC3_STDERR")
   TS_RC=$?
   TS_ERR=$(cat "$AC3_STDERR")
 }
@@ -260,7 +260,7 @@ if [[ "$RC_ZERO" -ne 0 || "$RC_NONZERO" -ne 0 ]]; then
   echo "    team_status.py stderr was:"
   printf '%s\n' "$AC3_ERR" | sed 's/^/      /'
   echo "    This is an environment result, not a gate-streak result. AC-3 needs a"
-  echo "    tree where backend/_repo.py resolves a slug; the other checks in this"
+  echo "    tree where fx_engine/_repo.py resolves a slug; the other checks in this"
   echo "    suite do not and still ran."
 else
   if ! printf '%s' "$OUT_ZERO" | grep -q "CI GATE STREAK"; then
@@ -301,16 +301,16 @@ fi
 # decline-reason kinds anywhere in its source.
 # -----------------------------------------------------------------------
 echo ""
-echo "=== AC-7: backend/gate_streak.py never names the forbidden kinds ==="
+echo "=== AC-7: fx_engine/gate_streak.py never names the forbidden kinds ==="
 FORBIDDEN_HIT=0
 for kind in ci_gate_stood_down manual_merge_ci_bypass manual_merge_two_gate_bypass; do
-  if grep -q "$kind" "$REAL_REPO_ROOT/backend/gate_streak.py"; then
+  if grep -q "$kind" "$REAL_REPO_ROOT/fx_engine/gate_streak.py"; then
     fail "gate_streak.py references forbidden kind: $kind"
     FORBIDDEN_HIT=1
   fi
 done
 if [[ "$FORBIDDEN_HIT" -eq 0 ]]; then
-  pass "no forbidden kind names present in backend/gate_streak.py"
+  pass "no forbidden kind names present in fx_engine/gate_streak.py"
 fi
 
 # -----------------------------------------------------------------------

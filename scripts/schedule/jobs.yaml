@@ -12,7 +12,7 @@
 #
 # Sentinel exit codes: 124=timeout, 125=already_running, 126=budget_blocked, 127=breaker_open
 #
-# To gate the entire dispatcher: python3 backend/control_plane.py set gates.scheduled_jobs false
+# To gate the entire dispatcher: python3 fx_engine/control_plane.py set gates.scheduled_jobs false
 # To disable a single job: set enabled: false
 
 - name: heartbeat

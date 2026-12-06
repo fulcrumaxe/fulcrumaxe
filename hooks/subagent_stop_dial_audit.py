@@ -63,7 +63,7 @@ from hooks.spawn_tag_redaction import redact_spawn_tags  # noqa: E402
 # rows into a directory nobody was reading and matched worktree prefixes that
 # could never match — silently, because the hook is documented to always exit
 # 0 and so had no way to complain. hooks/repo_root.py is the hooks-side
-# resolver (deliberately separate from backend/repo_root.py, which imports
+# resolver (deliberately separate from fx_engine/repo_root.py, which imports
 # subprocess; sandbox_rules.py must not) and honours SANDBOX_MAIN_REPO_ROOT so
 # the shell tests can pin it to a synthetic root.
 _REPO_ROOT = resolve_main_repo_root()

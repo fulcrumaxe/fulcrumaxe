@@ -1,7 +1,7 @@
 /**
  * spawn/discussion-status.ts — Shared helper for parsing STATUS from Discussion bodies.
  *
- * Faithful 1:1 port of backend/discussion_status.py (186 LOC).
+ * Faithful 1:1 port of fx_engine/discussion_status.py (186 LOC).
  *
  * STATUS lines look like:
  *   <!-- STATUS:SPEC_READY SINCE:2026-05-09T00:00:00Z -->
@@ -56,7 +56,7 @@ export const VALID_STATUSES = new Set([
   "DONE",
   "CLOSED",
   // PARKED — deliberately not started, distinct from DONE (finished).
-  // Mirrors backend/discussion_status.py's VALID_STATUSES. See D#2122.
+  // Mirrors fx_engine/discussion_status.py's VALID_STATUSES. See D#2122.
   "PARKED",
 ]);
 
@@ -246,7 +246,7 @@ function fetchBody(discussionNum: number): string {
       "..",
       "..",
       "..",
-      "backend",
+      "fx_engine",
       "discussion_cache.py"
     );
     try {

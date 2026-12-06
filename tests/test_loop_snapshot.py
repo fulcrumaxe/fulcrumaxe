@@ -1,4 +1,4 @@
-"""Tests for backend/loop_snapshot.py — staleness detection and loading."""
+"""Tests for fx_engine/loop_snapshot.py — staleness detection and loading."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 # Ensure backend is importable
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "fx_engine"))
 
 from loop_snapshot import SnapshotStale, age_seconds, load
 

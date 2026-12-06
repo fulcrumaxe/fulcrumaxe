@@ -8,7 +8,7 @@
 #   2. Worktree conflict: live worktree has uncommitted foo.py; --touchpoints foo.py → blocked
 #   3. No conflict: --touchpoints foo.py, no PR/worktree touches it → proceeds
 #   4. Empty touchpoints: legacy spawn without --touchpoints → proceeds with warning
-#   5. Nested path: --touchpoints backend/foo.py works the same way
+#   5. Nested path: --touchpoints fx_engine/foo.py works the same way
 #
 # HARD RULE: never invoke claude, _start_loop_run, or /loop here.
 # All tests use stubs — no real GitHub API calls, no real worktree mutations.
@@ -39,7 +39,7 @@ fail() { echo "  FAIL: $1 — $2"; FAIL=$((FAIL + 1)); ERRORS+=("$1: $2"); }
 TEST_DIR=$(mktemp -d)
 SCRIPTS_DIR="$TEST_DIR/scripts"
 mkdir -p "$SCRIPTS_DIR/lib"
-mkdir -p "$TEST_DIR/backend"
+mkdir -p "$TEST_DIR/fx_engine"
 mkdir -p "$TEST_DIR/.autonomous-team"
 
 # Stage spawn-agent.sh plus only the scripts/lib/*.sh files it actually
@@ -97,13 +97,13 @@ STUB
 chmod +x "$SCRIPTS_DIR/post-agent-hook.sh"
 
 # Stub agent_run_tracker.py
-cat > "$TEST_DIR/backend/agent_run_tracker.py" <<'STUB'
+cat > "$TEST_DIR/fx_engine/agent_run_tracker.py" <<'STUB'
 import sys
 sys.exit(0)
 STUB
 
 # Stub control_plane.py — returns default values
-cat > "$TEST_DIR/backend/control_plane.py" <<'STUB'
+cat > "$TEST_DIR/fx_engine/control_plane.py" <<'STUB'
 import sys
 key = sys.argv[2] if len(sys.argv) > 2 else ""
 if key == "policies.team_lead.concurrency_cap_executors":
@@ -116,14 +116,14 @@ sys.exit(0)
 STUB
 
 # Stub discussion_cache.py — always SPEC_READY
-cat > "$TEST_DIR/backend/discussion_cache.py" <<'STUB'
+cat > "$TEST_DIR/fx_engine/discussion_cache.py" <<'STUB'
 import sys
 print("STATUS: SPEC_READY\n\nTest discussion body.")
 sys.exit(0)
 STUB
 
 # Stub spawn_templates.py
-cat > "$TEST_DIR/backend/spawn_templates.py" <<'STUB'
+cat > "$TEST_DIR/fx_engine/spawn_templates.py" <<'STUB'
 import sys
 sys.exit(1)
 STUB
@@ -315,13 +315,13 @@ else
   fail "legacy spawn warning" "expected WARN about touchpoints in output, got: $OUT"
 fi
 
-# ── Test 5: Nested path — backend/foo.py ────────────────────────────────────
+# ── Test 5: Nested path — fx_engine/foo.py ────────────────────────────────────
 echo ""
-echo "Test 5: nested path --touchpoints backend/foo.py blocked on PR overlap"
+echo "Test 5: nested path --touchpoints fx_engine/foo.py blocked on PR overlap"
 
 GH_NESTED='#!/usr/bin/env bash
 if [[ "$*" == *"--json number,files"* ]]; then
-  echo "backend/foo.py PR#55"
+  echo "fx_engine/foo.py PR#55"
 fi
 exit 0'
 
@@ -336,12 +336,12 @@ exit 0'
 
 OUT=$(run_spawn "$GH_NESTED" "$GIT_CLEAN" \
   --role executor --discussion 897 --task-prompt "test" \
-  --touchpoints "backend/foo.py") && RC=0 || RC=$?
+  --touchpoints "fx_engine/foo.py") && RC=0 || RC=$?
 
 if echo "$OUT" | grep -qi "CONFLICT"; then
-  pass "nested path backend/foo.py conflict detected"
+  pass "nested path fx_engine/foo.py conflict detected"
 else
-  fail "nested path" "expected CONFLICT for backend/foo.py, got: $OUT"
+  fail "nested path" "expected CONFLICT for fx_engine/foo.py, got: $OUT"
 fi
 
 if [[ "$RC" -ne 0 ]]; then

@@ -451,7 +451,7 @@ export default function LoopController() {
             <p style={{ margin: '4px 0 0' }}>
               Start loops from the CLI: <code>bash run-loop-iteration.sh</code> or via the cron
               trigger. The dashboard is observer-only by default to prevent competing writes.
-              Enable with: <code>python3 backend/control_plane.py set gates.loop_start true</code>
+              Enable with: <code>python3 fx_engine/control_plane.py set gates.loop_start true</code>
             </p>
           </div>
         )}

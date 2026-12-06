@@ -37,7 +37,7 @@ fail() { echo "  FAIL: $1 — $2"; FAIL=$((FAIL + 1)); ERRORS+=("$1: $2"); }
 TEST_DIR=$(mktemp -d)
 SCRIPTS_DIR="$TEST_DIR/scripts"
 mkdir -p "$SCRIPTS_DIR"
-mkdir -p "$TEST_DIR/backend"
+mkdir -p "$TEST_DIR/fx_engine"
 mkdir -p "$TEST_DIR/.autonomous-team"
 mkdir -p "$TEST_DIR/lib"
 
@@ -107,7 +107,7 @@ chmod +x "$SCRIPTS_DIR/post-agent-hook.sh"
 
 # Stub agent_run_tracker.py — spawn-agent.sh's concurrency-cap block both
 # runs this as a CLI subprocess (reconcile/complete — a plain exit 0 is
-# correct there) AND imports it as a module (`from backend.agent_run_tracker
+# correct there) AND imports it as a module (`from fx_engine.agent_run_tracker
 # import _db_path`) to find the DuckDB file. A bare top-level `sys.exit(0)`
 # fires on import too (SystemExit isn't caught by the caller's `except
 # Exception`), silently killing that inline python block before it ever
@@ -115,7 +115,7 @@ chmod +x "$SCRIPTS_DIR/post-agent-hook.sh"
 # error, which looks like "cap check didn't fire" rather than "stub is
 # stale". Guarding the exit under __main__ and defining _db_path (pointing
 # at the touch'd stats.duckdb further down) fixes both call shapes.
-cat > "$TEST_DIR/backend/agent_run_tracker.py" <<'STUB'
+cat > "$TEST_DIR/fx_engine/agent_run_tracker.py" <<'STUB'
 import sys
 from pathlib import Path
 
@@ -127,7 +127,7 @@ if __name__ == "__main__":
 STUB
 
 # Stub control_plane.py — returns default caps
-cat > "$TEST_DIR/backend/control_plane.py" <<'STUB'
+cat > "$TEST_DIR/fx_engine/control_plane.py" <<'STUB'
 import sys
 key = sys.argv[2] if len(sys.argv) > 2 else ""
 if key == "policies.team_lead.concurrency_cap_executors":
@@ -142,14 +142,14 @@ sys.exit(1)
 STUB
 
 # Stub discussion_cache.py — discussion always has SPEC_READY
-cat > "$TEST_DIR/backend/discussion_cache.py" <<'STUB'
+cat > "$TEST_DIR/fx_engine/discussion_cache.py" <<'STUB'
 import sys
 print("STATUS: SPEC_READY\n\nTest discussion body.")
 sys.exit(0)
 STUB
 
 # Stub spawn_templates.py
-cat > "$TEST_DIR/backend/spawn_templates.py" <<'STUB'
+cat > "$TEST_DIR/fx_engine/spawn_templates.py" <<'STUB'
 import sys
 # No templates to render — exit 1 so TMPL_FILE check handles it
 sys.exit(1)

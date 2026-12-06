@@ -3,11 +3,11 @@
 Discussion outbox (D#2615 ENG-0, correction C2).
 
 Deliberately a thin entry point: reads the raw SubagentStop payload from
-stdin and hands it straight to `backend.discussion_outbox.process_stop_event`
+stdin and hands it straight to `fx_engine.discussion_outbox.process_stop_event`
 with the payload untouched — never the envelope's `agent`/`discussion`
 fields, never `scripts/lib/subagent_payload.py`'s resolved `role` (which
 prefers the envelope), never a transcript scan for identity. See
-`backend/discussion_outbox.py`'s module docstring for the full design and
+`fx_engine/discussion_outbox.py`'s module docstring for the full design and
 `.claude/agents/executor.md`'s note on why this can't be wired through
 `scripts/hooks/post-agent.d/` instead: that path resolves role/discussion
 from the agent's own envelope, which the outbox threat model forbids as an
@@ -38,7 +38,7 @@ def main() -> None:
         payload = {}
 
     try:
-        from backend.discussion_outbox import process_stop_event  # noqa: PLC0415
+        from fx_engine.discussion_outbox import process_stop_event  # noqa: PLC0415
 
         repo_root = resolve_main_repo_root()
         process_stop_event(payload, repo_root)

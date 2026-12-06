@@ -65,14 +65,14 @@ class TestDispatchGateRoutingUnit:
 
     def _make_route(self, spec_dict: dict, shadow_mode: str = "cc") -> dict:
         """Call route() with SHADOW_MODE patched and CreditTracker mocked."""
-        import backend.orchestrator.dispatch as dispatch_mod
+        import fx_engine.orchestrator.dispatch as dispatch_mod
 
         mock_tracker = MagicMock()
         mock_tracker.remaining_usd.return_value = 100.0  # positive balance → no hard-stop
 
         with patch.dict(os.environ, {"SHADOW_MODE": shadow_mode}, clear=False):
-            with patch("backend.orchestrator.dispatch._SHADOW_MODE", shadow_mode):
-                with patch("backend.orchestrator.dispatch.CreditTracker", return_value=mock_tracker):
+            with patch("fx_engine.orchestrator.dispatch._SHADOW_MODE", shadow_mode):
+                with patch("fx_engine.orchestrator.dispatch.CreditTracker", return_value=mock_tracker):
                     return dispatch_mod.route(spec_dict)
 
     def test_shadow_mode_cc_returns_cc_route(self):
@@ -121,7 +121,7 @@ class TestDispatchGateRoutingUnit:
 
     def test_blocked_route_when_credit_exhausted(self):
         """route() returns route=='blocked' when credit is zero and fallback is off."""
-        import backend.orchestrator.dispatch as dispatch_mod
+        import fx_engine.orchestrator.dispatch as dispatch_mod
 
         mock_tracker = MagicMock()
         mock_tracker.remaining_usd.return_value = 0.0  # credit exhausted
@@ -130,8 +130,8 @@ class TestDispatchGateRoutingUnit:
         # No allow_subscription_fallback in spec → should block
 
         with patch.dict(os.environ, {"SHADOW_MODE": "cc"}, clear=False):
-            with patch("backend.orchestrator.dispatch._SHADOW_MODE", "cc"):
-                with patch("backend.orchestrator.dispatch.CreditTracker", return_value=mock_tracker):
+            with patch("fx_engine.orchestrator.dispatch._SHADOW_MODE", "cc"):
+                with patch("fx_engine.orchestrator.dispatch.CreditTracker", return_value=mock_tracker):
                     result = dispatch_mod.route(spec)
 
         assert result["route"] == "blocked", (
@@ -141,8 +141,8 @@ class TestDispatchGateRoutingUnit:
 
     def test_spec_without_tool_whitelist_uses_default(self):
         """_dict_to_spec() applies default tool_whitelist when the key is absent."""
-        import backend.orchestrator.dispatch as dispatch_mod
-        from backend.orchestrator.sdk_runner import SpawnSpec
+        import fx_engine.orchestrator.dispatch as dispatch_mod
+        from fx_engine.orchestrator.sdk_runner import SpawnSpec
 
         spec_dict = _minimal_spec(discussion=1302)
         # Confirm tool_whitelist is NOT in the spec (wrapper omits it)
@@ -162,7 +162,7 @@ class TestDispatchGateRoutingUnit:
 # ---------------------------------------------------------------------------
 
 class TestDispatchCLIStdin:
-    """Exercise the CLI entry point (python3 -m backend.orchestrator.dispatch).
+    """Exercise the CLI entry point (python3 -m fx_engine.orchestrator.dispatch).
 
     Uses subprocess so we prove the full stdin→stdout wire works, matching how
     spawn-agent.sh invokes it.  SHADOW_MODE=cc is forced via env; no network call.
@@ -180,8 +180,8 @@ class TestDispatchCLIStdin:
             "import sys, unittest.mock, os\n"
             "mock_tracker = unittest.mock.MagicMock()\n"
             "mock_tracker.remaining_usd.return_value = 100.0\n"
-            "with unittest.mock.patch('backend.orchestrator.dispatch.CreditTracker', return_value=mock_tracker):\n"
-            "    import backend.orchestrator.dispatch as d\n"
+            "with unittest.mock.patch('fx_engine.orchestrator.dispatch.CreditTracker', return_value=mock_tracker):\n"
+            "    import fx_engine.orchestrator.dispatch as d\n"
             "    import json\n"
             "    raw = sys.stdin.read()\n"
             "    result = d.route(json.loads(raw))\n"
@@ -262,7 +262,7 @@ class TestGateOffInvariant:
     def test_gate_block_only_executes_when_env_set(self):
         """Confirm via substring: the dispatcher call only lives inside the gated block.
 
-        The comment section above the guard also contains 'backend.orchestrator.dispatch'
+        The comment section above the guard also contains 'fx_engine.orchestrator.dispatch'
         (in a descriptive line).  We distinguish the actual invocation by looking for the
         pipe-into-dispatch pattern: '| PYTHONPATH=...' which only appears in the live call.
         """
@@ -272,7 +272,7 @@ class TestGateOffInvariant:
         gate_start = text.find('"${ROUTE_VIA_DISPATCHER:-0}" == "1"')
         # The actual invocation pipes the spec JSON into dispatch via PYTHONPATH prefix.
         # This pattern only exists in the executable block, not in comments.
-        dispatch_call = text.find('| PYTHONPATH="$REPO_ROOT" python3 -m backend.orchestrator.dispatch')
+        dispatch_call = text.find('| PYTHONPATH="$REPO_ROOT" python3 -m fx_engine.orchestrator.dispatch')
         assert gate_start != -1, "Gate guard not found"
         assert dispatch_call != -1, "Piped dispatch invocation not found in wrapper"
         assert dispatch_call > gate_start, (
@@ -487,7 +487,7 @@ class TestToolWhitelistOmission:
 
     def test_dict_to_spec_default_when_key_absent(self):
         """_dict_to_spec() returns ['Read','Bash'] when tool_whitelist is absent."""
-        import backend.orchestrator.dispatch as dispatch_mod
+        import fx_engine.orchestrator.dispatch as dispatch_mod
 
         spec_dict = {
             "role": "executor",
@@ -501,7 +501,7 @@ class TestToolWhitelistOmission:
 
     def test_dict_to_spec_empty_list_gives_zero_tools(self):
         """_dict_to_spec() with explicit [] gives zero tools (documents the bug that was fixed)."""
-        import backend.orchestrator.dispatch as dispatch_mod
+        import fx_engine.orchestrator.dispatch as dispatch_mod
 
         spec_dict = {
             "role": "executor",

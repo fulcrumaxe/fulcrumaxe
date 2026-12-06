@@ -1,5 +1,5 @@
 """
-Tests for backend/status_page.py — render_status_page().
+Tests for fx_engine/status_page.py — render_status_page().
 
 Calls the renderer directly with mock dicts/lists — no subprocess calls,
 no file I/O, no GitHub API.
@@ -12,7 +12,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from backend.status_page import render_status_page
+from fx_engine.status_page import render_status_page
 
 
 # ---------------------------------------------------------------------------

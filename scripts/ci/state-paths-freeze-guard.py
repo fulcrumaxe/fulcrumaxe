@@ -4,7 +4,7 @@ constant survives in tracked repo source.
 
 What the invariant is
 ---------------------
-`backend/state_paths.py` resolves STATE_DIR / STATS_DB / STATE_DB / AUDIT_LOG /
+`fx_engine/state_paths.py` resolves STATE_DIR / STATS_DB / STATE_DB / AUDIT_LOG /
 CIRCUIT_BREAKER_HISTORY / BLACKBOARD_DIR / EXTERNAL_INTAKE_BASELINES /
 PARITY_HISTORY through a PEP 562 module `__getattr__`, on every access. That is
 what makes a late `AUTONOMOUS_TEAM_STATE_DIR` override work regardless of import
@@ -13,7 +13,7 @@ order. Two shapes defeat it and both are banned here:
   1. `from state_paths import STATS_DB` at module level in some other file —
      the name is bound once, at that module's import time, and never follows a
      later override.
-  2. `_CONST = _resolver()` at module level in `backend/db.py` — the one
+  2. `_CONST = _resolver()` at module level in `fx_engine/db.py` — the one
      sanctioned crossing into that file, which must not come back.
 
 Why this is a guard and not only a test
@@ -73,7 +73,7 @@ Scanning nothing is a failure, not a pass
 `git ls-files` exits 0 while printing nothing (a fresh `git init`, an empty
 index), and a scan of zero files reports zero offenders and goes green while
 guarding nothing. This repo has hit that shape repeatedly. So an empty tracked
-set, an empty post-filter set, a `backend/db.py` that is not tracked, a file the
+set, an empty post-filter set, a `fx_engine/db.py` that is not tracked, a file the
 scan could not read, and a read count of zero are each a non-zero exit that says
 which one happened. A broken `git` raises out of
 `testsupport.git_tracked.git_tracked_files` rather than degrading to an empty
@@ -145,7 +145,7 @@ from testsupport.git_tracked import git_tracked_files  # noqa: E402
 
 NAME = "state-paths-freeze-guard"
 
-# Every name backend/state_paths.py resolves lazily. Importing any of them by
+# Every name fx_engine/state_paths.py resolves lazily. Importing any of them by
 # value at module level re-freezes it.
 FROZEN_NAMES = (
     "STATE_DIR",
@@ -159,15 +159,15 @@ FROZEN_NAMES = (
 )
 
 BANNED_IMPORT_RE = re.compile(
-    r"^from\s+(backend\.)?state_paths\s+import\s+" + r"(" + "|".join(FROZEN_NAMES) + r")\b"
+    r"^from\s+(fx_engine\.)?state_paths\s+import\s+" + r"(" + "|".join(FROZEN_NAMES) + r")\b"
 )
 
 # `_DB_PATH = _resolve_db_path()` — a module-level constant bound to a resolver's
-# return value. Scoped to backend/db.py, which is where the one sanctioned
+# return value. Scoped to fx_engine/db.py, which is where the one sanctioned
 # instance lived. Widening it tree-wide is real work with pre-existing hits that
 # need triage first, and it is tracked separately; it is not folded in here.
 DB_PY_FREEZE_RE = re.compile(r"^_?[A-Z_]+\s*=\s*_?[a-z_]+\(\)\s*$")
-DB_PY_REL = Path("backend/db.py")
+DB_PY_REL = Path("fx_engine/db.py")
 
 SCAN_SUFFIXES = frozenset({".py", ".sh"})
 
@@ -183,7 +183,7 @@ class ScanRefusal(RuntimeError):
     """The scan could not honestly cover its subject, so it refuses to report.
 
     One class, five messages — an empty index, an index with nothing in scope, a
-    backend/db.py that is not tracked, a read count of zero, and a file that
+    fx_engine/db.py that is not tracked, a read count of zero, and a file that
     could not be read. Callers that need to tell them apart match on the message;
     every one of them is a non-zero exit.
     """
@@ -319,7 +319,7 @@ def scan(repo_root: Path) -> ScanResult:
 
 REMEDY = (
     "\n  Import the module and read the attribute at call time —\n"
-    "  `import backend.state_paths as sp` then `sp.STATS_DB` where it is used —\n"
+    "  `import fx_engine.state_paths as sp` then `sp.STATS_DB` where it is used —\n"
     "  so a later AUTONOMOUS_TEAM_STATE_DIR override is still followed."
 )
 

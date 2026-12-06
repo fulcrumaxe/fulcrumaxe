@@ -52,7 +52,7 @@ CB_STATUS=""
 CB_TRIPPED_ROLES="[]"
 CB_TRIPPED_COUNT=0
 
-if python3 backend/circuit_breaker.py status --json > /tmp/cb-status.json 2>/dev/null; then
+if python3 fx_engine/circuit_breaker.py status --json > /tmp/cb-status.json 2>/dev/null; then
   CB_STATUS=$(cat /tmp/cb-status.json)
   # Extract tripped roles — expects {"tripped_roles": ["executor", ...], ...}
   CB_TRIPPED_ROLES=$(python3 -c "
@@ -86,7 +86,7 @@ fi
 STALLED_SUBSYSTEMS="[]"
 STALLED_COUNT=0
 
-if python3 backend/health_monitor.py check --json > /tmp/health-status.json 2>/dev/null; then
+if python3 fx_engine/health_monitor.py check --json > /tmp/health-status.json 2>/dev/null; then
   # Extract stalled subsystems — expects {"subsystems": {"name": {"status": "stalled", "stalled_since": ...}}}
   STALLED_JSON=$(python3 -c "
 import json, sys

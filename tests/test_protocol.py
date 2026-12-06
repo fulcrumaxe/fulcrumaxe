@@ -9,8 +9,8 @@ Validates that tui/src/types.ts and the Python backend agree on:
 This is a pure file-parsing test — no subprocess, no API keys, runs in <2s.
 
 The Python side of the protocol is split across two files as of the Claude
-Agent SDK prompt-lane migration: backend/server.py still emits ready/done/
-error directly (_emit(...) call sites), while backend/prompt_lane/sdk_lane.py
+Agent SDK prompt-lane migration: fx_engine/server.py still emits ready/done/
+error directly (_emit(...) call sites), while fx_engine/prompt_lane/sdk_lane.py
 owns the rest (thinking/content/tool_use/tool_result/usage/agent_spawn/
 agent_event/agent_exit) as `yield {"type": ..., ...}` dict literals — moved
 there so business logic doesn't accumulate in the server.py hub. Both files
@@ -34,8 +34,8 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 TYPES_TS = REPO_ROOT / "tui" / "src" / "types.ts"
-SERVER_PY = REPO_ROOT / "backend" / "server.py"
-SDK_LANE_PY = REPO_ROOT / "backend" / "prompt_lane" / "sdk_lane.py"
+SERVER_PY = REPO_ROOT / "fx_engine" / "server.py"
+SDK_LANE_PY = REPO_ROOT / "fx_engine" / "prompt_lane" / "sdk_lane.py"
 
 # ---------------------------------------------------------------------------
 # Part 1: Canonical protocol schema (single source of truth)
@@ -169,8 +169,8 @@ def parse_python_emit_sites(source: str) -> dict[str, dict[str, str]]:
     Parse wire-protocol event dict literals from the Python source.
 
     Finds `{"type": "...", ...}` dict literals in real emit statements:
-      - `_emit({...})`               — backend/server.py's ready/done/error sites
-      - `yield {...}`                — backend/prompt_lane/sdk_lane.py's mapper
+      - `_emit({...})`               — fx_engine/server.py's ready/done/error sites
+      - `yield {...}`                — fx_engine/prompt_lane/sdk_lane.py's mapper
       - `return [{...}]`             — sdk_lane.py's _map_stream_event, which
                                         returns a one-item list rather than
                                         yielding (called via a plain `for` loop,

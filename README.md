@@ -36,7 +36,7 @@ What it is not is the full historical record. The history here starts at the see
 /coldstart --path /path/to/your/repo --name your-project
 ```
 
-This installs fulcrumaxe as a Claude Code plugin — the 26 agent role definitions, the `/coldstart` and `/start-the-day` commands, and everything they call (`backend/`, `scripts/`, `hooks/`, `loop-bootstrap/`) all ship inside the plugin, so there's nothing to `git clone` first. `/coldstart` runs the exact same two-phase population-then-provisioning sequence described below against whatever `--path` you give it.
+This installs fulcrumaxe as a Claude Code plugin — the 26 agent role definitions, the `/coldstart` and `/start-the-day` commands, and everything they call (`fx_engine/`, `scripts/`, `hooks/`, `loop-bootstrap/`) all ship inside the plugin, so there's nothing to `git clone` first. `/coldstart` runs the exact same two-phase population-then-provisioning sequence described below against whatever `--path` you give it.
 
 What this route does **not** change: you still need the [prerequisites](#prerequisites) (Claude Code, a Claude credential, authenticated `gh`, Node/Python), your target still needs a real GitHub `origin` remote before a real (non-`--dry-run`) run, and the interview/label/report steps are identical either way. It also doesn't remove the need for a persistent engine checkout for day-to-day operation — running the dashboard (`AF_ROOT`, see [Updating](#updating)) and keeping `/loop` running long-term is still most convenient from a real clone of this repo, not the plugin's own install directory. This route replaces the clone-and-run-a-script onboarding step below; it isn't a different, lighter-weight product.
 
@@ -86,7 +86,7 @@ Everything above assumes Claude Code. If you work in **Muse Code**
    (pre-spawn check, `scripts/lib/muse-spawn-prompt.sh` renderer, stable
    event-id, `tokens_used` self-report, post-agent hook).
 4. **What doesn't work yet:** this repo's `/loop` iteration driver
-   (cron → `backend/trigger.py` → the `claude` CLI), loop auto-merge,
+   (cron → `fx_engine/trigger.py` → the `claude` CLI), loop auto-merge,
    and the dashboard are Claude-Code paths — in Muse sessions you implement,
    review, and test directly; do not use `Agent()` /
    `scripts/spawn-agent.sh` and do not shell out to the `claude` CLI.
@@ -144,15 +144,15 @@ Everything above assumes Claude Code. If you work in **Muse Code**
    `claude`-binary dependency). What doesn't: any step that shells
    out to the `claude` binary — `./run-loop-iteration.sh` (repo root)
    exits `FATAL` when neither `$CLAUDE_BIN` nor `PATH` resolves it, and
-   `backend/trigger.py` exits non-zero on the same condition when the
+   `fx_engine/trigger.py` exits non-zero on the same condition when the
    TUI isn't running. In Muse sessions the loop pieces run on demand,
    driven by you, not on a schedule.
 
 ## How the loop works
 
-Once a project is provisioned, "starting the team" means opening **this `fulcrumaxe` checkout** in Claude Code (so it reads `CLAUDE.md` and knows the roles and protocols) and running **`/start-the-day`** — the Team Lead's morning ritual, which runs `scripts/start-the-day.sh` to pull main fresh, verify `~/.autonomous-forever-state/` is intact, run the morning sweeps, and print today's plan before anything else happens. Once that's done, **`/loop`** is what keeps the team running: that's a product command in both CLIs, not a file this repo ships. Iterations fire one of two ways — the Team Lead runs them in-session from the TUI, or the scheduler fires `python3 backend/trigger.py "run /loop iteration"`, which writes the request to the TUI's FIFO (`/tmp/af-trigger.fifo`, read by `backend/server.py`) and falls back to the `claude` CLI only when the TUI isn't running. The scheduled path ships disabled: every entry in `scripts/schedule/jobs.yaml` is `enabled: false`, so nothing fires until you opt in.
+Once a project is provisioned, "starting the team" means opening **this `fulcrumaxe` checkout** in Claude Code (so it reads `CLAUDE.md` and knows the roles and protocols) and running **`/start-the-day`** — the Team Lead's morning ritual, which runs `scripts/start-the-day.sh` to pull main fresh, verify `~/.autonomous-forever-state/` is intact, run the morning sweeps, and print today's plan before anything else happens. Once that's done, **`/loop`** is what keeps the team running: that's a product command in both CLIs, not a file this repo ships. Iterations fire one of two ways — the Team Lead runs them in-session from the TUI, or the scheduler fires `python3 fx_engine/trigger.py "run /loop iteration"`, which writes the request to the TUI's FIFO (`/tmp/af-trigger.fifo`, read by `fx_engine/server.py`) and falls back to the `claude` CLI only when the TUI isn't running. The scheduled path ships disabled: every entry in `scripts/schedule/jobs.yaml` is `enabled: false`, so nothing fires until you opt in.
 
-**If you provisioned a separate target repo with `--path`, keep `fulcrumaxe` open — not the target.** Running `coldstart.sh` end to end confirms the target repo comes out with only `.autonomous-team/` (state, `project.json`) and its GitHub labels — no `CLAUDE.md`, `scripts/`, or `.claude/agents/` of its own. The Team Lead session, `/loop`, and every spawned role keep running from this `fulcrumaxe` checkout; `--path` and the target's `repo` field just tell those scripts which GitHub repo's Discussions, Issues, and PRs to act on. A separate kit does install a standalone copy of the engine — its own `CLAUDE.md`, `scripts/`, `.claude/agents/`, and a `backend/` snapshot — into a target repo so it can run `/loop` on its own from then on; that's the real "open the target repo instead" path. It's a separate, manually-run step that `coldstart.sh` does not invoke for you, and it lives at `loop-bootstrap/bootstrap.sh`, which ships in the engine repo, the open-source export, and the installed plugin alike (a one-command wrapper, `scripts/coldstart-unified.sh`, chains this same two-step sequence and ships in all three the same way — see [Provisioning: coldstart](#provisioning-coldstart)). See [Updating](#updating) for the exact command.
+**If you provisioned a separate target repo with `--path`, keep `fulcrumaxe` open — not the target.** Running `coldstart.sh` end to end confirms the target repo comes out with only `.autonomous-team/` (state, `project.json`) and its GitHub labels — no `CLAUDE.md`, `scripts/`, or `.claude/agents/` of its own. The Team Lead session, `/loop`, and every spawned role keep running from this `fulcrumaxe` checkout; `--path` and the target's `repo` field just tell those scripts which GitHub repo's Discussions, Issues, and PRs to act on. A separate kit does install a standalone copy of the engine — its own `CLAUDE.md`, `scripts/`, `.claude/agents/`, and a `fx_engine/` snapshot — into a target repo so it can run `/loop` on its own from then on; that's the real "open the target repo instead" path. It's a separate, manually-run step that `coldstart.sh` does not invoke for you, and it lives at `loop-bootstrap/bootstrap.sh`, which ships in the engine repo, the open-source export, and the installed plugin alike (a one-command wrapper, `scripts/coldstart-unified.sh`, chains this same two-step sequence and ships in all three the same way — see [Provisioning: coldstart](#provisioning-coldstart)). See [Updating](#updating) for the exact command.
 
 Every change the team makes starts as a GitHub Discussion and ends as a merged PR:
 
@@ -181,7 +181,7 @@ It's safe to re-run — nothing here deletes or asks you to confirm anything —
 
 | What | On re-run |
 |---|---|
-| `scripts/`, `scripts/lib/`, spawn templates, Python scripts, the `backend/` snapshot | **Overwritten.** This is how fixes and new features reach an already-bootstrapped project. Any local edits to these files are silently lost — don't hand-edit them if you plan to re-run bootstrap later. |
+| `scripts/`, `scripts/lib/`, spawn templates, Python scripts, the `fx_engine/` snapshot | **Overwritten.** This is how fixes and new features reach an already-bootstrapped project. Any local edits to these files are silently lost — don't hand-edit them if you plan to re-run bootstrap later. |
 | `.claude/agents/` (the agent role definitions) | **Skipped if the file already exists.** Your customizations survive, but so does staleness: if a role's behavior is improved upstream, a project that bootstrapped before that improvement never receives it through a normal re-run. |
 | `CLAUDE.md` | **Skipped if it already exists.** Same trade-off as agent files — your edits survive, upstream changes to the stub don't reach you automatically. |
 
@@ -193,7 +193,7 @@ Verified by actually doing it: bootstrap a throwaway target, hand-edit an instal
 
 ### AF_ROOT
 
-The standalone kit's `scripts/start-dashboard.sh` doesn't ship the dashboard itself — `backend/` and `dashboard/` live in a `fulcrumaxe` checkout, not in your bootstrapped project. That script delegates to a real `fulcrumaxe` checkout via the `AF_ROOT` environment variable, which you have to set — there's no way for it to guess where you cloned `fulcrumaxe` to, and it refuses to run rather than delegate to the wrong tree:
+The standalone kit's `scripts/start-dashboard.sh` doesn't ship the dashboard itself — `fx_engine/` and `dashboard/` live in a `fulcrumaxe` checkout, not in your bootstrapped project. That script delegates to a real `fulcrumaxe` checkout via the `AF_ROOT` environment variable, which you have to set — there's no way for it to guess where you cloned `fulcrumaxe` to, and it refuses to run rather than delegate to the wrong tree:
 
 ```bash
 AF_ROOT=/path/to/your/fulcrumaxe/checkout bash scripts/start-dashboard.sh
@@ -264,14 +264,14 @@ Once loaded, the role shows up in the dashboard's REST API — `GET /plugins` an
 
 ## Configuration and state
 
-Runtime state — the blackboard, session data, metrics, the audit trail — lives **outside the repo**, so a `git worktree` merge can never wipe it. `backend/state_paths.py` is the single source of truth for where; the short version is `$AUTONOMOUS_TEAM_STATE_DIR` if you've set it, otherwise a per-project default derived from the project name (`coldstart.sh` sets this up for you), falling back to `~/.autonomous-forever-state/` if nothing else applies.
+Runtime state — the blackboard, session data, metrics, the audit trail — lives **outside the repo**, so a `git worktree` merge can never wipe it. `fx_engine/state_paths.py` is the single source of truth for where; the short version is `$AUTONOMOUS_TEAM_STATE_DIR` if you've set it, otherwise a per-project default derived from the project name (`coldstart.sh` sets this up for you), falling back to `~/.autonomous-forever-state/` if nothing else applies.
 
 Two files control project behavior, both under `.autonomous-team/` in the target repo:
 
 - **`project.json`** — created and merged (never overwritten) by `coldstart.sh`: state dir, ports, language, branch/commit patterns.
 - **`config.json`** — the feature gates (`gates.auto_merge`, `gates.security_review`, `gates.allow_claude_spawn`, and others). **`coldstart.sh` does not create this file.** If it's missing, the dashboard's backend refuses to start until you add it — see the second [Troubleshooting](#troubleshooting) entry.
 
-Separately, an **autonomy dial system** governs how much the team is allowed to do unattended — agent spawning, merges, writes to external systems like GitHub, docs, memory, archiving — independent of the two files above. Run `python3 backend/dial_registry.py list` to see every class and its current level.
+Separately, an **autonomy dial system** governs how much the team is allowed to do unattended — agent spawning, merges, writes to external systems like GitHub, docs, memory, archiving — independent of the two files above. Run `python3 fx_engine/dial_registry.py list` to see every class and its current level.
 
 - Each class sits on its own **1–5 scale**, independently: 1 is the most restricted, 5 the most autonomous.
 - **Changing a level requires an allowlist entry first.** Every mutation path — CLI and dashboard tile alike — calls `set_dial()` with a `source` descriptor that must already be listed in `<STATE_DIR>/dial-directive-allowlist.json`, or it's refused. The file is created empty (`[]`) by the first `set_dial()` call — `coldstart.sh` seeds it with a working dashboard entry (and your operator login, when one resolves) via `scripts/provision-dial-allowlist.sh`, so a coldstarted install already has one authorized source. Run that script by hand — it's idempotent — to (re-)provision it, or to add your own entry to an install that predates this.
@@ -305,7 +305,7 @@ dashboard/   — browser-based operations console (Python + Vite/React)
               live agent event feed, loop controls, project status
 ts-backend/  — Bun + Hono TypeScript backend, additive parity port that
               runs alongside the Python one rather than replacing it
-backend/     — Python backend: server, loop orchestration, state, stats
+fx_engine/     — Python backend: server, loop orchestration, state, stats
 ```
 
 ## Troubleshooting
@@ -313,7 +313,7 @@ backend/     — Python backend: server, loop orchestration, state, stats
 The first three things that go wrong for a new operator, and what to do about them:
 
 - **`coldstart.sh` exits with code `2` right after printing `=== coldstart.sh: labels ===`, with no error message.** Cause: the `--path` target has no `git remote origin`. The labels step resolves the repo slug from `origin` to bootstrap merge-gate labels; when that lookup fails, the failure propagates through the pipeline before the script's own "no origin remote, skipping" warning ever gets a chance to print. Fix: add a real GitHub `origin` remote to your target repo before running coldstart for real — `git -C /path/to/your/repo remote add origin git@github.com:<owner>/<repo>.git`. You'll need one anyway; Discussions and PRs have to live somewhere.
-- **The dashboard's backend refuses to start** — `start-dashboard.sh` reports `backend/api.py did not respond on port ... within 30s`, and the api.log in the target repo's dashboard-logs (under `.autonomous-team/`) says the spawn gate — `gates.allow_claude_spawn` — is missing from config.json. Cause: `coldstart.sh` wires `project.json` but does not create `config.json`, and the spawn gate hard-fails closed rather than silently allowing spawns. Fix: create a `config.json` next to `project.json`, in the target repo with at least `{"gates": {"allow_claude_spawn": true}}`, then re-run `start-dashboard.sh`.
+- **The dashboard's backend refuses to start** — `start-dashboard.sh` reports `fx_engine/api.py did not respond on port ... within 30s`, and the api.log in the target repo's dashboard-logs (under `.autonomous-team/`) says the spawn gate — `gates.allow_claude_spawn` — is missing from config.json. Cause: `coldstart.sh` wires `project.json` but does not create `config.json`, and the spawn gate hard-fails closed rather than silently allowing spawns. Fix: create a `config.json` next to `project.json`, in the target repo with at least `{"gates": {"allow_claude_spawn": true}}`, then re-run `start-dashboard.sh`.
 - **A prompt-lane request comes back with `` "error": "no SDK credential — set CLAUDE_CODE_OAUTH_TOKEN, ANTHROPIC_API_KEY, or run `claude login`" `` .** Cause: none of the three credential sources from [Prerequisites](#prerequisites) is present in the environment the backend is running in. Fix: set one of the two env vars, or run `claude login` once before starting the dashboard or the loop.
 
 ## Contributing

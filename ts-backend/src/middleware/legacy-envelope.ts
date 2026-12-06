@@ -1,6 +1,6 @@
 /**
  * Legacy-envelope response middleware — TypeScript port of
- * backend/middleware/legacy_envelope.py LegacyEnvelopeMiddleware.
+ * fx_engine/middleware/legacy_envelope.py LegacyEnvelopeMiddleware.
  *
  * Reconciles the TS backend's response shape with what the dashboard
  * expects from the legacy Python server:
@@ -13,7 +13,7 @@
  *
  * Rules mirror Python LegacyEnvelopeMiddleware._rewrite_body() exactly.
  *
- * CURRENT_VERSION = 1 (mirrors backend/api_version.py CURRENT_VERSION)
+ * CURRENT_VERSION = 1 (mirrors fx_engine/api_version.py CURRENT_VERSION)
  */
 
 import type { Context, MiddlewareHandler, Next } from "hono";

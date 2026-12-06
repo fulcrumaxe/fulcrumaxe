@@ -1,4 +1,4 @@
-"""Tests for backend/fleet/port_claim.py — scan-and-claim port allocation.
+"""Tests for fx_engine/fleet/port_claim.py — scan-and-claim port allocation.
 
 Acceptance Criteria:
 1. claim_port picks 5100 for the first project (no existing state dirs).
@@ -22,8 +22,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
-from backend.fleet import port_claim
-from backend.fleet.port_claim import (
+from fx_engine.fleet import port_claim
+from fx_engine.fleet.port_claim import (
     PORT_MIN,
     PORT_MAX,
     claim_port,

@@ -86,14 +86,14 @@ PATCH
 }
 
 # _make_review_patch <name>
-#   Creates a patch touching backend/ (not in safe-discard allowlist → needs review)
+#   Creates a patch touching fx_engine/ (not in safe-discard allowlist → needs review)
 _make_review_patch() {
   local name="$1"
   cat > "archive/orphan-diffs/${name}" <<'PATCH'
-diff --git a/backend/server.py b/backend/server.py
+diff --git a/fx_engine/server.py b/fx_engine/server.py
 index abc1234..def5678 100644
---- a/backend/server.py
-+++ b/backend/server.py
+--- a/fx_engine/server.py
++++ b/fx_engine/server.py
 @@ -1,3 +1,5 @@
  # server
 +import os
@@ -278,7 +278,7 @@ echo "=== Test 5: AC4 — unsafe patches always go to needs-review, never discar
 _reset_archive
 
 # Create patches touching various unsafe paths
-for unsafe_type in backend scripts tui dashboard tests; do
+for unsafe_type in fx_engine scripts tui dashboard tests; do
   cat > "archive/orphan-diffs/unsafe-${unsafe_type}-${TODAY}.patch" <<PATCH
 diff --git a/${unsafe_type}/foo.py b/${unsafe_type}/foo.py
 index abc1234..def5678 100644

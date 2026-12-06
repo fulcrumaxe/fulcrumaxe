@@ -21,7 +21,7 @@ _SAMPLE_PROJECT = {"id": "af", "name": "autonomous-forever", "repo": "org/repo",
 
 def _call_enrich(project=None, *, loop_health=None, active_count=0, catalog_count=24, liveness="idle"):
     """Call _enrich_project with controlled mocks."""
-    from backend.api import _enrich_project
+    from fx_engine.api import _enrich_project
 
     if project is None:
         project = _SAMPLE_PROJECT
@@ -34,15 +34,15 @@ def _call_enrich(project=None, *, loop_health=None, active_count=0, catalog_coun
     }
 
     with (
-        patch("backend.api.check_loop_health", return_value=loop_health or default_loop_health),
-        patch("backend.api.AgentCards") as mock_ac_cls,
-        patch("backend.api._probe_liveness", return_value=liveness),
+        patch("fx_engine.api.check_loop_health", return_value=loop_health or default_loop_health),
+        patch("fx_engine.api.AgentCards") as mock_ac_cls,
+        patch("fx_engine.api._probe_liveness", return_value=liveness),
     ):
         # Mock: list_agents returns N objects (catalog)
         mock_ac_cls.return_value.list_agents.return_value = ["role"] * catalog_count
 
         # Patch fleet count_project inside the function's import
-        with patch("backend.fleet.concurrency.count_project", return_value=active_count):
+        with patch("fx_engine.fleet.concurrency.count_project", return_value=active_count):
             return _enrich_project(project)
 
 

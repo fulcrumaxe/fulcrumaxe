@@ -73,7 +73,7 @@ _AGENT_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{1,128}$")
 # ---------------------------------------------------------------------------
 # Secret scrubber
 # ---------------------------------------------------------------------------
-# TODO: replace with backend/secret_scrubber.py once that module exists.
+# TODO: replace with fx_engine/secret_scrubber.py once that module exists.
 
 _SECRET_PATTERNS = [
     re.compile(r"GH_TOKEN=\S+"),
@@ -124,7 +124,7 @@ def _gate_enabled() -> bool:
     try:
         import subprocess
         result = subprocess.run(
-            [sys.executable, str(_REPO_ROOT / "backend" / "control_plane.py"),
+            [sys.executable, str(_REPO_ROOT / "fx_engine" / "control_plane.py"),
              "get", "gates.cosmetic_retry_breaker"],
             capture_output=True, text=True, timeout=0.04
         )

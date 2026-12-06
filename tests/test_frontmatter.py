@@ -1,5 +1,5 @@
 """
-Tests for backend/task_specs.py — YAML frontmatter parsing and formatting.
+Tests for fx_engine/task_specs.py — YAML frontmatter parsing and formatting.
 
 Covers:
   - _parse_frontmatter: valid, missing, malformed YAML, edge cases
@@ -15,13 +15,13 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from backend.task_specs import (
+from fx_engine.task_specs import (
     _parse_frontmatter,
     _parse_completion_summary,
     format_frontmatter,
     format_completion_summary,
 )
-from backend.kpi_engine import compute_estimation_metrics
+from fx_engine.kpi_engine import compute_estimation_metrics
 
 
 # ---------------------------------------------------------------------------

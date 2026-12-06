@@ -73,7 +73,7 @@ Run a Lighthouse accessibility audit on the affected UI surface, identify WCAG 2
    - PR branch name
 
 2. Check the accessibility_reviewer gate:
-   A11Y_GATE=$(python3 backend/control_plane.py get gates.accessibility_reviewer 2>/dev/null || echo "true")
+   A11Y_GATE=$(python3 fx_engine/control_plane.py get gates.accessibility_reviewer 2>/dev/null || echo "true")
    if [ "$A11Y_GATE" = "false" ]; then
      echo "accessibility_reviewer gate is off -- skipping"
      # Return verdict: skip
@@ -191,9 +191,9 @@ gates.accessibility_reviewer (default true) — controls whether Team Lead spawn
 
 ```bash
 # Disable accessibility-reviewer spawns:
-python3 backend/control_plane.py set gates.accessibility_reviewer false
+python3 fx_engine/control_plane.py set gates.accessibility_reviewer false
 # Re-enable:
-python3 backend/control_plane.py set gates.accessibility_reviewer true
+python3 fx_engine/control_plane.py set gates.accessibility_reviewer true
 ```
 
-Spawn template: backend/spawn_templates/accessibility-reviewer.tmpl.
+Spawn template: fx_engine/spawn_templates/accessibility-reviewer.tmpl.

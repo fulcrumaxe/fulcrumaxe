@@ -118,7 +118,7 @@ machine-readable status marker:
 ```
 
 `{value}` must be one of the values already defined in `VALID_STATUSES`
-(`backend/discussion_status.py`) and nothing else — currently `DISCUSSING`,
+(`fx_engine/discussion_status.py`) and nothing else — currently `DISCUSSING`,
 `SPEC_READY`, `IMPLEMENTING`, `REVIEWING`, `DONE`, `CLOSED`. Never invent a
 new status word (e.g. `NEW`) — no dispatcher reads it, and a row with an
 unrecognized status silently falls out of the actionable queue. Since you

@@ -41,7 +41,7 @@
 # reads instead is agent_run.role, written by the Team Lead's own spawn
 # wrapper via its start_run() call in stats.duckdb *before* the agent runs,
 # from the Team Lead's own --role flag — not something the running agent
-# asserts about itself. backend/agent_run_tracker.py protects that value with two
+# asserts about itself. fx_engine/agent_run_tracker.py protects that value with two
 # invariants this sweep depends on:
 #   no-clobber  — role/discussion are absent from complete_run()'s DO UPDATE
 #                 SET, so a role recorded at start_run() time always wins.
@@ -185,9 +185,9 @@ from datetime import datetime, timezone
 REPO_ROOT = os.environ["SWEEP_REPO_ROOT"]
 sys.path.insert(0, REPO_ROOT)
 
-from backend import state_paths  # noqa: E402
+from fx_engine import state_paths  # noqa: E402
 
-# Mirrors backend/agent_run_tracker.py's own _ORPHAN_ROLE constant. Not
+# Mirrors fx_engine/agent_run_tracker.py's own _ORPHAN_ROLE constant. Not
 # imported from there: that module's import surface pulls in duckdb-writer
 # machinery this read-only report has no use for, and the value is a stable,
 # documented part of the no-guessing invariant this sweep depends on.

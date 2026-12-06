@@ -136,7 +136,7 @@ export default function AnalystFindingsTile({ refreshSignal }: Props) {
       ) : data === null ? (
         <div style={sharedStyles.state}>Unable to load analyst findings.</div>
       ) : totalCount === 0 ? (
-        <div style={sharedStyles.state}>No analyst findings yet. Run backend/run_analyst.py to generate a report.</div>
+        <div style={sharedStyles.state}>No analyst findings yet. Run fx_engine/run_analyst.py to generate a report.</div>
       ) : (
         <div>
           {(['high', 'medium', 'low'] as const).map((sev) => {

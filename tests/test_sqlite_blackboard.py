@@ -13,8 +13,8 @@ from unittest.mock import patch
 
 import pytest
 
-from backend.db import Database
-from backend.blackboard import Blackboard, SqliteBlackboard, get_blackboard
+from fx_engine.db import Database
+from fx_engine.blackboard import Blackboard, SqliteBlackboard, get_blackboard
 
 
 @pytest.fixture()
@@ -182,7 +182,7 @@ def test_concurrent_writes_different_keys(tmp_path: Path) -> None:
 def test_get_blackboard_returns_file_based_when_no_db(tmp_path: Path) -> None:
     """When state.db does not exist, get_blackboard() returns file-based Blackboard."""
     fake_db_path = tmp_path / "state.db"
-    with patch("backend.db._DB_PATH", fake_db_path):
+    with patch("fx_engine.db._DB_PATH", fake_db_path):
         bb = get_blackboard(prefer_sqlite=True)
     assert isinstance(bb, Blackboard)
 
@@ -192,7 +192,7 @@ def test_get_blackboard_returns_sqlite_when_db_exists(tmp_path: Path) -> None:
     db_path = tmp_path / "state.db"
     # Create the DB file
     Database(db_path)
-    with patch("backend.db._DB_PATH", db_path):
+    with patch("fx_engine.db._DB_PATH", db_path):
         bb = get_blackboard(prefer_sqlite=True)
     assert isinstance(bb, SqliteBlackboard)
 
@@ -201,7 +201,7 @@ def test_get_blackboard_prefer_sqlite_false(tmp_path: Path) -> None:
     """prefer_sqlite=False always returns file-based Blackboard."""
     db_path = tmp_path / "state.db"
     Database(db_path)  # DB exists
-    with patch("backend.db._DB_PATH", db_path):
+    with patch("fx_engine.db._DB_PATH", db_path):
         bb = get_blackboard(prefer_sqlite=False)
     assert isinstance(bb, Blackboard)
 

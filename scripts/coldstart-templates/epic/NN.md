@@ -1,8 +1,8 @@
 ---
-# Every field below is read by backend/task_file.py's schema-v1 validator.
+# Every field below is read by fx_engine/task_file.py's schema-v1 validator.
 # Delete the comments once you have filled the values in — they are here for
 # the first read, not for the file's whole life. Validate with:
-#   python3 backend/task_file.py validate <this file>
+#   python3 fx_engine/task_file.py validate <this file>
 #
 # schema_version   always 1 for a new task file.
 schema_version: 1

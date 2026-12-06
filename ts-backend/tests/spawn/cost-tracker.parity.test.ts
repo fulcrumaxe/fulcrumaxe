@@ -1,5 +1,5 @@
 /**
- * Parity tests for cost-tracker.ts vs backend/cost_tracker.py.
+ * Parity tests for cost-tracker.ts vs fx_engine/cost_tracker.py.
  *
  * Strategy:
  *  - Create a temp blackboard dir with synthetic budget/agents/ JSON files.
@@ -59,7 +59,7 @@ function runPython(
   const repoRoot = join(import.meta.dir, "..", "..", "..");
   const result = spawnSync(
     "python3",
-    ["backend/cost_tracker.py", ...args],
+    ["fx_engine/cost_tracker.py", ...args],
     {
       cwd: repoRoot,
       env: { ...process.env, AUTONOMOUS_TEAM_STATE_DIR: stateDir },

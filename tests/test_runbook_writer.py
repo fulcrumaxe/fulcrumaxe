@@ -162,16 +162,16 @@ def test_runbook_writer_agent_md_has_output_envelope():
 
 def test_runbook_writer_gate_default_is_true():
     """gates.runbook_writer must default to True in _DEFAULT_GATES."""
-    from backend.control_plane import _DEFAULT_GATES
+    from fx_engine.control_plane import _DEFAULT_GATES
     assert _DEFAULT_GATES.get("runbook_writer") is True, (
         "gates.runbook_writer must default to True in _DEFAULT_GATES"
     )
 
 
 def test_runbook_writer_gate_readable_via_cli():
-    """python3 backend/control_plane.py get gates.runbook_writer returns 'true'."""
+    """python3 fx_engine/control_plane.py get gates.runbook_writer returns 'true'."""
     result = subprocess.run(
-        [sys.executable, "backend/control_plane.py", "get", "gates.runbook_writer"],
+        [sys.executable, "fx_engine/control_plane.py", "get", "gates.runbook_writer"],
         capture_output=True,
         text=True,
         cwd=str(REPO_ROOT),
@@ -191,7 +191,7 @@ def test_spawn_prompt_renders_runbook_writer():
     result = subprocess.run(
         [
             sys.executable,
-            "backend/spawn_prompt.py",
+            "fx_engine/spawn_prompt.py",
             "runbook-writer",
             "--discussion", "1",
             "--pr", "1",
@@ -206,7 +206,7 @@ def test_spawn_prompt_renders_runbook_writer():
     assert len(result.stdout.strip()) > 100, (
         "Rendered prompt is suspiciously short — template may be empty or broken"
     )
-    from backend._repo import REPO
+    from fx_engine._repo import REPO
 
     # Checks against the live resolved repo slug rather than a hard-coded
     # literal (D#1870 — this assertion previously expected the pre-rename
@@ -221,13 +221,13 @@ def test_spawn_prompt_renders_runbook_writer():
 
 def test_spawn_templates_knows_runbook_writer_role():
     """spawn_templates.KNOWN_ROLES must include 'runbook-writer'."""
-    from backend.spawn_templates import KNOWN_ROLES
+    from fx_engine.spawn_templates import KNOWN_ROLES
     assert "runbook-writer" in KNOWN_ROLES
 
 
 def test_runbook_writer_tmpl_exists():
-    """backend/spawn_templates/runbook-writer.tmpl must exist."""
-    tmpl = REPO_ROOT / "backend" / "spawn_templates" / "runbook-writer.tmpl"
+    """fx_engine/spawn_templates/runbook-writer.tmpl must exist."""
+    tmpl = REPO_ROOT / "fx_engine" / "spawn_templates" / "runbook-writer.tmpl"
     assert tmpl.exists(), f"Missing template: {tmpl}"
     assert tmpl.stat().st_size > 100, "Template file is suspiciously empty"
 
@@ -237,7 +237,7 @@ def test_rendered_prompt_has_no_unresolved_placeholders():
     result = subprocess.run(
         [
             sys.executable,
-            "backend/spawn_prompt.py",
+            "fx_engine/spawn_prompt.py",
             "runbook-writer",
             "--discussion", "553",
             "--pr", "42",
@@ -296,7 +296,7 @@ def test_runbook_writer_persona_json_valid():
 
 def test_runbook_writer_envelope_has_correct_verdicts():
     """spawn_templates._ENVELOPE_BY_ROLE['runbook-writer'] must include done/skip/fail verdicts."""
-    from backend.spawn_templates import _ENVELOPE_BY_ROLE
+    from fx_engine.spawn_templates import _ENVELOPE_BY_ROLE
     assert "runbook-writer" in _ENVELOPE_BY_ROLE, (
         "runbook-writer missing from _ENVELOPE_BY_ROLE"
     )

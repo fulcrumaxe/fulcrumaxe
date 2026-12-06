@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from backend.stats_writer import loop_idle_ratio_24h
+from fx_engine.stats_writer import loop_idle_ratio_24h
 
 
 def _write_metrics(rows: list[dict], path: Path) -> None:

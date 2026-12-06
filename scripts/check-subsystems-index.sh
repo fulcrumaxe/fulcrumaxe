@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # check-subsystems-index.sh — verify wiki/Subsystems-Index.md is up to date.
 #
-# Lists all backend/*.py modules (excluding __init__.py, test_*.py, conftest.py)
+# Lists all fx_engine/*.py modules (excluding __init__.py, test_*.py, conftest.py)
 # and checks that each one is referenced in wiki/Subsystems-Index.md.
 #
 # Exit 0 — all modules present in the index, or nothing to check in this tree.
@@ -10,7 +10,7 @@
 #
 # Usage:
 #   bash scripts/check-subsystems-index.sh
-#   # From preflight.sh (guarded — only runs when backend/*.py files changed):
+#   # From preflight.sh (guarded — only runs when fx_engine/*.py files changed):
 #   bash scripts/check-subsystems-index.sh
 
 set -euo pipefail
@@ -44,7 +44,7 @@ fi
 #
 # Both `2>/dev/null` on xargs and `|| true` on the assignment are load-bearing,
 # not decoration. GNU findutils xargs invokes basename once even on completely
-# empty stdin (no backend/*.py at all), which errors ("missing operand") and
+# empty stdin (no fx_engine/*.py at all), which errors ("missing operand") and
 # exits non-zero; grep -v also exits non-zero whenever it selects zero lines,
 # which happens whenever every remaining module got excluded. Either one, under
 # `pipefail`, makes this whole pipeline's exit status non-zero — and under
@@ -53,7 +53,7 @@ fi
 # that check actually run instead of being dead code that happens to exit 1 by
 # accident, for the wrong reason, with the wrong message (or none at all).
 MODULES=$(
-  ls "$REPO_ROOT"/backend/*.py 2>/dev/null \
+  ls "$REPO_ROOT"/fx_engine/*.py 2>/dev/null \
   | xargs -n1 basename 2>/dev/null \
   | grep -v '^__init__\.py$' \
   | grep -v '^test_' \
@@ -62,11 +62,11 @@ MODULES=$(
 ) || true
 
 if [ -z "$MODULES" ]; then
-  # This branch only fires when the gate's own trigger (a changed backend/*.py
+  # This branch only fires when the gate's own trigger (a changed fx_engine/*.py
   # file) has already guaranteed at least one exists — reaching it means the
   # glob is broken. Discovering zero files is a failure, not a pass (same
   # principle scripts/ci/guard-registry-check.py applies to its own glob).
-  echo "[FAIL] No backend/*.py modules found — the glob is broken." >&2
+  echo "[FAIL] No fx_engine/*.py modules found — the glob is broken." >&2
   exit 1
 fi
 

@@ -154,7 +154,7 @@ SCAN_TO_SPAWN_RATIO="${SCAN_TO_SPAWN_RATIO:-null}"
 if [[ "$SCAN_TO_SPAWN_RATIO" != "null" ]] && [[ "$DRY_RUN" != "true" ]]; then
   REPO_ROOT="$REPO_ROOT" python3 -c "
 import sys, os; sys.path.insert(0, os.environ.get('REPO_ROOT', '.'))
-from backend.stats_writer import record
+from fx_engine.stats_writer import record
 import os
 record('scan_to_spawn_ratio', float('$SCAN_TO_SPAWN_RATIO'), 'ratio',
        tags={'window_hours': '24'}, source='interactive-metrics-tick')

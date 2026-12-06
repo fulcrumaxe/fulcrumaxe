@@ -19,7 +19,7 @@ set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib/fx-paths.sh" || exit 1
 REPO_ROOT="$FX_ENGINE_DIR"
-BACKEND="$REPO_ROOT/backend"
+BACKEND="$REPO_ROOT/fx_engine"
 
 MAX_SPAWNS=20
 NO_SCRUB=0

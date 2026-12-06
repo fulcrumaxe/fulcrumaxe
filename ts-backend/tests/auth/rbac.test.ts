@@ -1,5 +1,5 @@
 /**
- * RBAC module unit tests — behavioral parity with Python backend/rbac.py.
+ * RBAC module unit tests — behavioral parity with Python fx_engine/rbac.py.
  *
  * Covers:
  *   - SHA-256 token hashing

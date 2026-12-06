@@ -3,10 +3,10 @@
 D#2196: a role is defined across three surfaces and nothing keeps them in
 sync -- .claude/agents/*.md (required: Claude Code's Agent(subagent_type=...)
 loader, and scripts/spawn-agent.sh:577 reads its `model:` frontmatter),
-backend/spawn_templates/*.tmpl (optional: supplies the template body and,
+fx_engine/spawn_templates/*.tmpl (optional: supplies the template body and,
 with it, the {{include:...}} fragment block -- a role with no .tmpl still
 spawns, it just gets no template body), and .autonomous-team/agents/*.json
-(optional: display/capability metadata for backend/agent_cards.py, the
+(optional: display/capability metadata for fx_engine/agent_cards.py, the
 dashboard, and validate-workflow -- absence is a warning, not a block).
 
 This is deliberately NOT a three-way equality check. `team-lead` is
@@ -15,7 +15,7 @@ subagent_type, so it correctly has no card and no template. A guard that
 cannot express that legitimate asymmetry gets deleted or exception-flooded
 rather than kept honest. Drift is asserted against a declared exception
 table (ROLE_SURFACE_EXCEPTIONS below), modeled directly on
-RENDER_EMPTY_BY_DESIGN in backend/spawn_var_contract.py:51 -- a
+RENDER_EMPTY_BY_DESIGN in fx_engine/spawn_var_contract.py:51 -- a
 role -> one-line-reason mapping, not a silent carve-out.
 
 Prior art for structure: tests/test_no_dead_role_refs.py (same three
@@ -49,7 +49,7 @@ only ever affects the json surface, and only on the public checkout.
 
 This module does not replace tests/test_spawn_templates_known_roles.py's
 KNOWN_ROLES-vs-glob comparison (that test is vacuous -- KNOWN_ROLES *is* the
-glob it's compared against, see backend/spawn_templates.py:190-192 -- and
+glob it's compared against, see fx_engine/spawn_templates.py:190-192 -- and
 fixing that is a separate, narrower defect from three-surface membership
 drift). It also does not replace tests/test_no_dead_role_refs.py, which
 answers "does a dead role name appear anywhere" -- a different question from
@@ -74,14 +74,14 @@ CARDS_DIR = Path(
 )
 TEMPLATES_DIR = Path(
     os.environ.get("ROLE_PARITY_TEMPLATES_DIR")
-    or str(REPO_ROOT / "backend" / "spawn_templates")
+    or str(REPO_ROOT / "fx_engine" / "spawn_templates")
 )
 JSON_DIR = Path(
     os.environ.get("ROLE_PARITY_JSON_DIR") or str(REPO_ROOT / ".autonomous-team" / "agents")
 )
 
 # role -> one-line reason a missing surface is fine. Modeled on
-# RENDER_EMPTY_BY_DESIGN (backend/spawn_var_contract.py:51). Keep this list
+# RENDER_EMPTY_BY_DESIGN (fx_engine/spawn_var_contract.py:51). Keep this list
 # honest: an entry here silences the drift failure for that role, so it
 # should only ever name a role whose asymmetry is a design decision, not an
 # oversight. test_exceptions_have_reasons enforces every entry is non-empty.

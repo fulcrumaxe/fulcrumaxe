@@ -36,7 +36,7 @@ def _record(db_path: Path, value: float, source: str = "loop") -> None:
     result = subprocess.run(
         [
             sys.executable, "-c",
-            f"from backend.stats_writer import record; "
+            f"from fx_engine.stats_writer import record; "
             f"record('{METRIC_NAME}', {value}, 'seconds', source='{source}')"
         ],
         capture_output=True, text=True, env=env, cwd=str(REPO_ROOT),
@@ -49,7 +49,7 @@ def _read_summary(db_path: Path) -> list:
     env = os.environ.copy()
     env["STATS_DB_PATH"] = str(db_path)
     result = subprocess.run(
-        [sys.executable, str(REPO_ROOT / "backend" / "stats_reader.py"), "summary"],
+        [sys.executable, str(REPO_ROOT / "fx_engine" / "stats_reader.py"), "summary"],
         capture_output=True, text=True, env=env, cwd=str(REPO_ROOT),
     )
     assert result.returncode == 0, f"stats_reader failed: {result.stderr}"
@@ -72,7 +72,7 @@ class TestLoopIterationDurationMetric:
     def test_summary_returns_latest_value(self, tmp_path):
         """Two writes — summary returns the more recent value."""
         import importlib
-        import backend.stats_writer as sw_mod
+        import fx_engine.stats_writer as sw_mod
 
         os.environ["STATS_DB_PATH"] = str(tmp_path / "stats.duckdb")
         importlib.reload(sw_mod)
@@ -107,7 +107,7 @@ class TestLoopIterationDurationMetric:
         env = os.environ.copy()
         env["STATS_DB_PATH"] = str(db)
         result = subprocess.run(
-            [sys.executable, str(REPO_ROOT / "backend" / "stats_reader.py"), "summary"],
+            [sys.executable, str(REPO_ROOT / "fx_engine" / "stats_reader.py"), "summary"],
             capture_output=True, text=True, env=env, cwd=str(REPO_ROOT),
         )
         assert result.returncode == 0

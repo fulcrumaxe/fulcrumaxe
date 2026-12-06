@@ -4,7 +4,7 @@
  * Why this file exists
  * --------------------
  * The refusal message below was a byte-identical literal in three places:
- * backend/dial_registry.py, src/spawn/dial-registry.ts and
+ * fx_engine/dial_registry.py, src/spawn/dial-registry.ts and
  * src/rpc/mutating-p6b.ts. PR #1943 changed the wording and had to update all
  * three by hand; the reviewer confirmed they matched by reading them side by
  * side. Nothing asserted it.
@@ -49,7 +49,7 @@
  * (repr() vs JSON.stringify) — it is deliberately not part of what the
  * cross-language guard compares.
  *
- * Mirror of _SOURCE_NOT_ALLOWLISTED_REMEDY in backend/dial_registry.py.
+ * Mirror of _SOURCE_NOT_ALLOWLISTED_REMEDY in fx_engine/dial_registry.py.
  * The two are compared byte-for-byte on every CI run; do not reword one
  * without rewording the other.
  */

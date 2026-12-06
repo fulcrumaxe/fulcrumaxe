@@ -202,7 +202,7 @@ PR=""
 DISCUSSION=""
 
 if ! hook_event_has_step "self_observe_check"; then
-  SO_ENFORCEMENT=\$(python3 "$REPO_ROOT/backend/control_plane.py" get gates.self_observe_enforcement 2>/dev/null | tr -d '"' || echo "shadow")
+  SO_ENFORCEMENT=\$(python3 "$REPO_ROOT/fx_engine/control_plane.py" get gates.self_observe_enforcement 2>/dev/null | tr -d '"' || echo "shadow")
   if [[ "\$SO_ENFORCEMENT" == "advisory" || "\$SO_ENFORCEMENT" == "enforced" ]]; then
     if [[ "\$VERDICT" == "done" || "\$VERDICT" == "pass" ]]; then
       if [[ "\${AGENT_SELF_OBSERVED:-false}" != "true" ]]; then

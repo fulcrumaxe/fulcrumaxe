@@ -42,12 +42,12 @@ SCRATCH="$(mktemp -d)"
 trap 'rm -rf "$SCRATCH"' EXIT
 
 # ---------------------------------------------------------------------------
-# Fixture repos. Each has backend/foo.sh (a classify() function) and
+# Fixture repos. Each has fx_engine/foo.sh (a classify() function) and
 # tests/check.sh (asserts classify 5 == "True"). new_repo_broken_baseline's
 # check.sh fails unconditionally, for the "baseline is not green" case.
 # ---------------------------------------------------------------------------
 _write_foo() {
-  cat >"$1/backend/foo.sh" <<'SH'
+  cat >"$1/fx_engine/foo.sh" <<'SH'
 classify() {
   local x="$1"
   if (( x > 0 )); then
@@ -61,7 +61,7 @@ SH
 
 new_repo() {
   local dir="$SCRATCH/$1"
-  mkdir -p "$dir/backend" "$dir/tests"
+  mkdir -p "$dir/fx_engine" "$dir/tests"
   git -C "$dir" init -q -b main
   git -C "$dir" config user.email "fixture@example.invalid"
   git -C "$dir" config user.name "fixture"
@@ -70,7 +70,7 @@ new_repo() {
 #!/usr/bin/env bash
 set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-source "$DIR/backend/foo.sh"
+source "$DIR/fx_engine/foo.sh"
 RESULT="$(classify 5)"
 [[ "$RESULT" == "True" ]]
 SH
@@ -82,7 +82,7 @@ SH
 
 new_repo_broken_baseline() {
   local dir="$SCRATCH/$1"
-  mkdir -p "$dir/backend" "$dir/tests"
+  mkdir -p "$dir/fx_engine" "$dir/tests"
   git -C "$dir" init -q -b main
   git -C "$dir" config user.email "fixture@example.invalid"
   git -C "$dir" config user.name "fixture"
@@ -146,8 +146,8 @@ assert_reverted() {
 
 # A mutation that changes classify()'s outcome for x=5 — kills the test.
 REPRODUCING_DIFF='```diff
---- a/backend/foo.sh
-+++ b/backend/foo.sh
+--- a/fx_engine/foo.sh
++++ b/fx_engine/foo.sh
 @@ -1,6 +1,6 @@
  classify() {
    local x="$1"
@@ -161,8 +161,8 @@ REPRODUCING_DIFF='```diff
 # A mutation that does NOT change the outcome for x=5 — the test cannot
 # distinguish it. This is the shape the whole check exists for (D#1942).
 SURVIVING_DIFF='```diff
---- a/backend/foo.sh
-+++ b/backend/foo.sh
+--- a/fx_engine/foo.sh
++++ b/fx_engine/foo.sh
 @@ -1,6 +1,6 @@
  classify() {
    local x="$1"
@@ -176,8 +176,8 @@ SURVIVING_DIFF='```diff
 # Context lines that do not match the fixture's real file — git apply must
 # refuse this outright.
 NONAPPLYING_DIFF='```diff
---- a/backend/foo.sh
-+++ b/backend/foo.sh
+--- a/fx_engine/foo.sh
++++ b/fx_engine/foo.sh
 @@ -1,6 +1,6 @@
  classify() {
    local x="$1"

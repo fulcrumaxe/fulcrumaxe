@@ -1,5 +1,5 @@
 """
-Tests for backend/circuit_breaker.py — record_failure, record_success, is_blocked,
+Tests for fx_engine/circuit_breaker.py — record_failure, record_success, is_blocked,
 transition history emit, and history() query.
 
 Uses an isolated Blackboard (tmp_path) patched into the module-level _bb.
@@ -18,8 +18,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from backend.blackboard import Blackboard
-import backend.circuit_breaker as cb
+from fx_engine.blackboard import Blackboard
+import fx_engine.circuit_breaker as cb
 
 
 @pytest.fixture()
@@ -314,11 +314,11 @@ def test_no_dedup_every_crossing_appends_a_row(isolated_history):
 def test_history_path_resolves_via_state_paths(monkeypatch, tmp_path):
     """One resolver (item 4): with no test override in place, the history
     path _append_history/history() actually use must be the exact same
-    object backend.state_paths.CIRCUIT_BREAKER_HISTORY resolves to — not a
+    object fx_engine.state_paths.CIRCUIT_BREAKER_HISTORY resolves to — not a
     module-relative Path(__file__) computation that can silently diverge
     from it (D#2478 Correction 3)."""
     monkeypatch.setenv("AUTONOMOUS_TEAM_STATE_DIR", str(tmp_path))
-    from backend import state_paths
+    from fx_engine import state_paths
 
     with patch.object(cb, "_HISTORY_FILE", None):
         assert cb._history_file() == state_paths.CIRCUIT_BREAKER_HISTORY

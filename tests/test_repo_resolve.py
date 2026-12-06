@@ -6,7 +6,7 @@ Tests for scripts/lib/repo-resolve.sh resolution order:
   3. Fail loudly (no hard-coded slug fallback — see D#1870)
 
 Exercises both direct subprocess invocation of the shell helper
-and the equivalent Python logic in backend/spawn_templates.py.
+and the equivalent Python logic in fx_engine/spawn_templates.py.
 """
 
 import json
@@ -183,7 +183,7 @@ class TestSpawnTemplatesRepoLoad:
         sys.path.insert(0, str(REPO_ROOT))
         try:
             import importlib
-            import backend.spawn_templates as st
+            import fx_engine.spawn_templates as st
             importlib.reload(st)  # force reload to re-run module-level _load_repo()
 
             # Patch the project_json path inside _load_repo

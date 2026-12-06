@@ -210,7 +210,7 @@ End your final message with a JSON envelope in `<!-- AGENT_OUTPUT -->` markers, 
   "pr": 55,
   "verdict": "pass",
   "issues": [],
-  "files_touched": ["src/App.tsx", "backend/server.py"],
+  "files_touched": ["src/App.tsx", "fx_engine/server.py"],
   "tokens_used": {"input": 38000, "output": 2100}
 }
 ```

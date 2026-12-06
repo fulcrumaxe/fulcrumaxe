@@ -1,4 +1,4 @@
-"""tests/test_researcher_cache.py — unit tests for backend/researcher.py"""
+"""tests/test_researcher_cache.py — unit tests for fx_engine/researcher.py"""
 
 import json
 import subprocess
@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-# Ensure backend/ is importable when running from repo root
+# Ensure fx_engine/ is importable when running from repo root
 REPO_ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
@@ -19,17 +19,17 @@ def isolated_cache(tmp_path, monkeypatch):
     monkeypatch.setenv("AUTONOMOUS_TEAM_STATE_DIR", str(tmp_path))
     # Re-import to pick up the patched env var
     import importlib
-    import backend.state_paths as sp
+    import fx_engine.state_paths as sp
     importlib.reload(sp)
-    import backend.researcher as r
+    import fx_engine.researcher as r
     importlib.reload(r)
     yield r
 
 
 def test_purge_no_args_exits_zero():
-    """python3 backend/researcher.py purge — should work without a URL arg."""
+    """python3 fx_engine/researcher.py purge — should work without a URL arg."""
     result = subprocess.run(
-        [sys.executable, str(REPO_ROOT / "backend" / "researcher.py"), "purge"],
+        [sys.executable, str(REPO_ROOT / "fx_engine" / "researcher.py"), "purge"],
         capture_output=True,
         text=True,
     )
@@ -52,7 +52,7 @@ def test_purge_removes_expired(isolated_cache, tmp_path):
 
     # D#1810: STATE_DIR resolves at call time now, so the fixture's
     # AUTONOMOUS_TEAM_STATE_DIR is already enough — no reload needed, and no
-    # need to assign backend.state_paths.STATE_DIR directly (that would set
+    # need to assign fx_engine.state_paths.STATE_DIR directly (that would set
     # a real module attribute that shadows __getattr__ for the rest of the
     # pytest session, since nothing resets it afterward).
     removed = r.purge_expired()
@@ -90,9 +90,9 @@ def test_get_returns_none_after_ttl(isolated_cache, monkeypatch):
 
 
 def test_no_args_shows_usage():
-    """python3 backend/researcher.py with no subcommand exits nonzero."""
+    """python3 fx_engine/researcher.py with no subcommand exits nonzero."""
     result = subprocess.run(
-        [sys.executable, str(REPO_ROOT / "backend" / "researcher.py")],
+        [sys.executable, str(REPO_ROOT / "fx_engine" / "researcher.py")],
         capture_output=True,
         text=True,
     )
@@ -103,7 +103,7 @@ def test_no_args_shows_usage():
 def test_get_cache_miss_exits_nonzero():
     """CLI: cache miss exits 1 so callers know to WebFetch."""
     result = subprocess.run(
-        [sys.executable, str(REPO_ROOT / "backend" / "researcher.py"),
+        [sys.executable, str(REPO_ROOT / "fx_engine" / "researcher.py"),
          "get", "http://not-in-cache.example"],
         capture_output=True,
         text=True,

@@ -166,7 +166,7 @@ if _port_bound "$AF_API_PORT"; then
 
   if [[ $DECOY_RC -ne 0 ]]; then pass "DL-5: start-dashboard.sh exited non-zero over a decoy-bound port"; else fail "DL-5: start-dashboard.sh exited 0 with a decoy on the port"; fi
   if echo "$DECOY_OUT" | grep -q "PID $DECOY_PID"; then pass "DL-5: decoy PID named in output"; else fail "DL-5: decoy PID not named in output"; fi
-  if echo "$DECOY_OUT" | grep -q "backend/api.py ready"; then fail "DL-5: falsely reported backend/api.py ready"; else pass "DL-5: did not report backend/api.py ready over the decoy"; fi
+  if echo "$DECOY_OUT" | grep -q "fx_engine/api.py ready"; then fail "DL-5: falsely reported fx_engine/api.py ready"; else pass "DL-5: did not report fx_engine/api.py ready over the decoy"; fi
 else
   fail "DL-5: decoy process did not bind $AF_API_PORT — cannot exercise refusal"
 fi

@@ -277,7 +277,7 @@ echo "Case 5: real Claude Code transcript format (type=message wrapper)"
   "discussion": 99,
   "pr": 123,
   "verdict": "done",
-  "files_touched": ["backend/foo.py"],
+  "files_touched": ["fx_engine/foo.py"],
   "tokens_used": {"input": 55000, "output": 4200}
 }
 ```
@@ -300,7 +300,7 @@ assert str(d.get("pr")) == "123",          f"pr wrong: {d}"
 assert d.get("verdict") == "done",         f"verdict wrong: {d}"
 assert d.get("input_tokens") == 55000,     f"input_tokens wrong: {d}"
 assert d.get("output_tokens") == 4200,     f"output_tokens wrong: {d}"
-assert "backend/foo.py" in d.get("files",""), f"files wrong: {d}"
+assert "fx_engine/foo.py" in d.get("files",""), f"files wrong: {d}"
 PYCHECK
     [[ $? -eq 0 ]] && _pass "all fields extracted from real-format transcript" || _fail "field parse mismatch on real-format"
   else

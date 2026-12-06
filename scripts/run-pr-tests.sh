@@ -44,7 +44,7 @@
 # guarantee that no other process could ever also exit 6.
 #
 # Detection rules (by PR diff files):
-#   backend/** or tests/**/*.py   → python3 -m pytest (whatever test dirs exist),
+#   fx_engine/** or tests/**/*.py   → python3 -m pytest (whatever test dirs exist),
 #                                    bounded by RUN_PR_TESTS_PYTEST_TIMEOUT (default
 #                                    900s) with AUTONOMOUS_TEAM_STATE_DIR exported to
 #                                    a scratch dir for the child process
@@ -248,7 +248,7 @@ BASH_SUITE_DENYLIST=(
   "tests/test_preflight_full.sh:host-env(pytest baseline) — preflight-full.sh runs pytest; tree-wide baseline is 67 failed / 23 errors on this host even with AUTONOMOUS_TEAM_STATE_DIR exported (D#2132 non-goal)"
   "tests/test_run_pr_tests_routing.sh:flaky(d2177 item4/5 TERM-vs-SIGKILL race under load) — run_script_bounded's outer kill-after races _kill_tree plus manifest emission against the enclosing timeout's SIGKILL; measured 3/8 fail at kill-after=3s under load 34, 1/8 still failed at 5s, 0/8 at 10s (load 15-35, 8 trials per setting, interleaved A/B) — default widened to 5s to match this repo's own --kill-after=5s bounded-run convention, but the race narrows rather than closes at any fixed margin, so it is inherent to SIGKILL semantics on a loaded host, not a routing-logic defect"
   "tests/test_spawn_agent_file_scope.sh:bug(D#2153) — 8 passed / 2 failed: suite's own git stub matches only when \$1 == worktree, but scripts/lib/worktree-claims.sh now invokes git -C <root> worktree list --porcelain, so \$1 is -C and the stub no longer matches; fixing this means editing the test body, which D#2153's scope restriction on this file forbids"
-  "tests/test_start_dashboard.sh:host-env(dashboard ports) — ports still bound after stop: backend/api.py:18099 backend/server.py:8765 dashboard/server.py:8420 Vite:5173"
+  "tests/test_start_dashboard.sh:host-env(dashboard ports) — ports still bound after stop: fx_engine/api.py:18099 fx_engine/server.py:8765 dashboard/server.py:8420 Vite:5173"
   "tests/test_start_dashboard_sh.sh:host-env(dashboard ports) — reconciled against the real 120s bound (dur=26s, still fails): same ports-bound-after-stop failure as test_start_dashboard.sh"
 )
 _bash_suite_denylist_reason() {
@@ -309,7 +309,7 @@ while IFS= read -r f; do
   [ -n "$f" ] || continue
   suite=""
   case "$f" in
-    backend/*|tests/*.py|*_test.py|test_*.py)
+    fx_engine/*|tests/*.py|*_test.py|test_*.py)
       # tests/*.py spans nested dirs too (case globbing lets * cross a slash),
       # so this still catches tests/backend/*.py, tests/integration/*.py,
       # tests/orchestrator/*.py, tests/corpus_drift/*.py etc. Narrowed from
@@ -339,7 +339,7 @@ while IFS= read -r f; do
   esac
 
   # A second case on purpose. The one above stops at its first matching arm, so
-  # anything under tests/ is claimed by the `backend/*|tests/*` arm and can never
+  # anything under tests/ is claimed by the `fx_engine/*|tests/*` arm and can never
   # reach a later one — a suite keyed only there would look registered and never
   # run. Keeping this separate also means touching a test file still triggers
   # pytest, as it did before.
@@ -365,21 +365,21 @@ while IFS= read -r f; do
 
   # D#2634: the pr_amend fetch route's source files + the e2e suite that
   # exercises it. Same reasoning as RUN_PR_PLANE just above — before this
-  # arm, a PR touching only backend/prompt_builder.py, backend/spawn_payload.py,
+  # arm, a PR touching only fx_engine/prompt_builder.py, fx_engine/spawn_payload.py,
   # or scripts/spawn-agent.sh never ran tests/test_spawn_agent_pr_amend_e2e.sh
   # unless that suite file was itself in the diff, so a change to the code the
   # suite exists to guard could reach a PR with a green Gate 1 that never
-  # exercised it. backend/spawn_templates/*.tmpl is deliberately not in this
+  # exercised it. fx_engine/spawn_templates/*.tmpl is deliberately not in this
   # arm (D#2634 PM decision): no template carries the PR_AMEND_ROUTE block
-  # (built in prompt_builder.py), and templates already match backend/* above,
+  # (built in prompt_builder.py), and templates already match fx_engine/* above,
   # so pytest covers them without this arm's help. [ -z "$suite" ] means this
   # never relabels a file the arms above already claimed: prompt_builder.py
-  # and spawn_payload.py keep suite="pytest" (set by the backend/* arm), and
+  # and spawn_payload.py keep suite="pytest" (set by the fx_engine/* arm), and
   # spawn-agent.sh keeps suite="pr-plane" (set by the arm just above) — this
   # arm only adds the e2e suite to RUN_PR_AMEND_E2E, it never changes a file's
   # routing label.
   case "$f" in
-    backend/prompt_builder.py|backend/spawn_payload.py|scripts/spawn-agent.sh|tests/test_spawn_agent_pr_amend_e2e.sh)
+    fx_engine/prompt_builder.py|fx_engine/spawn_payload.py|scripts/spawn-agent.sh|tests/test_spawn_agent_pr_amend_e2e.sh)
       RUN_PR_AMEND_E2E=true
       [ -z "$suite" ] && suite="pr-amend-e2e"
       ;;
@@ -596,12 +596,12 @@ run_suite() {
   # streams discarded: `record` prints the appended row to stdout, which
   # otherwise corrupts this script's single-JSON-object manifest whenever
   # any suite actually runs (D#2132).
-  python3 backend/flaky_sentinel.py record --test-id "$cmd_display" --exit-code "$exit_code" \
+  python3 fx_engine/flaky_sentinel.py record --test-id "$cmd_display" --exit-code "$exit_code" \
     >/dev/null 2>&1 || true
   # Best-effort flaky advisory — stderr only, never stdout, so the manifest
   # above stays a single JSON object (D#2132). `advise` itself never prints
   # to stdout; the redirect here is belt-and-suspenders.
-  python3 backend/flaky_sentinel.py advise --test-id "$cmd_display" >/dev/null || true
+  python3 fx_engine/flaky_sentinel.py advise --test-id "$cmd_display" >/dev/null || true
   if [ "$exit_code" -ne 0 ]; then
     AGGREGATE_EXIT=$exit_code
   fi
@@ -620,7 +620,7 @@ fi
 if [ "$RUN_PYTHON" = "true" ]; then
   TEST_DIRS=()
   [ -d "$REPO_ROOT/tests" ] && TEST_DIRS+=("tests/")
-  [ -d "$REPO_ROOT/backend/tests" ] && TEST_DIRS+=("backend/tests/")
+  [ -d "$REPO_ROOT/fx_engine/tests" ] && TEST_DIRS+=("fx_engine/tests/")
 
   if [ ${#TEST_DIRS[@]} -gt 0 ]; then
     # No -x. A runner that stops at the first failure, in a repo whose baseline
@@ -636,7 +636,7 @@ if [ "$RUN_PYTHON" = "true" ]; then
     PYTEST_ARGS="${TEST_DIRS[*]}"
     # Bounded (D#2132: this arm ran unbounded before, 506-514s tree-wide with
     # no timeout at all) and with AUTONOMOUS_TEAM_STATE_DIR exported to a
-    # scratch dir — backend/state_paths.py deliberately raises under pytest
+    # scratch dir — fx_engine/state_paths.py deliberately raises under pytest
     # when that var is unset (see CLAUDE.md's AUTONOMOUS_TEAM_STATE_DIR note).
     PR_TESTS_TIMEOUT_SECONDS="${RUN_PR_TESTS_PYTEST_TIMEOUT:-900}"
     PYTEST_STATE_DIR=$(mktemp -d)

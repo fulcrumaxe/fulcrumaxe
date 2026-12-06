@@ -1,7 +1,7 @@
 /**
  * POST /graphql — D#1437 P6c: home-grown GraphQL at 1:1 parity with Python.
  *
- * Ports backend/graphql_api.py (parser + resolvers) + backend/routers/graphql_route.py.
+ * Ports fx_engine/graphql_api.py (parser + resolvers) + fx_engine/routers/graphql_route.py.
  * FAITHFUL MIRROR: replicates Python's behavior exactly including quirks.
  *
  * Python quirks faithfully mirrored (documented at each resolver):
@@ -43,7 +43,7 @@ function getAutonomousTeamDir(): string {
 }
 
 // ---------------------------------------------------------------------------
-// Schema types (mirrors _TYPE_FIELDS from backend/graphql_api.py)
+// Schema types (mirrors _TYPE_FIELDS from fx_engine/graphql_api.py)
 // ---------------------------------------------------------------------------
 
 const TYPE_FIELDS: Record<string, string[]> = {
@@ -78,7 +78,7 @@ const TYPE_FIELDS: Record<string, string[]> = {
 };
 
 // ---------------------------------------------------------------------------
-// Recursive-descent parser — exact port of backend/graphql_api.py _Parser
+// Recursive-descent parser — exact port of fx_engine/graphql_api.py _Parser
 // ---------------------------------------------------------------------------
 
 interface GqlToken {
@@ -238,7 +238,7 @@ function parse(query: string): GqlField[] {
 
 // ---------------------------------------------------------------------------
 // Executor — walks AST and calls resolvers
-// Mirrors _filter_object and _execute_selections from backend/graphql_api.py
+// Mirrors _filter_object and _execute_selections from fx_engine/graphql_api.py
 // ---------------------------------------------------------------------------
 
 function filterObject(
@@ -285,7 +285,7 @@ function filterObject(
 }
 
 // ---------------------------------------------------------------------------
-// Introspection — mirrors backend/graphql_api.py _introspect_schema / _introspect_type
+// Introspection — mirrors fx_engine/graphql_api.py _introspect_schema / _introspect_type
 // ---------------------------------------------------------------------------
 
 function fieldTypeInfo(subFields: GqlField[]): Record<string, unknown> {
@@ -361,7 +361,7 @@ function introspectType(
 }
 
 // ---------------------------------------------------------------------------
-// Resolvers — each mirrors the Python resolver in backend/graphql_api.py
+// Resolvers — each mirrors the Python resolver in fx_engine/graphql_api.py
 // ---------------------------------------------------------------------------
 
 // --- health resolver ---
@@ -801,7 +801,7 @@ function resolveKpi(_args: Record<string, unknown>): Record<string, unknown> {
 // Mirrors Python _resolve_control which reads ControlPlane().list_gates()
 // list_gates() reads .autonomous-team/config.json["gates"] and merges with defaults
 
-// Default gates from backend/control_plane.py _DEFAULT_GATES
+// Default gates from fx_engine/control_plane.py _DEFAULT_GATES
 // Exact copy of Python's _DEFAULT_GATES (23 keys as of 2026-05-23).
 // config.json overrides are merged on top in resolveControl(), so gates
 // like lint_must_pass / human_approval_before_merge / training_triggers
@@ -1117,7 +1117,7 @@ function resolvePlugins(_args: Record<string, unknown>): Record<string, unknown>
 }
 
 // ---------------------------------------------------------------------------
-// Root resolver dispatch (mirrors _ROOT_RESOLVERS in backend/graphql_api.py)
+// Root resolver dispatch (mirrors _ROOT_RESOLVERS in fx_engine/graphql_api.py)
 // ---------------------------------------------------------------------------
 
 type Resolver = (args: Record<string, unknown>) => unknown;
@@ -1138,7 +1138,7 @@ const ROOT_RESOLVERS: Record<string, Resolver> = {
 };
 
 // ---------------------------------------------------------------------------
-// Execute selections (mirrors _execute_selections in backend/graphql_api.py)
+// Execute selections (mirrors _execute_selections in fx_engine/graphql_api.py)
 // ---------------------------------------------------------------------------
 
 function executeSelections(
@@ -1203,7 +1203,7 @@ function executeSelections(
 }
 
 // ---------------------------------------------------------------------------
-// execute() — public API (mirrors backend/graphql_api.execute)
+// execute() — public API (mirrors fx_engine/graphql_api.execute)
 // ---------------------------------------------------------------------------
 
 function execute(query: string): Record<string, unknown> {
@@ -1229,7 +1229,7 @@ function execute(query: string): Record<string, unknown> {
 }
 
 // ---------------------------------------------------------------------------
-// HTTP handler — mirrors backend/routers/graphql_route.py post_graphql
+// HTTP handler — mirrors fx_engine/routers/graphql_route.py post_graphql
 // ---------------------------------------------------------------------------
 
 export async function graphqlHandler(c: Context): Promise<Response> {

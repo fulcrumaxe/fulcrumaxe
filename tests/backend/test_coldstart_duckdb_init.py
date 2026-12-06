@@ -168,7 +168,7 @@ class TestStateSideProjectJsonSentinel:
         import sys
         sys.path.insert(0, str(REPO_ROOT))
 
-        from backend.fleet.discovery import _read_project
+        from fx_engine.fleet.discovery import _read_project
 
         state_dir = tmp_path / ".test-state"
         state_dir.mkdir()

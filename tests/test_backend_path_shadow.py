@@ -1,22 +1,22 @@
 """Regression guard for the D#2088 sys.path shadow.
 
-backend/conftest.py used to insert backend/ itself at sys.path[0]. Since
-backend/hooks/ is a real package (containing only wrong_premise_guard.py),
-that made `import hooks` resolve to backend/hooks/ instead of the real
+fx_engine/conftest.py used to insert fx_engine/ itself at sys.path[0]. Since
+fx_engine/hooks/ is a real package (containing only wrong_premise_guard.py),
+that made `import hooks` resolve to fx_engine/hooks/ instead of the real
 repo-root hooks/ package -- which has no sandbox_rules or repo_root -- and
 broke any standalone, targeted collection of a test file that hadn't
 already been rescued by an earlier-collected file's own sys.path fix
-(backend/tests/test_a2a_broker.py, which happens to sort first
+(fx_engine/tests/test_a2a_broker.py, which happens to sort first
 alphabetically). The fix moved the insert to the repo root instead.
 
 Two independent things are checked here:
 
-1. backend/tests/test_prompt_lane.py must collect on its own, as a
+1. fx_engine/tests/test_prompt_lane.py must collect on its own, as a
    standalone subprocess invocation -- not just as part of the full
-   backend/tests/ directory run, where an unrelated earlier file's
+   fx_engine/tests/ directory run, where an unrelated earlier file's
    sys.path insert happened to paper over this.
 
-2. No directory under backend/ should start sharing its name with a real,
+2. No directory under fx_engine/ should start sharing its name with a real,
    committed package at the repo root without that being a deliberate,
    reviewed change. `hooks` and `tests` already collide today (that's the
    known, accepted D#2088 finding -- not fixed here) and neither name is
@@ -56,13 +56,13 @@ def test_prompt_lane_collects_standalone() -> None:
             sys.executable,
             "-m",
             "pytest",
-            "backend/tests/test_prompt_lane.py",
+            "fx_engine/tests/test_prompt_lane.py",
             "--collect-only",
             "-q",
         ]
     )
     assert result.returncode == 0, (
-        f"standalone collection of backend/tests/test_prompt_lane.py failed "
+        f"standalone collection of fx_engine/tests/test_prompt_lane.py failed "
         f"(rc={result.returncode}):\n{result.stdout}\n{result.stderr}"
     )
     assert "no tests collected" not in result.stdout
@@ -79,7 +79,7 @@ def test_prompt_lane_collection_anti_vacuity() -> None:
             sys.executable,
             "-m",
             "pytest",
-            "backend/tests/does_not_exist.py",
+            "fx_engine/tests/does_not_exist.py",
             "--collect-only",
             "-q",
         ]
@@ -104,7 +104,7 @@ def _fs_dir_names(directory: Path) -> set[str]:
     namespace package, and a *real* package elsewhere on sys.path always
     wins over a namespace-package merge regardless of search order -- so
     the repo-root side of a dangerous collision doesn't need __init__.py to
-    be at risk (that's exactly backend/scripts/__init__.py vs. the
+    be at risk (that's exactly fx_engine/scripts/__init__.py vs. the
     real, __init__.py-less repo-root scripts/ in mutation B below)."""
     return {child.name for child in directory.iterdir() if child.is_dir()}
 
@@ -151,13 +151,13 @@ def _committed_dir_names(rel_dir: str) -> set[str]:
 
 
 def test_no_new_backend_root_package_collision() -> None:
-    """Criterion 6, second bullet: no real package under backend/ should
+    """Criterion 6, second bullet: no real package under fx_engine/ should
     start sharing a name with anything importable at the repo root that it
     didn't already share at HEAD. A collision by itself isn't the bug --
     `hooks` and `tests` already collide today and that's tracked, not fixed
     here. What must never slip in unnoticed is a *new* one, because that is
     exactly the shape of shadow that broke test_prompt_lane.py: if
-    backend/ is ever put ahead of the repo root on sys.path again, every
+    fx_engine/ is ever put ahead of the repo root on sys.path again, every
     name in this set resolves to the wrong package.
 
     The repo-root side only needs to be a plain directory, not a real
@@ -166,17 +166,17 @@ def test_no_new_backend_root_package_collision() -> None:
     elsewhere on sys.path always wins over a namespace-package merge
     regardless of search order -- so a bare directory at the repo root is
     just as much at risk as a real package there."""
-    backend_dir = REPO_ROOT / "backend"
+    backend_dir = REPO_ROOT / "fx_engine"
 
     fs_collisions = _fs_real_packages(backend_dir) & (
-        _fs_dir_names(REPO_ROOT) - {"backend"}
+        _fs_dir_names(REPO_ROOT) - {"fx_engine"}
     )
-    committed_collisions = _committed_real_packages("backend") & (
-        _committed_dir_names("") - {"backend"}
+    committed_collisions = _committed_real_packages("fx_engine") & (
+        _committed_dir_names("") - {"fx_engine"}
     )
 
     assert fs_collisions == committed_collisions, (
-        "backend/<name> real packages colliding with a repo-root directory "
+        "fx_engine/<name> real packages colliding with a repo-root directory "
         f"changed relative to HEAD: committed={sorted(committed_collisions)} "
         f"working-tree={sorted(fs_collisions)}"
     )

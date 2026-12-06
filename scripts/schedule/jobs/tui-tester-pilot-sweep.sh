@@ -28,7 +28,7 @@ DISMISSED_PAIRS_FILE="$STATE_DIR/tui-tester/dismissed-pairs.json"
 MAX_DISCUSSIONS_PER_RUN=3
 
 # ── 1. Control plane gate ─────────────────────────────────────────────────────
-GATE=$(python3 "$REPO_ROOT/backend/control_plane.py" get gates.tui_tester_pilot_sweep 2>/dev/null || echo "false")
+GATE=$(python3 "$REPO_ROOT/fx_engine/control_plane.py" get gates.tui_tester_pilot_sweep 2>/dev/null || echo "false")
 if [[ "$GATE" != "true" ]]; then
   echo "[tui-tester-pilot-sweep] gate=off — skipping (set gates.tui_tester_pilot_sweep=true to enable)"
   exit 0

@@ -6,7 +6,7 @@ inventory, and check the epics/ tree for structural problems.
 An epic directory lives at `epics/epic-<N>-<slug>/` and holds task files
 (`epic.md` and `README.md` are the two reserved non-task names in it — see
 `scripts/coldstart-templates/epic/README.md`). This script never parses a
-task file itself; every read goes through `backend.task_file`
+task file itself; every read goes through `fx_engine.task_file`
 (`parse_task_file` / `validate_task_file`), which is the schema v1 (and
 legacy v0) source of truth.
 
@@ -32,7 +32,7 @@ Modes (exactly one required):
                            differing field and exiting 1 if any differ.
 
 --registry PATH (only with --json) adds a `live_status` field — the STATUS
-phase from that registry file (backend.registry's `{"discussions": [...]}`
+phase from that registry file (fx_engine.registry's `{"discussions": [...]}`
 shape), or null — to every task that names a `discussion`. No file outside
 the epics/ tree is read unless --registry or --totals-against is given.
 
@@ -52,7 +52,7 @@ from typing import Any
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_REPO_ROOT))
 
-from backend.task_file import (  # noqa: E402
+from fx_engine.task_file import (  # noqa: E402
     _CROSS_EPIC_RE,
     _TASK_ID_RE,
     parse_task_file,
@@ -351,7 +351,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--registry",
         metavar="PATH",
-        help="Registry JSON (backend.registry sync shape) to add live_status to --json output.",
+        help="Registry JSON (fx_engine.registry sync shape) to add live_status to --json output.",
     )
     parser.add_argument(
         "--totals-against",

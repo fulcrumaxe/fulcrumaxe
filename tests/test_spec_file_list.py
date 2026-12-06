@@ -1,4 +1,4 @@
-"""Tests for backend/spec_file_list.py — Spec file-list extraction.
+"""Tests for fx_engine/spec_file_list.py — Spec file-list extraction.
 
 Covers:
   - acceptance_files inline YAML array in frontmatter
@@ -20,7 +20,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
-from backend.spec_file_list import extract_file_list, _parse_frontmatter, _parse_code_blocks, _cli
+from fx_engine.spec_file_list import extract_file_list, _parse_frontmatter, _parse_code_blocks, _cli
 
 
 # ---------------------------------------------------------------------------
@@ -85,12 +85,12 @@ acceptance_files:
         body = """---
 acceptance_files:
   - "scripts/post-agent-hook.sh"
-  - "backend/spec_file_list.py"
+  - "fx_engine/spec_file_list.py"
 ---
 """
         result = extract_file_list(body)
         assert "scripts/post-agent-hook.sh" in result
-        assert "backend/spec_file_list.py" in result
+        assert "fx_engine/spec_file_list.py" in result
 
 
 # ---------------------------------------------------------------------------
@@ -129,7 +129,7 @@ const x = 1;
 
 Some text.
 
-```py backend/server.py
+```py fx_engine/server.py
 # code
 ```
 
@@ -139,7 +139,7 @@ Some text.
 """
         result = extract_file_list(body)
         assert "frontend/app.ts" in result
-        assert "backend/server.py" in result
+        assert "fx_engine/server.py" in result
         assert "scripts/deploy.sh" in result
 
     def test_rust_header(self):
@@ -284,12 +284,12 @@ class TestCLIFreshRead:
             if fresh:
                 # What a live GraphQL fetch would return after a PM just
                 # edited the Spec.
-                return '---\nacceptance_files: ["backend/live_edit.py"]\n---\n'
+                return '---\nacceptance_files: ["fx_engine/live_edit.py"]\n---\n'
             # What a 300s-TTL cache row from before the edit would still hold.
-            return '---\nacceptance_files: ["backend/stale_cached.py"]\n---\n'
+            return '---\nacceptance_files: ["fx_engine/stale_cached.py"]\n---\n'
 
         monkeypatch.setattr(
-            "backend.discussion_cache.get_body", _fake_get_body
+            "fx_engine.discussion_cache.get_body", _fake_get_body
         )
 
         _cli("4242")
@@ -298,14 +298,14 @@ class TestCLIFreshRead:
         assert calls == [(4242, True)], (
             f"expected a single fresh=True call, got {calls}"
         )
-        assert "backend/live_edit.py" in out
-        assert "backend/stale_cached.py" not in out
+        assert "fx_engine/live_edit.py" in out
+        assert "fx_engine/stale_cached.py" not in out
 
     def test_cli_empty_body_skips_check(self, monkeypatch, capsys):
         """get_body returning "" (fetch failed, nothing cached) → CLI exits 0
         with no output, same as before this change."""
         monkeypatch.setattr(
-            "backend.discussion_cache.get_body", lambda number, fresh=False: ""
+            "fx_engine.discussion_cache.get_body", lambda number, fresh=False: ""
         )
 
         with pytest.raises(SystemExit) as exc_info:

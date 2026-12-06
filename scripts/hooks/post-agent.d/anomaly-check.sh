@@ -14,15 +14,15 @@
 # — but it describes the caller's tree, and the tree this file needs is its
 # own. BASH_SOURCE gives that on every path, including a bare invocation.
 #
-# Why any of this matters: `python3 -m backend...` resolves `backend` from
+# Why any of this matters: `python3 -m fx_engine...` resolves `fx_engine` from
 # sys.path[0], which is the *working directory*. Sourced from
 # post-agent-hook.sh, this file inherits the finishing agent's cwd, and that
 # script never cd's to its own root (its two `cd`s at :26-27 are inside command
 # substitutions, so they set variables and move nothing). For an executor the
-# inherited cwd is its worktree. `backend` is a namespace package — no
+# inherited cwd is its worktree. `fx_engine` is a namespace package — no
 # __init__.py — so a worktree cwd does not even error: the import resolves
 # against the finishing agent's own branch, in whatever state that tree was
-# left. From a cwd with no backend/ it fails outright. Neither outcome was
+# left. From a cwd with no fx_engine/ it fails outright. Neither outcome was
 # visible, because the call ended in `2>/dev/null || true`.
 #
 # The failure line below goes to STDOUT, deliberately. post-agent-hook.sh
@@ -54,11 +54,11 @@
 
     _acheck_err="$(mktemp 2>/dev/null)" || exit 0
     _acheck_rc=0
-    python3 -m backend.stats.anomaly_detector --repo "${_REPO:-}" 2>"$_acheck_err" || _acheck_rc=$?
+    python3 -m fx_engine.stats.anomaly_detector --repo "${_REPO:-}" 2>"$_acheck_err" || _acheck_rc=$?
 
     if [ "$_acheck_rc" -ne 0 ]; then
         _acheck_why="$(head -n 1 "$_acheck_err" 2>/dev/null)"
-        echo "[anomaly-check] backend.stats.anomaly_detector exited ${_acheck_rc} (repo_root=${_acheck_root}): ${_acheck_why:-no stderr output}"
+        echo "[anomaly-check] fx_engine.stats.anomaly_detector exited ${_acheck_rc} (repo_root=${_acheck_root}): ${_acheck_why:-no stderr output}"
     fi
 
     rm -f "$_acheck_err"
