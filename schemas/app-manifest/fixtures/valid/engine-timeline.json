@@ -1,0 +1,1 @@
+{"manifest_version":1,"name":"Timeline board","version":"1.0.0","entry":"dist/index.html","description":"Shows the engine timeline.","scopes":["engine:timeline:read","engine:repos:read"]}

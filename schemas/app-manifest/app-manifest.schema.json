@@ -1,0 +1,133 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "manifest_version": {
+      "type": "number",
+      "const": 1
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 60,
+      "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f<>\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u2064\\u2066-\\u2069\\ufeff]*$"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})$"
+    },
+    "description": {
+      "type": "string",
+      "minLength": 0,
+      "maxLength": 280,
+      "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f<>\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u2064\\u2066-\\u2069\\ufeff]*$"
+    },
+    "entry": {
+      "type": "string",
+      "maxLength": 200,
+      "pattern": "^(?:(?!\\.\\.?\\/)[A-Za-z0-9._@+~-]+\\/)*(?!\\.\\.?$)[A-Za-z0-9._@+~-]+$"
+    },
+    "scopes": {
+      "maxItems": 13,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "engine:timeline:read",
+          "engine:repos:read",
+          "engine:commands:send",
+          "backend:call",
+          "identity:token",
+          "runs:read",
+          "work_items:read",
+          "repos:read",
+          "usage:read",
+          "discussions:read",
+          "work_items:write",
+          "runs:cancel",
+          "comments:write"
+        ]
+      },
+      "uniqueItems": true
+    },
+    "backend": {
+      "type": "object",
+      "properties": {
+        "runtime": {
+          "type": "string",
+          "const": "node22"
+        },
+        "entry": {
+          "type": "string",
+          "maxLength": 200,
+          "pattern": "^(?:(?!\\.\\.?\\/)[A-Za-z0-9._@+~-]+\\/)*(?!\\.\\.?$)[A-Za-z0-9._@+~-]+$"
+        },
+        "secrets": {
+          "maxItems": 10,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f<>\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u2064\\u2066-\\u2069\\ufeff]*$"
+              }
+            },
+            "required": [
+              "name",
+              "label"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "egress": {
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$"
+          },
+          "uniqueItems": true
+        },
+        "egress_from_secret": {
+          "maxItems": 10,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+          },
+          "uniqueItems": true
+        },
+        "data_mb": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1024
+        }
+      },
+      "required": [
+        "runtime",
+        "entry",
+        "secrets",
+        "egress",
+        "egress_from_secret",
+        "data_mb"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "manifest_version",
+    "name",
+    "version",
+    "entry",
+    "scopes"
+  ],
+  "additionalProperties": false,
+  "title": "Workspace app manifest"
+}

@@ -1,0 +1,29 @@
+{
+  "sha256": "9b4ae69a54aa0b2c3cf770e25e230b42b6b8fdc5377b359985824088e630e870",
+  "fixtures": {
+    "invalid/backend-data-zero.json": "6ba92a501c58571a6fd9e3a14527d28aa35feddc9ffa35787ae438110098a3f7",
+    "invalid/backend-runtime.json": "54e57d886cd8c5021e6fb3cec8365ec26c4bf3b7e6c058d1fde81001f347f0b9",
+    "invalid/duplicate-scopes.json": "894dfb7f40a728cbf347da69c06107bd26851d156b039522ca2e9bb55eb3c330",
+    "invalid/egress-address-literal.json": "fb50d96bfc7a5a2cdbfb2e56648332d6d2d684ae3b666d0cd8c8c819d161f306",
+    "invalid/egress-wildcard.json": "16d7dc903fcfa395b7e0de9b9991fdc67a7b68272003930038fb9fd8d3417098",
+    "invalid/egress-with-port.json": "e232b3261fd9a52fe33cadf690d5ccf5221377fe60cc6532b46e7e4f225f43c9",
+    "invalid/entry-absolute.json": "9f490ee3afc5fa98669be2d5a8a77d3d75765331a4077297cc7807473888b77c",
+    "invalid/entry-traversal.json": "52475907ca4ab142f833e18dc6c14e53faac7cff9190272e1574c63e872ac258",
+    "invalid/manifest-version-2.json": "60c32a2acf46c9d85f4ff61f3e69335f779d8480196d6578901ed6b1d083fe47",
+    "invalid/missing-name.json": "aea4f81c1ba4738f1e079b6899f442a240bce12b49fc09f3bde87c7d64ef93ac",
+    "invalid/name-bidi-override.json": "7ebafc7ba443de428cb58d30f709b13c9fb8557f4e47d57e11fb3e074d775d60",
+    "invalid/secret-name-lowercase.json": "5709d2f09e7f7ae211edfca73edea0aaf2670abd590e90e52809c82eb0d5b0c9",
+    "invalid/unknown-field.json": "179b0682d8729de122eb2d24645b316c2470f4d8c23849621ea9e2ed6354b665",
+    "invalid/unknown-scope.json": "3593f67aa581b8855e0100d1b160af83fbf229b8dca979a38eff6ac86328d6fe",
+    "invalid/version-not-three-parts.json": "dc22d7823c44d511e5fb45c696f9c7fca1ce232701d4ac1995bb89b8f4046bb8",
+    "valid/engine-timeline.json": "e257d44727d6361bfca30b5fa82c4a566a4dfec812b65d46adc387a64bb9ae31",
+    "valid/minimal.json": "fe408eb09521a5c27e2a3fd1aa21efca7a5f333ac67ca075a59fbe06dfedc949",
+    "valid/with-backend.json": "e0bda196d2f8fa81c8c59c8ff1475e9f324da3ced60e554d8774d323df6a631c",
+    "zod-only/egress-secret-undeclared.json": "5aaeae220791435967171b01d74e8a3524f981d9cc94cbd03fcedb65346a5d46"
+  },
+  "source": {
+    "repo": "fulcrumaxe/fulcrumaxe-cloud",
+    "path": "packages/app-manifest/app-manifest.schema.json",
+    "commit": "479ef82770b11dc2dd331b5c0a96c471a7af2314"
+  }
+}

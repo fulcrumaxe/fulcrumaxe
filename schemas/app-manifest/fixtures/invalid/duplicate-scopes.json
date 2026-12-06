@@ -1,0 +1,1 @@
+{"manifest_version":1,"version":"1.0.0","entry":"dist/index.html","name":"Board","scopes":["engine:timeline:read","engine:timeline:read"]}
