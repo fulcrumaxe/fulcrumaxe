@@ -99,6 +99,18 @@ def _load_repo() -> str:
     repo = _read_project_json(repo_root / ".autonomous-team" / "project.json")
     if repo:
         return repo
+    # Layout 2: the engine sits in <project>/.fulcrumaxe/engine, so the project
+    # (and its .autonomous-team/) is not the engine's parent. Never fatal here.
+    try:
+        from fx_engine import fx_paths
+
+        project = fx_paths.project_root()
+    except Exception:
+        project = None
+    if project:
+        repo = _read_project_json(Path(project) / ".autonomous-team" / "project.json")
+        if repo:
+            return repo
 
     # 4. The origin remote. Never raises and never shells out; returns None
     # for anything that isn't a well-formed OWNER/NAME.

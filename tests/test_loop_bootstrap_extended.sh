@@ -14,6 +14,8 @@
 # RUN_TMP below, D#2254).
 
 set -euo pipefail
+# These suites pin the legacy (layout 1) install; layout 2 is covered by test_bootstrap_layout2.sh.
+export LOOP_BOOTSTRAP_LAYOUT=1
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BOOTSTRAP="$REPO_ROOT/loop-bootstrap/bootstrap.sh"
