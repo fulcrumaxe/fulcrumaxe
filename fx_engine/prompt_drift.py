@@ -52,6 +52,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from fx_engine._repo import REPO
+from fx_engine.role_card import agent_card_path
 from fx_engine.spawn_templates import KNOWN_ROLES as _SPAWN_TEMPLATE_ROLES
 
 # ---------------------------------------------------------------------------
@@ -236,7 +237,7 @@ def extract_claude_md_rules(path: Path) -> dict[str, RoleRules]:
     # role in the known role universe with a readable card. ---
     agents_dir = path.parent / ".claude" / "agents"
     for role in sorted(_SPAWN_TEMPLATE_ROLES):
-        agent_file = agents_dir / f"{role}.md"
+        agent_file = agent_card_path(role, agents_dir.parent.parent)
         if not agent_file.is_file():
             continue
         gate_keys = _extract_gate_keys_from_agent_file(agent_file)
@@ -395,7 +396,7 @@ def check_all(
 
     for role in sorted(_SPAWN_TEMPLATE_ROLES):
         if role not in rules_by_role:
-            agent_file = agents_dir / f"{role}.md"
+            agent_file = agent_card_path(role, agents_dir.parent.parent)
             unreachable.append((role, f"no readable role card at {agent_file}"))
             continue
 

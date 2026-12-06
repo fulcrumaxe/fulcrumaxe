@@ -157,6 +157,11 @@ def derive_repo_root_from(module_file: str | Path) -> tuple[Path, bool]:
     section.
     """
     candidate = Path(module_file).resolve().parent.parent
+    # Layout 2: hooks/ sits in <project>/.fulcrumaxe/engine/, and the project (the
+    # thing the sandbox guards) is the engine dir's grandparent. Same rule as
+    # fx_engine/_repo.py, from this file's location and never the cwd.
+    if candidate.name == "engine" and candidate.parent.name == ".fulcrumaxe":
+        candidate = candidate.parent.parent
 
     git_entry = candidate / ".git"
     try:
