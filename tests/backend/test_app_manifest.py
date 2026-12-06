@@ -19,7 +19,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT))
 
-from backend import app_manifest as am  # noqa: E402
+from fx_engine import app_manifest as am  # noqa: E402
 
 VENDOR = ROOT / "schemas" / "app-manifest"
 SHA = "a" * 40
