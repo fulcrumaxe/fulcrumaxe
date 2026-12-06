@@ -1,0 +1,1 @@
+{"manifest_version":1,"name":"Timeline board","version":"1.0.0","entry":"dist/index.html","scopes":["backend:call","identity:token"],"backend":{"runtime":"node22","entry":"server-dist/main.js","secrets":[{"name":"DATABASE_URL","label":"Your database connection string"}],"egress":["api.example.com"],"egress_from_secret":["DATABASE_URL"],"data_mb":100}}

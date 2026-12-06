@@ -1,0 +1,1 @@
+{"manifest_version":1,"name":"Timeline board","version":"1.0.0","entry":"dist/index.html","scopes":["backend:call"],"backend":{"runtime":"python3","entry":"server-dist/main.js","secrets":[],"egress":[],"egress_from_secret":[],"data_mb":10}}

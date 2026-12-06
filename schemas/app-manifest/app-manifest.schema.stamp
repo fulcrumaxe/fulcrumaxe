@@ -1,0 +1,8 @@
+{
+  "sha256": "9b4ae69a54aa0b2c3cf770e25e230b42b6b8fdc5377b359985824088e630e870",
+  "source": {
+    "repo": "fulcrumaxe/fulcrumaxe-cloud",
+    "path": "packages/app-manifest/app-manifest.schema.json",
+    "commit": "479ef82770b11dc2dd331b5c0a96c471a7af2314"
+  }
+}
