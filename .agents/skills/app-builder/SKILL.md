@@ -15,7 +15,7 @@ Use this when asked to build, change or publish a workspace app. It exists so yo
 
 ## How to work
 
-- Start from the app's spec (`apps/<name>/app-spec.json`) if one exists; ask for the missing answers rather than guessing scopes.
+- Run the interview first, before any file is written: ask the questions in `QUESTIONS` in `fx_engine/app_spec.py` (at most 8, one per field) and write the answers to `apps/<name>/app-spec.json`. The five required answers are name, purpose, scopes, backend and model_use; never guess one, ask. The spec is mandatory: `python3 -m fx_engine.app_spec apps/<name>` must exit 0, and the lint below refuses to run without it.
 - Request the fewest scopes. For each op you call, find its row in the op table and confirm the scope is in your manifest.
 - Only call ops listed in the "Ops in the registry" table. The "design promises" list names ops that may not exist yet; do not call one marked as not in the op table.
 - Validate `manifest.json` with `manifest_errors(doc)` from `fx_engine/app_manifest.py` (it returns one sentence per violation) and fix every one. Then check the whole folder with `validate_bundle(manifest, files)` from `fx_engine/app_bundle.py`: it returns the cloud's verdict and error code for the caps, entry path and path rules.
