@@ -25,6 +25,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
 import signal
 import sqlite3
 import stat
@@ -74,8 +75,21 @@ def sha_bytes(b):
 
 
 # --- no-follow file access ---------------------------------------------------
+def _parts(rel):
+    """Split a repo-relative path; refuse anything that could leave the repo."""
+    if not isinstance(rel, str) or not rel or rel.startswith("/") or "\0" in rel or "\\" in rel:
+        raise Unsafe("not a path inside the repo: %r" % (rel,))
+    parts = rel.split("/")
+    if any(p in ("", ".", "..") for p in parts):
+        raise Unsafe("not a path inside the repo: %r" % (rel,))
+    return parts
+
+
 def _dirfd(root, parts, make=False):
     """A descriptor for root/parts, never through a link. None when absent."""
+    for p in parts:
+        if p in ("", ".", "..") or "/" in p or "\0" in p:
+            raise Unsafe("not a path inside the repo: %r" % (p,))
     fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
     for p in parts:
         try:
@@ -98,7 +112,7 @@ def _dirfd(root, parts, make=False):
 
 def kind(root, rel):
     """absent | file | link | other, without following anything."""
-    parts = rel.split("/")
+    parts = _parts(rel)
     pfd = _dirfd(root, parts[:-1])
     if pfd is None:
         return "absent"
@@ -112,7 +126,7 @@ def kind(root, rel):
 
 
 def read(root, rel):
-    parts = rel.split("/")
+    parts = _parts(rel)
     pfd = _dirfd(root, parts[:-1])
     if pfd is None:
         return None
@@ -128,7 +142,7 @@ def read(root, rel):
 
 def create(root, rel, data, mode=0o644):
     """Write a NEW file (O_EXCL); never replaces or follows anything."""
-    parts = rel.split("/")
+    parts = _parts(rel)
     pfd = _dirfd(root, parts[:-1], make=True)
     try:
         fd = os.open(parts[-1], os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode, dir_fd=pfd)
@@ -140,7 +154,7 @@ def create(root, rel, data, mode=0o644):
 
 
 def rename(root, src, dst):
-    sp, dp = src.split("/"), dst.split("/")
+    sp, dp = _parts(src), _parts(dst)
     sfd = _dirfd(root, sp[:-1])
     dfd = _dirfd(root, dp[:-1], make=True)
     try:
@@ -151,7 +165,7 @@ def rename(root, src, dst):
 
 
 def unlink(root, rel):
-    parts = rel.split("/")
+    parts = _parts(rel)
     pfd = _dirfd(root, parts[:-1])
     if pfd is None:
         return
@@ -164,7 +178,7 @@ def unlink(root, rel):
 
 
 def rmdir_if_empty(root, rel):
-    parts = rel.split("/")
+    parts = _parts(rel)
     pfd = _dirfd(root, parts[:-1])
     if pfd is None:
         return
@@ -190,25 +204,55 @@ def l2_dest(rel):
 
 
 # --- recovery of an interrupted move -----------------------------------------
-def recover(root):
+SLOT_RE = re.compile(r"^\.autonomous-team/migration-trash/[0-9]{5}$")
+
+
+def journal_entry_ok(e):
+    """The journal sits in the repo, so a repo can ship one. Act only on an entry
+    shaped like the ones finish writes: a numbered slot in the trash directory and
+    an engine payload path that stays inside the repo."""
+    try:
+        if not isinstance(e, dict) or not isinstance(e.get("slot"), str) or not SLOT_RE.match(e["slot"]):
+            return False
+        rel = e.get("rel")
+        _parts(rel)
+        return l2_dest(rel) is not None and rel not in NOT_ENGINE and not rel.startswith(NOT_ENGINE_PREFIXES)
+    except Unsafe:
+        return False
+
+
+def recover(root, apply=True):
+    """Put back what an interrupted run moved. With apply=False (a preview) only
+    report that a journal is pending; nothing is read as an instruction."""
     j = read(root, TRASH + "/journal.jsonl")
     if j is None:
         return
-    n = 0
-    for line in j.decode().splitlines():
+    if not apply:
+        say("an interrupted earlier migration is pending; a real run puts its files back first")
+        return
+    n = ignored = 0
+    for line in j.decode(errors="replace").splitlines():
         try:
             e = json.loads(line)
         except ValueError:
+            ignored += 1
             continue
-        if kind(root, e["slot"]) != "file":
+        if not journal_entry_ok(e):
+            ignored += 1
             continue
-        if is_shim(root, e["rel"]):
-            unlink(root, e["rel"])
-        if kind(root, e["rel"]) == "absent":
-            rename(root, e["slot"], e["rel"])
-            n += 1
+        try:
+            if kind(root, e["slot"]) != "file":
+                continue
+            if is_shim(root, e["rel"]):
+                unlink(root, e["rel"])
+            if kind(root, e["rel"]) == "absent":
+                rename(root, e["slot"], e["rel"])
+                n += 1
+        except Unsafe:
+            ignored += 1
     _clear_trash(root)
-    say("an interrupted earlier migration was undone (%d file(s) put back); starting again" % n)
+    say("an interrupted earlier migration was undone (%d file(s) put back, %d journal line(s) ignored); starting again"
+        % (n, ignored))
 
 
 def is_shim(root, rel):
@@ -268,9 +312,12 @@ def _alive(pid):
 
 
 def live_runs(root):
-    """A run is live when an agent the engine registered still has a running
-    process: an active worktrees.json entry, or a fleet.db row for this project."""
-    found = []
+    """(found, notes). A run is live when an agent the engine registered still has
+    a process: an active worktrees.json entry, or a fleet.db row for this project
+    (matched by project name, and by path when the table has a path column). A row
+    whose pid is unknown (0) counts as live. Runs on other hosts or in sandboxes
+    are not visible to this check, and the notes say so."""
+    found, notes = [], []
     raw = read(root, ".autonomous-team/worktrees.json")
     if raw:
         try:
@@ -279,30 +326,62 @@ def live_runs(root):
                     found.append("worktree %s (%s)" % (e.get("id"), e.get("role")))
         except (ValueError, AttributeError):
             raise Unsafe("cannot read .autonomous-team/worktrees.json to check for a live run")
-    name = os.path.basename(root)
-    cfg = read(root, ".autonomous-team/config.json")
+        notes.append("worktree registry checked")
+    else:
+        notes.append("no worktree registry in this repo")
+    names = {os.path.basename(root)}
     try:
-        c = json.loads(cfg) if cfg else {}
-        name = c.get("project_name") or (c.get("repo") or "/" + name).rsplit("/", 1)[-1]
+        c = json.loads(read(root, ".autonomous-team/config.json") or b"{}")
+        if c.get("project_name"):
+            names.add(str(c["project_name"]))
+        if "/" in str(c.get("repo") or ""):
+            names.add(c["repo"].rsplit("/", 1)[-1])
     except (ValueError, AttributeError):
         pass
     db = os.path.join(os.environ.get("AUTONOMOUS_FLEET_STATE_DIR") or os.path.expanduser("~/.autonomous-fleet-state"), "fleet.db")
-    if os.path.exists(db):
+    if not os.path.exists(db):
+        notes.append("no fleet database on this host (%s)" % db)
+    else:
         try:
             con = sqlite3.connect("file:%s?mode=ro" % db, uri=True, timeout=5)
             try:
-                for aid, role, pid in con.execute("SELECT agent_id, role, pid FROM agents WHERE project_name=?", (name,)):
-                    if pid and _alive(pid):
-                        found.append("fleet agent %s (%s)" % (aid, role))
+                cols = [r[1] for r in con.execute("PRAGMA table_info(agents)")]
+                pathcols = [c for c in cols if c in ("path", "cwd", "root", "repo_path", "project_path")]
+                n = 0
+                for row in con.execute("SELECT * FROM agents"):
+                    d = dict(zip(cols, row))
+                    mine = d.get("project_name") in names or any(d.get(c) == root for c in pathcols)
+                    if mine:
+                        n += 1
+                        pid = d.get("pid") or 0
+                        if pid <= 0 or _alive(pid):
+                            found.append("fleet agent %s (%s)" % (d.get("agent_id"), d.get("role")))
+                notes.append("fleet database checked (%d row(s) for this project)" % n)
             finally:
                 con.close()
         except sqlite3.OperationalError as e:
-            if "no such table" not in str(e):
+            if "no such table" in str(e):
+                notes.append("fleet database has no agents table")
+            else:
                 raise Unsafe("cannot read the fleet database to check for a live run: %s" % e)
-    return found
+    notes.append("runs on other hosts or in sandboxes are not visible to this check")
+    return found, notes
 
 
 # --- plan ---------------------------------------------------------------------
+def _trusted_commit(engine_root, commit):
+    """The recorded commit is data from the repo being migrated: use it only when
+    it is a full hash that is an ancestor of the engine's own main branch."""
+    if not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{40}", commit):
+        return False
+    for ref in ("origin/main", "main"):
+        if subprocess.run(["git", "-C", engine_root, "rev-parse", "--verify", "-q", ref + "^{commit}"],
+                          capture_output=True).returncode == 0:
+            return subprocess.run(["git", "-C", engine_root, "merge-base", "--is-ancestor", commit, ref],
+                                  capture_output=True).returncode == 0
+    return False
+
+
 def reference_build(root, engine_root, slug, tmp):
     """Run the bootstrap that wrote this install (its recorded commit, when the
     engine tree has it; this engine's own layout-1 payload otherwise) into an
@@ -312,8 +391,7 @@ def reference_build(root, engine_root, slug, tmp):
         commit = json.loads(read(root, INSTALL_JSON) or b"{}").get("engine_commit")
     except ValueError:
         commit = None
-    if commit and subprocess.run(["git", "-C", engine_root, "cat-file", "-e", commit + "^{commit}"],
-                                 capture_output=True).returncode == 0:
+    if _trusted_commit(engine_root, commit):
         head = subprocess.run(["git", "-C", engine_root, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
         if commit != head:
             ref_engine = os.path.join(tmp, "ref-engine")
@@ -330,7 +408,7 @@ def reference_build(root, engine_root, slug, tmp):
     cmd = ["bash", sh, "--repo", slug]
     if b"--layout" in (read(ref_engine, "loop-bootstrap/bootstrap.sh") or b""):
         cmd += ["--layout", "1"]
-    env = dict(os.environ, GH_TOKEN="", GITHUB_TOKEN="", BOOTSTRAP_SKIP_TEAMLOG="1",
+    env = dict(os.environ, GH_TOKEN="", GITHUB_TOKEN="", GH_ENTERPRISE_TOKEN="", GITHUB_ENTERPRISE_TOKEN="", BOOTSTRAP_SKIP_TEAMLOG="1",
                GH_CONFIG_DIR=os.path.join(tmp, "gh"), LOOP_BOOTSTRAP_LAYOUT="")
     r = subprocess.run(cmd + [ref], env=env, capture_output=True, text=True)
     if r.returncode != 0:
@@ -407,17 +485,17 @@ def build_plan(root, engine_root, slug):
                       and m["path"].count("/") == 1 and m["path"][8:] in SHIM_NAMES]}
 
 
-def cmd_plan(root, engine_root, slug, out):
+def cmd_plan(root, engine_root, slug, out, dry_run=False):
     root = os.path.realpath(root)
     try:
-        recover(root)
         if detect_layout(root, engine_root) == 2:
             say("already layout 2; nothing to do")
             return EXIT_NOOP
-        live = live_runs(root)
+        live, _ = live_runs(root)
         if live:
             say("refusing: a run is live (%s). Stop it and run again; nothing was written." % ", ".join(live))
             return EXIT_LIVE
+        recover(root, apply=not dry_run)       # a preview never acts on the journal
         plan = build_plan(root, engine_root, slug)
     except Unsafe as e:
         say("refusing: %s" % e)
@@ -432,13 +510,18 @@ def cmd_plan(root, engine_root, slug, out):
 
 
 # --- finish -------------------------------------------------------------------
+HOOK_PATH = re.compile(r"(\$\{?CLAUDE_PROJECT_DIR\}?/)([A-Za-z0-9_./-]+)")
+
+
 def rewrite_hooks(root, moved):
     """In .claude/settings.json point hook commands at the engine dir for every
-    path that moved, then drop commands that are now repeated in the same event."""
+    path that moved (whole path tokens only: scripts/x.sh.local is not scripts/x.sh),
+    then drop commands that are now repeated in the same event."""
     text = root_files._read(os.path.join(root, ".claude/settings.json"), root=root)
     if text is None:
         return None, 0
     data = json.loads(text)
+    moved = set(moved)
     n = 0
     for groups in (data.get("hooks") or {}).values():
         seen = set()
@@ -447,12 +530,9 @@ def rewrite_hooks(root, moved):
             for h in g.get("hooks", []):
                 c = h.get("command")
                 if isinstance(c, str):
-                    for rel in moved:
-                        for pre in ("$CLAUDE_PROJECT_DIR/", "${CLAUDE_PROJECT_DIR}/"):
-                            if pre + rel in c and pre + ENGINE_REL + "/" + rel not in c:
-                                c = c.replace(pre + rel, pre + ENGINE_REL + "/" + rel)
-                    if c != h["command"]:
-                        h["command"] = c
+                    new = HOOK_PATH.sub(lambda m: m.group(1) + (ENGINE_REL + "/" if m.group(2) in moved else "") + m.group(2), c)
+                    if new != c:
+                        h["command"] = new
                         n += 1
                 key = (g.get("matcher"), h.get("command"))
                 if key in seen:
@@ -469,6 +549,12 @@ def cmd_finish(root, plan_path):
     root = os.path.realpath(root)
     plan = json.load(open(plan_path))
     saved = {}      # path -> original text, restored if anything fails
+    new_rec = {}
+    try:
+        rec = json.load(open(os.path.join(os.path.dirname(os.path.abspath(plan_path)), "engine-install.new.json")))
+        new_rec = {k: rec[k] for k in ("engine_version", "engine_commit", "source", "source_repo", "bootstrapped_at") if k in rec}
+    except (OSError, ValueError, TypeError):
+        pass
     moves, shims = [], []
     nmoved = 0
 
@@ -483,6 +569,16 @@ def cmd_finish(root, plan_path):
             root_files._write(os.path.join(root, p), t, root)
         _clear_trash(root)
 
+    # The plan checked this too, but the install took a while and a run may have started.
+    try:
+        live, checks = live_runs(root)
+    except Unsafe as e:
+        say("refusing: %s" % e)
+        return EXIT_UNSAFE
+    if live:
+        say("refusing: a run started while the layout 2 copy was installed (%s). Nothing was moved and the "
+            "install is still layout 1; run again once it has finished." % ", ".join(live))
+        return EXIT_LIVE
     for s in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
         signal.signal(s, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
     try:
@@ -541,13 +637,17 @@ def cmd_finish(root, plan_path):
         if mtext:
             md = json.loads(mtext)
             md["files"] = [f for f in md["files"] if f["path"] not in set(moved)]
+            if new_rec.get("engine_commit"):
+                md["engine_commit"] = new_rec["engine_commit"]
             saved[MANIFEST] = mtext
             root_files._write(os.path.join(root, MANIFEST), json.dumps(md, indent=1) + "\n", root)
         if shims:
             create_or_replace(root, SHIMS_JSON, json.dumps({"schema": 1, "shims": shims}, indent=1) + "\n")
-        create_or_replace(root, REPORT, report(moved, keep, shims, nhooks, legacy, plan))
+        create_or_replace(root, REPORT, report(moved, keep, shims, nhooks, legacy, plan, checks))
         itext = root_files._read(os.path.join(root, INSTALL_JSON), root=root)
         data = json.loads(itext)
+        saved[INSTALL_JSON] = itext
+        data.update(new_rec)        # the install record keeps its old engine_commit until this point
         data["layout"] = 2
         root_files._write(os.path.join(root, INSTALL_JSON), json.dumps(data, indent=2) + "\n", root)   # commit point
     except BaseException as e:
@@ -570,7 +670,7 @@ def create_or_replace(root, rel, text):
     root_files._write(os.path.join(root, rel), text, root)
 
 
-def report(moved, keep, shims, nhooks, legacy, plan):
+def report(moved, keep, shims, nhooks, legacy, plan, checks=()):
     L = ["# Layout 2 migration report", "",
          "This install moved from layout 1 (engine at the project root) to layout 2 (engine in `%s/`)." % ENGINE_REL, "",
          "- moved: %d file(s) (old copy removed, new copy under `%s/`)" % (len(moved), ENGINE_REL),
@@ -580,17 +680,28 @@ def report(moved, keep, shims, nhooks, legacy, plan):
          "- forwarding shims written: %d (see `legacy-shims.json`; they print a deprecation line and are removed by the first update after the transition window)" % len(shims),
          "", "## Left in place", ""]
     L += ["- `%s`: %s" % (k["path"], k["why"]) for k in sorted(keep, key=lambda k: k["path"])] or ["- none"]
+    paths = [k["path"] for k in keep]
+    if any(p.startswith((".claude/agents/", ".claude/commands/")) for p in paths):
+        L += ["", "An agent or command file of yours that was left in place keeps its name. The engine's own copy was installed "
+              "beside it as `fx-<name>.md`, so both now exist. The engine's protocol and spawn scripts use the `fx-` copy; yours "
+              "is only read if Claude Code loads it, and if both carry the same `name:` the two compete. Merge your edit into "
+              "the `fx-` copy, or rename yours, then delete the one you do not want."]
+    if any(p.startswith(("scripts/", "hooks/", "fx_engine/", "backend/", "templates/")) for p in paths):
+        L += ["", "A script, hook or library file of yours that was left in place is no longer what the engine runs. The engine's "
+              "copy is under `%s/` and `.claude/settings.json` now points at it. Your edit still sits at the old path, unused by "
+              "the engine; carry it over to the engine copy (diff the two) or delete yours." % ENGINE_REL]
+    L += ["", "## Checks before moving", ""] + ["- " + c for c in checks]
     L += ["", "## Moved", ""] + ["- `%s`" % p for p in sorted(moved)]
     L += ["", "## Undo", "",
-          "Every file that moved was tracked by git, so the migration is undone with git, before or after you commit it:",
+          "Every file that moved was tracked by version control, so the migration is undone with it, before or after you commit it:",
           "", "    git restore --source=HEAD --staged --worktree .",
           "    git clean -fd .fulcrumaxe .autonomous-team/migration-trash", ""]
     return "\n".join(L)
 
 
 def main(argv):
-    if len(argv) == 6 and argv[1] == "plan":
-        return cmd_plan(*argv[2:6])
+    if len(argv) in (6, 7) and argv[1] == "plan" and (len(argv) == 6 or argv[6] == "--dry-run"):
+        return cmd_plan(*argv[2:6], dry_run=len(argv) == 7)
     if len(argv) == 4 and argv[1] == "finish":
         return cmd_finish(argv[2], argv[3])
     print(__doc__, file=sys.stderr)

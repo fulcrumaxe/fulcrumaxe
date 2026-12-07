@@ -361,7 +361,7 @@ if [[ "$MIGRATE" == "true" ]]; then
   REQUESTED_LAYOUT=""
   MIG_TMP="$(mktemp -d)"
   MIG_RC=0
-  python3 "$SCRIPT_DIR/migrate_layout.py" plan "$TARGET" "$REPO_ROOT" "$TARGET_REPO" "$MIG_TMP/plan.json" || MIG_RC=$?
+  python3 "$SCRIPT_DIR/migrate_layout.py" plan "$TARGET" "$REPO_ROOT" "$TARGET_REPO" "$MIG_TMP/plan.json" $([[ "$DRY_RUN" == "true" ]] && echo --dry-run) || MIG_RC=$?
   if [[ "$MIG_RC" -ne 0 ]]; then
     rm -rf "$MIG_TMP"
     [[ "$MIG_RC" -eq 11 ]] && exit 0
@@ -2216,6 +2216,10 @@ fi
 #      matches the canonical engine identity, same as the worked example
 #      in the Spec's own Implementation Notes.
 ENGINE_INSTALL_JSON_DST="$TARGET/.autonomous-team/engine-install.json"
+# Migrating: the install record keeps its old engine_commit until migrate_layout.py
+# finish stamps layout 2, so a retry after a failure still compares against the
+# build that wrote the old files. The new record goes aside and finish adopts it.
+[[ "$MIGRATE" == "true" && "$DRY_RUN" != "true" ]] && ENGINE_INSTALL_JSON_DST="$MIG_TMP/engine-install.new.json"
 if [[ "$DRY_RUN" == "true" ]]; then
   echo "[dry-run] would create/refresh: $ENGINE_INSTALL_JSON_DST"
 else
