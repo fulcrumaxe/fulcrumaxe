@@ -126,8 +126,15 @@ def test_oversize_file_skipped_with_note(tmp_path):
         fh.truncate(201 * 1024 * 1024)  # sparse; over the 200 MB guard
     proc, rows = _run(tmp_path, {"agent_transcript_path": str(big)})
     assert proc.returncode == 0
-    assert rows == []
     assert "exceeds" in proc.stderr
+    # No spawn rows, but the skipped scan is on the record.
+    assert [r["kind"] for r in rows] == ["subagent_stop_audit_skipped"]
+    row = rows[0]
+    assert row["reason"] == "oversize"
+    assert row["size_bytes"] == 201 * 1024 * 1024
+    assert row["transcript_path"] == str(big)
+    assert row["source"] == "subagent_stop_dial_audit"
+    assert row["cwd"] and row["ts"]
 
 
 def test_memory_flat_on_large_transcript(tmp_path):
@@ -142,9 +149,45 @@ def test_memory_flat_on_large_transcript(tmp_path):
     # Address-space cap far below the file size: a read_text() of the whole
     # file would raise MemoryError and the hook would find nothing.
     def limit():
-        cap = 400 * 1024 * 1024
+        cap = 128 * 1024 * 1024
         resource.setrlimit(resource.RLIMIT_AS, (cap, cap))
 
     proc, rows = _run(tmp_path, {"agent_transcript_path": str(big)}, preexec=limit)
     assert proc.returncode == 0, proc.stderr
     assert len(rows) == 1  # streamed through, found the trailing spawn
+
+
+def test_agent_input_not_a_dict_still_writes_row(tmp_path):
+    sub = tmp_path / "agent.jsonl"
+    lines = []
+    for i, bad in enumerate([None, "text", ["x"], {"prompt": 5}]):
+        lines.append(
+            {
+                "message": {
+                    "content": [
+                        {"type": "tool_use", "id": f"t{i}", "name": "Agent", "input": bad}
+                    ]
+                }
+            }
+        )
+    _write(sub, lines)
+    proc, rows = _run(tmp_path, {"agent_transcript_path": str(sub)})
+    assert proc.returncode == 0, proc.stderr
+    assert [r["tool_use_id"] for r in rows] == ["t0", "t1", "t2", "t3"]
+    assert rows[3]["attempted_target"] == "5"
+
+
+def test_non_object_stdin_exits_zero(tmp_path):
+    root = tmp_path / "root"
+    root.mkdir()
+    env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE_")}
+    env["SANDBOX_MAIN_REPO_ROOT"] = str(root)
+    for raw in ("[1, 2]", "null", '"s"', "42"):
+        proc = subprocess.run(
+            [sys.executable, str(HOOK)],
+            input=raw,
+            capture_output=True,
+            text=True,
+            env=env,
+        )
+        assert proc.returncode == 0, (raw, proc.stderr)

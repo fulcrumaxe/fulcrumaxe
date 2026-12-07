@@ -145,7 +145,7 @@ def _agent_items(event: object) -> list[dict]:
     return found
 
 
-def _scan_transcript(transcript_path: str) -> list[dict]:
+def _scan_transcript(transcript_path: str, cwd: str = "") -> list[dict]:
     """Return a list of Agent tool_use entries found in *transcript_path*.
 
     Each returned dict has keys: `tool_use_id`, `input` (the tool input dict).
@@ -166,6 +166,21 @@ def _scan_transcript(transcript_path: str) -> list[dict]:
                 "(wrong file?)",
                 file=sys.stderr,
             )
+            # The scan did not happen; leave that on the record too.
+            try:
+                _append_audit_row(
+                    {
+                        "ts": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                        "kind": "subagent_stop_audit_skipped",
+                        "source": "subagent_stop_dial_audit",
+                        "cwd": cwd,
+                        "transcript_path": transcript_path,
+                        "reason": "oversize",
+                        "size_bytes": size,
+                    }
+                )
+            except Exception:
+                pass
             return []
     except Exception:
         return []
@@ -181,10 +196,13 @@ def _scan_transcript(transcript_path: str) -> list[dict]:
                 except json.JSONDecodeError:
                     continue
                 for item in _agent_items(event):
+                    tool_input = item.get("input")
+                    if not isinstance(tool_input, dict):
+                        tool_input = {}
                     agent_entries.append(
                         {
                             "tool_use_id": item.get("id", "unknown"),
-                            "input": item.get("input", {}),
+                            "input": tool_input,
                         }
                     )
     except Exception:
@@ -199,6 +217,8 @@ def main() -> None:
         raw = sys.stdin.read()
         payload = json.loads(raw) if raw.strip() else {}
     except Exception:
+        payload = {}
+    if not isinstance(payload, dict):
         payload = {}
 
     # 2. Determine the subagent's CWD
@@ -228,7 +248,7 @@ def main() -> None:
     if not transcript_path:
         sys.exit(0)
 
-    agent_entries = _scan_transcript(transcript_path)
+    agent_entries = _scan_transcript(transcript_path, cwd)
     if not agent_entries:
         sys.exit(0)
 
@@ -241,7 +261,7 @@ def main() -> None:
             "source": "subagent_stop_dial_audit",
             "cwd": cwd,
             "tool_use_id": entry["tool_use_id"],
-            "attempted_target": entry["input"].get("prompt", "")[:200],
+            "attempted_target": str(entry["input"].get("prompt", ""))[:200],
             "transcript_path": transcript_path,
             "note": (
                 "Agent() tool_use detected in post-stop transcript scan — "
