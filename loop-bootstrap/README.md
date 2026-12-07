@@ -99,3 +99,16 @@ snapshot, not a live mirror.
 Only memory files tagged `tier:transferable` are included. These are cross-project
 lessons that apply to any autonomous loop deployment (agent isolation, concurrency,
 archive protocol, etc.). Project-specific memories (`tier:project`) are excluded.
+
+## Moving a layout 1 install to layout 2
+
+`bootstrap.sh --repo OWNER/NAME --migrate-layout /path/to/repo` (or
+`scripts/update-apply.sh --migrate-layout`, which previews first) installs the
+layout 2 copy beside the old one, rewrites the hook commands, and moves the old
+engine files that are still exactly what the install wrote and that the version
+control tracks. Every file you edited stays where it is. Old script names the
+engine owned keep working through small forwarding shims for the transition
+window. The outcome, and everything left behind, is in
+`.fulcrumaxe/engine/migration-report.md`. Layout 2 is stamped last, so a failure
+leaves a working layout 1 install, and a second run does nothing. To undo, use
+the commands in the report (restore from HEAD, remove `.fulcrumaxe`).

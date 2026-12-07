@@ -120,7 +120,7 @@ PREVIEW_MARKER="$REPO_ROOT/.autonomous-team/update-preview.json"
 
 usage() {
   cat <<'EOF'
-Usage: scripts/update-apply.sh --engine-root <path> [--repo OWNER/NAME] [--dry-run]
+Usage: scripts/update-apply.sh --engine-root <path> [--repo OWNER/NAME] [--dry-run] [--migrate-layout]
        scripts/update-apply.sh --help
 
 Applies a pending fulcrumaxe update to THIS repo by re-running the engine's
@@ -142,6 +142,12 @@ Options:
                          (scripts/lib/repo-resolve.sh).
   --dry-run              Preview and stop, even if a preview was already
                          shown for this engine commit.
+  --migrate-layout       Move this layout 1 install to layout 2 (engine under
+                         .fulcrumaxe/engine/) instead of updating it. Same shape:
+                         the first run previews (bootstrap's plan: what moves, what
+                         stays because you edited it) and writes nothing; the second
+                         run migrates. Files you edited are never moved. Already
+                         layout 2: says so and exits 0. Refuses while a run is live.
   --help, -h             Print this message and exit 0.
 
 Exit codes:
@@ -170,12 +176,17 @@ cannot_proceed() {
 # bootstrap against it would nest a second install inside the engine. Refuse until
 # the update path is layout-aware (follow-up NS-C-B1).
 if [[ "$REPO_ROOT" == */.fulcrumaxe/engine ]]; then
+  if [[ " $* " == *" --migrate-layout "* ]]; then
+    echo "already layout 2 — nothing to migrate"
+    exit 0
+  fi
   cannot_proceed "this is a layout 2 install (reason=layout2_update_unsupported) — /update does not support layout 2 yet (NS-C-B1); nothing was written"
 fi
 
 ENGINE_ROOT="${FULCRUMAXE_ENGINE_ROOT:-}"
 TARGET_REPO=""
 DRY_RUN=false
+MIGRATE=false
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -187,6 +198,7 @@ while [[ $# -gt 0 ]]; do
       [[ $# -ge 2 ]] || die_usage "--repo requires OWNER/NAME"
       TARGET_REPO="$2"; shift 2 ;;
     --dry-run) DRY_RUN=true; shift ;;
+    --migrate-layout) MIGRATE=true; shift ;;
     *) die_usage "unknown argument: $1" ;;
   esac
 done
@@ -200,8 +212,13 @@ done
 [[ -f "$UPDATE_CHECK" ]] || cannot_proceed "scripts/update-check.sh is missing from this install (reason=update_check_missing) — re-run bootstrap from the engine to reinstall it"
 
 set +e
-CHECK_OUT="$(bash "$UPDATE_CHECK" 2>&1)"
-CHECK_RC=$?
+if [[ "$MIGRATE" == "true" ]]; then
+  # A layout move is not an update: it is wanted whether or not the install is behind.
+  CHECK_OUT="layout migration requested"; CHECK_RC=10
+else
+  CHECK_OUT="$(bash "$UPDATE_CHECK" 2>&1)"
+  CHECK_RC=$?
+fi
 set -e
 
 case "$CHECK_RC" in
@@ -291,6 +308,49 @@ ENGINE_COMMIT="$(git -C "$ENGINE_ROOT" rev-parse HEAD 2>/dev/null || echo "unkno
 echo ""
 echo "engine root:  $ENGINE_ROOT (commit ${ENGINE_COMMIT})"
 echo "this project: $REPO_ROOT (repo $TARGET_REPO)"
+
+# --migrate-layout: bootstrap does the move (its --migrate-layout plans, refuses,
+# installs, moves and stamps); this script only gates it behind a preview.
+# bootstrap exits 0 for both a finished move and "already layout 2" (nothing written),
+# 12 while a run is live, 13 for a tree it will not touch.
+if [[ "$MIGRATE" == "true" ]]; then
+  MIG_MARKER="$REPO_ROOT/.autonomous-team/migrate-preview.json"
+  MIG_OK=false
+  if [[ "$DRY_RUN" != "true" && -f "$MIG_MARKER" ]] && grep -qF "\"engine_commit\": \"$ENGINE_COMMIT\"" "$MIG_MARKER"; then MIG_OK=true; fi
+  set +e
+  if [[ "$MIG_OK" != "true" ]]; then
+    echo "==> previewing the layout 2 migration (nothing is written)"
+    env GH_TOKEN="" GITHUB_TOKEN="" bash "$ENGINE_ROOT/loop-bootstrap/bootstrap.sh" --repo "$TARGET_REPO" --migrate-layout --dry-run "$REPO_ROOT"
+    MIG_RC=$?
+    set -e
+    case "$MIG_RC" in
+      0) ;;
+      12) cannot_proceed "an agent run is live (reason=run_live) — stop it and run again; nothing was written" ;;
+      13) cannot_proceed "this tree cannot be migrated safely (reason=migrate_refused) — see the message above; nothing was written" ;;
+      *) cannot_proceed "the migration preview failed (reason=bootstrap_failed, exit $MIG_RC); nothing was written" ;;
+    esac
+    if [[ -f "$REPO_ROOT/.autonomous-team/engine-install.json" ]] && grep -q '"layout": 2' "$REPO_ROOT/.autonomous-team/engine-install.json"; then
+      rm -f "$MIG_MARKER"
+      exit 0
+    fi
+    mkdir -p "$REPO_ROOT/.autonomous-team"
+    printf '{\n  "engine_commit": "%s"\n}\n' "$ENGINE_COMMIT" > "$MIG_MARKER"
+    echo ""
+    echo "preview only — nothing was written to this repo. To migrate, run the same command again:"
+    echo "  bash scripts/update-apply.sh --engine-root \"$ENGINE_ROOT\" --migrate-layout"
+    exit 10
+  fi
+  echo "==> migrating to layout 2"
+  bash "$ENGINE_ROOT/loop-bootstrap/bootstrap.sh" --repo "$TARGET_REPO" --migrate-layout "$REPO_ROOT"
+  MIG_RC=$?
+  set -e
+  case "$MIG_RC" in
+    0) rm -f "$MIG_MARKER"; echo "layout migration done — see .fulcrumaxe/engine/migration-report.md"; exit 0 ;;
+    12) cannot_proceed "an agent run is live (reason=run_live) — stop it and run again; nothing was written" ;;
+    13) cannot_proceed "this tree cannot be migrated safely (reason=migrate_refused) — see the message above; nothing was written" ;;
+    *) cannot_proceed "the migration stopped (reason=bootstrap_failed, exit $MIG_RC) — the install is still layout 1 and works; re-run once the cause above is fixed" ;;
+  esac
+fi
 
 # ---------------------------------------------------------------------------
 # 4. Has this exact engine commit already been previewed for this tree?
