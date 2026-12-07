@@ -72,6 +72,30 @@ sys.exit(1 if bad else 0)
 PY
 }
 
+# Every script path an installed engine command doc tells the agent to run or
+# open (`bash scripts/X`, `python3 scripts/X`, `scripts/X` in backticks) exists
+# in the project, so the doc works in this layout. Paths through $ENGINE_ROOT
+# name the engine checkout, not the project, and are not checked here.
+commands_resolve() { # <project>
+  python3 - "$1" <<'PY'
+import glob, os, re, sys
+proj = sys.argv[1]
+pat = re.compile(r'(?:\b(?:bash|python3) |`)((?:\.fulcrumaxe/engine/)?scripts/[A-Za-z][^\s`"\')]*)')
+n = bad = 0
+for f in sorted(glob.glob(proj + "/.claude/commands/*.md")):
+    for ln, line in enumerate(open(f), 1):
+        for m in pat.finditer(line):
+            rel = m.group(1).rstrip(".,;:")
+            n += 1
+            if not os.path.exists(os.path.join(proj, rel)):
+                bad += 1; print("%s:%d names %s, which is not in this install" % (os.path.basename(f), ln, rel))
+if n == 0:
+    sys.exit("no command doc names a scripts/ path: nothing was checked")
+print(n, "script paths checked")
+sys.exit(1 if bad else 0)
+PY
+}
+
 # Every path the ownership manifest lists exists in the project.
 manifest_files_present() { # <project>
   python3 - "$1" <<'PY'
@@ -122,6 +146,7 @@ sys.exit(0 if v == int(sys.argv[2]) else "layout %r" % v)' "$P/.autonomous-team/
   echo "--- test subset ---"
   check "shell and Python resolve layout $L, project and engine alike" paths_agree "$P" "$L" "$ENG"
   check "every settings.json hook command names a file that exists" hooks_resolve "$P"
+  check "every script path in an installed command doc exists in layout $L" commands_resolve "$P"
   check "ownership manifest lists only files that are there" manifest_files_present "$P"
   check "user's CLAUDE.md first line and scripts/deploy.sh survive" \
     bash -c 'test "$(head -1 "$1/CLAUDE.md")" = "# my project" && test "$(cat "$1/scripts/deploy.sh")" = "echo mine"' _ "$P"

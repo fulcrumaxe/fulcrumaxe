@@ -653,6 +653,21 @@ rewrite_tree_identifiers() {
   done < <(find "$dir" -type f -name "$name_glob" -print0 2>/dev/null)
 }
 
+# rewrite_command_paths <dir>: layout 2 only. The command docs name the
+# engine's scripts as scripts/X (where layout 1 has them); layout 2 keeps them
+# under $ENGINE_REL, so give the fx-*.md files there the same rewrite PROTOCOL.md
+# gets. A bare `scripts/` (a directory in prose) and "$ENGINE_ROOT/scripts/..."
+# (the engine checkout, not the project) are not touched.
+rewrite_command_paths() {
+  local dir="$1" f expr
+  [[ -d "$dir" ]] || return 0
+  expr="s|bash scripts/|bash ${ENGINE_REL}/scripts/|g;s|python3 scripts/|python3 ${ENGINE_REL}/scripts/|g;s|\`scripts/\([A-Za-z]\)|\`${ENGINE_REL}/scripts/\1|g"
+  while IFS= read -r -d '' f; do
+    [[ -L "$f" ]] && continue
+    pc_sed_i "$expr" "$f"
+  done < <(find "$dir" -type f -name 'fx-*.md' -print0 2>/dev/null)
+}
+
 echo "Bootstrapping autonomous loop into: $TARGET"
 [[ "$DRY_RUN" == "true" ]] && echo "(dry-run mode — no files written)"
 
@@ -1017,6 +1032,7 @@ preflight_scan() {
       fx_dest "$d/"
       if [[ "$LAYOUT" == "2" && "$d" == .claude/* ]]; then
         rewrite_tree_identifiers "$stage/$d" 'fx-*.md'
+        [[ "$d" == .claude/commands ]] && rewrite_command_paths "$stage/$d"
       else
         rewrite_tree_identifiers "$stage/${FX_D%/}"
       fi
@@ -2285,6 +2301,7 @@ if [[ "$DRY_RUN" != "true" ]]; then
     # Only the engine's own fx-* files; an agent or command of the project's is not ours to edit.
     rewrite_tree_identifiers "$TARGET/.claude/agents" 'fx-*.md'
     rewrite_tree_identifiers "$TARGET/.claude/commands" 'fx-*.md'
+    rewrite_command_paths "$TARGET/.claude/commands"
   else
     rewrite_tree_identifiers "$TARGET/.claude/agents"
     rewrite_tree_identifiers "$TARGET/.claude/commands"
