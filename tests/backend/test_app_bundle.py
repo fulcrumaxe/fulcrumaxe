@@ -1,7 +1,7 @@
 """tests/backend/test_app_bundle.py
 
 Bundle validation and the permission lint against the cloud's validator. The expected verdicts in app_bundle_cases.json were
-produced by running the cloud's own validateBundle (see app_bundle_cloud_runner.ts); every vendored conformance fixture and 47
+produced by running the cloud's own validateBundle (see app_bundle_cloud_runner.ts); every vendored conformance fixture and 49
 bundle cases must give the same accept or reject and the same error code. The expectations are pinned to the cloud source hashes
 in the registry stamp, so a re-sync that changes the cloud's validator fails here until they are regenerated. A mutation test
 drops one rule and requires a case to disagree. All offline.
@@ -155,3 +155,37 @@ def test_lint_cli_skips_backend_files_and_reports_exit_codes(tmp_path, capsys):
     assert app_lint.main([str(tmp_path)]) == 1
     assert "runs:read" in capsys.readouterr().out
     assert app_lint.main([str(tmp_path / "missing")]) == 2
+
+
+# --- lint: files and dynamic names the literal match cannot see ---------------------------------------------------------------
+
+
+def _dynamic(source: str) -> list[str]:
+    return app_lint.lint({"scopes": []}, {"dist/app.js": source}).dynamic
+
+
+@pytest.mark.parametrize("source", [
+    'bridge({ op: "runs." + name })',
+    'bridge({ op: "runs" + ".cancel" })',
+    "bridge({ op: `runs.${name}` })",
+    "bridge({ op: `${family}.list` })",
+    '[family, name].join(".")',
+])
+def test_lint_reports_op_names_built_at_run_time(source):
+    assert _dynamic("\n" + source) == ["dist/app.js:2"]
+
+
+def test_lint_does_not_warn_on_literal_calls_or_plain_templates():
+    assert _dynamic('call("runs.list"); log(`hello ${who}`); "a" + "b"') == []
+
+
+def test_lint_cli_prints_the_warning_without_failing_and_scans_json_svg_and_node_modules(tmp_path, capsys):
+    (tmp_path / "manifest.json").write_text(json.dumps({"scopes": ["runs:read", "runs:cancel"]}))
+    (tmp_path / "node_modules" / "dep").mkdir(parents=True)
+    (tmp_path / "node_modules" / "dep" / "i.js").write_text('call("runs.list")')
+    (tmp_path / "dist").mkdir()
+    (tmp_path / "dist" / "a.json").write_text('{"op": "runs.cancel"}')
+    (tmp_path / "dist" / "b.svg").write_text('<svg><script>x = "runs." + y</script></svg>')
+    assert app_lint.main([str(tmp_path)]) == 0
+    out = capsys.readouterr().out
+    assert "WARN: dist/b.svg:1: dynamic_call_unchecked" in out and "FAIL" not in out
