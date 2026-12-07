@@ -5,7 +5,7 @@ SubagentStop post-hook: defense-in-depth audit for Agent() calls that
 slipped past the PreToolUse sandbox.
 
 When a subagent finishes, Claude Code invokes this hook with a JSON payload
-on stdin.  We scan the just-finished transcript for `Agent` tool_use entries
+on stdin.  We scan the just-finished SUB-AGENT's own transcript for `Agent` tool_use entries
 and emit `sandbox_block_agent_spawn` audit rows for any that occurred while
 the parent agent was running from a worktree CWD.
 
@@ -20,15 +20,21 @@ gives operators visibility so they can investigate and fix the gap.
 
 Environment variables (set by Claude Code on hook invocation)
 -------------------------------------------------------------
-CLAUDE_SUBAGENT_TRANSCRIPT_PATH   — path to the completed subagent's JSONL
-                                    transcript file (may be absent on older
-                                    harness versions; we degrade gracefully).
+CLAUDE_SUBAGENT_TRANSCRIPT_PATH   — optional override: path to the completed
+                                    subagent's JSONL transcript. The harness
+                                    does not set it; normally absent.
 CLAUDE_HOOK_CWD                   — CWD the subagent was launched from.
 
 Input (stdin)
 -------------
 JSON object with at minimum:
-  { "cwd": "<str>", "transcript_path": "<str>" }
+  { "cwd": "<str>", "agent_transcript_path": "<str>" }
+
+`agent_transcript_path` is the sub-agent's own transcript (Claude Code hooks
+reference, SubagentStop input). `transcript_path` is the PARENT session's
+transcript and is deliberately never read: it can be hundreds of MB. With no
+sub-agent path the hook exits 0 without scanning. The transcript is streamed
+line by line and files over 200 MB are skipped.
 
 Both `CLAUDE_HOOK_CWD` and the stdin `cwd` field are checked; whichever is
 present is used.
@@ -106,46 +112,83 @@ def _append_audit_row(row: dict) -> None:
         fh.write(redact_spawn_tags(json.dumps(row)) + "\n")
 
 
+# A sub-agent's own transcript is small. Anything bigger than this is almost
+# certainly the wrong file (e.g. the parent session's transcript, which hit
+# 878 MB and OOM-killed the host), so we refuse to scan it.
+_MAX_TRANSCRIPT_BYTES = 200 * 1024 * 1024
+
+
+def _agent_items(event: object) -> list[dict]:
+    """Return Agent tool_use content items from one decoded transcript line.
+
+    Real transcripts nest the content array under event["message"]["content"];
+    older/synthetic shapes put it directly on event["content"]. Check both.
+    """
+    if not isinstance(event, dict):
+        return []
+    found: list[dict] = []
+    containers = [event]
+    message = event.get("message")
+    if isinstance(message, dict):
+        containers.append(message)
+    for container in containers:
+        content = container.get("content")
+        if not isinstance(content, list):
+            continue
+        for item in content:
+            if (
+                isinstance(item, dict)
+                and item.get("type") == "tool_use"
+                and item.get("name") == "Agent"
+            ):
+                found.append(item)
+    return found
+
+
 def _scan_transcript(transcript_path: str) -> list[dict]:
     """Return a list of Agent tool_use entries found in *transcript_path*.
 
     Each returned dict has keys: `tool_use_id`, `input` (the tool input dict).
-    Returns [] if the file is absent, unreadable, or contains no Agent entries.
+    Returns [] if the file is absent, unreadable, over the size guard, or
+    contains no Agent entries. The file is streamed line by line and never
+    read whole; lines without the substring "Agent" are skipped before JSON
+    decoding.
     """
     try:
         p = Path(transcript_path)
-        if not p.exists():
+        if not p.is_file():
             return []
-        lines = p.read_text(encoding="utf-8", errors="replace").splitlines()
+        size = p.stat().st_size
+        if size > _MAX_TRANSCRIPT_BYTES:
+            print(
+                f"[subagent_stop_dial_audit] skipping {transcript_path!r}: "
+                f"{size} bytes exceeds {_MAX_TRANSCRIPT_BYTES} byte guard "
+                "(wrong file?)",
+                file=sys.stderr,
+            )
+            return []
     except Exception:
         return []
 
     agent_entries: list[dict] = []
-    for line in lines:
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            event = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-
-        # JSONL transcripts may contain message objects with a `content` array.
-        # Each content item with `type == "tool_use"` and `name == "Agent"` is a spawn attempt.
-        content = event.get("content") if isinstance(event, dict) else None
-        if isinstance(content, list):
-            for item in content:
-                if (
-                    isinstance(item, dict)
-                    and item.get("type") == "tool_use"
-                    and item.get("name") == "Agent"
-                ):
+    try:
+        with open(p, encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                if '"Agent"' not in line:
+                    continue
+                try:
+                    event = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                for item in _agent_items(event):
                     agent_entries.append(
                         {
                             "tool_use_id": item.get("id", "unknown"),
                             "input": item.get("input", {}),
                         }
                     )
+    except Exception:
+        return agent_entries
 
     return agent_entries
 
@@ -165,12 +208,17 @@ def main() -> None:
         or ""
     )
 
-    # 3. Determine transcript path
+    # 3. Determine the sub-agent's own transcript path. NEVER fall back to
+    #    payload["transcript_path"]: on SubagentStop that is the PARENT
+    #    session's transcript (hundreds of MB, and the Team Lead, whose
+    #    Agent() calls are allowed).
     transcript_path = (
         os.environ.get("CLAUDE_SUBAGENT_TRANSCRIPT_PATH")
-        or payload.get("transcript_path")
+        or payload.get("agent_transcript_path")
         or ""
     )
+    if transcript_path:
+        transcript_path = os.path.expanduser(str(transcript_path))
 
     # 4. Only audit if the subagent ran from a worktree
     if not cwd or not _is_worktree_path(cwd):
