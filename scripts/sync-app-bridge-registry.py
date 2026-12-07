@@ -132,6 +132,15 @@ def extract_ops(text: str) -> list[dict]:
     return rows
 
 
+def extract_reserved_secrets(text: str) -> dict:
+    """The cloud's RESERVED_SECRET_NAME regex, split into its exact names and its prefixes. A new shape is refused, not guessed at."""
+    m = _grab(text, r"const RESERVED_SECRET_NAME = /\^\(\?:([A-Z_|]+)\)\$\|\^\(\?:([A-Z_|]+)\)/(\w*);", "RESERVED_SECRET_NAME")
+    exact, prefixes = m.group(1).split("|"), m.group(2).split("|")
+    if m.group(3) != "i" or not all(p.endswith("_") for p in prefixes) or any(n.endswith("_") for n in exact):
+        raise SyncError("RESERVED_SECRET_NAME changed shape (flags, or a name/prefix mix-up); update the extractor")
+    return {"reserved_secret_names": exact, "reserved_secret_prefixes": prefixes, "reserved_secret_case_insensitive": True}
+
+
 def extract(cloud: Path) -> tuple[dict, dict]:
     """Return (registry, source file hashes) from a cloud checkout. Symlinked sources are refused."""
     if not cloud.is_dir():
@@ -191,7 +200,8 @@ def extract(cloud: Path) -> tuple[dict, dict]:
             "backend": {**_object_nums(be, "APP_BACKEND_CEILINGS"), "job_bytes": _const(be, "APP_BACKEND_MAX_JOB_BYTES"),
                         "secret_value_chars": _const(be, "APP_BACKEND_SECRET_VALUE_MAX_CHARS")},
         },
-        "backend_runner": {"capability": _grab(be, r'APP_BACKEND_CAPABILITY = "(\w+)"', "capability").group(1), "job_kinds": _union(be, "APP_BACKEND_JOB_KINDS")},
+        "backend_runner": {"capability": _grab(be, r'APP_BACKEND_CAPABILITY = "(\w+)"', "capability").group(1), "job_kinds": _union(be, "APP_BACKEND_JOB_KINDS"),
+                           **extract_reserved_secrets(be)},
         "usercontent_csp": csp,
     }
     return registry, hashes
@@ -217,7 +227,9 @@ def const_table(reg: dict) -> dict[str, str]:
         "bridge.message": f"{br['message_chars']} characters", "bridge.window": f"{br['window_per_minute']} calls a minute",
         "bridge.install_day": f"{br['install_per_day']} calls in 24 hours", "ticket.ttl": f"{c['ticket_ttl_ms'] // 1000} seconds",
         "backend.memory": f"{be['memory_mb']} MB", "backend.tasks": f"{be['tasks']} tasks", "backend.cpu": f"{be['cpu_percent']}% of one CPU",
-        "backend.disk": f"{be['disk_mb']} MB", "backend.job": f"{be['job_bytes']} bytes", "backend.secret": f"{be['secret_value_chars']} characters",
+        "backend.disk": f"{be['disk_mb']} MB",
+        "backend.reserved_names": ", ".join(f"`{n}`" for n in reg["backend_runner"]["reserved_secret_names"]),
+        "backend.reserved_prefixes": ", ".join(f"`{n}*`" for n in reg["backend_runner"]["reserved_secret_prefixes"]), "backend.job": f"{be['job_bytes']} bytes", "backend.secret": f"{be['secret_value_chars']} characters",
     }
     for k, v in DESIGN.items():
         t[f"design.{k}"] = f"{v} (design, not yet in the cloud code)"

@@ -5,6 +5,26 @@
       "app_backend_start",
       "app_backend_stop",
       "app_backend_delete"
+    ],
+    "reserved_secret_case_insensitive": true,
+    "reserved_secret_names": [
+      "PATH",
+      "HOME",
+      "USER",
+      "SHELL",
+      "TMPDIR",
+      "HTTP_PROXY",
+      "HTTPS_PROXY",
+      "NO_PROXY",
+      "ALL_PROXY"
+    ],
+    "reserved_secret_prefixes": [
+      "NODE_",
+      "LD_",
+      "DYLD_",
+      "FX_",
+      "SSL_",
+      "NPM_"
     ]
   },
   "constants": {

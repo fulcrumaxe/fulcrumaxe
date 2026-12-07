@@ -126,7 +126,7 @@ Use a database over HTTPS on port 443 (for example a serverless Postgres driver)
 
 For whoever reads an app before it is published. The first three steps are commands; the rest need a person. The scope table is generated from the registry.
 
-1. `python3 -m fx_engine.app_lint apps/<name>` exits 0: no call needs a scope the manifest lacks, and no listed scope goes unused.
+1. `python3 -m fx_engine.app_lint apps/<name>` exits 0: no call needs a scope the manifest lacks, and no listed scope goes unused. A clean lint is not proof: it reads names in the source text and only flags a name built at run time as `dynamic_call_unchecked`. The shell enforces the approved scopes at run time, so the lint is a review aid, never the gate. Open every `WARN` line the lint prints for `dynamic_call_unchecked` and read that call yourself.
 2. `manifest_errors(doc)` and `validate_bundle(manifest, files)` from `fx_engine/app_manifest.py` and `fx_engine/app_bundle.py` accept the app. They give the cloud's verdict and its error code.
 3. `python3 scripts/sync-app-bridge-registry.py --check` passes, so these rules are the cloud's current ones.
 4. Each scope in the manifest has a reason a person can state. Check it against the table:
@@ -135,5 +135,5 @@ For whoever reads an app before it is published. The first three steps are comma
 
 5. Files stay inside the caps: front end at most {{c:bundle.frontend}}, `server-dist/` at most {{c:bundle.backend}}, at most {{c:bundle.files}}, each at most {{c:bundle.file}}. No install scripts, no `manifest.json` among the bundle files.
 6. The page loads no outside script or style and makes no network call; data reaches it only through the bridge.
-7. A backend declares every secret by name (upper case, never `NODE_*`, `FX_*`, `LD_*` or a proxy variable), every egress host by exact name, and holds no credential in its files.
+7. A backend declares every secret by name (upper case; the cloud refuses these when it builds the backend job, in any case: {{c:backend.reserved_names}}, and any name starting with {{c:backend.reserved_prefixes}}; generated from the cloud's `RESERVED_SECRET_NAME`), every egress host by exact name, and holds no credential in its files.
 8. A change to scopes, entry or any file makes a new version the owner must approve again; say so in the review.
