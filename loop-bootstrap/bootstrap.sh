@@ -35,6 +35,15 @@
 #                        puts it under .fulcrumaxe/engine/ and prefixes agent
 #                        and command files with fx-. LOOP_BOOTSTRAP_LAYOUT sets
 #                        the same thing from the environment.
+#   --migrate-layout    Move an existing layout 1 install to layout 2 (NS-B5).
+#                        Installs the layout 2 copy, rewrites hook commands,
+#                        moves the old engine files that are still exactly what
+#                        the install wrote (and tracked by git), leaves every
+#                        file you edited where it is, writes forwarding shims
+#                        and .fulcrumaxe/engine/migration-report.md, and stamps
+#                        layout 2 last. Idempotent: on layout 2 it does nothing.
+#                        Refuses while an agent run is live. With --dry-run it
+#                        prints the plan only. See loop-bootstrap/migrate_layout.py.
 #   --simulate-missing <relative-path>
 #                        TEST-ONLY. After install, removes <relative-path>
 #                        from the target so the post-install import-smoke
@@ -196,6 +205,7 @@ TARGET_REPO=""
 SIMULATE_MISSING=""
 TARGET_BRANCH=""
 REQUESTED_LAYOUT="${LOOP_BOOTSTRAP_LAYOUT:-}"
+MIGRATE=false
 
 # Parse args
 while [[ $# -gt 0 ]]; do
@@ -209,6 +219,7 @@ while [[ $# -gt 0 ]]; do
       TARGET_REPO="${2:-}"; shift 2 || { echo "ERROR: --repo requires OWNER/NAME" >&2; exit 1; } ;;
     --branch)
       TARGET_BRANCH="${2:-}"; shift 2 || { echo "ERROR: --branch requires a branch name" >&2; exit 1; } ;;
+    --migrate-layout) MIGRATE=true; shift ;;
     --layout)
       REQUESTED_LAYOUT="${2:-}"; shift 2 || { echo "ERROR: --layout requires 1 or 2" >&2; exit 1; } ;;
     -*) echo "Unknown flag: $1" >&2; exit 1 ;;
@@ -217,7 +228,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 if [[ -z "$TARGET" ]]; then
-  echo "Usage: bash loop-bootstrap/bootstrap.sh --repo OWNER/NAME [--dry-run] [--force] [--adopt] [--layout 1|2] [--branch B] /path/to/target-repo" >&2
+  echo "Usage: bash loop-bootstrap/bootstrap.sh --repo OWNER/NAME [--dry-run] [--force] [--adopt] [--layout 1|2] [--migrate-layout] [--branch B] /path/to/target-repo" >&2
   exit 1
 fi
 
@@ -341,6 +352,22 @@ LAYOUT_PY
   fi
   printf '2'
 }
+MIG_TMP=""
+if [[ "$MIGRATE" == "true" ]]; then
+  if [[ -n "$REQUESTED_LAYOUT" && "$REQUESTED_LAYOUT" != "2" ]]; then
+    echo "ERROR: --migrate-layout moves an install to layout 2; --layout $REQUESTED_LAYOUT contradicts it. $TARGET was not touched." >&2
+    exit 1
+  fi
+  REQUESTED_LAYOUT=""
+  MIG_TMP="$(mktemp -d)"
+  MIG_RC=0
+  python3 "$SCRIPT_DIR/migrate_layout.py" plan "$TARGET" "$REPO_ROOT" "$TARGET_REPO" "$MIG_TMP/plan.json" $([[ "$DRY_RUN" == "true" ]] && echo --dry-run) || MIG_RC=$?
+  if [[ "$MIG_RC" -ne 0 ]]; then
+    rm -rf "$MIG_TMP"
+    [[ "$MIG_RC" -eq 11 ]] && exit 0
+    exit "$MIG_RC"
+  fi
+fi
 if [[ -n "$REQUESTED_LAYOUT" && "$REQUESTED_LAYOUT" != "1" && "$REQUESTED_LAYOUT" != "2" ]]; then
   echo "ERROR: --layout must be 1 or 2, got: $REQUESTED_LAYOUT" >&2
   exit 1
@@ -366,6 +393,9 @@ if [[ -n "$REQUESTED_LAYOUT" && "$REQUESTED_LAYOUT" != "$LAYOUT" ]]; then
   fi
   LAYOUT="$REQUESTED_LAYOUT"
 fi
+# Migrating: the layout 2 copy is written beside the layout 1 one; the stamp stays
+# layout 1 until migrate_layout.py finish moves the old files and stamps 2.
+[[ "$MIGRATE" == "true" ]] && LAYOUT=2
 if [[ "$LAYOUT" == "2" ]]; then ENGINE_REL="$ENGINE_REL_L2"; else ENGINE_REL=""; fi
 
 # The engine's section of CLAUDE.md. Layout 2 owns a short section under its own
@@ -749,7 +779,7 @@ memory_is_tier_transferable() {
 PREFLIGHT_CLASH_EXIT=3
 MANIFEST_REL=".autonomous-team/engine-files.json"
 PF_TMP="$(mktemp -d)"
-trap 'rm -rf "$PF_TMP"' EXIT
+trap 'rm -rf "$PF_TMP" ${MIG_TMP:+"$MIG_TMP"}' EXIT
 PF_PAYLOAD_FILE="$PF_TMP/payload.txt"   # every path this run writes, one per line
 PF_CREATED_FILE="$PF_TMP/created.txt"   # create-if-absent files this run really created
 PF_KEPT_FILE="$PF_TMP/kept.txt"         # agent files left alone (the user's differing copy)
@@ -1197,6 +1227,7 @@ fx_finish() { # EXIT trap: roll back an unfinished commit, then drop the stage
   fi
   [[ -n "$FX_STAGE_BASE" ]] && rm -rf "$FX_STAGE_BASE"
   [[ -n "${PF_TMP:-}" ]] && rm -rf "$PF_TMP"
+  [[ -n "${MIG_TMP:-}" ]] && rm -rf "$MIG_TMP"
   exit "$rc"
 }
 
@@ -2185,6 +2216,10 @@ fi
 #      matches the canonical engine identity, same as the worked example
 #      in the Spec's own Implementation Notes.
 ENGINE_INSTALL_JSON_DST="$TARGET/.autonomous-team/engine-install.json"
+# Migrating: the install record keeps its old engine_commit until migrate_layout.py
+# finish stamps layout 2, so a retry after a failure still compares against the
+# build that wrote the old files. The new record goes aside and finish adopts it.
+[[ "$MIGRATE" == "true" && "$DRY_RUN" != "true" ]] && ENGINE_INSTALL_JSON_DST="$MIG_TMP/engine-install.new.json"
 if [[ "$DRY_RUN" == "true" ]]; then
   echo "[dry-run] would create/refresh: $ENGINE_INSTALL_JSON_DST"
 else
@@ -2208,7 +2243,7 @@ else
   # scripts/update-check.sh, this file (loop-bootstrap/bootstrap.sh) is
   # never copied into a bootstrapped target at all.
   ENGINE_CANONICAL_REPO="${LOOP_BOOTSTRAP_ENGINE_REPO:-fulcrumaxe/fulcrumaxe}"
-  python3 - "$ENGINE_INSTALL_JSON_DST" "$ENGINE_VERSION_VAL" "$ENGINE_COMMIT_VAL" "$ENGINE_SOURCE_KIND" "$ENGINE_CANONICAL_REPO" "$LAYOUT" <<'ENGINE_INSTALL_PY'
+  python3 - "$ENGINE_INSTALL_JSON_DST" "$ENGINE_VERSION_VAL" "$ENGINE_COMMIT_VAL" "$ENGINE_SOURCE_KIND" "$ENGINE_CANONICAL_REPO" "$([[ "$MIGRATE" == "true" ]] && echo 1 || echo "$LAYOUT")" <<'ENGINE_INSTALL_PY'
 import json, sys
 from datetime import datetime, timezone
 
@@ -2406,6 +2441,11 @@ if [[ "$DRY_RUN" != "true" ]]; then
   echo "==> committing the staged install to $FX_REAL_TARGET"
   fx_commit_stage
   TARGET="$FX_REAL_TARGET"
+  if [[ "$MIGRATE" == "true" ]]; then
+    echo ""
+    echo "==> moving the layout 1 files to layout 2"
+    python3 "$SCRIPT_DIR/migrate_layout.py" finish "$TARGET" "$MIG_TMP/plan.json" || exit $?
+  fi
 fi
 
 # Post-commit steps: these act on GitHub through scripts that are now in the
