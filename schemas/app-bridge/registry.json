@@ -28,6 +28,10 @@
       "files": 200,
       "frontendBytes": 5242880
     },
+    "bundle_layout": {
+      "backend_dir": "server-dist/",
+      "reserved_path": "manifest.json"
+    },
     "ticket_ttl_ms": 60000
   },
   "errors": {

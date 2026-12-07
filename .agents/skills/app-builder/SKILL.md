@@ -18,10 +18,15 @@ Use this when asked to build, change or publish a workspace app. It exists so yo
 - Start from the app's spec (`apps/<name>/app-spec.json`) if one exists; ask for the missing answers rather than guessing scopes.
 - Request the fewest scopes. For each op you call, find its row in the op table and confirm the scope is in your manifest.
 - Only call ops listed in the "Ops in the registry" table. The "design promises" list names ops that may not exist yet; do not call one marked as not in the op table.
-- Validate `manifest.json` with `manifest_errors(doc)` from `fx_engine/app_manifest.py` (it returns one sentence per violation) and fix every one.
+- Validate `manifest.json` with `manifest_errors(doc)` from `fx_engine/app_manifest.py` (it returns one sentence per violation) and fix every one. Then check the whole folder with `validate_bundle(manifest, files)` from `fx_engine/app_bundle.py`: it returns the cloud's verdict and error code for the caps, entry path and path rules.
+- Run `python3 -m fx_engine.app_lint apps/<name>` before you finish: it flags a bridge call whose scope the manifest lacks and a scope no call uses. Fix both.
 - Write the front end for the sandbox: separate script and style files, no inline code, no network from the page, every data call through the bridge.
 - A backend goes in `server-dist/`, with its dependencies bundled and no install scripts.
 - Handle every error code in the reference's error table. `version_not_approved` means reload; `rate_limited` means back off.
+
+## Reviewing an app
+
+Use section 10 of `reference.md`, the reviewer checklist. Its scope table is generated from the registry; do not copy it elsewhere.
 
 ## Do not
 
