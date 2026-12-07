@@ -29,6 +29,14 @@ REAL_EXPORT_SH="$REPO_ROOT/open-source/export.sh"
 REAL_MANIFEST_PATHS_SH="$REPO_ROOT/open-source/lib/manifest_paths.sh"
 REAL_RSYNC_EXCLUDES_SH="$REPO_ROOT/open-source/lib/rsync-excludes.sh"
 
+# The exporter lives in the engine's private twin, not the public engine tree.
+# Without it there is nothing to test; every assertion below is unchanged for
+# trees where it is present.
+if [[ ! -f "$REAL_EXPORT_SH" ]]; then
+  echo "SKIP: open-source/export.sh not in this tree (private-twin exporter)"
+  exit 0
+fi
+
 PASS=0
 FAIL=0
 pass() { echo "  PASS: $1"; PASS=$((PASS + 1)); }
