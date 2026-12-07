@@ -17,7 +17,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-import pytest
 
 HOOK = Path(__file__).resolve().parents[2] / "hooks" / "subagent_stop_dial_audit.py"
 AGENT_LINE = {
