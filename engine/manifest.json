@@ -44,7 +44,7 @@
     "hooks/sandbox.py": "afe065258a8929a9e97c796c33ef41b2e6392708ee1124383dcc195564894aa0",
     "hooks/sandbox_rules.py": "7a9a916d8ab5d38389d5998703bce85992a730868d2e5efd23687aac859713d1",
     "hooks/spawn_tag_redaction.py": "7d688969ae0343b46ffb3449349d5e79a87911ffb5170049c9e424f0d5064558",
-    "hooks/subagent_stop_dial_audit.py": "7462f2b20c08a54fba2901e02783b2c4fec47e6fb3251b1d67da6cc1a9d8e540",
+    "hooks/subagent_stop_dial_audit.py": "5fbb44f1452bd97284b4fcfd90667d456befbf52ad64a78d67f8303d540fdf7a",
     "scripts/a11y-ui-files.sh": "110a73758f4a38babe5e4cb654ede77cbde4d81c917251d96978aa13cbd473eb",
     "scripts/a2a-ask.sh": "32725532442d06ba5e800a0b2e56e94574335ffdfa31ae8b7fd2fc5ce952b47b",
     "scripts/a2a-checkin.sh": "07f859fc0b942c0680e5844364e4bd5d8a218165529bafeb2a330a0a96f529d4",

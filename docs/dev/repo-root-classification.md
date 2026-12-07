@@ -14,8 +14,8 @@ or mixes both). Rules are in the script. `--list` prints every use.
 |---|---|
 | engine | 1863 |
 | project | 438 |
-| unclear | 1222 |
-| files | 663 |
+| unclear | 1225 |
+| files | 664 |
 
 | File | engine | project | unclear |
 |---|---|---|---|
@@ -362,6 +362,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/tests/test_event_id_containment.py | 3 | 0 | 0 |
 | scripts/tests/test_hook_event_init_failure_reporting.py | 2 | 0 | 0 |
 | scripts/tests/test_pre_spawn_card_check.py | 2 | 1 | 0 |
+| scripts/tests/test_subagent_stop_dial_audit.py | 0 | 0 | 3 |
 | scripts/triage-orphan-diffs.sh | 0 | 15 | 5 |
 | scripts/ts-backend-parity-check.sh | 1 | 0 | 1 |
 | scripts/tui-local.sh | 1 | 1 | 0 |
