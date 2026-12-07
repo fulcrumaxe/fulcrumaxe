@@ -438,3 +438,40 @@ def test_live_check_notes_a_missing_fleet_database_and_finish_rechecks(tmp_path,
     before = snap(repo)
     assert ml.cmd_finish(str(repo), str(plan)) == ml.EXIT_LIVE       # a run started after the plan
     assert snap(repo) == before
+
+
+def test_journal_slot_must_be_a_numbered_trash_slot(tmp_path, capsys):
+    repo = _mini(tmp_path)
+    (repo / ".git").mkdir()
+    (repo / ".git" / "config").write_text("[core]\n")
+    (repo / "CLAUDE.md").write_text("mine\n")
+    _journal(repo, {"rel": "scripts/a.sh", "slot": ".git/config"},
+             {"rel": "scripts/b.sh", "slot": "CLAUDE.md"})
+    ml.recover(repo)
+    assert (repo / ".git" / "config").read_text() == "[core]\n" and (repo / "CLAUDE.md").read_text() == "mine\n"
+    assert not (repo / "scripts" / "a.sh").exists() and not (repo / "scripts" / "b.sh").exists()
+    assert "2 journal line(s) ignored" in capsys.readouterr().out
+
+
+def test_journal_slot_with_a_trailing_newline_is_refused(tmp_path, capsys):
+    repo = _mini(tmp_path)
+    (repo / TRASH).mkdir(parents=True)
+    (repo / TRASH / "00000\n").write_text("planted\n")
+    _journal(repo, {"rel": "scripts/c.sh", "slot": TRASH + "/00000\n"})
+    ml.recover(repo)
+    assert not (repo / "scripts" / "c.sh").exists()
+    assert "1 journal line(s) ignored" in capsys.readouterr().out
+
+
+def test_a_pid_that_is_not_a_number_is_a_clean_refusal(tmp_path, monkeypatch):
+    repo = _mini(tmp_path)
+    fleet = tmp_path / "fleet"
+    fleet.mkdir()
+    con = sqlite3.connect(fleet / "fleet.db")
+    con.execute("CREATE TABLE agents (project_name TEXT, agent_id TEXT, role TEXT, started_at TEXT, pid)")
+    con.execute("INSERT INTO agents VALUES ('repo','a1','executor','now','not-a-pid')")
+    con.commit()
+    con.close()
+    monkeypatch.setenv("AUTONOMOUS_FLEET_STATE_DIR", str(fleet))
+    with pytest.raises(ml.Unsafe):
+        ml.live_runs(str(repo))

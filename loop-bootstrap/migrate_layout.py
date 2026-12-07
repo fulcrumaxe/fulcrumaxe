@@ -204,7 +204,7 @@ def l2_dest(rel):
 
 
 # --- recovery of an interrupted move -----------------------------------------
-SLOT_RE = re.compile(r"^\.autonomous-team/migration-trash/[0-9]{5}$")
+SLOT_RE = re.compile(r"\.autonomous-team/migration-trash/[0-9]{5}")
 
 
 def journal_entry_ok(e):
@@ -212,7 +212,7 @@ def journal_entry_ok(e):
     shaped like the ones finish writes: a numbered slot in the trash directory and
     an engine payload path that stays inside the repo."""
     try:
-        if not isinstance(e, dict) or not isinstance(e.get("slot"), str) or not SLOT_RE.match(e["slot"]):
+        if not isinstance(e, dict) or not isinstance(e.get("slot"), str) or not SLOT_RE.fullmatch(e["slot"]):
             return False
         rel = e.get("rel")
         _parts(rel)
@@ -353,7 +353,12 @@ def live_runs(root):
                     mine = d.get("project_name") in names or any(d.get(c) == root for c in pathcols)
                     if mine:
                         n += 1
-                        pid = d.get("pid") or 0
+                        pid = d.get("pid")
+                        if pid is None:
+                            pid = 0
+                        if type(pid) is not int:
+                            raise Unsafe("the fleet database holds a pid that is not a number (%r) for agent %s; "
+                                         "cannot tell whether a run is live" % (pid, d.get("agent_id")))
                         if pid <= 0 or _alive(pid):
                             found.append("fleet agent %s (%s)" % (d.get("agent_id"), d.get("role")))
                 notes.append("fleet database checked (%d row(s) for this project)" % n)
