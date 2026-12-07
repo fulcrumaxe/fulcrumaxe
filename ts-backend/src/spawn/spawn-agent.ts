@@ -133,8 +133,20 @@ function buildEnvScrubSnippet(vars: string[]): string {
 // Role model reader (mirrors bash §1a)
 // ---------------------------------------------------------------------------
 
+// Layout 2 keeps the engine at <project>/.fulcrumaxe/engine and installs role
+// cards in the project as fx-<role>.md; mirrors fx_engine/role_card.py.
+function roleCardFor(repoRoot: string, role: string): string {
+  const parts = repoRoot.split("/");
+  const project =
+    parts[parts.length - 1] === "engine" && parts[parts.length - 2] === ".fulcrumaxe"
+      ? parts.slice(0, -2).join("/") || "/"
+      : repoRoot;
+  const prefixed = join(project, ".claude", "agents", `fx-${role}.md`);
+  return existsSync(prefixed) ? prefixed : join(project, ".claude", "agents", `${role}.md`);
+}
+
 function resolveRoleModel(repoRoot: string, role: string): string {
-  const cardPath = join(repoRoot, ".claude", "agents", `${role}.md`);
+  const cardPath = roleCardFor(repoRoot, role);
   if (!existsSync(cardPath)) return "";
   try {
     const text = readFileSync(cardPath, { encoding: "utf-8" }).slice(0, 512);
@@ -551,7 +563,7 @@ function runDispatcher(
   runId: string;
   error: string;
 } {
-  const roleCardPath = join(repoRoot, ".claude", "agents", `${args.role}.md`);
+  const roleCardPath = roleCardFor(repoRoot, args.role);
 
   const spec: Record<string, unknown> = {
     role: args.role,

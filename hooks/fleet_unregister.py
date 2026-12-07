@@ -59,7 +59,8 @@ sys.path.insert(0, str(_REPO_ROOT))
 
 def _unregister_one() -> None:
     from fx_engine.fleet.project_name import resolve_project_name  # noqa: PLC0415
-    project_name = resolve_project_name(_REPO_ROOT)
+    from fx_engine.role_card import project_root  # noqa: PLC0415
+    project_name = resolve_project_name(project_root(_REPO_ROOT))
     if not project_name:
         return
 

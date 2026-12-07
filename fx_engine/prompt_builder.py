@@ -393,6 +393,11 @@ def _load_template_body(
     from fx_engine.pr_execution_policy import apply_host_execution
     body = apply_host_execution(body, pr_host_execution, pr=pr, pr_repo=pr_repo)
 
+    # Layout 2 installs the cards as fx-<role>.md; point the template's
+    # `.claude/agents/<role>.md` mentions at the file that is really there.
+    from fx_engine.role_card import rewrite_card_refs
+    body = rewrite_card_refs(body)
+
     return body, manifest
 
 

@@ -45,6 +45,8 @@
 # and not just returning 0/failing for an unrelated reason (D#2149).
 
 set -euo pipefail
+# These suites pin the legacy (layout 1) install; layout 2 is covered by test_bootstrap_layout2.sh.
+export LOOP_BOOTSTRAP_LAYOUT=1
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PLATFORM_COMPAT="$REPO_ROOT/scripts/lib/platform-compat.sh"

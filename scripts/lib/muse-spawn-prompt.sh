@@ -65,7 +65,14 @@ if [[ -z "$EVENT_ID" ]]; then
   exit 1
 fi
 
-CARD="$REPO_ROOT/.claude/agents/${ROLE}.md"
+# Layout 2 installs the card as fx-<role>.md in the project, not the engine dir.
+# shellcheck source=scripts/lib/project-root.sh
+source "$SCRIPT_DIR/project-root.sh" 2>/dev/null || true
+# shellcheck source=scripts/lib/role-card.sh
+source "$SCRIPT_DIR/role-card.sh"
+_MUSE_PROJECT_ROOT="$(fx_project_root 2>/dev/null)" || _MUSE_PROJECT_ROOT=""
+[[ -n "$_MUSE_PROJECT_ROOT" ]] || _MUSE_PROJECT_ROOT="$REPO_ROOT"
+CARD="$(fx_role_card_path "$ROLE" "$_MUSE_PROJECT_ROOT")"
 TMPL="$REPO_ROOT/fx_engine/spawn_templates/${ROLE}.tmpl"
 [[ -f "$CARD" ]] || { echo "Error: role card not found: $CARD" >&2; exit 1; }
 [[ -f "$TMPL" ]] || { echo "Error: spawn template not found: $TMPL" >&2; exit 1; }

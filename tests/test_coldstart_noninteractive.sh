@@ -15,6 +15,8 @@
 # HARD RULE: Do NOT call `claude`, `claude -p`, `_start_loop_run`, or trigger /loop.
 
 set -uo pipefail
+# These suites pin the legacy (layout 1) install; layout 2 is covered by test_bootstrap_layout2.sh.
+export LOOP_BOOTSTRAP_LAYOUT=1
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
