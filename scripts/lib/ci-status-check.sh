@@ -163,13 +163,14 @@
 #   pr-link-policy        | PR link policy                | required | same condition as above; added D#2318 after measuring 10/10 pass on the last 10 merged code-plane PRs (#142-151)
 #   pr-mutation-evidence  | PR mutation evidence          | required | same condition as above; added D#2318 after measuring 10/10 pass on the last 10 merged code-plane PRs (#142-151)
 #   bootstrap-suite       | bootstrap-suite (loop-bootstrap) | required | same condition as above; split out of `backend (import-smoke)` so that job keeps its 10-minute cap, and required so a red suite still blocks the merge gate
+#   install-layouts       | install-layouts (both layouts) | required | same condition as above; installs the engine into a scratch repo in layout 1 and layout 2 and smoke-tests each, required so a change that breaks layout 2 cannot merge on green
 #   export-audit          | open-source export audit     | advisory | job-level `if:` additionally requires `github.repository == 'autonomous-agent-7/fulcrumaxe'` (the private repo); on the code plane, where PRs actually merge, that condition is false and the job concludes `skipped`, not absent — requiring it here would block every merge on this repo (D#2456)
 #
 # Do not promote `open-source export audit` on the strength of its `success`
 # runs elsewhere: the condition that keeps it out is a property of the job
 # (it cannot conclude anything but `skipped` on this plane), not a pass rate
 # that a later measurement could improve.
-CI_REQUIRED_CHECKS=("tui" "dashboard" "ts-backend" "backend (import-smoke)" "publish denylist" "preflight (always-on gates)" "PR link policy" "PR mutation evidence" "bootstrap-suite (loop-bootstrap)")
+CI_REQUIRED_CHECKS=("tui" "dashboard" "ts-backend" "backend (import-smoke)" "publish denylist" "preflight (always-on gates)" "PR link policy" "PR mutation evidence" "bootstrap-suite (loop-bootstrap)" "install-layouts (both layouts)")
 
 # ── Gate streak markers (D#2271 PR-a) ───────────────────────────────────────
 # 138 ci_gate_stood_down rows sat in the audit trail for two weeks, each one

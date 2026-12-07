@@ -99,8 +99,8 @@ _gha() { printf '{"name":"%s","status":"completed","conclusion":"%s","app":{"slu
 # carry a green entry for these four too, or the four newly-required-but-absent
 # names silently take over the test. _D2318_GREEN is that green entry set,
 # spliced into every such fixture below rather than duplicated by hand.
-_D2318_GREEN="$(_gha 'preflight (always-on gates)' success)"','"$(_gha 'publish denylist' success)"','"$(_gha 'PR link policy' success)"','"$(_gha 'PR mutation evidence' success)"','"$(_gha 'bootstrap-suite (loop-bootstrap)' success)"
-_D2318_SKIPPED="$(_gha 'preflight (always-on gates)' skipped)"','"$(_gha 'publish denylist' skipped)"','"$(_gha 'PR link policy' skipped)"','"$(_gha 'PR mutation evidence' skipped)"','"$(_gha 'bootstrap-suite (loop-bootstrap)' skipped)"
+_D2318_GREEN="$(_gha 'preflight (always-on gates)' success)"','"$(_gha 'publish denylist' success)"','"$(_gha 'PR link policy' success)"','"$(_gha 'PR mutation evidence' success)"','"$(_gha 'bootstrap-suite (loop-bootstrap)' success)"','"$(_gha 'install-layouts (both layouts)' success)"
+_D2318_SKIPPED="$(_gha 'preflight (always-on gates)' skipped)"','"$(_gha 'publish denylist' skipped)"','"$(_gha 'PR link policy' skipped)"','"$(_gha 'PR mutation evidence' skipped)"','"$(_gha 'bootstrap-suite (loop-bootstrap)' skipped)"','"$(_gha 'install-layouts (both layouts)' skipped)"
 
 ALL_GREEN='['"$(_gha tui success)"','"$(_gha dashboard success)"','"$(_gha ts-backend success)"','"$(_gha 'backend (import-smoke)' success)"','"$_D2318_GREEN"','"$(_gha 'open-source export audit' success)"']'
 
@@ -606,7 +606,7 @@ CS17_REMOVED="open-source export audit"
 CS17_ADDED=("publish denylist" "preflight (always-on gates)" "PR link policy" "PR mutation evidence")
 # The bootstrap payload suite was split out of `backend (import-smoke)` into its
 # own job and added here, last, so a red suite still blocks the merge gate.
-CS17_SPLIT_OUT=("bootstrap-suite (loop-bootstrap)")
+CS17_SPLIT_OUT=("bootstrap-suite (loop-bootstrap)" "install-layouts (both layouts)")
 (
   source "$CI_LIB"
   # The array exactly as D#1989 left it. Do not "update" this to match a new
@@ -733,7 +733,7 @@ assert_not_contains "CS-18a: STATE is never laundered to pass" "STATE:pass" "$OU
 # claiming anyway, and it now actually checks it. D#2318's four additions are
 # required names too, so they belong in this loop the same as the original four.
 _FAILING_SKIPPED="$(printf '%s\n' "$OUT_SKIPPED" | grep '^FAILING:' | head -1)"
-for _n in tui dashboard ts-backend 'backend (import-smoke)' 'preflight (always-on gates)' 'publish denylist' 'PR link policy' 'PR mutation evidence' 'bootstrap-suite (loop-bootstrap)'; do
+for _n in tui dashboard ts-backend 'backend (import-smoke)' 'preflight (always-on gates)' 'publish denylist' 'PR link policy' 'PR mutation evidence' 'bootstrap-suite (loop-bootstrap)' 'install-layouts (both layouts)'; do
   assert_contains "CS-18a: skipped name '$_n' is surfaced in FAILING" "$_n" "$_FAILING_SKIPPED"
 done
 unset CI_STATUS_OVERRIDE_20161 CI_STATUS_HEAD_SHA_20161
@@ -820,7 +820,7 @@ echo "=== CS-18d: cancelled / timed_out / neutral / stale still fail, and are no
 _pr=20170
 for _c in cancelled timed_out neutral stale; do
   _pr=$((_pr + 1))
-  _D2318_SAME_C="$(_gha 'preflight (always-on gates)' "$_c")"','"$(_gha 'publish denylist' "$_c")"','"$(_gha 'PR link policy' "$_c")"','"$(_gha 'PR mutation evidence' "$_c")"','"$(_gha 'bootstrap-suite (loop-bootstrap)' "$_c")"
+  _D2318_SAME_C="$(_gha 'preflight (always-on gates)' "$_c")"','"$(_gha 'publish denylist' "$_c")"','"$(_gha 'PR link policy' "$_c")"','"$(_gha 'PR mutation evidence' "$_c")"','"$(_gha 'bootstrap-suite (loop-bootstrap)' "$_c")"','"$(_gha 'install-layouts (both layouts)' "$_c")"
   _SET='['"$(_gha tui "$_c")"','"$(_gha dashboard "$_c")"','"$(_gha ts-backend "$_c")"','"$(_gha 'backend (import-smoke)' "$_c")"','"$_D2318_SAME_C"','"$(_gha 'open-source export audit' "$_c")"']'
   export "CI_STATUS_OVERRIDE_${_pr}=$_SET"
   export "CI_STATUS_HEAD_SHA_${_pr}=deadbeef${_pr}"
@@ -1033,7 +1033,7 @@ unset CI_STATUS_OVERRIDE_20194 CI_STATUS_HEAD_SHA_20194
 # -----------------------------------------------------------------------
 echo ""
 echo "=== CS-22a: duplicate required names, every duplicate green -> still passes ==="
-DUP_ALL_GREEN='['"$(_gha tui success)"','"$(_gha dashboard success)"','"$(_gha ts-backend success)"','"$(_gha 'backend (import-smoke)' success)"','"$(_gha 'preflight (always-on gates)' success)"','"$(_gha 'publish denylist' success 'https://x/runs/new')"','"$(_gha 'publish denylist' success 'https://x/runs/old')"','"$(_gha 'PR link policy' success 'https://x/runs/new')"','"$(_gha 'PR link policy' success 'https://x/runs/old')"','"$(_gha 'PR mutation evidence' success 'https://x/runs/new')"','"$(_gha 'PR mutation evidence' success 'https://x/runs/old')"','"$(_gha 'bootstrap-suite (loop-bootstrap)' success)"']'
+DUP_ALL_GREEN='['"$(_gha tui success)"','"$(_gha dashboard success)"','"$(_gha ts-backend success)"','"$(_gha 'backend (import-smoke)' success)"','"$(_gha 'preflight (always-on gates)' success)"','"$(_gha 'publish denylist' success 'https://x/runs/new')"','"$(_gha 'publish denylist' success 'https://x/runs/old')"','"$(_gha 'PR link policy' success 'https://x/runs/new')"','"$(_gha 'PR link policy' success 'https://x/runs/old')"','"$(_gha 'PR mutation evidence' success 'https://x/runs/new')"','"$(_gha 'PR mutation evidence' success 'https://x/runs/old')"','"$(_gha 'bootstrap-suite (loop-bootstrap)' success)"','"$(_gha 'install-layouts (both layouts)' success)"']'
 export CI_STATUS_OVERRIDE_20195="$DUP_ALL_GREEN"
 export CI_STATUS_HEAD_SHA_20195="deadbeef95"
 OUT=$(_run_status 20195); RC=$?
@@ -1046,7 +1046,7 @@ echo "=== CS-22b: duplicate required name, one copy failing -> now blocked regar
 # copy and one successful copy. The successful copy is LAST in the array —
 # the position the old 'last occurrence wins' logic trusted — so this fixture
 # is the shape that used to fail OPEN (pass) and must now fail CLOSED.
-DUP_ONE_FAILING='['"$(_gha tui success)"','"$(_gha dashboard success)"','"$(_gha ts-backend success)"','"$(_gha 'backend (import-smoke)' success)"','"$(_gha 'preflight (always-on gates)' success)"','"$(_gha 'publish denylist' success)"','"$(_gha 'PR mutation evidence' success)"','"$(_gha 'bootstrap-suite (loop-bootstrap)' success)"','"$(_gha 'PR link policy' failure 'https://x/runs/failed-one')"','"$(_gha 'PR link policy' success 'https://x/runs/success-one')"']'
+DUP_ONE_FAILING='['"$(_gha tui success)"','"$(_gha dashboard success)"','"$(_gha ts-backend success)"','"$(_gha 'backend (import-smoke)' success)"','"$(_gha 'preflight (always-on gates)' success)"','"$(_gha 'publish denylist' success)"','"$(_gha 'PR mutation evidence' success)"','"$(_gha 'bootstrap-suite (loop-bootstrap)' success)"','"$(_gha 'install-layouts (both layouts)' success)"','"$(_gha 'PR link policy' failure 'https://x/runs/failed-one')"','"$(_gha 'PR link policy' success 'https://x/runs/success-one')"']'
 export CI_STATUS_OVERRIDE_20196="$DUP_ONE_FAILING"
 export CI_STATUS_HEAD_SHA_20196="deadbeef96"
 OUT=$(_run_status 20196); RC=$?
@@ -1084,7 +1084,7 @@ echo "=== CS-22d: duplicate required name, failing copy LAST -> the other orderi
 # but that was exactly the previous code's bug (it mattered, silently). Prove
 # the reverse ordering too, so "order-independent" is a checked fact rather
 # than an implementation detail nobody is asserting on.
-DUP_ONE_FAILING_REVERSED='['"$(_gha tui success)"','"$(_gha dashboard success)"','"$(_gha ts-backend success)"','"$(_gha 'backend (import-smoke)' success)"','"$(_gha 'preflight (always-on gates)' success)"','"$(_gha 'publish denylist' success)"','"$(_gha 'PR mutation evidence' success)"','"$(_gha 'bootstrap-suite (loop-bootstrap)' success)"','"$(_gha 'PR link policy' success 'https://x/runs/success-one')"','"$(_gha 'PR link policy' failure 'https://x/runs/failed-one')"']'
+DUP_ONE_FAILING_REVERSED='['"$(_gha tui success)"','"$(_gha dashboard success)"','"$(_gha ts-backend success)"','"$(_gha 'backend (import-smoke)' success)"','"$(_gha 'preflight (always-on gates)' success)"','"$(_gha 'publish denylist' success)"','"$(_gha 'PR mutation evidence' success)"','"$(_gha 'bootstrap-suite (loop-bootstrap)' success)"','"$(_gha 'install-layouts (both layouts)' success)"','"$(_gha 'PR link policy' success 'https://x/runs/success-one')"','"$(_gha 'PR link policy' failure 'https://x/runs/failed-one')"']'
 export CI_STATUS_OVERRIDE_20198="$DUP_ONE_FAILING_REVERSED"
 export CI_STATUS_HEAD_SHA_20198="deadbeef98"
 OUT=$(_run_status 20198); RC=$?
@@ -1118,7 +1118,7 @@ _gha_id() {
   # exercising the fallback-to-check-run-id path in _lineage_rank.
   printf '{"name":"%s","status":"completed","conclusion":"%s","app":{"slug":"github-actions"},"html_url":"%s","id":%s}' "$1" "$2" "${4:-}" "$3"
 }
-BASE_GREEN_NO_MUTATION="$(_gha tui success)"','"$(_gha dashboard success)"','"$(_gha ts-backend success)"','"$(_gha 'backend (import-smoke)' success)"','"$(_gha 'publish denylist' success)"','"$(_gha 'preflight (always-on gates)' success)"','"$(_gha 'PR link policy' success)"','"$(_gha 'bootstrap-suite (loop-bootstrap)' success)"
+BASE_GREEN_NO_MUTATION="$(_gha tui success)"','"$(_gha dashboard success)"','"$(_gha ts-backend success)"','"$(_gha 'backend (import-smoke)' success)"','"$(_gha 'publish denylist' success)"','"$(_gha 'preflight (always-on gates)' success)"','"$(_gha 'PR link policy' success)"','"$(_gha 'bootstrap-suite (loop-bootstrap)' success)"','"$(_gha 'install-layouts (both layouts)' success)"
 
 echo ""
 echo "=== CS-23a (AC-1): older run FAILURE, newer independent run SUCCESS -> not blocking ==="
