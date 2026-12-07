@@ -26,6 +26,7 @@ CLI::
 from __future__ import annotations
 
 import json
+import os
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -186,6 +187,18 @@ class ProjectConfig:
 _REQUIRED_FIELDS = {"project_name", "repo", "repo_path", "language", "state_dir"}
 
 
+def _resolve_repo_path(value: Any, project_root: Path) -> Path:
+    """Expand ``~`` and anchor a relative path (e.g. ``"."``) at *project_root*.
+
+    *project_root* is the directory that holds ``.autonomous-team/``.
+    Absolute paths come back unchanged.
+    """
+    p = Path(str(value)).expanduser()
+    if not p.is_absolute():
+        p = Path(project_root) / p
+    return Path(os.path.normpath(p))
+
+
 def load(project_root: Path) -> ProjectConfig:
     """Read and validate .autonomous-team/project.json from *project_root*.
 
@@ -236,9 +249,9 @@ def load(project_root: Path) -> ProjectConfig:
     return ProjectConfig(
         project_name=str(raw["project_name"]),
         repo=str(raw["repo"]),
-        repo_path=Path(str(raw["repo_path"])),
+        repo_path=_resolve_repo_path(raw["repo_path"], project_root),
         language=str(raw["language"]),
-        state_dir=Path(str(raw["state_dir"])),
+        state_dir=Path(str(raw["state_dir"])).expanduser(),
         branch_pattern=str(raw.get("branch_pattern", "task-{epic}-{task}")),
         commit_pattern=str(
             raw.get("commit_pattern", "feat(epic-{epic}): complete task {task} — {title}")

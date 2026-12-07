@@ -83,7 +83,8 @@ try:
     v = d.get('$field')
     if v is None:
         sys.exit(1)
-    print(v)
+    import os
+    print(os.path.expanduser(v) if isinstance(v, str) else v)
 except Exception as e:
     print(str(e), file=sys.stderr)
     sys.exit(1)

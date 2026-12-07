@@ -263,3 +263,39 @@ def test_pr_categories_not_in_extra(project_dir: Path) -> None:
     cfg = load(project_dir)
     # pr_categories is a known field, so it must NOT land in extra
     assert "pr_categories" not in cfg.extra
+
+
+# ---------------------------------------------------------------------------
+# ~ and relative-path resolution (cloud installs commit these forms)
+# ---------------------------------------------------------------------------
+
+def _write_cfg(root: Path, **overrides) -> None:
+    (root / ".autonomous-team").mkdir(parents=True, exist_ok=True)
+    (root / ".autonomous-team" / "project.json").write_text(
+        json.dumps({**MINIMAL_VALID, **overrides})
+    )
+
+
+def test_tilde_state_dir_and_relative_repo_path_resolve(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    root = tmp_path / "proj"
+    _write_cfg(root, state_dir="~/.x-state", repo_path=".")
+    cfg = load(root)
+    assert cfg.state_dir == home / ".x-state"
+    assert cfg.repo_path == root
+
+
+def test_relative_subdir_repo_path_anchors_at_project_root(tmp_path):
+    root = tmp_path / "proj"
+    _write_cfg(root, repo_path="sub/dir")
+    assert load(root).repo_path == root / "sub" / "dir"
+
+
+def test_absolute_paths_unchanged(tmp_path):
+    root = tmp_path / "proj"
+    _write_cfg(root, repo_path="/abs/repo", state_dir="/abs/.state")
+    cfg = load(root)
+    assert cfg.repo_path == Path("/abs/repo")
+    assert cfg.state_dir == Path("/abs/.state")

@@ -460,7 +460,7 @@ def for_project(name: str) -> ProjectPaths:
     if served is not None:
         served_dir, data = served
         sd = data.get("state_dir")
-        state_dir = Path(sd) if sd else served_dir
+        state_dir = Path(sd).expanduser() if sd else served_dir
         repo = data.get("repo") or data.get("project_repo") or None
         return ProjectPaths(
             name=name,
@@ -486,7 +486,7 @@ def for_project(name: str) -> ProjectPaths:
                 # Prefer explicit state_dir field; fall back to parent dir
                 sd = data.get("state_dir")
                 if sd:
-                    state_dir = Path(sd)
+                    state_dir = Path(sd).expanduser()
                 repo = data.get("repo") or data.get("project_repo") or None
         except (OSError, ValueError):
             pass

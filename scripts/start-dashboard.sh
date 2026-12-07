@@ -93,7 +93,8 @@ try:
     d = json.load(open('$PROJECT_JSON'))
     v = d.get('state_dir', '')
     if v:
-        print(v)
+        import os
+        print(os.path.expanduser(v))
 except Exception:
     pass
 " 2>/dev/null || true)"

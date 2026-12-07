@@ -306,7 +306,7 @@
     "scripts/spawn-browser-tester.sh": "96cbf6b6893e8f2922e657259c613a89f7bb702a971ce83ea1bd826331ea15c2",
     "scripts/spawn-hourly-stats.sh": "b19030d98a2706292c103f88dc1d26bf5831e3f9e4cec4e794f974ef98ee1303",
     "scripts/spawn-run-analyst-if-stale.sh": "42db1176d7852ec7b7b072f7f733ce743c2c15c91330bf6a832f69c72bc2e29f",
-    "scripts/start-dashboard.sh": "84f52295f8d00ea44396ceab3ffe579fbc93b0006f02a18aa7763dd929d86db6",
+    "scripts/start-dashboard.sh": "c06864551e69fcb7940f2d4dc6a2be06caeea18c22a405a0eded45681f16dd4d",
     "scripts/start-live-analyst.sh": "5728613153f2af725a375c7b41858f0f967041a024f5b57b80ca242ccaf5f5f7",
     "scripts/start-the-day.sh": "ad17fe5d454144ccf5795ea473235b656e87b3e551f7931ae4c9fe2b2b24d900",
     "scripts/start-tui.sh": "d53fad29f11f1e6eb48fd7e2723f88567cc4bd96f364910d20a074c03b3c1c8c",
