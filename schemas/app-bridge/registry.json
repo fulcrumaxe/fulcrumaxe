@@ -1,0 +1,310 @@
+{
+  "backend_runner": {
+    "capability": "app_backend_v1",
+    "job_kinds": [
+      "app_backend_start",
+      "app_backend_stop",
+      "app_backend_delete"
+    ]
+  },
+  "constants": {
+    "backend": {
+      "cpu_percent": 50,
+      "disk_mb": 1024,
+      "job_bytes": 8192,
+      "memory_mb": 256,
+      "secret_value_chars": 16384,
+      "tasks": 128
+    },
+    "bridge": {
+      "install_per_day": 30000,
+      "message_chars": 262144,
+      "protocol_version": 1,
+      "window_per_minute": 120
+    },
+    "bundle": {
+      "backendBytes": 20971520,
+      "fileBytes": 2097152,
+      "files": 200,
+      "frontendBytes": 5242880
+    },
+    "ticket_ttl_ms": 60000
+  },
+  "errors": {
+    "backend_state_codes": [
+      "none",
+      "start_failed",
+      "bundle_mismatch",
+      "secret_unavailable",
+      "exit_nonzero",
+      "out_of_memory",
+      "disk_full",
+      "resource_limit",
+      "egress_abuse",
+      "unsupported"
+    ],
+    "backend_states": [
+      "starting",
+      "running",
+      "crashed",
+      "resource_abuse",
+      "stopped",
+      "failed"
+    ],
+    "backend_stop_reasons": [
+      "person",
+      "uninstall",
+      "takedown",
+      "isolation_lost",
+      "surface_off",
+      "plan",
+      "account_paused"
+    ],
+    "bundle": [
+      "manifest_invalid",
+      "manifest_unknown_field",
+      "manifest_unknown_scope",
+      "manifest_name_missing",
+      "path_traversal",
+      "path_absolute",
+      "path_invalid",
+      "path_reserved",
+      "path_duplicate",
+      "bundle_too_many_files",
+      "bundle_file_too_large",
+      "bundle_frontend_too_large",
+      "bundle_backend_too_large",
+      "entry_missing",
+      "backend_not_declared",
+      "backend_entry_missing"
+    ],
+    "scope_refusal_pattern": "scope_not_approved:<scope>",
+    "server_status": {
+      "app_not_installed": 404,
+      "audit_unavailable": 503,
+      "forbidden_role": 403,
+      "invalid_request": 400,
+      "op_not_allowed": 403,
+      "version_not_approved": 409,
+      "workspace_paused": 403
+    },
+    "shell": {
+      "app_not_installed": "This app is no longer installed.",
+      "audit_unavailable": "The request could not be recorded, so it was not made.",
+      "forbidden_role": "Your role does not allow that.",
+      "internal": "Something went wrong.",
+      "invalid_request": "The request was not valid.",
+      "not_found": "That item was not found.",
+      "op_not_allowed": "This app may not make that request.",
+      "rate_limited": "Too many requests. Try again shortly.",
+      "scope_not_approved": "This app has not been given that permission.",
+      "signed_out": "You are signed out.",
+      "surface_off": "This feature is not part of your workspace yet.",
+      "version_not_approved": "This app was updated. Reload it to continue.",
+      "workspace_paused": "This workspace is paused."
+    }
+  },
+  "ops": [
+    {
+      "class": "dispatch",
+      "input_keys": [
+        "work_item_id",
+        "status",
+        "role",
+        "limit",
+        "cursor"
+      ],
+      "op": "runs.list",
+      "params": [],
+      "route": "listRuns",
+      "scope": "runs:read",
+      "surface": "pipeline",
+      "writes": false
+    },
+    {
+      "class": "dispatch",
+      "input_keys": [],
+      "op": "runs.get",
+      "params": [
+        "id"
+      ],
+      "route": "getRun",
+      "scope": "runs:read",
+      "surface": "pipeline",
+      "writes": false
+    },
+    {
+      "class": "dispatch",
+      "input_keys": [
+        "repo_id",
+        "stage",
+        "sort",
+        "limit",
+        "cursor"
+      ],
+      "op": "work_items.list",
+      "params": [],
+      "route": "listWorkItems",
+      "scope": "work_items:read",
+      "surface": "pipeline",
+      "writes": false
+    },
+    {
+      "class": "dispatch",
+      "input_keys": [],
+      "op": "work_items.get",
+      "params": [
+        "id"
+      ],
+      "route": "getWorkItem",
+      "scope": "work_items:read",
+      "surface": "pipeline",
+      "writes": false
+    },
+    {
+      "class": "dispatch",
+      "input_keys": [],
+      "op": "work_items.timeline",
+      "params": [
+        "id"
+      ],
+      "route": "getWorkItemTimeline",
+      "scope": "work_items:read",
+      "surface": "pipeline",
+      "writes": false
+    },
+    {
+      "class": "dispatch",
+      "input_keys": [
+        "limit",
+        "cursor"
+      ],
+      "op": "repos.list",
+      "params": [],
+      "route": "listRepos",
+      "scope": "repos:read",
+      "surface": "engine",
+      "writes": false
+    },
+    {
+      "class": "dispatch",
+      "input_keys": [],
+      "op": "repos.get",
+      "params": [
+        "id"
+      ],
+      "route": "getRepo",
+      "scope": "repos:read",
+      "surface": "engine",
+      "writes": false
+    },
+    {
+      "class": "dispatch",
+      "input_keys": [
+        "limit",
+        "cursor"
+      ],
+      "op": "discussions.list",
+      "params": [],
+      "route": "listDiscussions",
+      "scope": "discussions:read",
+      "surface": "pipeline",
+      "writes": false
+    },
+    {
+      "class": "dispatch",
+      "input_keys": [],
+      "op": "discussions.get",
+      "params": [
+        "id"
+      ],
+      "route": "getDiscussion",
+      "scope": "discussions:read",
+      "surface": "pipeline",
+      "writes": false
+    },
+    {
+      "class": "dispatch",
+      "input_keys": [
+        "limit",
+        "cursor"
+      ],
+      "op": "discussions.comments",
+      "params": [
+        "id"
+      ],
+      "route": "listComments",
+      "scope": "discussions:read",
+      "surface": "pipeline",
+      "writes": false
+    },
+    {
+      "class": "dispatch",
+      "input_keys": [
+        "priority",
+        "move"
+      ],
+      "op": "work_items.setPriority",
+      "params": [
+        "id"
+      ],
+      "route": "setWorkItemPriority",
+      "scope": "work_items:write",
+      "surface": "pipeline",
+      "writes": true
+    },
+    {
+      "class": "dispatch",
+      "input_keys": [],
+      "op": "runs.cancel",
+      "params": [
+        "id"
+      ],
+      "route": "cancelRun",
+      "scope": "runs:cancel",
+      "surface": "pipeline",
+      "writes": true
+    },
+    {
+      "class": "dispatch",
+      "input_keys": [
+        "body",
+        "reply_to_id"
+      ],
+      "op": "discussions.postComment",
+      "params": [
+        "id"
+      ],
+      "route": "postComment",
+      "scope": "comments:write",
+      "surface": "pipeline",
+      "writes": true
+    },
+    {
+      "class": "confirm",
+      "input_keys": [],
+      "op": "engine.command",
+      "params": [],
+      "route": null,
+      "scope": "engine:commands:send",
+      "surface": "engine",
+      "writes": true
+    }
+  ],
+  "scopes": [
+    "engine:timeline:read",
+    "engine:repos:read",
+    "engine:commands:send",
+    "backend:call",
+    "identity:token",
+    "runs:read",
+    "work_items:read",
+    "repos:read",
+    "usage:read",
+    "discussions:read",
+    "work_items:write",
+    "runs:cancel",
+    "comments:write"
+  ],
+  "usercontent_csp": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; frame-src 'none'; frame-ancestors ${appOrigin}; form-action 'none'; base-uri 'none'; object-src 'none'"
+}

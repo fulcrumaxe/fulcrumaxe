@@ -1,0 +1,18 @@
+{
+  "sha256": "6f49ae997b19b5197321395d4a816cec9b83a335f130063c4cccf914debe6244",
+  "source": {
+    "commit": "a186042fa45b297793d58f7089d425ebcfee6582",
+    "files": {
+      "apps/web/lib/usercontent/serve.ts": "5aa8ef9804f6916a4c73642dc37af3cb58cbde70fe3384a72d3c8e2a0a378bfa",
+      "apps/web/lib/usercontent/ticket.ts": "08437decdc680f89937b86f1b2ed3bc67975c46563d610650b0b83918343069a",
+      "apps/workspace/shell/core/apps-bridge-schema.js": "8cd92e2c11c813ee19a6cef56b1729a4043ce3de0a35bbc569c66f6fa76e8da9",
+      "packages/api/src/appBridge/bridge.ts": "f24a5e258eae262609ed5ab735d4b4b28872105efcc1353ac053bcf061a50f77",
+      "packages/api/src/appBridge/ops.ts": "d25a657d0dc0d32e26029b5eb0ae248004f8bc8fa45864b4ea4c738d6b454950",
+      "packages/app-manifest/src/bundle.ts": "bf530e5cd4cd2b55816a37983459afbcb6107711397ab908bbe3252bafa6a7a5",
+      "packages/app-manifest/src/manifest.ts": "1c287f479d00b54dd1c2c7819730a6e8e1f555a65a3bb9dda50cd8085a320ac7",
+      "packages/db/src/appBridge.ts": "1742f6a7022e46c98ba29e2c9eb0a30f8cb0193f17b26b7dcbe55a0b21495cf1",
+      "packages/runner-protocol/src/appBackendJobs.ts": "1258d7d37871ef5327382410a69570c97429a4f48a644bf8d027b8930dd2ffc5"
+    },
+    "repo": "fulcrumaxe/fulcrumaxe-cloud"
+  }
+}
