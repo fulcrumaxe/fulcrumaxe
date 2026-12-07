@@ -6,9 +6,10 @@ validator holds in code (see CROSS_FIELD_EXCEPTIONS); the engine does not re-imp
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
-from jsonschema import Draft202012Validator
+from jsonschema import Draft202012Validator, ValidationError, validators
 
 VENDOR = Path(__file__).resolve().parent.parent / "schemas" / "app-manifest"
 
@@ -18,8 +19,21 @@ CROSS_FIELD_EXCEPTIONS = {
 }
 
 
-def _validator() -> Draft202012Validator:
-    return Draft202012Validator(json.loads((VENDOR / "app-manifest.schema.json").read_text()))
+def _pattern(validator, pattern, instance, schema):
+    # JSON Schema patterns are unanchored searches; the cloud's are whole-string tests, and Python's `$` also matches before a
+    # trailing newline (so "A\n" would pass a secret-name pattern the cloud refuses). Match the whole string instead.
+    if isinstance(instance, str) and not re.fullmatch(pattern, instance):
+        yield ValidationError(f"{instance!r} does not match {pattern!r}")
+
+
+_Validator = validators.extend(Draft202012Validator, {"pattern": _pattern})
+
+
+def manifest_validator() -> Draft202012Validator:
+    return _Validator(json.loads((VENDOR / "app-manifest.schema.json").read_text()))
+
+
+_validator = manifest_validator
 
 
 def manifest_errors(doc: object) -> list[str]:

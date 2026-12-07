@@ -177,6 +177,10 @@ def extract(cloud: Path) -> tuple[dict, dict]:
         },
         "constants": {
             "bundle": _object_nums(texts["bundle"], "BUNDLE_LIMITS"),
+            "bundle_layout": {
+                "backend_dir": _grab(texts["bundle"], r'export const BACKEND_DIR = "([^"]+)";', "BACKEND_DIR").group(1),
+                "reserved_path": _grab(texts["bundle"], r'f\.path === "([^"]+)"\) return \{ ok: false, code: "path_reserved"', "the path_reserved rule").group(1),
+            },
             "bridge": {
                 "protocol_version": _const(texts["shell"], "PROTOCOL_VERSION"),
                 "message_chars": _const(texts["shell"], "MAX_MESSAGE_CHARS"),
@@ -238,6 +242,12 @@ def tables(reg: dict) -> dict[str, str]:
         rows.append(_row([f"`{code}`", str(st) if st else "-", msg]))
     rows.append(_row([f"`{err['scope_refusal_pattern']}`", "403", "the shell maps it to `scope_not_approved`"]))
     t["errors_table"] = "\n".join(rows)
+    t["reviewer_scopes"] = "\n".join([_row(["scope", "ops it allows", "changes data", "ask the author"]), _row(["---"] * 4)] + [
+        _row([f"`{s}`", ", ".join(f"`{o['op']}`" for o in ops if o["scope"] == s) or "none at this snapshot",
+              "yes" if any(o["writes"] for o in ops if o["scope"] == s) else "no",
+              "which button or action makes the call, and why a read scope is not enough" if any(o["writes"] for o in ops if o["scope"] == s)
+              else "which screen needs it" if any(o["scope"] == s for o in ops) else "what it is for; the lint cannot check it"])
+        for s in scopes])
     t["bundle_errors"] = ", ".join(f"`{c}`" for c in err["bundle"])
     t["backend_codes"] = "\n".join(f"- {label}: " + ", ".join(f"`{c}`" for c in err[k]) for label, k in
                                    [("states", "backend_states"), ("state codes", "backend_state_codes"), ("stop reasons", "backend_stop_reasons")])
