@@ -12,7 +12,8 @@ line) instead of staying silent: a string ending in an op family and a dot added
 op position, and `.join(".")`. These are warnings. They do not change the exit code, and they do not count toward a scope.
 A scope no registry op maps to (for example `backend:call`, or one whose ops the cloud has not shipped) cannot be judged from
 the registry; it is listed under `unchecked`, never as unused. Backend files under the backend folder do not use the bridge
-and are not scanned. Usage: python3 -m fx_engine.app_lint apps/<name>   (exit 0 clean, 1 findings, 2 bad input)
+and are not scanned. Usage: python3 -m fx_engine.app_lint apps/<name>   (exit 0 clean, 1 findings, 2 bad input
+or refused: it checks the app's app-spec.json first, see fx_engine/app_spec.py)
 """
 from __future__ import annotations
 
@@ -23,6 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from fx_engine.app_bundle import registry
+from fx_engine.app_spec import gate
 
 SOURCE_SUFFIXES = {".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".html", ".htm", ".json", ".svg"}
 
@@ -104,6 +106,11 @@ def main(argv: list[str]) -> int:
         print("usage: python3 -m fx_engine.app_lint <app folder>", file=sys.stderr)
         return 2
     app = Path(argv[0])
+    refused = gate(app)
+    for r in refused:
+        print(f"REFUSED: {r}", file=sys.stderr)
+    if refused:
+        return 2
     try:
         manifest = json.loads((app / "manifest.json").read_text())
     except (OSError, ValueError) as e:

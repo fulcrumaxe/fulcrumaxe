@@ -143,18 +143,27 @@ def test_lint_every_registry_op_maps_to_a_scope_in_the_registry():
     for o in reg["ops"]:
         assert _lint([o["scope"]], f'call("{o["op"]}")').ok
 
+def _spec_app(tmp_path: Path) -> Path:
+    """An app folder holding a valid app-spec.json, which the lint now requires before it runs."""
+    app = tmp_path / "demo-app"
+    app.mkdir()
+    spec = {"name": "demo-app", "purpose": "A demo app for the lint tests.", "scopes": [], "backend": False, "model_use": "none"}
+    (app / "app-spec.json").write_text(json.dumps(spec))
+    return app
+
 
 def test_lint_cli_skips_backend_files_and_reports_exit_codes(tmp_path, capsys):
-    (tmp_path / "dist").mkdir()
-    (tmp_path / "server-dist").mkdir()
-    (tmp_path / "manifest.json").write_text(json.dumps({"scopes": ["runs:read"]}))
-    (tmp_path / "dist" / "a.js").write_text('call("runs.list")')
-    (tmp_path / "server-dist" / "m.js").write_text('"runs.cancel"')
-    assert app_lint.main([str(tmp_path)]) == 0
-    (tmp_path / "dist" / "a.js").write_text("nothing")
-    assert app_lint.main([str(tmp_path)]) == 1
+    app = _spec_app(tmp_path)
+    (app / "dist").mkdir()
+    (app / "server-dist").mkdir()
+    (app / "manifest.json").write_text(json.dumps({"scopes": ["runs:read"]}))
+    (app / "dist" / "a.js").write_text('call("runs.list")')
+    (app / "server-dist" / "m.js").write_text('"runs.cancel"')
+    assert app_lint.main([str(app)]) == 0
+    (app / "dist" / "a.js").write_text("nothing")
+    assert app_lint.main([str(app)]) == 1
     assert "runs:read" in capsys.readouterr().out
-    assert app_lint.main([str(tmp_path / "missing")]) == 2
+    assert app_lint.main([str(app / "missing")]) == 2
 
 
 # --- lint: files and dynamic names the literal match cannot see ---------------------------------------------------------------
@@ -180,12 +189,13 @@ def test_lint_does_not_warn_on_literal_calls_or_plain_templates():
 
 
 def test_lint_cli_prints_the_warning_without_failing_and_scans_json_svg_and_node_modules(tmp_path, capsys):
-    (tmp_path / "manifest.json").write_text(json.dumps({"scopes": ["runs:read", "runs:cancel"]}))
-    (tmp_path / "node_modules" / "dep").mkdir(parents=True)
-    (tmp_path / "node_modules" / "dep" / "i.js").write_text('call("runs.list")')
-    (tmp_path / "dist").mkdir()
-    (tmp_path / "dist" / "a.json").write_text('{"op": "runs.cancel"}')
-    (tmp_path / "dist" / "b.svg").write_text('<svg><script>x = "runs." + y</script></svg>')
-    assert app_lint.main([str(tmp_path)]) == 0
+    app = _spec_app(tmp_path)
+    (app / "manifest.json").write_text(json.dumps({"scopes": ["runs:read", "runs:cancel"]}))
+    (app / "node_modules" / "dep").mkdir(parents=True)
+    (app / "node_modules" / "dep" / "i.js").write_text('call("runs.list")')
+    (app / "dist").mkdir()
+    (app / "dist" / "a.json").write_text('{"op": "runs.cancel"}')
+    (app / "dist" / "b.svg").write_text('<svg><script>x = "runs." + y</script></svg>')
+    assert app_lint.main([str(app)]) == 0
     out = capsys.readouterr().out
     assert "WARN: dist/b.svg:1: dynamic_call_unchecked" in out and "FAIL" not in out
