@@ -580,6 +580,36 @@ jobs:
       - name: Bootstrap payload suite (loop-bootstrap)
         run: bash tests/test_loop_bootstrap.sh
 
+  # Installs the engine into a scratch git repo in BOTH layouts with the real
+  # bootstrap, then runs a smoke check and a test subset against the installed
+  # tree from its installed location (tests/test_install_both_layouts.sh).
+  # Required at the merge gate (CI_REQUIRED_CHECKS in
+  # scripts/lib/ci-status-check.sh): without that a change that breaks layout 2
+  # would merge on green. One job, one name, both layouts run in the same step so
+  # the required name cannot pass with one layout unchecked. Hosted runner only,
+  # same CI_DISABLED kill switch as the jobs above; no secrets, no network use
+  # beyond the pip install.
+  install-layouts:
+    name: install-layouts (both layouts)
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    if: vars.CI_DISABLED != 'true'
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
+      - name: Install into a scratch repo, layout 1 and layout 2
+        run: bash tests/test_install_both_layouts.sh
+
   # Runs the always-on preflight gates in CI itself (D#2271/D#2289 PR-b).
   # Before this job existed, no CI job invoked preflight at all — an
   # executor's local `preflight-fast.sh` run was the only place these gates

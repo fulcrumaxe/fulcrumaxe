@@ -248,7 +248,8 @@ import json
 names = ['tui', 'dashboard', 'ts-backend', 'backend (import-smoke)',
          'publish denylist', 'preflight (always-on gates)',
          'PR link policy', 'PR mutation evidence',
-         'bootstrap-suite (loop-bootstrap)']
+         'bootstrap-suite (loop-bootstrap)',
+         'install-layouts (both layouts)']
 print(json.dumps([
     {'name': n, 'status': 'completed', 'conclusion': 'success',
      'app': {'slug': 'github-actions'}} for n in names
