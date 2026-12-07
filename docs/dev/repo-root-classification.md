@@ -12,10 +12,10 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1867 |
+| engine | 1869 |
 | project | 438 |
-| unclear | 1234 |
-| files | 667 |
+| unclear | 1235 |
+| files | 668 |
 
 | File | engine | project | unclear |
 |---|---|---|---|
@@ -480,6 +480,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_identifier_rewrite_project_name.sh | 8 | 0 | 0 |
 | tests/test_identifier_rules_resolve.sh | 6 | 0 | 0 |
 | tests/test_incident_commander.py | 9 | 11 | 1 |
+| tests/test_install_both_layouts.sh | 2 | 0 | 1 |
 | tests/test_install_sandbox_hook.sh | 2 | 0 | 0 |
 | tests/test_interactive_metrics.sh | 6 | 0 | 0 |
 | tests/test_kpi_api.py | 1 | 1 | 0 |
