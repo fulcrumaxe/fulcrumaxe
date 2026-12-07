@@ -13,8 +13,8 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | Class | Uses |
 |---|---|
 | engine | 1869 |
-| project | 438 |
-| unclear | 1235 |
+| project | 441 |
+| unclear | 1238 |
 | files | 668 |
 
 | File | engine | project | unclear |
@@ -159,7 +159,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | hooks/sandbox.py | 1 | 1 | 1 |
 | hooks/sandbox_rules.py | 0 | 2 | 9 |
 | hooks/subagent_stop_dial_audit.py | 0 | 2 | 1 |
-| loop-bootstrap/bootstrap.sh | 10 | 3 | 14 |
+| loop-bootstrap/bootstrap.sh | 10 | 3 | 15 |
 | loop-bootstrap/scripts/setup-deps.sh | 1 | 1 | 3 |
 | scripts/agent-feed-append.sh | 1 | 0 | 2 |
 | scripts/agent-feed-rotate.sh | 1 | 0 | 2 |
@@ -368,7 +368,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/tui-local.sh | 1 | 1 | 0 |
 | scripts/tui-tester/pilot-sweep.py | 1 | 0 | 2 |
 | scripts/tui-tester/tmux-sweep.sh | 2 | 0 | 1 |
-| scripts/update-apply.sh | 4 | 2 | 8 |
+| scripts/update-apply.sh | 4 | 5 | 10 |
 | scripts/update-check.sh | 3 | 2 | 0 |
 | scripts/visual-verify.sh | 1 | 1 | 0 |
 | scripts/wiki-linkcheck.sh | 1 | 1 | 0 |
