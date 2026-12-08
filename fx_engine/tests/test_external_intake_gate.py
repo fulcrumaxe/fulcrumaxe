@@ -1589,6 +1589,92 @@ class TestIdBasedTrustEndToEnd:
         assert result["provenance"] == gate.PROVENANCE_INTERNAL
 
 
+class TestAppBotAuthorTrust:
+    """A GitHub App (Bot) author is trusted only when its node ID equals the
+    pinned ``bot_account_id``. Real shapes: GraphQL reports the App author as
+    __typename Bot with a BOT_ node ID; its REST login carries a [bot] suffix
+    and the plain login does not resolve as a user."""
+
+    PINNED = "BOT_kgDOpinned"
+    LOGIN = "example-app"
+
+    @staticmethod
+    def _response(typename, login, node_id):
+        return {"data": {"repository": {"discussion": {
+            "id": "D_1", "title": "t", "body": "b",
+            "author": {"__typename": typename, "login": login, "id": node_id},
+            "lastEditedAt": None, "editor": None,
+            "userContentEdits": {"totalCount": 0},
+            "labels": {"nodes": []},
+        }}}}
+
+    def _classify(self, monkeypatch, tmp_path, response, cfg):
+        cfg = dict(cfg)
+        real = gate.resolve_allowlist_ids
+        absent = {"state": tir.ABSENT, "id": None, "created_at": None}
+        monkeypatch.setattr(gate, "_load_config", lambda *_a, **_k: cfg)
+        monkeypatch.setattr(gate, "_bot_account", lambda: self.LOGIN)
+        monkeypatch.setattr(gate, "_gh_graphql", lambda _args: response)
+        monkeypatch.setattr(
+            gate, "resolve_allowlist_ids",
+            lambda **kw: real(
+                cfg, id_cache_path=tmp_path / "idc.json",
+                collaborator_id_fetcher=lambda _r: set(),
+                resolver=lambda _l: absent, trust_store_path=tmp_path / "ts.json", **kw),
+        )
+        monkeypatch.setattr(gate.intake_baseline, "_default_store_path", lambda: tmp_path / "b.json")
+        return gate.check_discussion(1)["provenance"]
+
+    def test_query_asks_for_bot_id(self, monkeypatch):
+        seen = []
+        monkeypatch.setattr(gate, "_gh_graphql", lambda args: seen.append(args) or None)
+        gate.fetch_discussion_meta(1)
+        assert "... on Bot{id}" in " ".join(seen[0])
+
+    def test_bot_with_matching_pin_is_internal(self, monkeypatch, tmp_path):
+        r = self._response("Bot", self.LOGIN, self.PINNED)
+        assert self._classify(monkeypatch, tmp_path, r, {"bot_account_id": self.PINNED}) == gate.PROVENANCE_INTERNAL
+
+    def test_bot_with_different_id_is_external(self, monkeypatch, tmp_path):
+        r = self._response("Bot", self.LOGIN, "BOT_kgDOother")
+        assert self._classify(monkeypatch, tmp_path, r, {"bot_account_id": self.PINNED}) == gate.PROVENANCE_EXTERNAL
+
+    def test_bot_with_no_pin_is_external(self, monkeypatch, tmp_path):
+        r = self._response("Bot", self.LOGIN, self.PINNED)
+        assert self._classify(monkeypatch, tmp_path, r, {}) == gate.PROVENANCE_EXTERNAL
+
+    def test_spoofed_login_with_other_id_is_external(self, monkeypatch, tmp_path):
+        # Same login as the configured bot, different immutable node ID.
+        r = self._response("Bot", self.LOGIN, "BOT_kgDOspoof")
+        cfg = {"bot_account": self.LOGIN, "bot_account_id": self.PINNED}
+        assert self._classify(monkeypatch, tmp_path, r, cfg) == gate.PROVENANCE_EXTERNAL
+
+    def test_user_author_with_pinned_id_is_internal(self, monkeypatch, tmp_path):
+        cfg = {"bot_account_id": self.PINNED, "boss_github_user_id": "U_boss"}
+        r = self._response("User", "boss", "U_boss")
+        assert self._classify(monkeypatch, tmp_path, r, cfg) == gate.PROVENANCE_INTERNAL
+
+    def test_user_author_with_other_id_is_external(self, monkeypatch, tmp_path):
+        cfg = {"bot_account_id": self.PINNED, "boss_github_user_id": "U_boss"}
+        r = self._response("User", "boss", "U_other")
+        assert self._classify(monkeypatch, tmp_path, r, cfg) == gate.PROVENANCE_EXTERNAL
+
+    def test_user_with_bots_login_but_other_id_is_external(self, monkeypatch, tmp_path):
+        r = self._response("User", self.LOGIN, "U_squatter")
+        assert self._classify(monkeypatch, tmp_path, r, {"bot_account_id": self.PINNED}) == gate.PROVENANCE_EXTERNAL
+
+    def test_fetch_error_is_external(self, monkeypatch, tmp_path):
+        assert self._classify(monkeypatch, tmp_path, None, {"bot_account_id": self.PINNED}) == gate.PROVENANCE_EXTERNAL
+
+    def test_helper_never_trusts_a_bot_without_the_exact_pin(self):
+        node = {"__typename": "Bot", "login": "x", "id": "BOT_a"}
+        assert gate._author_node_id(node, {"bot_account_id": "BOT_a"}) == "BOT_a"
+        assert gate._author_node_id(node, {"bot_account_id": "BOT_b"}) is None
+        assert gate._author_node_id(node, {"bot_account_id": ""}) is None
+        assert gate._author_node_id(node, {}) is None
+        assert gate._author_node_id({"__typename": "Bot", "login": "x"}, {"bot_account_id": "BOT_a"}) is None
+
+
 # ---------------------------------------------------------------------------
 # D#1840 (CWE-290) AC-11/AC-15 — resolve_allowlist_ids(): zero net-new
 # resolver calls once bot_account_id/boss_github_user_id are pinned in
