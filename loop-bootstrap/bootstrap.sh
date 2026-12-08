@@ -415,7 +415,7 @@ fx_dest() {
   FX_D="$1"
   [[ "$LAYOUT" == "2" ]] || return 0
   case "$1" in
-    fx_engine|fx_engine/*|scripts|scripts/*|hooks|hooks/*|templates|templates/*|requirements.txt)
+    fx_engine|fx_engine/*|scripts|scripts/*|hooks|hooks/*|schemas|schemas/*|templates|templates/*|requirements.txt)
       FX_D="$ENGINE_REL/$1" ;;
     .claude/agents/*.md|.claude/commands/*.md)
       FX_D="${1%/*}/fx-${1##*/}" ;;
@@ -1449,7 +1449,7 @@ else
   shopt -u nullglob
 fi
 
-# 2. BOOTSTRAP_PATHS-derived paths: fx_engine/, scripts/, hooks/,
+# 2. BOOTSTRAP_PATHS-derived paths: fx_engine/, scripts/, hooks/, schemas/,
 #    .claude/agents/*.md, .claude/commands/*.md, requirements.txt.
 for entry in "${BOOTSTRAP_PATHS[@]}"; do
   case "$entry" in
