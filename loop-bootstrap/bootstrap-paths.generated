@@ -1,6 +1,7 @@
 fx_engine/
 scripts/
 hooks/
+schemas/
 .claude/agents/*.md
 .claude/commands/*.md
 requirements.txt
@@ -23,3 +24,5 @@ env/
 .mypy_cache/
 .coverage
 .claude/settings.local.json
+*.stamp
+/app-manifest/fixtures/

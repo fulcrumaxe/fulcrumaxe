@@ -760,7 +760,14 @@ TODAY=$(date '+%Y-%m-%d')
 PLAN_TODAY=".autonomous-team/PLAN-${TODAY}.md"
 [ -f "$PLAN_TODAY" ] || bash "$REPO_ROOT/scripts/auto-plan.sh" --date "$TODAY" 2>&1 | sed 's/^/  /'
 # Engine bridge: today's plan and the roadmap as a closed-shape snapshot. Never blocks the ritual.
-timeout 10 python3 "$REPO_ROOT/scripts/engine-plan-snapshot.py" --root "$REPO_ROOT" --plan-date "$TODAY" >/dev/null 2>&1 || true
+# A failure here used to vanish (>/dev/null || true), so an install missing schemas/
+# emitted nothing for weeks. Report it RED; still never stop the ritual.
+SNAP_ERR="$(timeout 10 python3 "$REPO_ROOT/scripts/engine-plan-snapshot.py" --root "$REPO_ROOT" --plan-date "$TODAY" 2>&1 >/dev/null)" && SNAP_RC=0 || SNAP_RC=$?
+if [[ "$SNAP_RC" -ne 0 ]]; then
+  echo "  🔴 Engine event emit failed (exit $SNAP_RC) — engine-events.jsonl is not being written"
+  printf '%s\n' "$SNAP_ERR" | tail -n 2 | cut -c1-200 | sed 's/^/      /'
+  echo "      → Check that schemas/engine-events.v1.json is installed next to scripts/ (re-run bootstrap)"
+fi
 
 # ── 4. The day's plan ────────────────────────────────────────────────────────
 echo ""

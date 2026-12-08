@@ -7,7 +7,7 @@
 # ALL of these hold:
 #
 #   1. its path is inside a payload tree the engine installs into (fx_engine/,
-#      scripts/, hooks/, .claude/agents/, .claude/commands/, the memory folder),
+#      scripts/, hooks/, schemas/, .claude/agents/, .claude/commands/, the memory folder),
 #      or is one of the three single files the install writes from a template
 #      (requirements.txt, requirements-fulcrumaxe.txt, templates/jsonl-rotation.json),
 #      and is not on the hard denylist (CLAUDE.md, .gitignore, .mcp.json,
@@ -102,7 +102,7 @@ os.environ.pop("FX_TARGET_ROOT", None)
 MANIFEST = ".autonomous-team/engine-files.json"
 mf_path = os.path.join(root, MANIFEST)
 
-TREES = ("fx_engine/", "scripts/", "hooks/", ".claude/agents/", ".claude/commands/")
+TREES = ("fx_engine/", "scripts/", "hooks/", "schemas/", ".claude/agents/", ".claude/commands/")
 MEMORY_RE = re.compile(r"^\.claude/projects/-[^/]+/memory/[^/]+\.md$")
 MEMORY_DIR_RE = re.compile(r"^\.claude/projects/-[^/]+(/memory)?$")
 DENY_EXACT = {"CLAUDE.md", ".gitignore", ".mcp.json", ".claude/settings.json", ".claude/settings.local.json"}
