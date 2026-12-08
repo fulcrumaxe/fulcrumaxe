@@ -76,14 +76,12 @@ _engine_spawn_blocked() {
   return 0
 }
 
-# Defensive check: parent repo must be on main before any spawn proceeds.
-# A leaked executor branch on the parent repo causes worktree contamination downstream.
-# Instead of refusing (exit 3), auto-recover to main and log the event so the
-# contamination rate is visible without requiring manual operator intervention.
+# Defensive check: parent repo must be on the default branch before any spawn proceeds
+# (see section 0 below, which acts on it). Worktree detection lives up here because
+# the hourly sweep also needs it.
 #
 # Guard: skip if running from inside a linked worktree. Inside a worktree the branch
-# is intentionally non-main; running recovery here would clobber WIP.
-# Two signals, either one is sufficient:
+# is intentionally non-main. Two signals, either one is sufficient:
 #   1. $WORKTREE_ID env var — a dead fallback; nothing in the tree sets it
 #      outside tests (verified 2026-08-17: unset inside a live worktree agent)
 #   2. git-dir != git-common-dir — canonical linked-worktree test, and the
@@ -93,42 +91,6 @@ _GIT_COMMON_DIR=$(git -C "$PROJECT_ROOT" rev-parse --git-common-dir 2>/dev/null 
 _IN_LINKED_WORKTREE=false
 if [[ -n "${WORKTREE_ID:-}" ]] || [[ -n "$_GIT_DIR" && -n "$_GIT_COMMON_DIR" && "$_GIT_DIR" != "$_GIT_COMMON_DIR" ]]; then
   _IN_LINKED_WORKTREE=true
-fi
-
-# The reset only ever targets the trusted main checkout: a cwd inside an unrelated
-# git work tree resolves a different PROJECT_ROOT and is left alone.
-if [[ "$DRY_RUN" != "1" && "$_IN_LINKED_WORKTREE" == "false" ]] && fx_project_is_trusted_main; then
-  # Detect the project's actual default branch (not assumed "main").
-  # 1) remote HEAD symref, 2) project.json default_branch key, 3) fall back to "main".
-  _DEFAULT_BRANCH=$(git -C "$PROJECT_ROOT" symbolic-ref refs/remotes/origin/HEAD 2>/dev/null | sed 's|refs/remotes/origin/||' || true)
-  if [[ -z "$_DEFAULT_BRANCH" ]]; then
-    _PROJECT_JSON="$PROJECT_ROOT/.autonomous-team/project.json"
-    _DEFAULT_BRANCH=$(python3 -c "
-import json, sys
-try:
-    d = json.load(open('$_PROJECT_JSON'))
-    print(d.get('default_branch', '') or '')
-except Exception:
-    print('')
-" 2>/dev/null || true)
-  fi
-  if [[ -z "$_DEFAULT_BRANCH" ]]; then
-    _DEFAULT_BRANCH="main"
-  fi
-
-  PARENT_BRANCH=$(git -C "$PROJECT_ROOT" branch --show-current 2>/dev/null || echo "")
-  # Only fire contamination recovery when we are actually on a non-default branch
-  # (i.e. drift detected). Firing on every invocation was the BUG — it would reset
-  # HEAD even when nothing was contaminated.
-  if [[ -n "$PARENT_BRANCH" && "$PARENT_BRANCH" != "$_DEFAULT_BRANCH" ]]; then
-    echo "[pre-spawn-check] Parent on '$PARENT_BRANCH', auto-resetting to $_DEFAULT_BRANCH (contamination recovery)" >&2
-    bash "$SCRIPT_DIR/rotate-team-log.sh" comment \
-      "[$(date +%H:%M)] pre-spawn-check: auto-recovered parent from contaminated branch '$PARENT_BRANCH' → $_DEFAULT_BRANCH" \
-      2>/dev/null || true
-    git -C "$PROJECT_ROOT" symbolic-ref HEAD "refs/heads/$_DEFAULT_BRANCH" 2>/dev/null || true
-    git -C "$PROJECT_ROOT" fetch origin "$_DEFAULT_BRANCH" --quiet 2>/dev/null || true
-    git -C "$PROJECT_ROOT" reset --hard "origin/$_DEFAULT_BRANCH" 2>/dev/null || true
-  fi
 fi
 
 # Defensive check: general-purpose subagent_type is forbidden (see CLAUDE.md HARD STOPS).
@@ -256,6 +218,57 @@ emit_spawn_block() {
     --details "$details_json" \
     2>/dev/null || true
 }
+
+# ── 0. Main checkout must be on the default branch ──────────────────────────
+# A leaked executor branch on the parent repo causes worktree contamination downstream.
+# This check used to "recover" by pointing HEAD at the default branch and hard-resetting
+# it to origin/<default>, which silently destroyed staged and uncommitted work and any
+# local commits on the default branch. It never discards anything now: a main checkout
+# that is on another branch refuses the spawn with a named reason, and the operator
+# decides what to do with the work. blocked_reason=main_checkout_dirty when tracked
+# files have staged or unstaged changes, main_checkout_off_default otherwise.
+# A checkout on the default branch is never touched, dirty or not (nothing was ever
+# changed there), so a clean checkout on the default branch behaves exactly as before.
+#
+# Only the trusted main checkout is checked: a cwd inside an unrelated git work tree
+# resolves a different PROJECT_ROOT and is left alone.
+if [[ "$DRY_RUN" != "1" && "$_IN_LINKED_WORKTREE" == "false" ]] && fx_project_is_trusted_main; then
+  # Detect the project's actual default branch (not assumed "main").
+  # 1) remote HEAD symref, 2) project.json default_branch key, 3) fall back to "main".
+  _DEFAULT_BRANCH=$(git -C "$PROJECT_ROOT" symbolic-ref refs/remotes/origin/HEAD 2>/dev/null | sed 's|refs/remotes/origin/||' || true)
+  if [[ -z "$_DEFAULT_BRANCH" ]]; then
+    _PROJECT_JSON="$PROJECT_ROOT/.autonomous-team/project.json"
+    _DEFAULT_BRANCH=$(python3 -c "
+import json, sys
+try:
+    d = json.load(open(sys.argv[1]))
+    print(d.get('default_branch', '') or '')
+except Exception:
+    print('')
+" "$_PROJECT_JSON" 2>/dev/null || true)
+  fi
+  if [[ -z "$_DEFAULT_BRANCH" ]]; then
+    _DEFAULT_BRANCH="main"
+  fi
+
+  PARENT_BRANCH=$(git -C "$PROJECT_ROOT" branch --show-current 2>/dev/null || echo "")
+  if [[ -n "$PARENT_BRANCH" && "$PARENT_BRANCH" != "$_DEFAULT_BRANCH" ]]; then
+    if [[ -n "$(git -C "$PROJECT_ROOT" status --porcelain --untracked-files=no 2>/dev/null || true)" ]]; then
+      _MC_REASON="main_checkout_dirty"
+      _MC_DETAIL="the main checkout is on '$PARENT_BRANCH' (not '$_DEFAULT_BRANCH') and has staged or uncommitted changes"
+    else
+      _MC_REASON="main_checkout_off_default"
+      _MC_DETAIL="the main checkout is on '$PARENT_BRANCH', not '$_DEFAULT_BRANCH'"
+    fi
+    echo "ERROR: blocked_reason=$_MC_REASON — $_MC_DETAIL. Nothing was discarded; commit or move the work, switch the checkout to '$_DEFAULT_BRANCH', and spawn again. Spawn of $ROLE blocked." >&2
+    emit_spawn_block "$_MC_REASON" "$_MC_DETAIL" '{}'
+    _engine_spawn_blocked other
+    bash "$SCRIPT_DIR/rotate-team-log.sh" comment \
+      "[$(date +%H:%M)] pre-spawn-check: refused spawn of $ROLE, main checkout on '$PARENT_BRANCH' ($_MC_REASON); nothing discarded" \
+      2>/dev/null || true
+    exit 1
+  fi
+fi
 
 # ── 0a. PM dedup check — must run BEFORE logging the spawn_attempt ────────────
 # If a spawn_attempt for the same role+discussion was recorded in the last 120s, block.
@@ -804,13 +817,20 @@ fi
 if [[ "$DRY_RUN" != "1" ]] && { [[ -f "$SCRIPT_DIR/lib/cloud-spawn-gate.sh" ]] || \
    grep -qE '"operate"[[:space:]]*:[[:space:]]*(true|"|[^f[:space:]])' "$TRUSTED_ROOT/.autonomous-team/config.json" 2>/dev/null; }; then
   _CG_RC=0
+  _CG_ERR_LINE=""
   if [[ -f "$SCRIPT_DIR/lib/cloud-spawn-gate.sh" ]]; then
     # shellcheck source=scripts/lib/cloud-spawn-gate.sh
     source "$SCRIPT_DIR/lib/cloud-spawn-gate.sh"
     _CG_ARGS=(check --role "$ROLE" --spawn-id "$EVENT_ID_ARG")
     [[ -n "$DISCUSSION" ]] && _CG_ARGS+=(--discussion "$DISCUSSION")
     [[ -n "${FX_ENGINE_COMMAND_ID:-}" ]] && _CG_ARGS+=(--command-id "$FX_ENGINE_COMMAND_ID")
-    _CG_OUT="$(cloud_spawn_gate "$TRUSTED_ROOT" "${_CG_ARGS[@]}")" || _CG_RC=$?
+    _CG_ERRF="$(mktemp)"
+    _CG_OUT="$(cloud_spawn_gate "$TRUSTED_ROOT" "${_CG_ARGS[@]}" 2>"$_CG_ERRF")" || _CG_RC=$?
+    cat "$_CG_ERRF" >&2 2>/dev/null || true
+    # A crash inside the gate's own code is exit 5 too, but it names itself gate_error:<Class>
+    # on stderr; keep that apart from a real cloud outage.
+    _CG_ERR_LINE="$(grep -m1 '^gate_error:' "$_CG_ERRF" 2>/dev/null || true)"
+    rm -f "$_CG_ERRF"
   else
     echo "cloud unreachable; spawn refused (fail-closed)" >&2   # gate library missing, operate asked for
     _CG_RC=5
@@ -825,7 +845,12 @@ if [[ "$DRY_RUN" != "1" ]] && { [[ -f "$SCRIPT_DIR/lib/cloud-spawn-gate.sh" ]] |
       ;;
     *)
       case "$_CG_RC" in 3) _CG_REASON="cloud_denied" ;; 4) _CG_REASON="halted" ;; *) _CG_REASON="cloud_unreachable" ;; esac
-      echo "ERROR: blocked_reason=$_CG_REASON — the cloud decide gate refused the spawn of $ROLE (exit $_CG_RC)." >&2
+      _CG_SHOWN="$_CG_REASON"
+      if [[ "$_CG_RC" == "5" && -n "$_CG_ERR_LINE" ]]; then
+        _CG_REASON="gate_error"
+        _CG_SHOWN="${_CG_ERR_LINE%% (spawn refused*}"
+      fi
+      echo "ERROR: blocked_reason=$_CG_SHOWN — the cloud decide gate refused the spawn of $ROLE (exit $_CG_RC)." >&2
       emit_spawn_block "$_CG_REASON" "cloud decide gate refused (exit $_CG_RC)" '{}'
       bash "$SCRIPT_DIR/rotate-team-log.sh" comment \
         "[$(date +%H:%M)] team-lead: cloud decide gate refused spawn of $ROLE (${_CG_REASON})" \

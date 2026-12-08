@@ -63,7 +63,7 @@ def started(payload):
 AGENT_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 SPAWN_ID = re.compile(r"toolu_[A-Za-z0-9]{1,64}")
 REASONS = {"circuit_breaker", "budget", "planned_prs", "no_spec", "halted", "cloud_denied",
-           "cloud_unreachable", "other"}
+           "cloud_unreachable", "gate_error", "other"}
 
 
 def linked(payload):
