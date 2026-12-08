@@ -2055,18 +2055,29 @@ if [[ "$DRY_RUN" == "true" ]]; then
   echo "[dry-run] would resolve the authenticated gh account and write bot_account into $CP_DEFAULTS_DST if not already set"
 elif [[ -f "$CP_DEFAULTS_DST" ]]; then
   BOT_ACCOUNT_LOGIN=""
+  BOT_ACCOUNT_NODE_ID=""
   if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
     # One request gives login and node id together, so the pinned id
-    # belongs to the same authenticated account as the login.
-    BOT_ACCOUNT_LOGIN="$(gh api user --jq '.login + " " + .node_id' 2>/dev/null || true)"
+    # belongs to the same authenticated account as the login. A failed call
+    # (for example a 403 for an App installation token) prints its error JSON
+    # on stdout, so only a successful exit is read, and both values are
+    # validated before either is written.
+    if BOT_ACCOUNT_PAIR="$(gh api user --jq '[.login, .node_id] | @tsv' 2>/dev/null)"; then
+      IFS=$'\t' read -r BOT_ACCOUNT_LOGIN BOT_ACCOUNT_NODE_ID <<<"$BOT_ACCOUNT_PAIR" || true
+    fi
+    BOT_LOGIN_RE='^[A-Za-z0-9]([A-Za-z0-9-]{0,38})(\[bot\])?$'
+    BOT_NODE_ID_RE='^[A-Za-z0-9_=-]{4,}$'
+    if ! [[ "$BOT_ACCOUNT_LOGIN" =~ $BOT_LOGIN_RE && "$BOT_ACCOUNT_NODE_ID" =~ $BOT_NODE_ID_RE ]]; then
+      BOT_ACCOUNT_LOGIN=""
+      BOT_ACCOUNT_NODE_ID=""
+    fi
   fi
   if [[ -n "$BOT_ACCOUNT_LOGIN" ]]; then
-    python3 - "$CP_DEFAULTS_DST" "$BOT_ACCOUNT_LOGIN" <<'BOT_ACCOUNT_PY'
+    python3 - "$CP_DEFAULTS_DST" "$BOT_ACCOUNT_LOGIN" "$BOT_ACCOUNT_NODE_ID" <<'BOT_ACCOUNT_PY'
 import json
 import sys
 
-path = sys.argv[1]
-login, _, node_id = sys.argv[2].partition(" ")
+path, login, node_id = sys.argv[1], sys.argv[2], sys.argv[3]
 with open(path) as f:
     cfg = json.load(f)
 
