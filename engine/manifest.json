@@ -277,7 +277,7 @@
     "scripts/post-merge-wiki.sh": "065e20e2b68117069791c099ac4961d0471c78d5b2c5563435904786092b6bda",
     "scripts/pr-browser-preview.sh": "4004bbad7cc2c70075c278b35138910b2f039c73fc1e1016d49313d59c6a486f",
     "scripts/pr-instruction-path-notice.sh": "9d4a2040e3b541d9fcb236a0af893c9254f35d8bd1e9867dc3369d20d3285809",
-    "scripts/pre-spawn-check.sh": "252db409acd7f3429d26eabf5a26bc046fa663ea0b24c39b2a7f3f1536eb29e3",
+    "scripts/pre-spawn-check.sh": "8b14ba41dc7d17cd45aa15430e0b63563cef37483ff52697b23cee8fd54280b2",
     "scripts/preflight-fast.sh": "282f96f2bfab3d98f93aa4700abc570650af0aa5fa99535131945ed35839bfe9",
     "scripts/preflight-full.sh": "a03401b990bcd94a25d0458c86bcc4056c8f8f305eb8d4c16f66e09363f81739",
     "scripts/process-watchdog.sh": "aa9bb2980774e3920cee06f2f301a077f89933d8b17369ad8330e767aa2a2c34",

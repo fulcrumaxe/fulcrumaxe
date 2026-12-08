@@ -193,6 +193,129 @@ def test_pre_spawn_gate_crash_refuses_when_operate_is_on_and_passes_when_off(wor
     assert world.prespawn().returncode == 0
 
 
+def _break_decide(world, exc_src):
+    """Make the world's copy of cloud_decide.decide raise, as a bug in the gate's own code would."""
+    with open(world.root + "/scripts/lib/cloud_decide.py", "a") as f:
+        f.write("\n\ndef decide(*a, **k):\n    raise %s\n" % exc_src)
+
+
+def test_pre_spawn_gate_bug_is_named_gate_error_not_cloud_unreachable(world):
+    srv = world.serve("act")
+    _break_decide(world, "FileNotFoundError('schemas/engine-events.v1.json')")
+    r = world.prespawn()
+    assert r.returncode == 1 and srv.requests == []
+    assert "blocked_reason=gate_error:FileNotFoundError" in r.stderr
+    assert "blocked_reason=cloud_unreachable" not in r.stderr
+    assert world.events("spawn_blocked")[0]["reason"] == "other"
+    assert "(gate_error)" in world.teamlog()
+
+
+def test_gate_check_cli_names_the_exception_and_exits_fail_closed(world):
+    _break_decide(world, "ValueError('bad\\nthing')")
+    r = world.run(["python3", world.root + "/scripts/lib/cloud_engine_gate.py", "check", "--role", "executor",
+                   "--spawn-id", EVENT_ID, "--discussion", "842", "--repo-root", world.root])
+    assert r.returncode == 5
+    assert r.stderr.strip() == "gate_error:ValueError: bad thing (spawn refused, fail-closed)"
+    assert world.events("spawn_blocked")[0]["reason"] == "other"
+
+
+def _gate_modules():
+    lib = os.path.join(ROOT, "scripts", "lib")
+    if lib not in sys.path:
+        sys.path.insert(0, lib)
+    import cloud_decide as cd
+    import cloud_engine_gate as g
+    return cd, g
+
+
+def test_gate_spawn_branches(monkeypatch):
+    cd, g = _gate_modules()
+    seen = []
+    monkeypatch.setattr(g, "_emit_blocked", lambda root, role, disc, reason: seen.append(reason))
+
+    def call():
+        return g.gate_spawn("/nowhere", "executor", "842", EVENT_ID)
+    # a real network/HTTP failure comes back from decide() as exit 5 and stays cloud_unreachable
+    monkeypatch.setattr(cd, "decide", lambda *a, **k: (cd.EXIT_UNREACHABLE, "unreachable:connect_failed", None))
+    assert call()[:2] == (5, UNREACHABLE) and seen == ["cloud_unreachable"]
+    # the other refusals keep their reasons
+    seen.clear()
+    monkeypatch.setattr(cd, "decide", lambda *a, **k: (cd.EXIT_ASK, "ask", {"ask_id": "x"}))
+    assert call()[0] == 3 and seen == ["cloud_denied"]
+    seen.clear()
+    monkeypatch.setattr(cd, "decide", lambda *a, **k: (cd.EXIT_HALTED, "halted", None))
+    assert call()[0] == 4 and seen == ["halted"]
+    # anything else is a gate bug: still fail closed (5), but named
+    seen.clear()
+
+    def boom(*a, **k):
+        raise FileNotFoundError("schemas/engine-events.v1.json")
+    monkeypatch.setattr(cd, "decide", boom)
+    code, msg, _ = call()
+    assert code == 5 and seen == ["other"]
+    assert msg == "gate_error:FileNotFoundError: schemas/engine-events.v1.json (spawn refused, fail-closed)"
+
+    def long(*a, **k):
+        raise RuntimeError("x" * 500)
+    monkeypatch.setattr(cd, "decide", long)
+    assert len(call()[1]) < 200
+
+
+def test_gate_spawn_systemexit_is_a_crash_that_fails_closed(monkeypatch):
+    cd, g = _gate_modules()
+    seen = []
+    monkeypatch.setattr(g, "_emit_blocked", lambda root, role, disc, reason: seen.append(reason))
+
+    def stop(*a, **k):
+        raise SystemExit(0)
+    monkeypatch.setattr(cd, "decide", stop)
+    code, msg, _ = g.gate_spawn("/nowhere", "executor", "842", EVENT_ID)
+    assert code == 5 and seen == ["other"]
+    assert msg.startswith("gate_error:SystemExit")
+
+
+def test_gate_spawn_keyboardinterrupt_propagates(monkeypatch):
+    cd, g = _gate_modules()
+    seen = []
+    monkeypatch.setattr(g, "_emit_blocked", lambda *a: seen.append(a))
+
+    def stop(*a, **k):
+        raise KeyboardInterrupt()
+    monkeypatch.setattr(cd, "decide", stop)
+    with pytest.raises(KeyboardInterrupt):
+        g.gate_spawn("/nowhere", "executor", "842", EVENT_ID)
+    assert seen == []
+
+
+@pytest.mark.parametrize("value", ["0", "none", "7"])
+def test_gate_cli_systemexit_inside_decide_exits_5_not_0(world, value):
+    probe = os.path.join(world.root, "sysexit_probe.py")
+    with open(probe, "w") as f:
+        f.write("import runpy, sys\n"
+                "lib = sys.argv[1]; V = sys.argv[2]\n"
+                "sys.path.insert(0, lib)\n"
+                "import cloud_decide as cd\n"
+                "def boom(*a, **k):\n"
+                "    raise SystemExit(int(V) if V != 'none' else None)\n"
+                "cd.decide = boom\n"
+                "sys.argv = ['cloud_engine_gate.py', 'check', '--role', 'executor', '--spawn-id', %r,"
+                " '--discussion', '842', '--repo-root', %r]\n"
+                "runpy.run_path(lib + '/cloud_engine_gate.py', run_name='__main__')\n" % (EVENT_ID, world.root))
+    r = world.run(["python3", probe, world.root + "/scripts/lib", value])
+    assert r.returncode == 5
+    assert r.stderr.strip().startswith("gate_error:SystemExit")
+    assert world.events("spawn_blocked")[0]["reason"] == "other"
+
+
+def test_event_contract_is_not_widened_by_gate_error():
+    lib = os.path.join(ROOT, "scripts", "lib")
+    if lib not in sys.path:
+        sys.path.insert(0, lib)
+    import engine_agent_events as eae
+    assert "gate_error" not in eae.REASONS
+    assert '"gate_error"' not in open(os.path.join(ROOT, "schemas", "engine-events.v1.json")).read()
+
+
 @pytest.mark.parametrize("bridge,raw", [({"operate": False}, None), ({"enabled": True}, None), ({}, None),
                                         (None, '{"x": 1}'), (None, None)])
 def test_operate_off_or_absent_changes_nothing(world, bridge, raw):

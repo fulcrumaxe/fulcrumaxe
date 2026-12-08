@@ -9,7 +9,10 @@ Everything goes through cloud_decide.decide(), so cloud_bridge.operate absent or
   cloud_engine_gate.py hook  [--repo-root DIR]        (PreToolUse payload on stdin)
 exit:   0 go ahead (act, announce, or operate off)   3 ask   4 halted   5 unusable (fail closed)
 stdout: "announce receipt=<uuid>" on an announce, nothing else. stderr: one fixed reason line.
-On a refusal it emits spawn_blocked (reason cloud_denied | halted | cloud_unreachable).
+On a refusal it emits spawn_blocked (reason cloud_denied | halted | cloud_unreachable | other).
+cloud_unreachable means the cloud could not be reached or answered badly (cloud_decide turns every such
+failure into exit 5). A crash of the gate's own code is still exit 5 (fail closed) but is named
+gate_error: stderr then reads "gate_error:<ExceptionClass>: <short message> (spawn refused, fail-closed)".
 """
 import argparse
 import hashlib
@@ -83,6 +86,18 @@ def _emit_blocked(repo_root, role, discussion, reason):
         pass
 
 
+GATE_ERROR = "gate_error"
+_MSG_CAP = 120
+
+
+def _gate_error_message(exc):
+    """gate_error:<ExceptionClass>: <short one-line message> (spawn refused, fail-closed)."""
+    text = " ".join(str(exc).split())[:_MSG_CAP]
+    text = "".join(ch for ch in text if ch.isprintable())
+    head = "%s:%s" % (GATE_ERROR, type(exc).__name__)
+    return "%s: %s (spawn refused, fail-closed)" % (head, text) if text else "%s (spawn refused, fail-closed)" % head
+
+
 def _message(code, reply):
     if code == cd.EXIT_HALTED:
         return "engine halted"
@@ -95,10 +110,12 @@ def _message(code, reply):
 
 
 def gate_spawn(repo_root, role_raw, discussion, spawn_id, command_id=None, engine_role=None):
-    """Returns (exit code, fixed message, reply). Never raises."""
+    """Returns (exit code, fixed message, reply). Fails closed on any error in the gate's own code (exit 5,
+    message "gate_error:<ExceptionClass>: ..."), including SystemExit, but lets KeyboardInterrupt propagate."""
     role = role_raw if role_raw in cd.ROLES else "other"
     erole = engine_role or role
     disc = int(discussion) if re.fullmatch(r"[1-9][0-9]{0,15}", str(discussion or "")) else None
+    crash = None
     try:
         key = spawn_key(role_raw, disc, spawn_id)
         if key is None:
@@ -106,10 +123,13 @@ def gate_spawn(repo_root, role_raw, discussion, spawn_id, command_id=None, engin
             code, reply = (cd.EXIT_UNREACHABLE if _operate_on(repo_root) else cd.EXIT_ACT), None
         else:
             code, _o, reply = cd.decide(repo_root, "engine_spawn", key, {"role": role, "discussion": disc}, command_id)
-    except BaseException:
-        code, reply = cd.EXIT_UNREACHABLE, None
+    except (Exception, SystemExit) as e:  # a SystemExit(0) from the gate must not read as "go ahead"; KeyboardInterrupt propagates
+        code, reply, crash = cd.EXIT_UNREACHABLE, None, e
     if code == cd.EXIT_ACT:
         return code, "", reply
+    if crash is not None:
+        _emit_blocked(repo_root, erole, disc, "other")  # the closed event enum has no gate_error; the name is on stderr and the team log
+        return code, _gate_error_message(crash), reply
     _emit_blocked(repo_root, erole, disc, REASON.get(code, "cloud_unreachable"))
     return code, _message(code, reply), reply
 
@@ -197,6 +217,6 @@ if __name__ == "__main__":
         sys.exit(main(sys.argv[1:]))
     except SystemExit:
         raise
-    except BaseException:
-        print("cloud unreachable; spawn refused (fail-closed)", file=sys.stderr)
+    except BaseException as e:  # still fail closed, but name what happened instead of blaming the network
+        print(_gate_error_message(e), file=sys.stderr)
         sys.exit(cd.EXIT_UNREACHABLE)
