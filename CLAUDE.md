@@ -255,6 +255,17 @@ origin/main code-plane/main -- <path>`, and `git archive code-plane/main | tar -
 work today, from any worktree, with zero fetches and no cross-repo tooling. The seam
 needs correct ref selection, not new plumbing.
 
+### `fx/` is reserved for the cloud's install
+
+The cloud's install opens its install and update pull requests from `fx/...` branches
+and the owner merges them by hand. `scripts/merge-and-hook.sh` refuses any `fx/` head
+on the Discussion plane (and says why). The engine must not name its own work `fx/...`
+(the Team Lead once copied it and could not merge its own PR). Name branches `<name>` or
+`engine/<name>`; `bash scripts/lib/branch-name-guard.sh check <branch> [--plane code]`
+tells you whether a name is allowed, and `code-plane-pr.sh build` / `push` refuse an
+`fx/` branch (exit 5) unless two-repo mode set `code_branch_prefix: "fx/"`, the one case
+below where the code plane needs it.
+
 ### Two-repo mode: `fx/` branches and a configurable code-plane ref
 
 In two-repo mode (`coldstart.sh --code-repo ... --code-default-branch ...`, which also

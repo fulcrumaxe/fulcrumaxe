@@ -203,7 +203,9 @@ local ref, branch, index, or working tree.
           --message <msg> [--skip-guards <reason>] [--code-repo <owner/name>]
           [--overlay-file <path>]
           When config has code_branch_prefix (two-repo mode writes "fx/"), --branch
-          must start with it and anything else is refused (exit 5); unset = unchecked.
+          must start with it and anything else is refused (exit 5); unset = unchecked,
+          except that an fx/ branch is refused (exit 5) unless the prefix is "fx/":
+          fx/ is reserved for the cloud's install and merged by the owner by hand.
           A PATH on the overlay list (.autonomous-team/plane-overlay.txt of the
           caller's checkout, or --overlay-file) is refused (exit 5).
           [--mode <repo-path>=<100644|100755>] ...
@@ -300,6 +302,15 @@ _cpp_check_branch() {
   # _cpp_check_branch <verb> <branch>
   local verb="$1" branch="$2" prefix rest
   prefix="$(_cpp_config_get code_branch_prefix)"
+  # `fx/` is reserved for the cloud's install (its install and update pull
+  # requests, merged by the owner by hand). The engine may name its own branch
+  # `fx/<name>` only when two-repo mode set code_branch_prefix to "fx/" (the
+  # relay needs it, and the pull request is on the code plane, not the
+  # Discussion plane merge-and-hook.sh guards). Anywhere else it is refused.
+  if [[ "$branch" == fx/* && "$prefix" != "fx/" ]]; then
+    _cpp_err "$verb: REFUSED — branch '$branch' starts with fx/, a prefix reserved for the cloud's install (the owner merges those pull requests by hand, and merge-and-hook.sh refuses them). Name your branch without it, for example 'engine/<name>' or just '<name>'"
+    return 5
+  fi
   [[ -n "$prefix" ]] || return 0
   if [[ ! "$prefix" =~ ^[A-Za-z0-9._-]+/$ ]]; then
     _cpp_err "$verb: REFUSED — code_branch_prefix '$prefix' in config is not a single path segment ending in '/'"

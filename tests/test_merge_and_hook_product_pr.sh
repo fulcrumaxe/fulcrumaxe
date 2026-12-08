@@ -175,6 +175,8 @@ run_case "discussion plane, head fx/x" "fx/x" 0 discussion "$DISC_REPO"
 echo "$OUT" | grep -qF "product PR: the owner merges it by hand" \
   && pass "refusal says: product PR: the owner merges it by hand" || fail "refusal message missing"
 [[ "$(merge_calls)" -eq 0 ]] && pass "no merge call was made" || fail "a merge call was made"
+echo "$OUT" | grep -qF "reserved for the cloud's install" && echo "$OUT" | grep -qF "engine/<name>" \
+  && pass "refusal names the cloud's install and the prefix to use instead" || fail "refusal lacks the reserved-prefix explanation"
 echo "$OUT" | grep -qF "stub post-merge-hook ran" && fail "post-merge hook ran" || pass "post-merge hook did not run"
 
 # 2. discussion plane, ordinary head: proceeds all the way to the merge.

@@ -1488,13 +1488,34 @@ fi
 
 echo ""
 echo "=== Case: with code_branch_prefix unset, branch names are unchecked (unchanged) ==="
-for ANY_BRANCH in main my-fix console-tab-timeline forge-apps-fa01 fx/a; do
+for ANY_BRANCH in main my-fix console-tab-timeline forge-apps-fa01 engine/a; do
   OUT_NP="$(cd "$FX4" && AUTONOMOUS_TEAM_CONFIG="$TEST_SCRATCH/cfg-noprefix.json" code_plane_pr build --base-ref "$COMMIT_BASE_4" --target-ref "$COMMIT_TARGET_4" \
     --branch "$ANY_BRANCH" --message "m" "fx-new.txt=$LOCAL_FX" 2>/dev/null)"
   if [[ "$OUT_NP" =~ ^[0-9a-f]{40}$ ]]; then
     _pass "prefix unset: build accepts branch '$ANY_BRANCH'"
   else
     _fail "prefix unset: build refused branch '$ANY_BRANCH'"
+  fi
+done
+echo ""
+echo "=== Case: fx/ is reserved for the cloud's install unless code_branch_prefix is fx/ (exit 5) ==="
+for RES_BRANCH in fx/a fx/issue-19; do
+  for RES_CFG in "$TEST_SCRATCH/cfg-noprefix.json" "$TEST_SCRATCH/cfg-other-prefix.json"; do
+    [[ -f "$TEST_SCRATCH/cfg-other-prefix.json" ]] || printf '{"code_branch_prefix": "engine/"}\n' > "$TEST_SCRATCH/cfg-other-prefix.json"
+    (cd "$FX4" && AUTONOMOUS_TEAM_CONFIG="$RES_CFG" code_plane_pr build --base-ref "$COMMIT_BASE_4" --target-ref "$COMMIT_TARGET_4" \
+      --branch "$RES_BRANCH" --message "m" "fx-new.txt=$LOCAL_FX" >/dev/null 2>"$TEST_SCRATCH/res.err"); RC_RES=$?
+    if [[ "$RC_RES" -eq 5 ]] && grep -q "reserved for the cloud's install" "$TEST_SCRATCH/res.err" && grep -q "engine/<name>" "$TEST_SCRATCH/res.err"; then
+      _pass "build refuses '$RES_BRANCH' ($(basename "$RES_CFG")) with the reserved-prefix message"
+    else
+      _fail "build did not refuse '$RES_BRANCH' ($(basename "$RES_CFG")) (rc=$RC_RES): $(cat "$TEST_SCRATCH/res.err")"
+    fi
+  done
+  (cd "$FX4" && AUTONOMOUS_TEAM_CONFIG="$TEST_SCRATCH/cfg-noprefix.json" code_plane_pr push --remote /nonexistent/path/does-not-exist --branch "$RES_BRANCH" --commit "$COMMIT_TARGET_4" --skip-guards "test" \
+    >/dev/null 2>"$TEST_SCRATCH/res.err"); RC_RES=$?
+  if [[ "$RC_RES" -eq 5 ]] && grep -q "reserved for the cloud's install" "$TEST_SCRATCH/res.err"; then
+    _pass "push refuses '$RES_BRANCH' with the reserved-prefix message"
+  else
+    _fail "push did not refuse '$RES_BRANCH' (rc=$RC_RES): $(cat "$TEST_SCRATCH/res.err")"
   fi
 done
 (cd "$FX4" && AUTONOMOUS_TEAM_CONFIG="$TEST_SCRATCH/cfg-noprefix.json" code_plane_pr push --remote /nonexistent/path/does-not-exist --branch my-fix --commit "$COMMIT_TARGET_4" --skip-guards "test" \
@@ -1522,7 +1543,7 @@ printf '**/*.pem\n**/secret/**\nsrc/**/gen\ncaf\xc3\xa9/**\n' > "$GLOB_OVERLAY"
 for GL_PATH in "a.pem" "x/y/a.pem" "secret/k" "a/secret/k" "a/b/secret/c/d" "src/gen" "src/a/gen" "src/a/b/gen/f" "cafe\xcc\x81/x.txt"; do
   GL_PATH="$(printf "$GL_PATH")"
   (cd "$FX4" && code_plane_pr build --base-ref "$COMMIT_BASE_4" --target-ref "$COMMIT_TARGET_4" --overlay-file "$GLOB_OVERLAY" \
-    --branch fx/ovl --message "m" "$GL_PATH=$TEST_SCRATCH/ovl-local.txt" >/dev/null 2>"$TEST_SCRATCH/gl.err")
+    --branch engine/ovl --message "m" "$GL_PATH=$TEST_SCRATCH/ovl-local.txt" >/dev/null 2>"$TEST_SCRATCH/gl.err")
   RC_G=$?
   if [[ "$RC_G" -eq 5 ]]; then
     _pass "glob overlay refuses '$GL_PATH' (root-level and nested)"
@@ -1532,7 +1553,7 @@ for GL_PATH in "a.pem" "x/y/a.pem" "secret/k" "a/secret/k" "a/b/secret/c/d" "src
 done
 for GL_OK in "a.pem.txt" "secrets/k" "src/generated" "other/gen"; do
   OUT_GL="$(cd "$FX4" && code_plane_pr build --base-ref "$COMMIT_BASE_4" --target-ref "$COMMIT_TARGET_4" --overlay-file "$GLOB_OVERLAY" \
-    --branch fx/ovl --message "m" "$GL_OK=$TEST_SCRATCH/ovl-local.txt" 2>/dev/null)"
+    --branch engine/ovl --message "m" "$GL_OK=$TEST_SCRATCH/ovl-local.txt" 2>/dev/null)"
   if [[ "$OUT_GL" =~ ^[0-9a-f]{40}$ ]]; then
     _pass "glob overlay allows '$GL_OK'"
   else
@@ -1541,7 +1562,7 @@ for GL_OK in "a.pem.txt" "secrets/k" "src/generated" "other/gen"; do
 done
 for OV_PATH in ".autonomous-team/config.json" "docs/private/a/b.md" "secrets.env" "notes/todo.md" "SECRETS.ENV" "./secrets.env" "docs/../secrets.env"; do
   (cd "$FX4" && code_plane_pr build --base-ref "$COMMIT_BASE_4" --target-ref "$COMMIT_TARGET_4" --overlay-file "$OVERLAY" \
-    --branch fx/ovl --message "m" "$OV_PATH=$TEST_SCRATCH/ovl-local.txt" >/dev/null 2>"$TEST_SCRATCH/ovl.err")
+    --branch engine/ovl --message "m" "$OV_PATH=$TEST_SCRATCH/ovl-local.txt" >/dev/null 2>"$TEST_SCRATCH/ovl.err")
   RC_O=$?
   if [[ "$RC_O" -eq 5 ]] && grep -q "overlay list" "$TEST_SCRATCH/ovl.err"; then
     _pass "overlay refuses '$OV_PATH' with exit 5"
@@ -1551,7 +1572,7 @@ for OV_PATH in ".autonomous-team/config.json" "docs/private/a/b.md" "secrets.env
 done
 for OK_PATH in "src/app.txt" "notes/sub/todo.md" "docs/public.md" "secrets.env.example"; do
   OUT_OV="$(cd "$FX4" && code_plane_pr build --base-ref "$COMMIT_BASE_4" --target-ref "$COMMIT_TARGET_4" --overlay-file "$OVERLAY" \
-    --branch fx/ovl --message "m" "$OK_PATH=$TEST_SCRATCH/ovl-local.txt" 2>/dev/null)"
+    --branch engine/ovl --message "m" "$OK_PATH=$TEST_SCRATCH/ovl-local.txt" 2>/dev/null)"
   if [[ "$OUT_OV" =~ ^[0-9a-f]{40}$ ]]; then
     _pass "overlay allows '$OK_PATH'"
   else
@@ -1559,7 +1580,7 @@ for OK_PATH in "src/app.txt" "notes/sub/todo.md" "docs/public.md" "secrets.env.e
   fi
 done
 (cd "$FX4" && code_plane_pr build --base-ref "$COMMIT_BASE_4" --target-ref "$COMMIT_TARGET_4" --overlay-file "$TEST_SCRATCH/no-such-overlay.txt" \
-  --branch fx/ovl --message "m" "src/app.txt=$TEST_SCRATCH/ovl-local.txt" >/dev/null 2>&1)
+  --branch engine/ovl --message "m" "src/app.txt=$TEST_SCRATCH/ovl-local.txt" >/dev/null 2>&1)
 if [[ $? -eq 0 ]]; then
   _pass "an absent overlay file refuses nothing"
 else
@@ -1569,7 +1590,7 @@ fi
 mkdir -p "$FX4/.autonomous-team"
 printf 'blocked/**\n' > "$FX4/.autonomous-team/plane-overlay.txt"
 (cd "$FX4" && code_plane_pr build --base-ref "$COMMIT_BASE_4" --target-ref "$COMMIT_TARGET_4" \
-  --branch fx/ovl --message "m" "blocked/x.txt=$TEST_SCRATCH/ovl-local.txt" >/dev/null 2>"$TEST_SCRATCH/ovl-def.err")
+  --branch engine/ovl --message "m" "blocked/x.txt=$TEST_SCRATCH/ovl-local.txt" >/dev/null 2>"$TEST_SCRATCH/ovl-def.err")
 if [[ $? -eq 5 ]]; then
   _pass "the checkout's own .autonomous-team/plane-overlay.txt is read by default"
 else
@@ -1587,7 +1608,7 @@ DEEP_OVERLAY="$TEST_SCRATCH/deep-overlay.txt"
 printf '%s\n' "$DEEP14" > "$DEEP_OVERLAY"
 T0=$(date +%s%N)
 (cd "$FX4" && timeout 20 bash "$HELPER" build --base-ref "$COMMIT_BASE_4" --target-ref "$COMMIT_TARGET_4" --overlay-file "$DEEP_OVERLAY" \
-  --branch fx/ovl --message "m" "$DEEP_PATH=$TEST_SCRATCH/ovl-local.txt" >/dev/null 2>"$TEST_SCRATCH/deep.err")
+  --branch engine/ovl --message "m" "$DEEP_PATH=$TEST_SCRATCH/ovl-local.txt" >/dev/null 2>"$TEST_SCRATCH/deep.err")
 RC_D=$?
 MS=$(( ($(date +%s%N) - T0) / 1000000 ))
 if [[ "$RC_D" -eq 0 && "$MS" -lt 3000 ]]; then
@@ -1597,7 +1618,7 @@ else
 fi
 printf '%s\n' "${DEEP14%zz}secret.pem" > "$DEEP_OVERLAY"
 (cd "$FX4" && timeout 20 bash "$HELPER" build --base-ref "$COMMIT_BASE_4" --target-ref "$COMMIT_TARGET_4" --overlay-file "$DEEP_OVERLAY" \
-  --branch fx/ovl --message "m" "x/y/secret.pem=$TEST_SCRATCH/ovl-local.txt" >/dev/null 2>"$TEST_SCRATCH/deep.err")
+  --branch engine/ovl --message "m" "x/y/secret.pem=$TEST_SCRATCH/ovl-local.txt" >/dev/null 2>"$TEST_SCRATCH/deep.err")
 if [[ $? -eq 5 ]]; then
   _pass "collapsed **/**/ still matches like a single **/"
 else
@@ -1605,7 +1626,7 @@ else
 fi
 printf 'a/**/b/**/c/**/d/**/e/**/f\n' > "$DEEP_OVERLAY"
 (cd "$FX4" && timeout 20 bash "$HELPER" build --base-ref "$COMMIT_BASE_4" --target-ref "$COMMIT_TARGET_4" --overlay-file "$DEEP_OVERLAY" \
-  --branch fx/ovl --message "m" "src/app.txt=$TEST_SCRATCH/ovl-local.txt" >/dev/null 2>"$TEST_SCRATCH/deep.err")
+  --branch engine/ovl --message "m" "src/app.txt=$TEST_SCRATCH/ovl-local.txt" >/dev/null 2>"$TEST_SCRATCH/deep.err")
 if [[ $? -eq 5 ]] && grep -q "too many '\*\*' wildcards" "$TEST_SCRATCH/deep.err"; then
   _pass "an entry over the ** cap is refused with a clear error"
 else
@@ -1619,7 +1640,7 @@ STAR_PATH="$(printf 'a%.0s' {1..60})"
 printf '%s\n' "$STAR_ENTRY" > "$DEEP_OVERLAY"
 T0=$(date +%s%N)
 (cd "$FX4" && timeout 20 bash "$HELPER" build --base-ref "$COMMIT_BASE_4" --target-ref "$COMMIT_TARGET_4" --overlay-file "$DEEP_OVERLAY" \
-  --branch fx/ovl --message "m" "$STAR_PATH=$TEST_SCRATCH/ovl-local.txt" >/dev/null 2>"$TEST_SCRATCH/deep.err")
+  --branch engine/ovl --message "m" "$STAR_PATH=$TEST_SCRATCH/ovl-local.txt" >/dev/null 2>"$TEST_SCRATCH/deep.err")
 RC_S=$?
 MS=$(( ($(date +%s%N) - T0) / 1000000 ))
 if [[ "$RC_S" -eq 5 && "$MS" -lt 1000 ]] && grep -q "too many '\*' wildcards in one path segment" "$TEST_SCRATCH/deep.err"; then
@@ -1629,7 +1650,7 @@ else
 fi
 printf '*a*b*c*d\n' > "$DEEP_OVERLAY"
 (cd "$FX4" && timeout 20 bash "$HELPER" build --base-ref "$COMMIT_BASE_4" --target-ref "$COMMIT_TARGET_4" --overlay-file "$DEEP_OVERLAY" \
-  --branch fx/ovl --message "m" "1a2b3c4d=$TEST_SCRATCH/ovl-local.txt" >/dev/null 2>"$TEST_SCRATCH/deep.err")
+  --branch engine/ovl --message "m" "1a2b3c4d=$TEST_SCRATCH/ovl-local.txt" >/dev/null 2>"$TEST_SCRATCH/deep.err")
 if [[ $? -eq 5 ]] && ! grep -q "too many" "$TEST_SCRATCH/deep.err"; then
   _pass "an entry at the * cap still matches"
 else

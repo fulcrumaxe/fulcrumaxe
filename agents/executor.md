@@ -252,6 +252,14 @@ rather than trusting it.
 8. Create PR — write the description like a developer explaining their work to a teammate:
 
    Branch naming: short and semantic. "url-detection", "pill-overlay", "cost-calc"
+   NEVER start a branch with `fx/`. That prefix is reserved for the cloud's install
+   (its install and update pull requests); the owner merges those by hand and
+   `merge-and-hook.sh` refuses every `fx/` head, so your PR could not be merged.
+   Do not copy the `fx/` naming you may see on the install's own branches. The one
+   exception is two-repo mode below, where the config prefix is `fx/` and the
+   code-plane branch must carry it. Check a name before you push:
+   `bash scripts/lib/branch-name-guard.sh check <branch>` (add `--plane code` for
+   a code-plane branch); exit 5 means the name is reserved, so rename it.
    When `code_branch_prefix` is set in `.autonomous-team/config.json` (two-repo
    mode writes `fx/`), the code-plane branch must be `<prefix><name>`
    ("fx/url-detection"): `code-plane-pr.sh build` and `push` refuse any other

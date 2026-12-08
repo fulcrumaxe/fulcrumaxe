@@ -209,6 +209,7 @@ if [[ "${PR_PLANE_NAME:-}" == "discussion" || ( -n "$_DISCUSSION_REPO" && "$_PR_
   fi
   if [[ "$_HEAD_REF" == fx/* ]]; then
     echo "[merge-and-hook] ERROR: product PR: the owner merges it by hand. PR #$PR's head branch '$_HEAD_REF' starts with fx/. Refusing to merge; no merge call was made." >&2
+    echo "[merge-and-hook] fx/ is reserved for the cloud's install: its install and update pull requests are merged by the owner, never by this script. If this is the engine's own work, its branch was named wrongly; use another prefix (for example engine/<name> or <name>) and open the PR again from that branch. scripts/lib/branch-name-guard.sh check <branch> says whether a name is allowed." >&2
     exit 1
   fi
 fi
