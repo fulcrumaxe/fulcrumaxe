@@ -12,10 +12,10 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1869 |
+| engine | 1871 |
 | project | 441 |
 | unclear | 1238 |
-| files | 668 |
+| files | 669 |
 
 | File | engine | project | unclear |
 |---|---|---|---|
@@ -411,6 +411,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_bootstrap_labels_discussions_enable.sh | 2 | 0 | 0 |
 | tests/test_bootstrap_layout2.sh | 4 | 0 | 0 |
 | tests/test_bootstrap_paths_generated.sh | 4 | 0 | 0 |
+| tests/test_bootstrap_runtime_paths.py | 1 | 0 | 0 |
 | tests/test_build_public_seed.sh | 5 | 42 | 0 |
 | tests/test_card_code_plane_pins.py | 1 | 2 | 1 |
 | tests/test_card_repo_identity_extraction.py | 2 | 2 | 1 |
@@ -453,7 +454,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_drain_pending_prs.sh | 2 | 0 | 6 |
 | tests/test_echo_site_sanitization.sh | 6 | 0 | 3 |
 | tests/test_engine_emit.py | 0 | 0 | 1 |
-| tests/test_engine_emit_callers.sh | 13 | 0 | 0 |
+| tests/test_engine_emit_callers.sh | 14 | 0 | 0 |
 | tests/test_env_scrub.sh | 2 | 0 | 0 |
 | tests/test_execve_fence.sh | 2 | 0 | 3 |
 | tests/test_export_memory_tier_prune.sh | 2 | 0 | 0 |
