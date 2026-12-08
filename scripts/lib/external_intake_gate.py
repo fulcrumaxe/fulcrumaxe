@@ -848,6 +848,30 @@ _META_FAILURE_SHAPE = {
 }
 
 
+def _author_node_id(author_node: dict, config: Optional[dict] = None) -> Optional[str]:
+    """Return the node ID to classify an author by, or None (fail closed).
+
+    A human ``User`` author yields its node ID, exactly as before. A GitHub
+    App ``Bot`` author yields its node ID ONLY when that ID is identical to
+    the pinned ``bot_account_id`` in config. Never a login comparison, and
+    never "any Bot": a missing pin, a different ID or a malformed value all return
+    None, which classifies external.
+    """
+    try:
+        node_id = (author_node or {}).get("id")
+        if not node_id or not isinstance(node_id, str):
+            return None
+        if (author_node or {}).get("__typename") != "Bot":
+            return node_id
+        cfg = config if config is not None else _load_config()
+        pinned = cfg.get("bot_account_id")
+        if not pinned or not isinstance(pinned, str):
+            return None
+        return node_id if node_id == pinned else None
+    except Exception:  # noqa: BLE001 — fail closed
+        return None
+
+
 def fetch_discussion_meta(number: int, repo_slug: str = DEFAULT_DISCUSSION_REPO_SLUG) -> dict:
     """Fetch a Discussion's id, author, labels, and content-baseline fields
     (live, uncached) — a single GraphQL round-trip (performance-expert, D#1672:
@@ -857,14 +881,13 @@ def fetch_discussion_meta(number: int, repo_slug: str = DEFAULT_DISCUSSION_REPO_
     "body", "last_edited_at", "editor", "edit_count"}.
 
     ``author_id`` (D#1840) is the author's immutable GraphQL node ID, added
-    via a ``... on User{id}`` fragment on the same query — GraphQL's
-    ``author`` field is typed as the ``Actor`` interface, so this fragment
-    matches a human User but NOT a Bot-type author (a GitHub App); a
-    Bot-authored Discussion therefore always has ``author_id`` None. That is
-    intentional fail-closed behaviour (TA-4) — the ID-based classification
-    path in resolve_allowlist_ids()/classify_provenance() never falls back
-    to the login for a missing author_id, so a Bot-type author classifies
-    external rather than silently matching on login.
+    via ``... on User{id}`` and ``... on Bot{id}`` fragments on the same
+    query — GraphQL's ``author`` field is typed as the ``Actor`` interface.
+    A human User's ID is returned as is. A Bot (GitHub App) author's ID is
+    returned only when it equals the pinned ``bot_account_id`` in config
+    (see _author_node_id); any other Bot, or no pin, leaves ``author_id``
+    None, which classifies external. The comparison never falls back to the
+    login (TA-4), so a Bot that merely carries the bot's login is external.
 
     ``fetch_ok`` is the load-bearing field for HG-7 fail-closed semantics
     (D#1588 Batch B fix) AND for D#1672's baseline fail-open trap: it is True
@@ -883,7 +906,7 @@ def fetch_discussion_meta(number: int, repo_slug: str = DEFAULT_DISCUSSION_REPO_
     query = (
         "query($owner:String!,$name:String!,$num:Int!){ "
         "repository(owner:$owner,name:$name){ discussion(number:$num){ "
-        "id title body author{login ... on User{id}} lastEditedAt editor{login} "
+        "id title body author{__typename login ... on User{id} ... on Bot{id}} lastEditedAt editor{login} "
         "userContentEdits(first:1){totalCount} "
         "labels(first:20){nodes{name}} } } }"
     )
@@ -901,7 +924,7 @@ def fetch_discussion_meta(number: int, repo_slug: str = DEFAULT_DISCUSSION_REPO_
         disc = (data.get("data") or {}).get("repository", {}).get("discussion") or {}
         author_node = disc.get("author") or {}
         author = author_node.get("login")
-        author_id = author_node.get("id")  # None for a Bot-type author — see docstring
+        author_id = _author_node_id(author_node)
         labels = [n["name"] for n in (disc.get("labels") or {}).get("nodes", [])]
         edits = disc.get("userContentEdits") or {}
         return {
@@ -1061,7 +1084,7 @@ def backfill_all_open_discussions(repo_slug: str = DEFAULT_DISCUSSION_REPO_SLUG)
         "query($owner:String!,$name:String!,$cursor:String){ "
         "repository(owner:$owner,name:$name){ discussions(first:50, after:$cursor, states:[OPEN]){ "
         "pageInfo{hasNextPage endCursor} "
-        "nodes{ id number author{login ... on User{id}} labels(first:20){nodes{name}} } } } }"
+        "nodes{ id number author{__typename login ... on User{id} ... on Bot{id}} labels(first:20){nodes{name}} } } } }"
     )
     allowlist_ids = resolve_allowlist_ids(repo_slug=repo_slug)
     processed: list[dict] = []
@@ -1081,7 +1104,7 @@ def backfill_all_open_discussions(repo_slug: str = DEFAULT_DISCUSSION_REPO_SLUG)
                 continue
             author_node = node.get("author") or {}
             author = author_node.get("login")
-            author_id = author_node.get("id")  # None for a Bot-type author — TA-4, fail closed
+            author_id = _author_node_id(author_node)
             provenance = classify_provenance(author_id, allowlist_ids)
             applied = apply_provenance_label(node.get("id"), provenance, repo_slug)
             processed.append(
