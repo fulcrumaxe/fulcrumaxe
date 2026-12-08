@@ -2029,7 +2029,7 @@ UD_BASE="$RUN_TMP/ud-base"; cp -a "$UD_PRE" "$UD_BASE"; ud_run "$UD_BASE"
 UD_BASE_RC="$PF_RC"
 ud_installed() { rm -rf "$1"; cp -a "$UD_BASE" "$1"; }
 # What is left under the engine's install folders (files only), for "nothing of the engine remains".
-ud_left() { (cd "$1" && find fx_engine hooks .claude/agents .claude/commands scripts requirements-fulcrumaxe.txt templates -type f 2>/dev/null | LC_ALL=C sort | tr '\n' ' ' || true); }
+ud_left() { (cd "$1" && find fx_engine hooks schemas .claude/agents .claude/commands scripts requirements-fulcrumaxe.txt templates -type f 2>/dev/null | LC_ALL=C sort | tr '\n' ' ' || true); }
 
 # 1. A full install then uninstall leaves the repo as it was.
 D="$RUN_TMP/ud-1"; ud_installed "$D"
