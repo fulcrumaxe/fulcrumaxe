@@ -58,6 +58,17 @@ bash scripts/merge-and-hook.sh --pr <PR_NUMBER> [--discussion <DISC_NUMBER>]
 This squash-merges, deletes the branch, and runs post-merge bookkeeping
 (audit trail, team-log, Discussion close). Skipping it loses the audit record.
 
+### Branch Naming
+
+Never name an engine branch `fx/<anything>`. `fx/` is reserved for the cloud's
+install (its install and update pull requests): the owner merges those by hand and
+`merge-and-hook.sh` refuses every `fx/` head. Do not copy the install's naming for
+your own PR, and brief executors the same way. Use `<name>` or `engine/<name>`.
+Check a name with `bash scripts/lib/branch-name-guard.sh check <branch>`
+(`--plane code` for a code-plane branch in two-repo mode, where the config prefix
+is `fx/` and that one case is allowed). `code-plane-pr.sh build` and `push` refuse
+an `fx/` branch unless that prefix is configured.
+
 ### Repo Invariant
 
 Every `gh` CLI call must be scoped to the project repo:
