@@ -851,7 +851,8 @@ _META_FAILURE_SHAPE = {
 def _author_node_id(author_node: dict, config: Optional[dict] = None) -> Optional[str]:
     """Return the node ID to classify an author by, or None (fail closed).
 
-    A human ``User`` author yields its node ID, exactly as before. A GitHub
+    Positive match only: a ``User`` author yields its node ID; any other or
+    missing ``__typename`` (other than Bot, below) yields None. A GitHub
     App ``Bot`` author yields its node ID ONLY when that ID is identical to
     the pinned ``bot_account_id`` in config. Never a login comparison, and
     never "any Bot": a missing pin, a different ID or a malformed value all return
@@ -861,8 +862,11 @@ def _author_node_id(author_node: dict, config: Optional[dict] = None) -> Optiona
         node_id = (author_node or {}).get("id")
         if not node_id or not isinstance(node_id, str):
             return None
-        if (author_node or {}).get("__typename") != "Bot":
+        typename = (author_node or {}).get("__typename")
+        if typename == "User":
             return node_id
+        if typename != "Bot":
+            return None  # unknown or missing typename: external
         cfg = config if config is not None else _load_config()
         pinned = cfg.get("bot_account_id")
         if not pinned or not isinstance(pinned, str):

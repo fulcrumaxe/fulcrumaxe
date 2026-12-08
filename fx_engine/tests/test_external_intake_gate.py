@@ -681,7 +681,7 @@ class TestDiscussionUnreachableReason:
                     "repository": {
                         "discussion": {
                             "id": "D_1",
-                            "author": {"login": "example-bot", "id": "U_bot"},
+                            "author": {"__typename": "User", "login": "example-bot", "id": "U_bot"},
                             "labels": {"nodes": []},
                         }
                     }
@@ -941,7 +941,7 @@ class TestZeroCostIntegration:
                         "id": "D_1",
                         "title": "t",
                         "body": "b",
-                        "author": {"login": author, "id": author_id},
+                        "author": {"__typename": "User", "login": author, "id": author_id},
                         "lastEditedAt": None,
                         "editor": None,
                         "userContentEdits": {"totalCount": 0},
@@ -1540,7 +1540,7 @@ class TestIdBasedTrustEndToEnd:
                         "id": "D_1",
                         "title": "t",
                         "body": "b",
-                        "author": {"login": login, "id": node_id},
+                        "author": {"__typename": "User", "login": login, "id": node_id},
                         "lastEditedAt": None,
                         "editor": None,
                         "userContentEdits": {"totalCount": 0},
@@ -1673,6 +1673,16 @@ class TestAppBotAuthorTrust:
         assert gate._author_node_id(node, {"bot_account_id": ""}) is None
         assert gate._author_node_id(node, {}) is None
         assert gate._author_node_id({"__typename": "Bot", "login": "x"}, {"bot_account_id": "BOT_a"}) is None
+
+    def test_user_typename_yields_its_id(self):
+        assert gate._author_node_id({"__typename": "User", "login": "u", "id": "U_1"}, {}) == "U_1"
+
+    def test_unknown_typename_is_external(self):
+        for tn in ("Organization", "Mannequin", "EnterpriseUserAccount"):
+            assert gate._author_node_id({"__typename": tn, "login": "u", "id": "X_1"}, {"bot_account_id": "X_1"}) is None
+
+    def test_missing_typename_is_external(self):
+        assert gate._author_node_id({"login": "u", "id": "U_1"}, {}) is None
 
 
 # ---------------------------------------------------------------------------
