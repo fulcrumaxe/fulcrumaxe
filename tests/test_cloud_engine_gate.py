@@ -206,7 +206,7 @@ def test_pre_spawn_gate_bug_is_named_gate_error_not_cloud_unreachable(world):
     assert r.returncode == 1 and srv.requests == []
     assert "blocked_reason=gate_error:FileNotFoundError" in r.stderr
     assert "blocked_reason=cloud_unreachable" not in r.stderr
-    assert world.events("spawn_blocked")[0]["reason"] == "gate_error"
+    assert world.events("spawn_blocked")[0]["reason"] == "other"
     assert "(gate_error)" in world.teamlog()
 
 
@@ -216,7 +216,7 @@ def test_gate_check_cli_names_the_exception_and_exits_fail_closed(world):
                    "--spawn-id", EVENT_ID, "--discussion", "842", "--repo-root", world.root])
     assert r.returncode == 5
     assert r.stderr.strip() == "gate_error:ValueError: bad thing (spawn refused, fail-closed)"
-    assert world.events("spawn_blocked")[0]["reason"] == "gate_error"
+    assert world.events("spawn_blocked")[0]["reason"] == "other"
 
 
 def _gate_modules():
@@ -252,7 +252,7 @@ def test_gate_spawn_branches(monkeypatch):
         raise FileNotFoundError("schemas/engine-events.v1.json")
     monkeypatch.setattr(cd, "decide", boom)
     code, msg, _ = call()
-    assert code == 5 and seen == ["gate_error"]
+    assert code == 5 and seen == ["other"]
     assert msg == "gate_error:FileNotFoundError: schemas/engine-events.v1.json (spawn refused, fail-closed)"
 
     def long(*a, **k):
@@ -261,27 +261,59 @@ def test_gate_spawn_branches(monkeypatch):
     assert len(call()[1]) < 200
 
 
-@pytest.mark.parametrize("exc", [KeyboardInterrupt, SystemExit])
-def test_gate_spawn_does_not_turn_interrupts_into_a_reason(monkeypatch, exc):
+def test_gate_spawn_systemexit_is_a_crash_that_fails_closed(monkeypatch):
+    cd, g = _gate_modules()
+    seen = []
+    monkeypatch.setattr(g, "_emit_blocked", lambda root, role, disc, reason: seen.append(reason))
+
+    def stop(*a, **k):
+        raise SystemExit(0)
+    monkeypatch.setattr(cd, "decide", stop)
+    code, msg, _ = g.gate_spawn("/nowhere", "executor", "842", EVENT_ID)
+    assert code == 5 and seen == ["other"]
+    assert msg.startswith("gate_error:SystemExit")
+
+
+def test_gate_spawn_keyboardinterrupt_propagates(monkeypatch):
     cd, g = _gate_modules()
     seen = []
     monkeypatch.setattr(g, "_emit_blocked", lambda *a: seen.append(a))
 
     def stop(*a, **k):
-        raise exc()
+        raise KeyboardInterrupt()
     monkeypatch.setattr(cd, "decide", stop)
-    with pytest.raises(exc):
+    with pytest.raises(KeyboardInterrupt):
         g.gate_spawn("/nowhere", "executor", "842", EVENT_ID)
     assert seen == []
 
 
-def test_event_schema_and_reader_accept_gate_error():
+@pytest.mark.parametrize("value", ["0", "none", "7"])
+def test_gate_cli_systemexit_inside_decide_exits_5_not_0(world, value):
+    probe = os.path.join(world.root, "sysexit_probe.py")
+    with open(probe, "w") as f:
+        f.write("import runpy, sys\n"
+                "lib = sys.argv[1]; V = sys.argv[2]\n"
+                "sys.path.insert(0, lib)\n"
+                "import cloud_decide as cd\n"
+                "def boom(*a, **k):\n"
+                "    raise SystemExit(int(V) if V != 'none' else None)\n"
+                "cd.decide = boom\n"
+                "sys.argv = ['cloud_engine_gate.py', 'check', '--role', 'executor', '--spawn-id', %r,"
+                " '--discussion', '842', '--repo-root', %r]\n"
+                "runpy.run_path(lib + '/cloud_engine_gate.py', run_name='__main__')\n" % (EVENT_ID, world.root))
+    r = world.run(["python3", probe, world.root + "/scripts/lib", value])
+    assert r.returncode == 5
+    assert r.stderr.strip().startswith("gate_error:SystemExit")
+    assert world.events("spawn_blocked")[0]["reason"] == "other"
+
+
+def test_event_contract_is_not_widened_by_gate_error():
     lib = os.path.join(ROOT, "scripts", "lib")
     if lib not in sys.path:
         sys.path.insert(0, lib)
     import engine_agent_events as eae
-    assert "gate_error" in eae.REASONS
-    assert '"gate_error"' in open(os.path.join(ROOT, "schemas", "engine-events.v1.json")).read()
+    assert "gate_error" not in eae.REASONS
+    assert '"gate_error"' not in open(os.path.join(ROOT, "schemas", "engine-events.v1.json")).read()
 
 
 @pytest.mark.parametrize("bridge,raw", [({"operate": False}, None), ({"enabled": True}, None), ({}, None),

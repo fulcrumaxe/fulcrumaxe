@@ -397,7 +397,6 @@
             "halted",
             "cloud_denied",
             "cloud_unreachable",
-            "gate_error",
             "other"
           ]
         }
