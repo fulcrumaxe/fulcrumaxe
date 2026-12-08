@@ -148,6 +148,63 @@ OUT8="$(run_in "$P8")"
 if echo "$OUT8" | grep -q '\[WARN\] disableAllHooks is true'; then ok "ritual warns when disableAllHooks is true"
 else bad "disableAllHooks not surfaced" "$OUT8"; fi
 
+# ── Round 3: registrations that never run the sandbox do not suppress the install ──
+for NAME in regex echo ortrue; do
+  MATCHER=""; CMD=""
+  case "$NAME" in
+    regex) MATCHER='Agent|Bash|Edit|Write|EnterWorktree|['; CMD='python3 $CLAUDE_PROJECT_DIR/hooks/sandbox.py' ;;
+    echo) MATCHER='Agent|Bash|Edit|Write|EnterWorktree'; CMD='echo $CLAUDE_PROJECT_DIR/hooks/sandbox.py' ;;
+    ortrue) MATCHER='Agent|Bash|Edit|Write|EnterWorktree'; CMD='python3 $CLAUDE_PROJECT_DIR/hooks/sandbox.py || true' ;;
+  esac
+  PX="$T/proj_r3_$NAME"; reset_proj "$PX"
+  python3 - "$PX/.claude/settings.json" "$MATCHER" "$CMD" <<'PY'
+import json, sys
+f, m, c = sys.argv[1:]
+json.dump({"hooks": {"PreToolUse": [{"matcher": m, "hooks": [{"type": "command", "command": c}]}]}}, open(f, "w"))
+PY
+  git -C "$PX" add -A >/dev/null 2>&1; git -C "$PX" -c user.email=t@t -c user.name=t commit -q -m reg
+  OUTX="$(run_in "$PX")"
+  if echo "$OUTX" | grep -q 'Sandbox hook installed' && python3 - "$PX/.claude/settings.local.json" <<'PY'
+import json, sys
+s = json.load(open(sys.argv[1]))
+have = {e["matcher"] for e in s["hooks"]["PreToolUse"] for h in e["hooks"] if h["command"] == "python3 $CLAUDE_PROJECT_DIR/hooks/sandbox.py"}
+sys.exit(0 if {"Agent", "Bash", "Edit", "Write", "EnterWorktree"} <= have else 1)
+PY
+  then ok "tracked '$NAME' registration never runs the sandbox: it is installed locally"
+  else bad "tracked '$NAME' registration suppressed the install" "$OUTX"; fi
+done
+
+# A comma list in the tracked file is a real registration: nothing is duplicated.
+PC="$T/proj_r3_comma"; reset_proj "$PC"
+python3 - "$PC/.claude/settings.json" <<'PY'
+import json, sys
+json.dump({"hooks": {"PreToolUse": [{"matcher": "Agent, Bash,Edit | Write,EnterWorktree", "hooks": [{"type": "command", "command": "python3 $CLAUDE_PROJECT_DIR/hooks/sandbox.py"}]}]}}, open(sys.argv[1], "w"))
+PY
+OUTC="$(run_in "$PC")"
+if echo "$OUTC" | grep -q 'Sandbox hook entry present' && [[ ! -e "$PC/.claude/settings.local.json" ]]; then ok "a comma list in the tracked file counts: nothing installed"
+else bad "comma list was not honoured" "$OUTC"; fi
+
+# The install only gets an [OK] when a re-audit says REGISTERED.
+PA="$T/proj_r3_noscript"; reset_proj "$PA"
+rm -f "$PA/hooks/sandbox.py"
+OUTA="$(run_in "$PA")"
+if echo "$OUTA" | grep -q '\[OK\] Sandbox hook installed'; then bad "installer success claimed with no sandbox script" "$OUTA"
+else ok "no [OK] installed line when the sandbox script is absent"; fi
+
+# ── Round 3: a gate reader crash and a corrupt config.json are yellow ──
+PG="$T/proj_r3_gatecrash"; reset_proj "$PG"
+echo 'raise ImportError("b30x unimportable")' > "$PG/fx_engine/control_plane.py"
+OUTG="$(run_in "$PG")"
+if echo "$OUTG" | grep -q '\[WARN\] gate reader failed' && ! echo "$OUTG" | grep -q 'Gate values correct' && echo "$OUTG" | grep -q 'WARNS:[1-9]'; then ok "an unimportable control_plane is a [WARN] and yellow, not 'values correct'"
+else bad "gate reader crash was silent" "$OUTG"; fi
+
+PJ="$T/proj_r3_badjson"; reset_proj "$PJ"
+echo '{ this is not json' > "$PJ/.autonomous-team/config.json"
+OUTJ="$(run_in "$PJ")"
+if echo "$OUTJ" | grep -q '\[WARN\] .autonomous-team/config.json is not valid JSON' && echo "$OUTJ" | grep -q 'WARNS:[1-9]'; then ok "a config.json that is not valid JSON is a [WARN] and yellow"
+else bad "corrupt config.json read as defaults" "$OUTJ"; fi
+if echo "$OUTJ" | grep -q 'Gate values correct'; then bad "corrupt config.json still said values correct"; else ok "corrupt config.json never says gate values are correct"; fi
+
 # Installer default (coldstart/operator) still targets the tracked file.
 P2="$T/proj2"; mkdir -p "$P2/scripts" "$P2/hooks" "$P2/.claude"
 cp "$REPO_ROOT/scripts/install-sandbox-hook.sh" "$P2/scripts/"; cp "$REPO_ROOT"/hooks/*.py "$P2/hooks/"

@@ -156,6 +156,7 @@ python3 - "$REPO_ROOT" "$PROJECT_SETTINGS" "$GLOBAL_SETTINGS" "$PROJECT_LOCAL_SE
 import json
 import hashlib
 import os
+import re
 import sys
 
 repo_root = os.path.realpath(sys.argv[1])
@@ -294,7 +295,35 @@ report("global", global_path, repo_root)
 # (sha256 None). The project and project-local files are read together because
 # Claude Code merges them. Matchers may be alternations ("Agent|Task").
 SANDBOX_MATCHERS = ("Agent", "Bash", "Edit", "Write", "EnterWorktree")
-sandbox_script = os.path.join(repo_root, "hooks", "sandbox.py")
+sandbox_script = os.path.realpath(os.path.join(repo_root, "hooks", "sandbox.py"))
+
+
+_MATCHER_OK = re.compile(r"^[A-Za-z0-9_, |-]+$")
+_SANDBOX_CMD = "python3 $CLAUDE_PROJECT_DIR/hooks/sandbox.py"
+
+
+def split_matcher(matcher):
+    """The tool names a matcher names, or [] when it is not a plain list.
+    Same rule as install-sandbox-hook.sh --local's tracked read: only
+    [A-Za-z0-9_, |-] counts, split on | or , with whitespace trimmed; a
+    regex-style matcher (e.g. "Bash|[") counts for nothing."""
+    if not isinstance(matcher, str) or not _MATCHER_OK.match(matcher):
+        return []
+    return [m.strip() for m in re.split(r"[|,]", matcher) if m.strip()]
+
+
+def is_our_sandbox_command(cmd):
+    """Exact installer form only (install-sandbox-hook.sh _is_our_hook_command):
+    the literal $CLAUDE_PROJECT_DIR command, or the old 'python3 <abs>/hooks/
+    sandbox.py' that resolves to this repo's script. 'echo ...sandbox.py' or
+    '...sandbox.py || true' never runs the hook and does not count."""
+    if not isinstance(cmd, str):
+        return False
+    if cmd == _SANDBOX_CMD:
+        return True
+    if not cmd.startswith("python3 ") or not cmd.endswith("/hooks/sandbox.py"):
+        return False
+    return os.path.realpath(cmd[len("python3 "):].strip()) == sandbox_script
 
 
 def sandbox_matchers_in(path):
@@ -308,16 +337,12 @@ def sandbox_matchers_in(path):
         return found
     if not isinstance(settings, dict):
         return found
+    if not sha256_of(sandbox_script):
+        return found
     for event, matcher, cmd in iter_entries(settings.get("hooks")):
-        if event != "PreToolUse":
+        if event != "PreToolUse" or not is_our_sandbox_command(cmd):
             continue
-        cands = list(resolve_absolute_tokens(cmd, repo_root))
-        if not cands or any(not in_repo(c[1], repo_root) for c in cands):
-            continue
-        if not any(c[1] == sandbox_script and sha256_of(c[1]) for c in cands):
-            continue
-        for m in str(matcher).split("|"):
-            found.add(m.strip())
+        found.update(split_matcher(matcher))
     return found
 
 

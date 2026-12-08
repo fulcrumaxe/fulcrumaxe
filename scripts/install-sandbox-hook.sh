@@ -150,11 +150,25 @@ for entry in pre_tool_use:
         installed_matchers.add(matcher)
 
 # --local: matchers the tracked file already registers are not duplicated here.
+# Same rule as scripts/audit-registered-hooks.sh (sandbox_matchers_in): the
+# matcher must be a plain list ([A-Za-z0-9_, |-], split on | or , and trimmed;
+# a regex-style matcher counts for nothing) and the command must be exactly
+# what _is_our_hook_command accepts, so 'echo ...sandbox.py' or
+# '...sandbox.py || true' do not count as registered.
+import re
+_MATCHER_OK = re.compile(r"^[A-Za-z0-9_, |-]+$")
+
+def _tracked_matchers(entry):
+    matcher = entry.get("matcher", "")
+    if not isinstance(matcher, str) or not _MATCHER_OK.match(matcher):
+        return []
+    return [m.strip() for m in re.split(r"[|,]", matcher) if m.strip()]
+
 if tracked_settings:
     for entry in (tracked_settings.get("hooks", {}) or {}).get("PreToolUse", []) or []:
         if not isinstance(entry, dict) or not _entry_has_our_hook(entry):
             continue
-        for m in str(entry.get("matcher", "")).split("|"):
+        for m in _tracked_matchers(entry):
             if m in required_matchers:
                 installed_matchers.add(m)
 
