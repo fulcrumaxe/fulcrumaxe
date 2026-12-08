@@ -13,7 +13,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | Class | Uses |
 |---|---|
 | engine | 1874 |
-| project | 441 |
+| project | 442 |
 | unclear | 1238 |
 | files | 670 |
 
@@ -266,7 +266,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/install-bash-retry-warn-hook.sh | 1 | 0 | 1 |
 | scripts/install-enforcement-hooks.sh | 1 | 1 | 1 |
 | scripts/install-pre-push-guard.sh | 1 | 3 | 2 |
-| scripts/install-sandbox-hook.sh | 3 | 1 | 1 |
+| scripts/install-sandbox-hook.sh | 3 | 2 | 1 |
 | scripts/install-snapshot-timer.sh | 1 | 0 | 2 |
 | scripts/interactive-metrics-tick.sh | 1 | 1 | 3 |
 | scripts/lib/ci-status-check.sh | 1 | 2 | 2 |

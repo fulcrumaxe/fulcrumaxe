@@ -19,8 +19,15 @@
 #   CWDs and emits audit rows if any are found (catches cases where the
 #   PreToolUse hook silently failed to fire).
 #
-# Usage: bash scripts/install-sandbox-hook.sh   (run once per project)
+# Usage: bash scripts/install-sandbox-hook.sh [--local]   (run once per project)
 # Prints "installed" or "already installed" as appropriate.
+#
+# --local registers into .claude/settings.local.json (gitignored, merged over
+# settings.json by Claude Code) instead of the tracked .claude/settings.json.
+# start-the-day's self-heal uses it so an automated fix-up never leaves an
+# uncommitted edit to tracked config in the live checkout (the divergence
+# check halts on that). The default (tracked file) is for coldstart/operators,
+# who commit the result.
 
 set -euo pipefail
 
@@ -28,6 +35,12 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 HOOK_SCRIPT="$REPO_ROOT/hooks/sandbox.py"
 STOP_HOOK_SCRIPT="$REPO_ROOT/hooks/subagent_stop_dial_audit.py"
 SETTINGS_FILE="$REPO_ROOT/.claude/settings.json"
+for _arg in "$@"; do
+  case "$_arg" in
+    --local) SETTINGS_FILE="$REPO_ROOT/.claude/settings.local.json" ;;
+    *) echo "install-sandbox-hook.sh: unknown argument: $_arg" >&2; exit 1 ;;
+  esac
+done
 
 if [[ ! -f "$HOOK_SCRIPT" ]]; then
   echo "ERROR: hook script not found at $HOOK_SCRIPT" >&2

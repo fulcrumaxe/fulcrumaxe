@@ -393,9 +393,14 @@ SANDBOX_REINSTALLED=false
 echo "  Hook registration audit (D#2344):"
 HOOK_AUDIT_OUTPUT=$(bash scripts/audit-registered-hooks.sh 2>&1)
 echo "$HOOK_AUDIT_OUTPUT" | sed 's/^/    /'
-if ! echo "$HOOK_AUDIT_OUTPUT" | grep -q '^  project IN-REPO event=PreToolUse'; then
-  echo "  [FIX] Sandbox hook missing or not resolving in-repo — installing..."
-  if bash scripts/install-sandbox-hook.sh >/dev/null 2>&1; then
+# B30: the self-heal registers into the gitignored .claude/settings.local.json
+# (--local), never the tracked .claude/settings.json. Editing the tracked file
+# in the live checkout left an uncommitted change that the next morning's
+# divergence check (1b) halts on, and that a later pull can conflict with.
+# The audit reports that overlay as "project-local", so either file counts.
+if ! echo "$HOOK_AUDIT_OUTPUT" | grep -Eq '^  project(-local)? IN-REPO event=PreToolUse'; then
+  echo "  [FIX] Sandbox hook missing or not resolving in-repo — installing into .claude/settings.local.json..."
+  if bash scripts/install-sandbox-hook.sh --local >/dev/null 2>&1; then
     SANDBOX_REINSTALLED=true
     echo "  [OK] Sandbox hook installed"
   else
@@ -415,20 +420,23 @@ else
   SELFHEAL_WARNS+=("sandbox smoke test failed (exit=$SANDBOX_TEST_RESULT)")
 fi
 
-# 3. Expected gate values — flip to true if unset/false
-GATES_FLIPPED=()
+# 3. Expected gate values — report only (B30). The old fix-up flipped these in
+# .autonomous-team/config.json, a tracked file, leaving an uncommitted edit in
+# the live checkout (the Team Lead editing its own config). Config the checkout
+# tracks is owned by the engine install/update (or an explicit, committed
+# change), so a gate that is not true is raised as an ask, never rewritten here.
+GATES_OFF=()
 for gate in phased_orchestration phased_code_review live_run_analyst release_manager docs_writer; do
   v=$(python3 fx_engine/control_plane.py get "gates.$gate" 2>/dev/null | tr -d '"' || echo "")
   if [ "$v" != "true" ]; then
-    if python3 fx_engine/control_plane.py set "gates.$gate" true >/dev/null 2>&1; then
-      GATES_FLIPPED+=("$gate")
-    else
-      SELFHEAL_WARNS+=("could not set gates.$gate=true")
-    fi
+    GATES_OFF+=("$gate")
   fi
 done
-if [ "${#GATES_FLIPPED[@]}" -gt 0 ]; then
-  echo "  [FIX] Flipped gates to true: ${GATES_FLIPPED[*]}"
+if [ "${#GATES_OFF[@]}" -gt 0 ]; then
+  echo "  [ASK] Gates not true: ${GATES_OFF[*]}"
+  echo "        Not edited here (tracked config). Set them in a committed change to"
+  echo "        .autonomous-team/config.json, or via the engine install/update."
+  SELFHEAL_WARNS+=("gates not true (needs a committed config change): ${GATES_OFF[*]}")
 else
   echo "  [OK] Gate values correct"
 fi

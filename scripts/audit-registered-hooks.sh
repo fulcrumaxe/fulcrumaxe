@@ -99,6 +99,11 @@ set -uo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PROJECT_SETTINGS="$REPO_ROOT/.claude/settings.json"
 GLOBAL_SETTINGS="$HOME/.claude/settings.json"
+# Gitignored machine-local overlay Claude Code merges over settings.json.
+# start-the-day's self-heal registers the sandbox hook here rather than in
+# the tracked file. Reported (as "project-local") only when it exists.
+PROJECT_LOCAL_SETTINGS=""
+_LOCAL_OVERRIDDEN=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -108,6 +113,15 @@ while [[ $# -gt 0 ]]; do
         exit 1
       fi
       PROJECT_SETTINGS="$2"
+      shift 2
+      ;;
+    --project-local-settings)
+      if [[ $# -lt 2 ]]; then
+        echo "audit-registered-hooks.sh: $1 requires a value" >&2
+        exit 1
+      fi
+      PROJECT_LOCAL_SETTINGS="$2"
+      _LOCAL_OVERRIDDEN=1
       shift 2
       ;;
     --global-settings)
@@ -133,7 +147,12 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-python3 - "$REPO_ROOT" "$PROJECT_SETTINGS" "$GLOBAL_SETTINGS" <<'PYEOF'
+if [[ "$_LOCAL_OVERRIDDEN" -eq 0 ]]; then
+  # Default: the sibling of the project settings file.
+  PROJECT_LOCAL_SETTINGS="$(dirname "$PROJECT_SETTINGS")/settings.local.json"
+fi
+
+python3 - "$REPO_ROOT" "$PROJECT_SETTINGS" "$GLOBAL_SETTINGS" "$PROJECT_LOCAL_SETTINGS" <<'PYEOF'
 import json
 import hashlib
 import os
@@ -142,6 +161,7 @@ import sys
 repo_root = os.path.realpath(sys.argv[1])
 project_path = sys.argv[2]
 global_path = sys.argv[3]
+local_path = sys.argv[4]
 
 
 def sha256_of(path):
@@ -261,6 +281,8 @@ def report(label, path, repo_root):
 
 
 report("project", project_path, repo_root)
+if local_path and os.path.isfile(local_path):
+    report("project-local", local_path, repo_root)
 report("global", global_path, repo_root)
 PYEOF
 

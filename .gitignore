@@ -245,3 +245,8 @@ ts-backend/parity-report.json
 /scripts/memory-triage/project_loop_timeline_activity_chart.md
 /scripts/memory-triage/project_training_2026_04_17.md
 /scripts/memory-triage/reference_bayesian_inference_exploration.md
+
+# Machine-local Claude Code settings overlay (merged over .claude/settings.json).
+# start-the-day's self-heal registers the sandbox hook here instead of editing
+# the tracked settings file.
+.claude/settings.local.json
