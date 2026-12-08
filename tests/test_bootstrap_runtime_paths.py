@@ -30,7 +30,7 @@ DEV_ONLY = {
     "loop-bootstrap": "the installer itself; doctor/uninstall/seed tools run from an engine clone",
     "open-source": "export tooling; absent from installs by design",
     "docs": "documentation; referenced by drift/rename checks run from a clone",
-    "wiki": "generated output (changelog, health report); written, not read as input",
+    "wiki": "maintainer scripts read it but exit 0 when it is absent; the engine itself writes there",
     "tests": "the engine's own tests; test runners only run from a clone",
     "testsupport": "test helpers",
 }
@@ -104,6 +104,16 @@ def test_scan_sees_the_schemas_reference():
     # Guards the scanner itself: if it stops finding the known read, the test above proves nothing.
     hits = references({"schemas"}, shipped_files())
     assert any(h.startswith("scripts/lib/engine_emit.py") for h in hits.get("schemas", [])), hits
+
+
+def test_vendored_stamps_and_fixtures_are_not_installed():
+    # The stamps name the private source repo and cloud paths; the fixtures are read only by the
+    # sync script and tests/. Both stay out of an adopter's install.
+    with open(GENERATED) as f:
+        text = f.read()
+    excludes = text.split("===", 1)[1].split()
+    assert "*.stamp" in excludes
+    assert "/app-manifest/fixtures/" in excludes
 
 
 def test_layout2_destination_includes_schemas():
