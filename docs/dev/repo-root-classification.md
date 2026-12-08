@@ -12,10 +12,10 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1874 |
-| project | 442 |
-| unclear | 1238 |
-| files | 670 |
+| engine | 1880 |
+| project | 444 |
+| unclear | 1241 |
+| files | 671 |
 
 | File | engine | project | unclear |
 |---|---|---|---|
@@ -615,6 +615,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_scripts_lib_paths_at_use.py | 0 | 0 | 2 |
 | tests/test_security_trigger_diagnostic.sh | 2 | 0 | 0 |
 | tests/test_self_observe_transcript_discovery.sh | 9 | 0 | 20 |
+| tests/test_selfheal_leaves_tracked_config_clean.sh | 6 | 2 | 3 |
 | tests/test_set_ci_kill_switch.sh | 2 | 0 | 0 |
 | tests/test_shipped_dir_inventory.sh | 2 | 0 | 0 |
 | tests/test_shipped_extensions.sh | 2 | 0 | 0 |

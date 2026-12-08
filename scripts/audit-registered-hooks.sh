@@ -251,6 +251,8 @@ def report(label, path, repo_root):
         print(f"  {label}: invalid JSON ({e})")
         print(f"  {label} [WARN] settings file present but invalid JSON -- cannot verify registered hooks")
         return
+    if isinstance(settings, dict) and settings.get("disableAllHooks") is True:
+        print(f"  {label} [WARN] disableAllHooks is true in {path} -- every hook, including the sandbox hook, is switched off")
     if not isinstance(settings, dict) or "hooks" not in settings:
         print(f"  {label}: no hooks key")
         print(f"  {label} [OK] no hooks key present -- nothing registered")
@@ -284,6 +286,47 @@ report("project", project_path, repo_root)
 if local_path and os.path.isfile(local_path):
     report("project-local", local_path, repo_root)
 report("global", global_path, repo_root)
+
+
+# Is THIS repo's own hooks/sandbox.py registered for every tool it must fence?
+# Any other in-repo PreToolUse hook (e.g. install-enforcement-hooks.sh's Bash
+# guards) does not count, and neither does an entry whose script is missing
+# (sha256 None). The project and project-local files are read together because
+# Claude Code merges them. Matchers may be alternations ("Agent|Task").
+SANDBOX_MATCHERS = ("Agent", "Bash", "Edit", "Write", "EnterWorktree")
+sandbox_script = os.path.join(repo_root, "hooks", "sandbox.py")
+
+
+def sandbox_matchers_in(path):
+    found = set()
+    if not path or not os.path.isfile(path):
+        return found
+    try:
+        with open(path, "r") as f:
+            settings = json.load(f)
+    except (OSError, ValueError):
+        return found
+    if not isinstance(settings, dict):
+        return found
+    for event, matcher, cmd in iter_entries(settings.get("hooks")):
+        if event != "PreToolUse":
+            continue
+        cands = list(resolve_absolute_tokens(cmd, repo_root))
+        if not cands or any(not in_repo(c[1], repo_root) for c in cands):
+            continue
+        if not any(c[1] == sandbox_script and sha256_of(c[1]) for c in cands):
+            continue
+        for m in str(matcher).split("|"):
+            found.add(m.strip())
+    return found
+
+
+registered = sandbox_matchers_in(project_path) | sandbox_matchers_in(local_path)
+missing = [m for m in SANDBOX_MATCHERS if m not in registered]
+if missing:
+    print(f"sandbox-hook: MISSING matchers={','.join(missing)}")
+else:
+    print("sandbox-hook: REGISTERED matchers=" + ",".join(SANDBOX_MATCHERS))
 PYEOF
 
 # Always exit 0 on the reporting path -- report only, never a gate

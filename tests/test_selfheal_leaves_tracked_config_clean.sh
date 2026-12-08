@@ -63,8 +63,8 @@ if echo "$OUT1" | grep -q 'Sandbox hook installed' ; then ok "run 1 reported the
 if git -C "$P" status --porcelain | grep -q 'settings.local.json'; then bad "settings.local.json is not gitignored"
 else ok "settings.local.json is gitignored (no untracked noise)"; fi
 
-if echo "$OUT1" | grep -q '\[ASK\] Gates not true: phased_orchestration docs_writer'; then ok "off gates are reported as an ask"
-else bad "gate ask missing" "$OUT1"; fi
+if echo "$OUT1" | grep -q '\[INFO\] gates.phased_orchestration is off'; then ok "off gates are reported as info"
+else bad "gate info missing" "$OUT1"; fi
 if grep -q '"phased_orchestration": false' "$P/.autonomous-team/config.json"; then ok "gate value not rewritten"
 else bad "gate value was rewritten"; fi
 
@@ -78,6 +78,75 @@ SNAP2="$(cd "$P" && sha256sum .claude/settings.json .claude/settings.local.json 
 if [[ "$SNAP1" == "$SNAP2" ]]; then ok "second run changes nothing"; else bad "second run changed files" "$OUT2"; fi
 if echo "$OUT2" | grep -q 'Sandbox hook entry present and resolves in-repo'; then ok "second run sees the local registration (no reinstall)"
 else bad "second run did not see local registration" "$OUT2"; fi
+
+
+# ── Fence regression: another in-repo hook must not read as "sandbox present" ──
+reset_proj() {  # $1=dir; fresh repo with an EMPTY tracked settings file
+  local d="$1"
+  rm -rf "$d"; mkdir -p "$d/scripts" "$d/hooks" "$d/fx_engine" "$d/.claude" "$d/.autonomous-team"
+  cp "$REPO_ROOT/scripts/install-sandbox-hook.sh" "$REPO_ROOT/scripts/audit-registered-hooks.sh" "$d/scripts/"
+  cp "$REPO_ROOT"/hooks/*.py "$d/hooks/"; cp "$REPO_ROOT"/fx_engine/*.py "$d/fx_engine/"
+  cp "$REPO_ROOT/.gitignore" "$d/.gitignore"
+  echo '{}' > "$d/.claude/settings.json"; echo '{}' > "$d/.autonomous-team/config.json"
+  git -C "$d" init -q -b main; git -C "$d" add -A >/dev/null 2>&1
+  git -C "$d" -c user.email=t@t -c user.name=t commit -q -m base
+}
+run_in() { (cd "$1" && HOME="$T/home" bash "$BLOCK" 2>&1); }
+
+P3="$T/proj3"; reset_proj "$P3"
+cp "$REPO_ROOT/scripts/install-enforcement-hooks.sh" "$P3/scripts/"
+(cd "$P3" && HOME="$T/home" bash scripts/install-enforcement-hooks.sh >/dev/null 2>&1)
+OUT3="$(run_in "$P3")"
+if echo "$OUT3" | grep -q 'Sandbox hook installed' && python3 - "$P3/.claude/settings.local.json" <<'PY'
+import json, sys
+s = json.load(open(sys.argv[1]))
+have = {e["matcher"] for e in s["hooks"]["PreToolUse"] for h in e["hooks"] if h["command"].endswith("hooks/sandbox.py")}
+sys.exit(0 if {"Agent", "Bash", "Edit", "Write", "EnterWorktree"} <= have else 1)
+PY
+then ok "empty tracked file plus enforcement hooks: sandbox hook is installed for all five tools"
+else bad "enforcement hooks masked a missing sandbox hook" "$OUT3"; fi
+if [[ -z "$(git -C "$P3" status --porcelain -- .claude/settings.json)" ]]; then ok "...and the tracked settings.json is still unmodified"
+else bad "tracked settings.json modified in enforcement case"; fi
+
+P4="$T/proj4"; reset_proj "$P4"
+cat > "$P4/.claude/settings.local.json" <<'JSON'
+{"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "python3 $CLAUDE_PROJECT_DIR/hooks/not_there.py"}]}]}}
+JSON
+OUT4="$(run_in "$P4")"
+if echo "$OUT4" | grep -q 'Sandbox hook installed' && grep -q 'hooks/sandbox.py' "$P4/.claude/settings.local.json"; then
+  ok "a local entry pointing at a missing script leads to a reinstall"
+else bad "missing-script entry did not trigger reinstall" "$OUT4"; fi
+
+P5="$T/proj5"; reset_proj "$P5"
+python3 - "$P5/.claude/settings.json" <<'PY'
+import json, sys
+json.dump({"hooks": {"PreToolUse": [{"matcher": m, "hooks": [{"type": "command", "command": "python3 $CLAUDE_PROJECT_DIR/hooks/sandbox.py"}]} for m in ("Agent", "Bash", "Edit", "Write", "EnterWorktree")]}}, open(sys.argv[1], "w"))
+PY
+OUT5="$(run_in "$P5")"
+if echo "$OUT5" | grep -q 'Sandbox hook entry present' && [[ ! -e "$P5/.claude/settings.local.json" ]]; then ok "fully registered tracked file: nothing installed, no overlay created"
+else bad "complete registration was touched" "$OUT5"; fi
+
+# ── Gates: a default config gives no gate warning ──
+P6="$T/proj6"; reset_proj "$P6"
+OUT6="$(run_in "$P6")"
+if echo "$OUT6" | grep -qE '\[ASK\] gates\.|has unexpected value'; then bad "default config produced a gate warning" "$OUT6"
+else ok "default config: no gate warning"; fi
+if echo "$OUT6" | grep -q '\[INFO\] gates.phased_orchestration is off (default off)'; then ok "default-off gate is an info line"
+else bad "default-off info line missing" "$OUT6"; fi
+if echo "$OUT1" | grep -q '\[INFO\] gates.docs_writer is off (committed false)'; then ok "committed-false gate is an info line, not a warning"
+else bad "committed-false info line missing" "$OUT1"; fi
+P7="$T/proj7"; reset_proj "$P7"
+echo '{"gates": {"docs_writer": "maybe"}}' > "$P7/.autonomous-team/config.json"
+OUT7="$(run_in "$P7")"
+if echo "$OUT7" | grep -q '\[ASK\] gates.docs_writer has unexpected value'; then ok "a non-boolean gate value is still a warning"
+else bad "unexpected gate value not flagged" "$OUT7"; fi
+
+# ── disableAllHooks surfaces in the ritual ──
+P8="$T/proj8"; reset_proj "$P8"
+echo '{"disableAllHooks": true}' > "$P8/.claude/settings.local.json"
+OUT8="$(run_in "$P8")"
+if echo "$OUT8" | grep -q '\[WARN\] disableAllHooks is true'; then ok "ritual warns when disableAllHooks is true"
+else bad "disableAllHooks not surfaced" "$OUT8"; fi
 
 # Installer default (coldstart/operator) still targets the tracked file.
 P2="$T/proj2"; mkdir -p "$P2/scripts" "$P2/hooks" "$P2/.claude"

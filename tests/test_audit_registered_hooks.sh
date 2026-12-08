@@ -424,6 +424,79 @@ else
 fi
 
 # -----------------------------------------------------------------------
+# B30: disableAllHooks warning, and the sandbox-hook registration summary
+# -----------------------------------------------------------------------
+DA="$T/disable_all.json"
+echo '{"disableAllHooks": true}' > "$DA"
+if run_audit "$DA" | grep -qF 'project [WARN] disableAllHooks is true'; then
+  ok "disableAllHooks=true in the project file is a [WARN]"
+else
+  fail_test "disableAllHooks=true in the project file is a [WARN]"
+fi
+echo '{"disableAllHooks": false, "hooks": {}}' > "$DA"
+if run_audit "$DA" | grep -qF 'disableAllHooks'; then
+  fail_test "disableAllHooks=false must not warn"
+else
+  ok "disableAllHooks=false does not warn"
+fi
+mkdir -p "$T/dirD"
+echo '{}' > "$T/dirD/settings.json"
+echo '{"disableAllHooks": true}' > "$T/dirD/settings.local.json"
+if bash "$SCRIPT" --repo-root "$T/repoA" --project-settings "$T/dirD/settings.json" --global-settings "$MISSING_SETTINGS" | grep -qF 'project-local [WARN] disableAllHooks is true'; then
+  ok "disableAllHooks=true in settings.local.json is a [WARN]"
+else
+  fail_test "disableAllHooks=true in settings.local.json is a [WARN]"
+fi
+
+SB_CMD='python3 $CLAUDE_PROJECT_DIR/hooks/sandbox.py'
+mk_sb() {  # $1=file $2..=matchers
+  local f="$1"; shift
+  python3 - "$f" "$SB_CMD" "$@" <<'PY'
+import json, sys
+f, cmd, *ms = sys.argv[1:]
+json.dump({"hooks": {"PreToolUse": [{"matcher": m, "hooks": [{"type": "command", "command": cmd}]} for m in ms]}}, open(f, "w"))
+PY
+}
+audit_d() { bash "$SCRIPT" --repo-root "$T/repoA" --project-settings "$T/dirD/settings.json" --global-settings "$MISSING_SETTINGS"; }
+mk_sb "$T/dirD/settings.json" Agent Bash Edit Write EnterWorktree
+rm -f "$T/dirD/settings.local.json"
+if audit_d | grep -q '^sandbox-hook: REGISTERED'; then
+  ok "sandbox-hook summary: all five matchers in the tracked file are REGISTERED"
+else
+  fail_test "sandbox-hook summary: all five matchers REGISTERED"
+fi
+# Split across tracked + local still counts; Agent|Task alternation counts.
+mk_sb "$T/dirD/settings.json" "Agent|Task" Bash
+mk_sb "$T/dirD/settings.local.json" Edit Write EnterWorktree
+if audit_d | grep -q '^sandbox-hook: REGISTERED'; then
+  ok "sandbox-hook summary: matchers split across tracked and local files are REGISTERED"
+else
+  fail_test "sandbox-hook summary: split registration"
+fi
+# Another in-repo hook does not count as the sandbox hook.
+echo '# other' > "$T/repoA/hooks/runaway_loop_guard.py"
+python3 - "$T/dirD/settings.local.json" <<'PY'
+import json, sys
+json.dump({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "python3 $CLAUDE_PROJECT_DIR/hooks/runaway_loop_guard.py"}]}]}}, open(sys.argv[1], "w"))
+PY
+echo '{}' > "$T/dirD/settings.json"
+if audit_d | grep -q '^sandbox-hook: MISSING matchers=Agent,Bash,Edit,Write,EnterWorktree'; then
+  ok "sandbox-hook summary: an unrelated in-repo hook does not count"
+else
+  fail_test "sandbox-hook summary: unrelated in-repo hook counted"
+fi
+# An entry whose script is absent does not count.
+mk_sb "$T/dirD/settings.json" Agent Bash Edit Write EnterWorktree
+rm -f "$T/dirD/settings.local.json"
+mv "$T/repoA/hooks/sandbox.py" "$T/repoA/hooks/sandbox.py.gone"
+if audit_d | grep -q '^sandbox-hook: MISSING'; then
+  ok "sandbox-hook summary: a registration whose script is missing does not count"
+else
+  fail_test "sandbox-hook summary: missing-script entry counted"
+fi
+mv "$T/repoA/hooks/sandbox.py.gone" "$T/repoA/hooks/sandbox.py"
+
+# -----------------------------------------------------------------------
 # Summary
 # -----------------------------------------------------------------------
 echo ""

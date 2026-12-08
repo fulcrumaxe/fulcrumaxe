@@ -35,9 +35,12 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 HOOK_SCRIPT="$REPO_ROOT/hooks/sandbox.py"
 STOP_HOOK_SCRIPT="$REPO_ROOT/hooks/subagent_stop_dial_audit.py"
 SETTINGS_FILE="$REPO_ROOT/.claude/settings.json"
+# In --local mode the tracked file is read (never written) so the overlay adds
+# only what the tracked file does not already register.
+TRACKED_FILE=""
 for _arg in "$@"; do
   case "$_arg" in
-    --local) SETTINGS_FILE="$REPO_ROOT/.claude/settings.local.json" ;;
+    --local) SETTINGS_FILE="$REPO_ROOT/.claude/settings.local.json"; TRACKED_FILE="$REPO_ROOT/.claude/settings.json" ;;
     *) echo "install-sandbox-hook.sh: unknown argument: $_arg" >&2; exit 1 ;;
   esac
 done
@@ -66,7 +69,7 @@ fi
 # Claude Code expands it at hook-invocation time, not this installer. Do
 # not f-string/interpolate an actual filesystem path in here; that is
 # exactly the bug this script exists to fix.
-python3 - "$SETTINGS_FILE" "$REPO_ROOT" <<'PYEOF'
+python3 - "$SETTINGS_FILE" "$REPO_ROOT" "$TRACKED_FILE" <<'PYEOF'
 import json
 import sys
 import os
@@ -74,6 +77,14 @@ import tempfile
 
 settings_path = sys.argv[1]
 repo_root = os.path.realpath(sys.argv[2])
+tracked_path = sys.argv[3] if len(sys.argv) > 3 else ""
+tracked_settings = {}
+if tracked_path and os.path.isfile(tracked_path):
+    try:
+        with open(tracked_path, "r") as f:
+            tracked_settings = json.load(f)
+    except (OSError, ValueError):
+        tracked_settings = {}
 
 with open(settings_path, "r") as f:
     settings = json.load(f)
@@ -138,6 +149,15 @@ for entry in pre_tool_use:
     if matcher in required_matchers and _entry_has_our_hook(entry):
         installed_matchers.add(matcher)
 
+# --local: matchers the tracked file already registers are not duplicated here.
+if tracked_settings:
+    for entry in (tracked_settings.get("hooks", {}) or {}).get("PreToolUse", []) or []:
+        if not isinstance(entry, dict) or not _entry_has_our_hook(entry):
+            continue
+        for m in str(entry.get("matcher", "")).split("|"):
+            if m in required_matchers:
+                installed_matchers.add(m)
+
 missing_matchers = required_matchers - installed_matchers
 
 # Rewrite any legacy flat entries we previously wrote into the proper shape.
@@ -200,7 +220,8 @@ def _is_our_stop_hook_command(cmd):
     return _legacy_stop_path_is_ours(cmd)
 
 def _stop_hook_installed():
-    for entry in subagent_stop:
+    tracked_stop = (tracked_settings.get("hooks", {}) or {}).get("SubagentStop", []) if tracked_settings else []
+    for entry in list(subagent_stop) + list(tracked_stop or []):
         if not isinstance(entry, dict):
             continue
         for h in entry.get("hooks", []) or []:

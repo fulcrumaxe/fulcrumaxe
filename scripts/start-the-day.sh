@@ -397,9 +397,12 @@ echo "$HOOK_AUDIT_OUTPUT" | sed 's/^/    /'
 # (--local), never the tracked .claude/settings.json. Editing the tracked file
 # in the live checkout left an uncommitted change that the next morning's
 # divergence check (1b) halts on, and that a later pull can conflict with.
-# The audit reports that overlay as "project-local", so either file counts.
-if ! echo "$HOOK_AUDIT_OUTPUT" | grep -Eq '^  project(-local)? IN-REPO event=PreToolUse'; then
-  echo "  [FIX] Sandbox hook missing or not resolving in-repo — installing into .claude/settings.local.json..."
+# The audit's "sandbox-hook:" line says whether THIS repo's hooks/sandbox.py is
+# registered (script present) for each of Agent, Bash, Edit, Write and
+# EnterWorktree across the tracked file and the local overlay together. Any
+# other in-repo PreToolUse hook does not count.
+if ! echo "$HOOK_AUDIT_OUTPUT" | grep -q '^sandbox-hook: REGISTERED'; then
+  echo "  [FIX] Sandbox hook missing for some tools or its script is absent — installing into .claude/settings.local.json..."
   if bash scripts/install-sandbox-hook.sh --local >/dev/null 2>&1; then
     SANDBOX_REINSTALLED=true
     echo "  [OK] Sandbox hook installed"
@@ -409,6 +412,11 @@ if ! echo "$HOOK_AUDIT_OUTPUT" | grep -Eq '^  project(-local)? IN-REPO event=Pre
   fi
 else
   echo "  [OK] Sandbox hook entry present and resolves in-repo"
+fi
+# disableAllHooks switches the sandbox off no matter what is registered.
+if echo "$HOOK_AUDIT_OUTPUT" | grep -q '\[WARN\] disableAllHooks is true'; then
+  echo "  [WARN] disableAllHooks is true in a settings file — all hooks, including the sandbox, are off"
+  SELFHEAL_WARNS+=("disableAllHooks is true in a settings file")
 fi
 # Smoke test: send a block-worthy command; hook must exit 2
 SANDBOX_TEST_RESULT=$(echo '{"tool_name":"Bash","tool_input":{"command":"git checkout main"},"cwd":"/tmp/wt-fake"}' \
@@ -424,21 +432,41 @@ fi
 # .autonomous-team/config.json, a tracked file, leaving an uncommitted edit in
 # the live checkout (the Team Lead editing its own config). Config the checkout
 # tracks is owned by the engine install/update (or an explicit, committed
-# change), so a gate that is not true is raised as an ask, never rewritten here.
-GATES_OFF=()
-for gate in phased_orchestration phased_code_review live_run_analyst release_manager docs_writer; do
-  v=$(python3 fx_engine/control_plane.py get "gates.$gate" 2>/dev/null | tr -d '"' || echo "")
-  if [ "$v" != "true" ]; then
-    GATES_OFF+=("$gate")
-  fi
-done
-if [ "${#GATES_OFF[@]}" -gt 0 ]; then
-  echo "  [ASK] Gates not true: ${GATES_OFF[*]}"
-  echo "        Not edited here (tracked config). Set them in a committed change to"
-  echo "        .autonomous-team/config.json, or via the engine install/update."
-  SELFHEAL_WARNS+=("gates not true (needs a committed config change): ${GATES_OFF[*]}")
-else
+# change), so nothing here rewrites it. A gate that is not true is YELLOW only
+# when it is neither the control_plane default nor a plain committed false
+# (an unreadable or non-boolean value); default-off and committed-false gates
+# are an info line, since they are deliberate.
+GATE_REPORT=$(python3 - <<'PYEOF' 2>/dev/null
+import sys
+sys.path.insert(0, "fx_engine")
+import control_plane as cp
+c = cp.ControlPlane(); c.load()
+for g in ("phased_orchestration", "phased_code_review", "live_run_analyst", "release_manager", "docs_writer"):
+    v = c._data.get("gates", {}).get(g)
+    d = cp._DEFAULT_GATES.get(g)
+    if v is True:
+        continue
+    if v is None and d is None:
+        print("INFO", g, "not set, no default")
+    elif v is False and d is False:
+        print("INFO", g, "default off")
+    elif v is False:
+        print("INFO", g, "committed false")
+    else:
+        print("WARN", g, repr(v))
+PYEOF
+)
+if [ -z "$GATE_REPORT" ]; then
   echo "  [OK] Gate values correct"
+else
+  while IFS=' ' read -r _kind _gate _why; do
+    if [ "$_kind" = "INFO" ]; then
+      echo "  [INFO] gates.$_gate is off ($_why) — not edited here"
+    else
+      echo "  [ASK] gates.$_gate has unexpected value $_why — not edited here; fix in a committed change to .autonomous-team/config.json or via the engine install/update"
+      SELFHEAL_WARNS+=("gates.$_gate has unexpected value $_why (needs a committed config change)")
+    fi
+  done <<< "$GATE_REPORT"
 fi
 
 # 4. Dashboard ports — start if any are unbound (one call starts all four).
