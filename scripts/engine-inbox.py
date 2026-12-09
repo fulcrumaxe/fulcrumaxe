@@ -28,13 +28,16 @@ is dead (engine-host.json's pid and the supervisor pid in engine-host.lock), nev
 outcome file already exists is never taken back, from either directory: its file is removed.
 exit: 0 pass done   2 inbox or config unsafe (nothing written)
 """
+import fcntl
 import json
+import math
 import os
 import re
 import secrets
 import stat
 import subprocess
 import sys
+import time
 from datetime import datetime, timezone
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -49,6 +52,8 @@ HEX16 = re.compile(r"[0-9a-f]{16}")
 AGENT_ID = re.compile(r"[A-Za-z0-9_-]{1,100}")
 FILE_MAX = 64 * 1024
 STATE = "engine-inbox-state.json"
+LOCK = "engine-inbox.lock"
+LOCK_WAIT_S = 45  # within the callers' 60 s timeout; ENGINE_INBOX_LOCK_WAIT_S overrides it (tests)
 CONTROL = re.compile("[\x00-\x1f\x7f-\x9f‎‏‪-‮⁦-⁩]")
 FIELDS = {"v", "command_id", "command_seq", "runner_id", "repo_gh_id", "kind", "args", "issued_by", "issued_at", "expires_at", "halt_epoch"}
 ARGS = {"start_day": set(), "pause_loop": set(), "resume_loop": set(), "answer_ask": {"ask_id", "choice", "note"},
@@ -231,6 +236,17 @@ def team_log(line):
                        timeout=60, env=dict(os.environ), stdin=subprocess.DEVNULL)
     except (OSError, subprocess.SubprocessError):
         pass  # the local answer file is the record; the team-log reply is a courtesy
+
+
+def lock_wait_s():
+    """Seconds to wait for the lock: ENGINE_INBOX_LOCK_WAIT_S clamped to [0, LOCK_WAIT_S]; junk, nan and inf give the default."""
+    try:
+        wait = float(os.environ.get("ENGINE_INBOX_LOCK_WAIT_S", LOCK_WAIT_S))
+    except ValueError:
+        return float(LOCK_WAIT_S)
+    if not math.isfinite(wait):
+        return float(LOCK_WAIT_S)
+    return min(max(wait, 0.0), float(LOCK_WAIT_S))
 
 
 class Reader:
@@ -450,8 +466,16 @@ class Reader:
         except cd.Refused:
             cur = None
         asks = cur.get("open_asks") if isinstance(cur, dict) else None
+        # A run killed after it recorded this answer (but before the cursor and outcome) leaves a record holding this
+        # command_id: the retry then shows nothing twice (no team-log line, no second ask_cleared) and only finishes.
+        apath = os.path.join(self.sdir, "asks", a["ask_id"] + ".answer.json")
+        try:
+            prior = cd._read_json_nofollow(apath, 64 * 1024, "answer")
+        except cd.Refused:
+            prior = None
+        replay = isinstance(prior, dict) and prior.get("command_id") == c["command_id"].lower()
         if not isinstance(asks, dict) or a["ask_id"] not in asks:
-            return "unknown_ask"
+            return None if replay else "unknown_ask"
         user = c["issued_by"].lower()
         rec = {"v": 1, "ask_id": a["ask_id"], "choice": a["choice"], "answered_by": user, "command_id": c["command_id"].lower(),
                "answered_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
@@ -459,23 +483,69 @@ class Reader:
             clean = sanitize(a["note"])
             if clean is not None:  # a note that cannot be sanitized is dropped, the choice still counts
                 rec["note"] = "Owner answer via cloud (user %s): %s" % (user, clean)
-        try:
-            private_dir(os.path.join(self.sdir, "asks"))
-            write_private(os.path.join(self.sdir, "asks", a["ask_id"] + ".answer.json"), rec)
-        except (OSError, Unsafe):
-            return "unknown_ask"
-        team_log("[%s] team-lead: cloud answer for ask %s: %s (user %s)" % (datetime.now().strftime("%H:%M"), a["ask_id"], a["choice"], user))
-        if a["choice"] != "defer":
+        if not replay:
+            try:
+                private_dir(os.path.join(self.sdir, "asks"))
+                write_private(apath, rec)
+            except (OSError, Unsafe):
+                return "unknown_ask"
+        # The event goes out before the team-log post: that post is a subprocess the caller's timeout is most likely to kill,
+        # and a killed run is retried as a repeat that emits nothing, so an event still owed must not sit behind it.
+        if a["choice"] != "defer" and not replay:
             try:
                 engine_emit.emit("ask_cleared", {"ask_id": a["ask_id"], "how": "answered_cloud"}, self.sdir)
             except BaseException:
                 pass  # a refused event must not undo the answer
+        if not replay:
+            team_log("[%s] team-lead: cloud answer for ask %s: %s (user %s)" % (datetime.now().strftime("%H:%M"), a["ask_id"], a["choice"], user))
+        if a["choice"] != "defer":
             del asks[a["ask_id"]]
             engine_emit._write_atomic(cpath, cur, ".cursor-")
         return None
 
+    def lock(self):
+        """Exclusive flock on <state dir>/engine-inbox.lock (0600, no follow, ours, a regular file). The kernel drops it
+        when the process dies, so there is no pid file to go stale. Returns the open fd, or None when another run held
+        it for the whole wait."""
+        try:
+            fd = os.open(os.path.join(self.sdir, LOCK), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+        except OSError:
+            raise Unsafe
+        try:
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or st.st_mode & 0o077:
+                raise Unsafe
+            end = time.monotonic() + lock_wait_s()
+            while True:
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    return fd
+                except OSError:
+                    if time.monotonic() >= end:
+                        os.close(fd)
+                        return None
+                    time.sleep(0.1)
+        except BaseException:
+            try:
+                os.close(fd)
+            except OSError:
+                pass  # already closed on the timeout path
+            raise
+
     def run(self):
+        """One pass under the exclusive lock. Returns False when the lock stayed held (nothing was touched)."""
         check_dir(self.sdir)
+        fd = self.lock()
+        if fd is None:
+            print("engine-inbox: another run holds the lock; nothing touched, the next run handles the commands", file=sys.stderr)
+            return False
+        try:
+            self._run()
+        finally:
+            os.close(fd)  # closing releases the flock
+        return True
+
+    def _run(self):
         if not check_dir(self.inbox, missing_ok=True):
             return
         check_dir(self.done)
@@ -532,7 +602,8 @@ class Reader:
 def main():
     r = Reader()
     try:
-        r.run()
+        if r.run() is False:
+            return 0  # the lock stayed held by another run: nothing touched, no notices printed; run() logged one stderr line
     except Unsafe:
         print("engine-inbox: the inbox, its state or the config is not safe; nothing was written", file=sys.stderr)
         return 2

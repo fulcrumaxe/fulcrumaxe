@@ -1,5 +1,6 @@
 """EB-10c: the engine inbox reader, the cloud dial ceiling and the halt file. Every case runs in a scratch engine
 tree with its own state dir, a stub `gh` first on PATH and invalid GitHub credentials; nothing reaches GitHub."""
+import fcntl
 import json
 import os
 import shutil
@@ -567,3 +568,137 @@ def test_taking_back_a_claimed_command_still_rechecks_repo_expiry_halt_and_opera
     w.config(operate=False)
     w.run()
     assert w.outcome(off) == refused("operate_off")
+
+
+def lock_path(w):
+    return w.state + "/engine-inbox.lock"
+
+
+def spawn_run(w, wait="30"):
+    e = w.env()
+    e["ENGINE_INBOX_LOCK_WAIT_S"] = wait
+    return subprocess.Popen([sys.executable, w.root + "/scripts/engine-inbox.py", "run"], cwd=w.root, env=e,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+
+def test_a_held_lock_makes_a_run_touch_nothing_and_exit_zero(w):
+    n = w.put(w.cmd("start_day"))
+    fd = os.open(lock_path(w), os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        e = w.env()
+        e["ENGINE_INBOX_LOCK_WAIT_S"] = "0.3"
+        r = subprocess.run([sys.executable, w.root + "/scripts/engine-inbox.py", "run"], cwd=w.root, env=e, capture_output=True, text=True, timeout=60)
+        assert r.returncode == 0, r.stderr
+        assert r.stdout == "" and r.stderr.count("\n") == 1
+        assert w.outcome(n) is None and os.path.exists("%s/%s.json" % (w.inbox, n))
+        assert not os.path.exists(w.state + "/engine-notices") and not os.path.exists(w.state + "/engine-inbox-state.json")
+    finally:
+        os.close(fd)
+    r = w.run()  # lock released: the command is still there and is handled now
+    assert r.returncode == 0 and w.outcome(n) == APPLIED
+
+
+def test_the_lock_dies_with_its_holder(w):
+    n = w.put(w.cmd("start_day"))
+    code = ("import fcntl,os,time\nfd=os.open(%r,os.O_RDWR|os.O_CREAT,0o600)\nfcntl.flock(fd,fcntl.LOCK_EX)\n"
+            "print('x',flush=True)\ntime.sleep(60)" % lock_path(w))
+    p = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True)
+    try:
+        p.stdout.readline()
+        p.kill()
+        p.wait()
+        r = w.run()
+        assert r.returncode == 0 and w.outcome(n) == APPLIED
+    finally:
+        p.kill()
+
+
+def test_a_waiting_run_touches_nothing_until_the_lock_is_free(w):
+    w.write_json(w.state + "/engine-host.json", {"pid": os.getpid(), "heartbeat_at": iso(datetime.now(timezone.utc))})
+    n = w.put(w.cmd("start_day"))
+    fd = os.open(lock_path(w), os.O_RDWR | os.O_CREAT, 0o600)
+    fcntl.flock(fd, fcntl.LOCK_EX)
+    p = spawn_run(w, wait="20")
+    try:
+        time.sleep(1.5)
+        assert p.poll() is None
+        assert os.path.exists("%s/%s.json" % (w.inbox, n)) and w.outcome(n) is None
+        assert not os.path.exists(w.state + "/engine-host-inbox") and not os.path.exists(w.state + "/engine-inbox-state.json")
+    finally:
+        os.close(fd)
+    p.communicate(timeout=60)
+    assert p.returncode == 0 and os.listdir(w.state + "/engine-host-inbox") == [n + ".json"]
+
+
+def test_lock_wait_is_bounded(monkeypatch):
+    import importlib.util  # noqa: PLC0415
+    spec = importlib.util.spec_from_file_location("elk_engine_inbox", os.path.join(ROOT, "scripts", "engine-inbox.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    for raw, want in [("nan", 45.0), ("inf", 45.0), ("-inf", 45.0), ("-1", 0.0), ("1e9", 45.0), ("abc", 45.0), ("0.3", 0.3), ("", 45.0)]:
+        monkeypatch.setenv("ENGINE_INBOX_LOCK_WAIT_S", raw)
+        assert mod.lock_wait_s() == want, raw
+    monkeypatch.delenv("ENGINE_INBOX_LOCK_WAIT_S")
+    assert mod.lock_wait_s() == 45.0
+
+
+def test_a_repeated_answer_shows_nothing_twice(w):
+    c = w.cmd("answer_ask", {"ask_id": ASK, "choice": "approve", "note": "go"})
+    os.makedirs(w.state + "/asks", mode=0o700, exist_ok=True)
+    w.write_json("%s/asks/%s.answer.json" % (w.state, ASK), {"v": 1, "ask_id": ASK, "choice": "approve", "answered_by": c["issued_by"],
+                                                              "command_id": c["command_id"], "answered_at": "2026-12-08T10:00:00Z"})
+    n = w.put(c)  # a run was killed after recording the answer: no log line, no event, no cursor change yet
+    assert w.run().returncode == 0
+    assert w.outcome(n) == APPLIED
+    assert not os.path.exists(w.log) and w.events("ask_cleared") == []
+    assert ASK not in json.load(open(w.state + "/engine-team-log-cursor.json"))["open_asks"]
+
+
+def test_two_concurrent_runs_over_one_answer_ask_answer_once(w):
+    n = w.put(w.cmd("answer_ask", {"ask_id": ASK, "choice": "approve", "note": "go"}))
+    a, b = spawn_run(w), spawn_run(w)
+    a.communicate(timeout=120), b.communicate(timeout=120)
+    assert a.returncode == 0 and b.returncode == 0
+    assert w.outcome(n) == APPLIED
+    assert len(w.events("ask_cleared")) == 1
+    assert len(open(w.log).read().splitlines()) == 1
+
+
+def test_a_run_killed_during_the_team_log_post_still_clears_the_ask(w):
+    stub = w.root + "/scripts/rotate-team-log.sh"
+    good = open(stub).read()
+    with open(stub, "w") as f:
+        f.write("#!/bin/sh\nsleep 30\n")
+    n = w.put(w.cmd("answer_ask", {"ask_id": ASK, "choice": "approve"}))
+    p = spawn_run(w)
+    deadline = time.monotonic() + 20
+    while not os.path.exists("%s/asks/%s.answer.json" % (w.state, ASK)) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    time.sleep(0.5)
+    p.kill()
+    p.communicate()
+    assert w.outcome(n) is None
+    with open(stub, "w") as f:
+        f.write(good)
+    assert w.run().returncode == 0
+    assert w.outcome(n) == APPLIED
+    assert len(w.events("ask_cleared")) == 1
+
+
+def test_a_symlinked_lock_path_is_refused(w, tmp_path):
+    n = w.put(w.cmd("start_day"))
+    target = tmp_path / "elk-elsewhere"
+    target.write_text("")
+    os.symlink(str(target), lock_path(w))
+    r = w.run()
+    assert r.returncode == 2
+    assert w.outcome(n) is None and target.read_text() == ""
+
+
+def test_the_lock_file_is_private_and_a_wide_one_is_refused(w):
+    w.put(w.cmd("start_day"))
+    assert w.run().returncode == 0
+    assert stat.S_IMODE(os.stat(lock_path(w)).st_mode) == 0o600
+    os.chmod(lock_path(w), 0o666)
+    assert w.run().returncode == 2
