@@ -417,6 +417,12 @@ class Reader:
         for src in dirs:
             self.take_back_from(src, bridge, settable)
 
+    @staticmethod
+    def answer_notice(c):
+        a = c["args"]
+        return ("Owner answered ask %s with %s (cloud command %s). The answer is in asks/%s.answer.json."
+                % (a["ask_id"], a["choice"], c["command_id"].lower(), a["ask_id"]))
+
     def take_back_from(self, d, bridge, settable):
         entries =sorted((int(m.group(1)), e) for e in os.listdir(d) for m in [NAME.fullmatch(e)] if m)
         for _seq, entry in entries[:200]:
@@ -424,6 +430,13 @@ class Reader:
             path = os.path.join(d, entry)
             outcome_path = os.path.join(self.done, name + ".outcome.json")
             if os.path.lexists(outcome_path):
+                if os.path.basename(d) != "claimed":
+                    # An answer_ask handed over after the reader wrote its outcome was never claimed, so the host never saw it:
+                    # the notice must go out before the copy goes. A copy the host claimed is the host's to finish.
+                    c, ok = read_command(path)
+                    if ok and isinstance(c, dict) and c.get("kind") == "answer_ask" and valid_command(c, name, settable):
+                        if self.deliver(c, self.answer_notice(c)) is not None:
+                            continue  # no notice could be written: keep the copy, the next run tries again
                 try:
                     os.unlink(path)  # the host finished it and left its copy behind
                 except OSError:
@@ -591,6 +604,13 @@ class Reader:
             write_private(os.path.join(self.sdir, STATE), state)
             if refusal == HANDOFF:
                 return  # the host writes the outcome
+            if refusal is None and c["kind"] == "answer_ask" and self.host_live():
+                # The answer is recorded, announced and has its outcome. Now let the live host's next turn carry it to the Team
+                # Lead. The outcome is already written, so the host writes none; if the link fails the answer still stands and a
+                # notice carries it instead. Nothing here applies the answer again.
+                if self.hand_to_host(c, entry):
+                    return
+                self.deliver(c, self.answer_notice(c))
         else:
             write_private(outcome_path, {"outcome": "applied"} if refusal is None else {"outcome": "refused", "refusal": refusal}, replace=False)
         try:
