@@ -780,7 +780,8 @@ memory_is_tier_transferable() {
 #                       nothing, and exits 3 when a real run would
 #   already installed   this is an update only when BOTH signals hold:
 #                       .autonomous-team/engine-install.json parses as JSON with
-#                       a non-empty engine_commit, AND CLAUDE.md has the Team
+#                       a non-empty engine_commit (or, when that is null on a
+#                       tarball install, a non-empty engine_version), AND CLAUDE.md has the Team
 #                       Lead start marker on a line of its own. The engine's
 #                       earlier files differ from the new ones by design and
 #                       cannot yet be told apart from a user's, so they do not
@@ -1050,7 +1051,8 @@ preflight_scan() {
 }
 
 # True only for a repo that really carries an earlier install: a parseable
-# engine-install.json with a non-empty engine_commit, and the Team Lead start
+# engine-install.json with a non-empty engine_commit (or, for a tarball install
+# that recorded no commit, a non-empty engine_version), and the Team Lead start
 # marker alone on a line of CLAUDE.md. Prose that mentions the marker, an empty
 # {} or leftovers from a removed engine do not qualify.
 _pf_is_update() {
@@ -1059,8 +1061,9 @@ _pf_is_update() {
   python3 -c '
 import json, sys
 d = json.load(open(sys.argv[1]))
-c = d.get("engine_commit") if isinstance(d, dict) else None
-sys.exit(0 if isinstance(c, str) and c.strip() else 1)
+ok = lambda v: isinstance(v, str) and bool(v.strip())
+# A tarball install has no .git, so its commit is null; its version still proves it.
+sys.exit(0 if isinstance(d, dict) and (ok(d.get("engine_commit")) or ok(d.get("engine_version"))) else 1)
 ' "$j" 2>/dev/null || return 1
   grep -qxF "$TL_START_MARKER" "$TARGET/CLAUDE.md"
 }
@@ -2261,6 +2264,11 @@ if [[ "$DRY_RUN" == "true" ]]; then
 else
   mkdir -p "$TARGET/.autonomous-team"
   ENGINE_COMMIT_VAL="$(git -C "$REPO_ROOT" rev-parse HEAD 2>/dev/null || echo "")"
+  # A tarball has no .git: let the caller name the pinned commit. Only a full
+  # lowercase 40-hex sha is taken; anything else leaves the commit null.
+  if [[ -z "$ENGINE_COMMIT_VAL" && "${LOOP_BOOTSTRAP_ENGINE_COMMIT:-}" =~ ^[0-9a-f]{40}$ ]]; then
+    ENGINE_COMMIT_VAL="$LOOP_BOOTSTRAP_ENGINE_COMMIT"
+  fi
   ENGINE_VERSION_VAL=""
   if [[ -f "$REPO_ROOT/engine/VERSION" ]]; then
     ENGINE_VERSION_VAL="$(tr -d '[:space:]' < "$REPO_ROOT/engine/VERSION")"

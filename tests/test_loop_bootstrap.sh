@@ -995,6 +995,53 @@ else
   fail "preflight: --adopt on an installed repo saved nothing (rc=$PF_RC)"
 fi
 
+# A tarball install (the cloud runner) records engine_commit null but keeps its
+# engine_version: that is still an update, and a clash-free one.
+D="$RUN_TMP/pf-update-nullcommit"; pf_make_fixture "$D"
+printf '%s\n%s\n' "$MARKER" '<!-- LOOP_BOOTSTRAP_TEAM_LEAD_PROTOCOL_END -->' > "$D/CLAUDE.md"
+mkdir -p "$D/.autonomous-team"; printf '{"engine_version": "0.3.0", "engine_commit": null, "source": "plugin"}\n' > "$D/.autonomous-team/engine-install.json"
+pf_run "$D"
+if [[ "$PF_RC" -eq 0 ]] && grep -q 'print("my server")' "$(bkp $D fx_engine/server.py)" \
+   && ! grep -q 'print("my server")' "$D/fx_engine/server.py"; then
+  pass "preflight: null commit + engine_version + marker is an update (replaced, original saved)"
+else
+  fail "preflight: null-commit install rc=$PF_RC (see $RUN_TMP/pf-run.out)"
+fi
+
+D="$RUN_TMP/pf-nullcommit-noversion"; pf_make_fixture "$D"
+printf '%s\n%s\n' "$MARKER" '<!-- LOOP_BOOTSTRAP_TEAM_LEAD_PROTOCOL_END -->' > "$D/CLAUDE.md"
+mkdir -p "$D/.autonomous-team"; printf '{"engine_version": null, "engine_commit": null}\n' > "$D/.autonomous-team/engine-install.json"
+pf_expect_refused "null commit and no engine_version" "$D"
+
+D="$RUN_TMP/pf-nullcommit-nomarker"; pf_make_fixture "$D"
+printf '# mine\n' > "$D/CLAUDE.md"
+mkdir -p "$D/.autonomous-team"; printf '{"engine_version": "0.3.0", "engine_commit": null}\n' > "$D/.autonomous-team/engine-install.json"
+pf_expect_refused "engine_version recorded but no Team Lead marker" "$D"
+
+# LOOP_BOOTSTRAP_ENGINE_COMMIT stamps a tarball install (no .git) when it is a
+# full lowercase 40-hex sha, and is ignored otherwise.
+PF_TARBALL="$RUN_TMP/pf-tarball-engine"; rm -rf "$PF_TARBALL"; mkdir -p "$PF_TARBALL"
+(cd "$REPO_ROOT" && git ls-files -z | tar --null -T - -cf -) | tar -xf - -C "$PF_TARBALL"
+pf_stamp() { # <label> <env value> -> prints engine_commit of the written record
+  local d="$RUN_TMP/pf-stamp-$1"; rm -rf "$d"; mkdir -p "$d"
+  git -C "$d" init -q
+  LOOP_BOOTSTRAP_ENGINE_COMMIT="$2" bash "$PF_TARBALL/loop-bootstrap/bootstrap.sh" --repo acme/pf-clash "$d" > "$RUN_TMP/pf-stamp-$1.out" 2>&1 || true
+  python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("engine_commit"))' "$d/.autonomous-team/engine-install.json" 2>/dev/null
+}
+PF_SHA="0123456789abcdef0123456789abcdef01234567"
+if [[ "$(pf_stamp good "$PF_SHA")" == "$PF_SHA" ]]; then
+  pass "preflight: LOOP_BOOTSTRAP_ENGINE_COMMIT is stamped when a valid sha"
+else
+  fail "preflight: valid LOOP_BOOTSTRAP_ENGINE_COMMIT not stamped (see $RUN_TMP/pf-stamp-good.out)"
+fi
+for bad in "abc123" "${PF_SHA^^}" "${PF_SHA}0" "not-a-sha"; do
+  if [[ "$(pf_stamp bad "$bad")" == "None" ]]; then
+    pass "preflight: malformed LOOP_BOOTSTRAP_ENGINE_COMMIT '$bad' is ignored"
+  else
+    fail "preflight: malformed LOOP_BOOTSTRAP_ENGINE_COMMIT '$bad' was stamped"
+  fi
+done
+
 # No duplicate paths in the clash list.
 D="$RUN_TMP/pf-dedupe"; pf_make_fixture "$D"
 pf_run "$D" --dry-run
