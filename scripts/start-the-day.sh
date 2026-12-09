@@ -393,17 +393,37 @@ SANDBOX_REINSTALLED=false
 echo "  Hook registration audit (D#2344):"
 HOOK_AUDIT_OUTPUT=$(bash scripts/audit-registered-hooks.sh 2>&1)
 echo "$HOOK_AUDIT_OUTPUT" | sed 's/^/    /'
-if ! echo "$HOOK_AUDIT_OUTPUT" | grep -q '^  project IN-REPO event=PreToolUse'; then
-  echo "  [FIX] Sandbox hook missing or not resolving in-repo — installing..."
-  if bash scripts/install-sandbox-hook.sh >/dev/null 2>&1; then
+# B30: the self-heal registers into the gitignored .claude/settings.local.json
+# (--local), never the tracked .claude/settings.json. Editing the tracked file
+# in the live checkout left an uncommitted change that the next morning's
+# divergence check (1b) halts on, and that a later pull can conflict with.
+# The audit's "sandbox-hook:" line says whether THIS repo's hooks/sandbox.py is
+# registered (script present) for each of Agent, Bash, Edit, Write and
+# EnterWorktree across the tracked file and the local overlay together. Any
+# other in-repo PreToolUse hook does not count.
+if ! echo "$HOOK_AUDIT_OUTPUT" | grep -q '^sandbox-hook: REGISTERED'; then
+  echo "  [FIX] Sandbox hook missing for some tools or its script is absent — installing into .claude/settings.local.json..."
+  if bash scripts/install-sandbox-hook.sh --local >/dev/null 2>&1; then
     SANDBOX_REINSTALLED=true
-    echo "  [OK] Sandbox hook installed"
+    # Do not trust the installer's exit code alone: audit again and call it
+    # installed only when the audit now says REGISTERED.
+    if bash scripts/audit-registered-hooks.sh 2>&1 | grep -q '^sandbox-hook: REGISTERED'; then
+      echo "  [OK] Sandbox hook installed"
+    else
+      SELFHEAL_WARNS+=("sandbox hook still not registered after install")
+      echo "  [WARN] Sandbox hook still not registered for every tool after install — sandbox inactive"
+    fi
   else
     SELFHEAL_WARNS+=("install-sandbox-hook failed")
     echo "  [WARN] install-sandbox-hook.sh failed — sandbox inactive"
   fi
 else
   echo "  [OK] Sandbox hook entry present and resolves in-repo"
+fi
+# disableAllHooks switches the sandbox off no matter what is registered.
+if echo "$HOOK_AUDIT_OUTPUT" | grep -q '\[WARN\] disableAllHooks is true'; then
+  echo "  [WARN] disableAllHooks is true in a settings file — all hooks, including the sandbox, are off"
+  SELFHEAL_WARNS+=("disableAllHooks is true in a settings file")
 fi
 # Smoke test: send a block-worthy command; hook must exit 2
 SANDBOX_TEST_RESULT=$(echo '{"tool_name":"Bash","tool_input":{"command":"git checkout main"},"cwd":"/tmp/wt-fake"}' \
@@ -415,22 +435,64 @@ else
   SELFHEAL_WARNS+=("sandbox smoke test failed (exit=$SANDBOX_TEST_RESULT)")
 fi
 
-# 3. Expected gate values — flip to true if unset/false
-GATES_FLIPPED=()
-for gate in phased_orchestration phased_code_review live_run_analyst release_manager docs_writer; do
-  v=$(python3 fx_engine/control_plane.py get "gates.$gate" 2>/dev/null | tr -d '"' || echo "")
-  if [ "$v" != "true" ]; then
-    if python3 fx_engine/control_plane.py set "gates.$gate" true >/dev/null 2>&1; then
-      GATES_FLIPPED+=("$gate")
-    else
-      SELFHEAL_WARNS+=("could not set gates.$gate=true")
-    fi
-  fi
-done
-if [ "${#GATES_FLIPPED[@]}" -gt 0 ]; then
-  echo "  [FIX] Flipped gates to true: ${GATES_FLIPPED[*]}"
+# 3. Expected gate values — report only (B30). The old fix-up flipped these in
+# .autonomous-team/config.json, a tracked file, leaving an uncommitted edit in
+# the live checkout (the Team Lead editing its own config). Config the checkout
+# tracks is owned by the engine install/update (or an explicit, committed
+# change), so nothing here rewrites it. A gate that is not true is YELLOW only
+# when it is neither the control_plane default nor a plain committed false
+# (an unreadable or non-boolean value); default-off and committed-false gates
+# are an info line, since they are deliberate.
+GATE_REPORT=$(python3 - <<'PYEOF' 2>/dev/null
+import json, sys
+sys.path.insert(0, "fx_engine")
+import control_plane as cp
+c = cp.ControlPlane()
+# load() swallows a bad config.json and returns defaults; look at the file
+# first so a corrupt one is reported instead of read as "all defaults".
+try:
+    if c._path.exists():
+        json.loads(c._path.read_text(encoding="utf-8"))
+except (OSError, ValueError) as e:
+    print("CONFIGBAD", "-", "config.json is not valid JSON")
+c.load()
+for g in ("phased_orchestration", "phased_code_review", "live_run_analyst", "release_manager", "docs_writer"):
+    v = c._data.get("gates", {}).get(g)
+    d = cp._DEFAULT_GATES.get(g)
+    if v is True:
+        continue
+    if v is None and d is None:
+        print("INFO", g, "not set, no default")
+    elif v is False and d is False:
+        print("INFO", g, "default off")
+    elif v is False:
+        print("INFO", g, "committed false")
+    else:
+        print("WARN", g, repr(v))
+print("END")
+PYEOF
+)
+GATE_RC=$?
+if [ "$GATE_RC" -ne 0 ] || ! printf '%s\n' "$GATE_REPORT" | grep -qx 'END'; then
+  echo "  [WARN] gate reader failed (exit $GATE_RC, no END marker) — gate values not checked"
+  SELFHEAL_WARNS+=("gate reader failed — gate values not checked")
 else
-  echo "  [OK] Gate values correct"
+  GATE_LINES=$(printf '%s\n' "$GATE_REPORT" | grep -vx 'END' || true)
+  if [ -z "$GATE_LINES" ]; then
+    echo "  [OK] Gate values correct"
+  else
+    while IFS=' ' read -r _kind _gate _why; do
+      if [ "$_kind" = "INFO" ]; then
+        echo "  [INFO] gates.$_gate is off ($_why) — not edited here"
+      elif [ "$_kind" = "CONFIGBAD" ]; then
+        echo "  [WARN] .autonomous-team/config.json is not valid JSON — defaults are being used; fix it in a committed change"
+        SELFHEAL_WARNS+=("config.json is not valid JSON")
+      else
+        echo "  [ASK] gates.$_gate has unexpected value $_why — not edited here; fix in a committed change to .autonomous-team/config.json or via the engine install/update"
+        SELFHEAL_WARNS+=("gates.$_gate has unexpected value $_why (needs a committed config change)")
+      fi
+    done <<< "$GATE_LINES"
+  fi
 fi
 
 # 4. Dashboard ports — start if any are unbound (one call starts all four).

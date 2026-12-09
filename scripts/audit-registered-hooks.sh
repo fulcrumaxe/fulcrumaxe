@@ -99,6 +99,11 @@ set -uo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PROJECT_SETTINGS="$REPO_ROOT/.claude/settings.json"
 GLOBAL_SETTINGS="$HOME/.claude/settings.json"
+# Gitignored machine-local overlay Claude Code merges over settings.json.
+# start-the-day's self-heal registers the sandbox hook here rather than in
+# the tracked file. Reported (as "project-local") only when it exists.
+PROJECT_LOCAL_SETTINGS=""
+_LOCAL_OVERRIDDEN=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -108,6 +113,15 @@ while [[ $# -gt 0 ]]; do
         exit 1
       fi
       PROJECT_SETTINGS="$2"
+      shift 2
+      ;;
+    --project-local-settings)
+      if [[ $# -lt 2 ]]; then
+        echo "audit-registered-hooks.sh: $1 requires a value" >&2
+        exit 1
+      fi
+      PROJECT_LOCAL_SETTINGS="$2"
+      _LOCAL_OVERRIDDEN=1
       shift 2
       ;;
     --global-settings)
@@ -133,15 +147,22 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-python3 - "$REPO_ROOT" "$PROJECT_SETTINGS" "$GLOBAL_SETTINGS" <<'PYEOF'
+if [[ "$_LOCAL_OVERRIDDEN" -eq 0 ]]; then
+  # Default: the sibling of the project settings file.
+  PROJECT_LOCAL_SETTINGS="$(dirname "$PROJECT_SETTINGS")/settings.local.json"
+fi
+
+python3 - "$REPO_ROOT" "$PROJECT_SETTINGS" "$GLOBAL_SETTINGS" "$PROJECT_LOCAL_SETTINGS" <<'PYEOF'
 import json
 import hashlib
 import os
+import re
 import sys
 
 repo_root = os.path.realpath(sys.argv[1])
 project_path = sys.argv[2]
 global_path = sys.argv[3]
+local_path = sys.argv[4]
 
 
 def sha256_of(path):
@@ -231,6 +252,8 @@ def report(label, path, repo_root):
         print(f"  {label}: invalid JSON ({e})")
         print(f"  {label} [WARN] settings file present but invalid JSON -- cannot verify registered hooks")
         return
+    if isinstance(settings, dict) and settings.get("disableAllHooks") is True:
+        print(f"  {label} [WARN] disableAllHooks is true in {path} -- every hook, including the sandbox hook, is switched off")
     if not isinstance(settings, dict) or "hooks" not in settings:
         print(f"  {label}: no hooks key")
         print(f"  {label} [OK] no hooks key present -- nothing registered")
@@ -261,7 +284,74 @@ def report(label, path, repo_root):
 
 
 report("project", project_path, repo_root)
+if local_path and os.path.isfile(local_path):
+    report("project-local", local_path, repo_root)
 report("global", global_path, repo_root)
+
+
+# Is THIS repo's own hooks/sandbox.py registered for every tool it must fence?
+# Any other in-repo PreToolUse hook (e.g. install-enforcement-hooks.sh's Bash
+# guards) does not count, and neither does an entry whose script is missing
+# (sha256 None). The project and project-local files are read together because
+# Claude Code merges them. Matchers may be alternations ("Agent|Task").
+SANDBOX_MATCHERS = ("Agent", "Bash", "Edit", "Write", "EnterWorktree")
+sandbox_script = os.path.realpath(os.path.join(repo_root, "hooks", "sandbox.py"))
+
+
+_MATCHER_OK = re.compile(r"^[A-Za-z0-9_, |-]+$")
+_SANDBOX_CMD = "python3 $CLAUDE_PROJECT_DIR/hooks/sandbox.py"
+
+
+def split_matcher(matcher):
+    """The tool names a matcher names, or [] when it is not a plain list.
+    Same rule as install-sandbox-hook.sh --local's tracked read: only
+    [A-Za-z0-9_, |-] counts, split on | or , with whitespace trimmed; a
+    regex-style matcher (e.g. "Bash|[") counts for nothing."""
+    if not isinstance(matcher, str) or not _MATCHER_OK.match(matcher):
+        return []
+    return [m.strip() for m in re.split(r"[|,]", matcher) if m.strip()]
+
+
+def is_our_sandbox_command(cmd):
+    """Exact installer form only (install-sandbox-hook.sh _is_our_hook_command):
+    the literal $CLAUDE_PROJECT_DIR command, or the old 'python3 <abs>/hooks/
+    sandbox.py' that resolves to this repo's script. 'echo ...sandbox.py' or
+    '...sandbox.py || true' never runs the hook and does not count."""
+    if not isinstance(cmd, str):
+        return False
+    if cmd == _SANDBOX_CMD:
+        return True
+    if not cmd.startswith("python3 ") or not cmd.endswith("/hooks/sandbox.py"):
+        return False
+    return os.path.realpath(cmd[len("python3 "):].strip()) == sandbox_script
+
+
+def sandbox_matchers_in(path):
+    found = set()
+    if not path or not os.path.isfile(path):
+        return found
+    try:
+        with open(path, "r") as f:
+            settings = json.load(f)
+    except (OSError, ValueError):
+        return found
+    if not isinstance(settings, dict):
+        return found
+    if not sha256_of(sandbox_script):
+        return found
+    for event, matcher, cmd in iter_entries(settings.get("hooks")):
+        if event != "PreToolUse" or not is_our_sandbox_command(cmd):
+            continue
+        found.update(split_matcher(matcher))
+    return found
+
+
+registered = sandbox_matchers_in(project_path) | sandbox_matchers_in(local_path)
+missing = [m for m in SANDBOX_MATCHERS if m not in registered]
+if missing:
+    print(f"sandbox-hook: MISSING matchers={','.join(missing)}")
+else:
+    print("sandbox-hook: REGISTERED matchers=" + ",".join(SANDBOX_MATCHERS))
 PYEOF
 
 # Always exit 0 on the reporting path -- report only, never a gate

@@ -47,6 +47,7 @@ discarded tick log is not lost.
 - Implementing code → executor's job
 - Queue idle → notify project-manager to run idea generation
 - Using `general-purpose` subagent_type for any project work → use named roles: `executor`, `code-reviewer`, `security-reviewer`, `project-manager`, `acceptance-tester`, `browser-tester`, `mission-analyst`, `technical-architect`, `product-owner`, `cost-analyst`, `performance-expert`, `security-expert`, `run-analyst`, `feedback-scanner`, `quality-sweep`, `visual-verifier`, `docs-writer`, `incident-commander`, `release-manager`, `researcher`
+- Editing `.claude/settings.json` or `.autonomous-team/config.json` in the live checkout → never. They are tracked, so an in-place edit leaves an uncommitted change that halts tomorrow's divergence check and collides with pulls. Change them through a committed PR (executor) or the engine install/update; machine-local hook registration goes in the gitignored `.claude/settings.local.json`
 - Using `git rm` on any project file → `git mv` to `archive/<name>-<YYYY-MM-DD>/` instead (the sandbox does NOT hard-block this for the Team-Lead context — discipline is the only guardrail here; the hook emits an `archive_protocol_warning` audit row and stderr warning, but exits 0)
 - Skipping Working Principles on any spawn → every agent spawn prompt receives `{{working_principles}}` block (see memory `feedback_four_working_principles.md` and `scripts/lib/working-principles.sh`)
 

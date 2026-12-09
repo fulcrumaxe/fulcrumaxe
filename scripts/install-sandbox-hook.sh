@@ -19,8 +19,15 @@
 #   CWDs and emits audit rows if any are found (catches cases where the
 #   PreToolUse hook silently failed to fire).
 #
-# Usage: bash scripts/install-sandbox-hook.sh   (run once per project)
+# Usage: bash scripts/install-sandbox-hook.sh [--local]   (run once per project)
 # Prints "installed" or "already installed" as appropriate.
+#
+# --local registers into .claude/settings.local.json (gitignored, merged over
+# settings.json by Claude Code) instead of the tracked .claude/settings.json.
+# start-the-day's self-heal uses it so an automated fix-up never leaves an
+# uncommitted edit to tracked config in the live checkout (the divergence
+# check halts on that). The default (tracked file) is for coldstart/operators,
+# who commit the result.
 
 set -euo pipefail
 
@@ -28,6 +35,15 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 HOOK_SCRIPT="$REPO_ROOT/hooks/sandbox.py"
 STOP_HOOK_SCRIPT="$REPO_ROOT/hooks/subagent_stop_dial_audit.py"
 SETTINGS_FILE="$REPO_ROOT/.claude/settings.json"
+# In --local mode the tracked file is read (never written) so the overlay adds
+# only what the tracked file does not already register.
+TRACKED_FILE=""
+for _arg in "$@"; do
+  case "$_arg" in
+    --local) SETTINGS_FILE="$REPO_ROOT/.claude/settings.local.json"; TRACKED_FILE="$REPO_ROOT/.claude/settings.json" ;;
+    *) echo "install-sandbox-hook.sh: unknown argument: $_arg" >&2; exit 1 ;;
+  esac
+done
 
 if [[ ! -f "$HOOK_SCRIPT" ]]; then
   echo "ERROR: hook script not found at $HOOK_SCRIPT" >&2
@@ -53,7 +69,7 @@ fi
 # Claude Code expands it at hook-invocation time, not this installer. Do
 # not f-string/interpolate an actual filesystem path in here; that is
 # exactly the bug this script exists to fix.
-python3 - "$SETTINGS_FILE" "$REPO_ROOT" <<'PYEOF'
+python3 - "$SETTINGS_FILE" "$REPO_ROOT" "$TRACKED_FILE" <<'PYEOF'
 import json
 import sys
 import os
@@ -61,6 +77,14 @@ import tempfile
 
 settings_path = sys.argv[1]
 repo_root = os.path.realpath(sys.argv[2])
+tracked_path = sys.argv[3] if len(sys.argv) > 3 else ""
+tracked_settings = {}
+if tracked_path and os.path.isfile(tracked_path):
+    try:
+        with open(tracked_path, "r") as f:
+            tracked_settings = json.load(f)
+    except (OSError, ValueError):
+        tracked_settings = {}
 
 with open(settings_path, "r") as f:
     settings = json.load(f)
@@ -125,6 +149,29 @@ for entry in pre_tool_use:
     if matcher in required_matchers and _entry_has_our_hook(entry):
         installed_matchers.add(matcher)
 
+# --local: matchers the tracked file already registers are not duplicated here.
+# Same rule as scripts/audit-registered-hooks.sh (sandbox_matchers_in): the
+# matcher must be a plain list ([A-Za-z0-9_, |-], split on | or , and trimmed;
+# a regex-style matcher counts for nothing) and the command must be exactly
+# what _is_our_hook_command accepts, so 'echo ...sandbox.py' or
+# '...sandbox.py || true' do not count as registered.
+import re
+_MATCHER_OK = re.compile(r"^[A-Za-z0-9_, |-]+$")
+
+def _tracked_matchers(entry):
+    matcher = entry.get("matcher", "")
+    if not isinstance(matcher, str) or not _MATCHER_OK.match(matcher):
+        return []
+    return [m.strip() for m in re.split(r"[|,]", matcher) if m.strip()]
+
+if tracked_settings:
+    for entry in (tracked_settings.get("hooks", {}) or {}).get("PreToolUse", []) or []:
+        if not isinstance(entry, dict) or not _entry_has_our_hook(entry):
+            continue
+        for m in _tracked_matchers(entry):
+            if m in required_matchers:
+                installed_matchers.add(m)
+
 missing_matchers = required_matchers - installed_matchers
 
 # Rewrite any legacy flat entries we previously wrote into the proper shape.
@@ -187,7 +234,8 @@ def _is_our_stop_hook_command(cmd):
     return _legacy_stop_path_is_ours(cmd)
 
 def _stop_hook_installed():
-    for entry in subagent_stop:
+    tracked_stop = (tracked_settings.get("hooks", {}) or {}).get("SubagentStop", []) if tracked_settings else []
+    for entry in list(subagent_stop) + list(tracked_stop or []):
         if not isinstance(entry, dict):
             continue
         for h in entry.get("hooks", []) or []:

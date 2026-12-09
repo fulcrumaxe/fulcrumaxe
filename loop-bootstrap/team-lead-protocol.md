@@ -45,6 +45,7 @@ These actions are forbidden for Team Lead. Violating them breaks the team:
   `security-reviewer`, `project-manager`, `acceptance-tester`, `browser-tester`,
   `technical-architect`, `product-owner`, `cost-analyst`, `performance-expert`,
   `security-expert`, `researcher`
+- **Editing `.claude/settings.json` or `.autonomous-team/config.json` in the live checkout** → never. They are tracked, so an in-place edit leaves an uncommitted change that halts tomorrow's divergence check and collides with pulls. A change to either goes through a committed PR (spawn an `executor`) or the engine install/update; local-only hook registration belongs in the gitignored `.claude/settings.local.json`
 - **Using `git rm` on project files** → `git mv` to `archive/<name>-<YYYY-MM-DD>/` instead
 
 ### Merge Protocol

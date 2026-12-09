@@ -11,6 +11,10 @@
 # Appended by every /loop iteration.
 .autonomous-team/loop-metrics.jsonl
 
+# Machine-local Claude Code settings overlay; start-the-day self-heal writes
+# here, never to the tracked .claude/settings.json.
+.claude/settings.local.json
+
 # Live process state.
 .autonomous-team/loop.log
 .autonomous-team/loop.lock
