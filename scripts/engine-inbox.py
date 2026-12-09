@@ -30,6 +30,7 @@ exit: 0 pass done   2 inbox or config unsafe (nothing written)
 """
 import fcntl
 import json
+import math
 import os
 import re
 import secrets
@@ -235,6 +236,17 @@ def team_log(line):
                        timeout=60, env=dict(os.environ), stdin=subprocess.DEVNULL)
     except (OSError, subprocess.SubprocessError):
         pass  # the local answer file is the record; the team-log reply is a courtesy
+
+
+def lock_wait_s():
+    """Seconds to wait for the lock: ENGINE_INBOX_LOCK_WAIT_S clamped to [0, LOCK_WAIT_S]; junk, nan and inf give the default."""
+    try:
+        wait = float(os.environ.get("ENGINE_INBOX_LOCK_WAIT_S", LOCK_WAIT_S))
+    except ValueError:
+        return float(LOCK_WAIT_S)
+    if not math.isfinite(wait):
+        return float(LOCK_WAIT_S)
+    return min(max(wait, 0.0), float(LOCK_WAIT_S))
 
 
 class Reader:
@@ -454,8 +466,16 @@ class Reader:
         except cd.Refused:
             cur = None
         asks = cur.get("open_asks") if isinstance(cur, dict) else None
+        # A run killed after it recorded this answer (but before the cursor and outcome) leaves a record holding this
+        # command_id: the retry then shows nothing twice (no team-log line, no second ask_cleared) and only finishes.
+        apath = os.path.join(self.sdir, "asks", a["ask_id"] + ".answer.json")
+        try:
+            prior = cd._read_json_nofollow(apath, 64 * 1024, "answer")
+        except cd.Refused:
+            prior = None
+        replay = isinstance(prior, dict) and prior.get("command_id") == c["command_id"].lower()
         if not isinstance(asks, dict) or a["ask_id"] not in asks:
-            return "unknown_ask"
+            return None if replay else "unknown_ask"
         user = c["issued_by"].lower()
         rec = {"v": 1, "ask_id": a["ask_id"], "choice": a["choice"], "answered_by": user, "command_id": c["command_id"].lower(),
                "answered_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
@@ -463,17 +483,19 @@ class Reader:
             clean = sanitize(a["note"])
             if clean is not None:  # a note that cannot be sanitized is dropped, the choice still counts
                 rec["note"] = "Owner answer via cloud (user %s): %s" % (user, clean)
-        try:
-            private_dir(os.path.join(self.sdir, "asks"))
-            write_private(os.path.join(self.sdir, "asks", a["ask_id"] + ".answer.json"), rec)
-        except (OSError, Unsafe):
-            return "unknown_ask"
-        team_log("[%s] team-lead: cloud answer for ask %s: %s (user %s)" % (datetime.now().strftime("%H:%M"), a["ask_id"], a["choice"], user))
-        if a["choice"] != "defer":
+        if not replay:
             try:
-                engine_emit.emit("ask_cleared", {"ask_id": a["ask_id"], "how": "answered_cloud"}, self.sdir)
-            except BaseException:
-                pass  # a refused event must not undo the answer
+                private_dir(os.path.join(self.sdir, "asks"))
+                write_private(apath, rec)
+            except (OSError, Unsafe):
+                return "unknown_ask"
+            team_log("[%s] team-lead: cloud answer for ask %s: %s (user %s)" % (datetime.now().strftime("%H:%M"), a["ask_id"], a["choice"], user))
+        if a["choice"] != "defer":
+            if not replay:
+                try:
+                    engine_emit.emit("ask_cleared", {"ask_id": a["ask_id"], "how": "answered_cloud"}, self.sdir)
+                except BaseException:
+                    pass  # a refused event must not undo the answer
             del asks[a["ask_id"]]
             engine_emit._write_atomic(cpath, cur, ".cursor-")
         return None
@@ -490,11 +512,7 @@ class Reader:
             st = os.fstat(fd)
             if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or st.st_mode & 0o077:
                 raise Unsafe
-            try:
-                wait = float(os.environ.get("ENGINE_INBOX_LOCK_WAIT_S", LOCK_WAIT_S))
-            except ValueError:
-                wait = LOCK_WAIT_S
-            end = time.monotonic() + wait
+            end = time.monotonic() + lock_wait_s()
             while True:
                 try:
                     fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -582,7 +600,7 @@ def main():
     r = Reader()
     try:
         if r.run() is False:
-            return 0  # the lock stayed held by another run: touch nothing, print nothing
+            return 0  # the lock stayed held by another run: nothing touched, no notices printed; run() logged one stderr line
     except Unsafe:
         print("engine-inbox: the inbox, its state or the config is not safe; nothing was written", file=sys.stderr)
         return 2

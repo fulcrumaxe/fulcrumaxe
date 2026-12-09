@@ -614,26 +614,45 @@ def test_the_lock_dies_with_its_holder(w):
         p.kill()
 
 
-def test_two_concurrent_runs_over_one_start_day_apply_it_once(w):
-    n = w.put(w.cmd("start_day"))
-    a, b = spawn_run(w), spawn_run(w)
-    a.communicate(timeout=120), b.communicate(timeout=120)
-    assert a.returncode == 0 and b.returncode == 0
-    assert w.outcome(n) == APPLIED
-    assert len(os.listdir(w.state + "/engine-notices")) == 1
-    assert len([f for f in os.listdir(w.done) if f.endswith(".outcome.json")]) == 1
-
-
-def test_two_concurrent_runs_over_one_live_host_start_day_hand_over_once(w):
+def test_a_waiting_run_touches_nothing_until_the_lock_is_free(w):
     w.write_json(w.state + "/engine-host.json", {"pid": os.getpid(), "heartbeat_at": iso(datetime.now(timezone.utc))})
     n = w.put(w.cmd("start_day"))
-    a, b = spawn_run(w), spawn_run(w)
-    a.communicate(timeout=120), b.communicate(timeout=120)
-    assert a.returncode == 0 and b.returncode == 0
-    assert os.listdir(w.state + "/engine-host-inbox") == [n + ".json"]
-    assert w.outcome(n) is None  # the host writes it
-    assert not os.path.exists(w.state + "/engine-notices") or os.listdir(w.state + "/engine-notices") == []
-    assert json.load(open(w.state + "/engine-inbox-state.json"))["ids"].count(n.split("-", 1)[1].lower()) == 1
+    fd = os.open(lock_path(w), os.O_RDWR | os.O_CREAT, 0o600)
+    fcntl.flock(fd, fcntl.LOCK_EX)
+    p = spawn_run(w, wait="20")
+    try:
+        time.sleep(1.5)
+        assert p.poll() is None
+        assert os.path.exists("%s/%s.json" % (w.inbox, n)) and w.outcome(n) is None
+        assert not os.path.exists(w.state + "/engine-host-inbox") and not os.path.exists(w.state + "/engine-inbox-state.json")
+    finally:
+        os.close(fd)
+    p.communicate(timeout=60)
+    assert p.returncode == 0 and os.listdir(w.state + "/engine-host-inbox") == [n + ".json"]
+
+
+def test_lock_wait_is_bounded(monkeypatch):
+    import importlib.util  # noqa: PLC0415
+    spec = importlib.util.spec_from_file_location("elk_engine_inbox", os.path.join(ROOT, "scripts", "engine-inbox.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    for raw, want in [("nan", 45.0), ("inf", 45.0), ("-inf", 45.0), ("-1", 0.0), ("1e9", 45.0), ("abc", 45.0), ("0.3", 0.3), ("", 45.0)]:
+        monkeypatch.setenv("ENGINE_INBOX_LOCK_WAIT_S", raw)
+        assert mod.lock_wait_s() == want, raw
+    monkeypatch.delenv("ENGINE_INBOX_LOCK_WAIT_S")
+    assert mod.lock_wait_s() == 45.0
+
+
+def test_a_repeated_answer_shows_nothing_twice(w):
+    c = w.cmd("answer_ask", {"ask_id": ASK, "choice": "approve", "note": "go"})
+    os.makedirs(w.state + "/asks", mode=0o700, exist_ok=True)
+    w.write_json("%s/asks/%s.answer.json" % (w.state, ASK), {"v": 1, "ask_id": ASK, "choice": "approve", "answered_by": c["issued_by"],
+                                                              "command_id": c["command_id"], "answered_at": "2026-12-08T10:00:00Z"})
+    n = w.put(c)  # a run was killed after recording the answer: no log line, no event, no cursor change yet
+    assert w.run().returncode == 0
+    assert w.outcome(n) == APPLIED
+    assert not os.path.exists(w.log) and w.events("ask_cleared") == []
+    assert ASK not in json.load(open(w.state + "/engine-team-log-cursor.json"))["open_asks"]
 
 
 def test_two_concurrent_runs_over_one_answer_ask_answer_once(w):
