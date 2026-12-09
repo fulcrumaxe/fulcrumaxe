@@ -1170,6 +1170,13 @@ root_files_precheck() {
   [[ $rc -eq 0 ]] && { python3 "$ROOT_FILES_PY" json-check "$TARGET/.claude/settings.json" || rc=$?; }
   # Never write through a link: these are all paths the installer writes or merges.
   [[ $rc -eq 0 ]] && { python3 "$ROOT_FILES_PY" path-check "$TARGET" requirements.txt requirements-fulcrumaxe.txt .claude/settings.json || rc=$?; }
+  # Originals are saved under .autonomous-team/adopted-originals/<run>/ before they are
+  # replaced: never through a link, never onto an existing file (checked before any write).
+  if [[ $rc -eq 0 && "$DRY_RUN" != "true" && ( "${#PF_CLASHES[@]}" -gt 0 || "$MF_STATE" == "corrupt" ) ]]; then
+    local bk_paths=("${PF_CLASHES[@]}")
+    [[ "$MF_STATE" == "corrupt" ]] && bk_paths+=("$MANIFEST_REL")
+    python3 "$ROOT_FILES_PY" backup-check "$TARGET" "$PF_BACKUP_REL" "${bk_paths[@]}" || rc=$?
+  fi
   if [[ $rc -ne 0 ]]; then
     echo "Refusing to install: a root file is not in a state the installer can safely edit (nothing written)." >&2
     exit "$ROOT_FILES_EXIT"

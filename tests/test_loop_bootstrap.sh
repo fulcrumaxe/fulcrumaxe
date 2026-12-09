@@ -1687,6 +1687,27 @@ else
   fail "mcp merge: the shipped template is not valid JSON"
 fi
 
+# Backup folder under a link: --adopt over a clash is refused up front (exit 4),
+# nothing written outside the target, the target's files unchanged.
+b52f_adopt_case() {  # name, setup (function name)
+  local name="$1" setup="$2" t="$RUN_TMP/b52f-adopt" out="$RUN_TMP/b52f-adopt-out"
+  pf_make_fixture "$t"; rm -rf "$out"; mkdir -p "$out"; printf 'VICTIM' > "$out/victim"
+  "$setup" "$t" "$out"
+  local before out_before rc=0
+  before="$(pf_tree_hash "$t")"; out_before="$(pf_tree_hash "$out")"
+  bash "$BOOTSTRAP" --repo acme/b52f --adopt "$t" > "$RUN_TMP/b52f-adopt.log" 2>&1 || rc=$?
+  if [[ $rc -eq 4 && "$(pf_tree_hash "$t")" == "$before" && "$(pf_tree_hash "$out")" == "$out_before" \
+        && "$(ls -A "$out")" == "victim" ]] && grep -q "Refusing to install" "$RUN_TMP/b52f-adopt.log"; then
+    pass "adopt backup: $name is refused (exit 4), nothing written, target and outside folder unchanged"
+  else
+    fail "adopt backup: $name rc=$rc (see $RUN_TMP/b52f-adopt.log)"
+  fi
+}
+b52f_setup_at() { ln -s "$2" "$1/.autonomous-team"; }
+b52f_setup_ao() { mkdir -p "$1/.autonomous-team"; ln -s "$2" "$1/.autonomous-team/adopted-originals"; }
+b52f_adopt_case "a symlinked .autonomous-team" b52f_setup_at
+b52f_adopt_case "a symlinked adopted-originals" b52f_setup_ao
+
 # Full install into a repo that already has every root file.
 RF_T="$RUN_TMP/rf-install"; rm -rf "$RF_T"; mkdir -p "$RF_T/.claude"
 git -C "$RF_T" init -q
