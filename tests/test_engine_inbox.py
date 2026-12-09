@@ -1,5 +1,6 @@
 """EB-10c: the engine inbox reader, the cloud dial ceiling and the halt file. Every case runs in a scratch engine
 tree with its own state dir, a stub `gh` first on PATH and invalid GitHub credentials; nothing reaches GitHub."""
+import fcntl
 import json
 import os
 import shutil
@@ -567,3 +568,97 @@ def test_taking_back_a_claimed_command_still_rechecks_repo_expiry_halt_and_opera
     w.config(operate=False)
     w.run()
     assert w.outcome(off) == refused("operate_off")
+
+
+def lock_path(w):
+    return w.state + "/engine-inbox.lock"
+
+
+def spawn_run(w, wait="30"):
+    e = w.env()
+    e["ENGINE_INBOX_LOCK_WAIT_S"] = wait
+    return subprocess.Popen([sys.executable, w.root + "/scripts/engine-inbox.py", "run"], cwd=w.root, env=e,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+
+def test_a_held_lock_makes_a_run_touch_nothing_and_exit_zero(w):
+    n = w.put(w.cmd("start_day"))
+    fd = os.open(lock_path(w), os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        e = w.env()
+        e["ENGINE_INBOX_LOCK_WAIT_S"] = "0.3"
+        r = subprocess.run([sys.executable, w.root + "/scripts/engine-inbox.py", "run"], cwd=w.root, env=e, capture_output=True, text=True, timeout=60)
+        assert r.returncode == 0, r.stderr
+        assert r.stdout == "" and r.stderr.count("\n") == 1
+        assert w.outcome(n) is None and os.path.exists("%s/%s.json" % (w.inbox, n))
+        assert not os.path.exists(w.state + "/engine-notices") and not os.path.exists(w.state + "/engine-inbox-state.json")
+    finally:
+        os.close(fd)
+    r = w.run()  # lock released: the command is still there and is handled now
+    assert r.returncode == 0 and w.outcome(n) == APPLIED
+
+
+def test_the_lock_dies_with_its_holder(w):
+    n = w.put(w.cmd("start_day"))
+    code = ("import fcntl,os,time\nfd=os.open(%r,os.O_RDWR|os.O_CREAT,0o600)\nfcntl.flock(fd,fcntl.LOCK_EX)\n"
+            "print('x',flush=True)\ntime.sleep(60)" % lock_path(w))
+    p = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True)
+    try:
+        p.stdout.readline()
+        p.kill()
+        p.wait()
+        r = w.run()
+        assert r.returncode == 0 and w.outcome(n) == APPLIED
+    finally:
+        p.kill()
+
+
+def test_two_concurrent_runs_over_one_start_day_apply_it_once(w):
+    n = w.put(w.cmd("start_day"))
+    a, b = spawn_run(w), spawn_run(w)
+    a.communicate(timeout=120), b.communicate(timeout=120)
+    assert a.returncode == 0 and b.returncode == 0
+    assert w.outcome(n) == APPLIED
+    assert len(os.listdir(w.state + "/engine-notices")) == 1
+    assert len([f for f in os.listdir(w.done) if f.endswith(".outcome.json")]) == 1
+
+
+def test_two_concurrent_runs_over_one_live_host_start_day_hand_over_once(w):
+    w.write_json(w.state + "/engine-host.json", {"pid": os.getpid(), "heartbeat_at": iso(datetime.now(timezone.utc))})
+    n = w.put(w.cmd("start_day"))
+    a, b = spawn_run(w), spawn_run(w)
+    a.communicate(timeout=120), b.communicate(timeout=120)
+    assert a.returncode == 0 and b.returncode == 0
+    assert os.listdir(w.state + "/engine-host-inbox") == [n + ".json"]
+    assert w.outcome(n) is None  # the host writes it
+    assert not os.path.exists(w.state + "/engine-notices") or os.listdir(w.state + "/engine-notices") == []
+    assert json.load(open(w.state + "/engine-inbox-state.json"))["ids"].count(n.split("-", 1)[1].lower()) == 1
+
+
+def test_two_concurrent_runs_over_one_answer_ask_answer_once(w):
+    n = w.put(w.cmd("answer_ask", {"ask_id": ASK, "choice": "approve", "note": "go"}))
+    a, b = spawn_run(w), spawn_run(w)
+    a.communicate(timeout=120), b.communicate(timeout=120)
+    assert a.returncode == 0 and b.returncode == 0
+    assert w.outcome(n) == APPLIED
+    assert len(w.events("ask_cleared")) == 1
+    assert len(open(w.log).read().splitlines()) == 1
+
+
+def test_a_symlinked_lock_path_is_refused(w, tmp_path):
+    n = w.put(w.cmd("start_day"))
+    target = tmp_path / "elk-elsewhere"
+    target.write_text("")
+    os.symlink(str(target), lock_path(w))
+    r = w.run()
+    assert r.returncode == 2
+    assert w.outcome(n) is None and target.read_text() == ""
+
+
+def test_the_lock_file_is_private_and_a_wide_one_is_refused(w):
+    w.put(w.cmd("start_day"))
+    assert w.run().returncode == 0
+    assert stat.S_IMODE(os.stat(lock_path(w)).st_mode) == 0o600
+    os.chmod(lock_path(w), 0o666)
+    assert w.run().returncode == 2
