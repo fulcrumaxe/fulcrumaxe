@@ -1575,6 +1575,105 @@ fi
 printf '[1, 2]\n' > "$RUN_TMP/rf-badmcp2.json"; RF_RC=0
 python3 "$RF_HELPER" mcp-check "$RUN_TMP/rf-badmcp2.json" > /dev/null 2>&1 || RF_RC=$?
 if [[ $RF_RC -eq 4 ]]; then pass "mcp merge: a non-object top level is refused"; else fail "mcp merge: non-object accepted"; fi
+
+# .mcp.json from engine 0.0.2: JSON with full-line // comments (bug 52).
+printf '{"mcpServers": {}}\n' > "$RUN_TMP/rf-empty-tpl.json"
+RF_OLD="$REPO_ROOT/tests/fixtures/mcp/mcp-0.0.2.jsonc"
+cp "$RF_OLD" "$RUN_TMP/rf-old.json"; rm -rf "$RUN_TMP/rf-bk"
+RF_RC=0; python3 "$RF_HELPER" mcp-check "$RUN_TMP/rf-old.json" > /dev/null 2>&1 || RF_RC=$?
+RF_ERR="$(FX_BACKUP_DIR="$RUN_TMP/rf-bk" python3 "$RF_HELPER" mcp-merge "$RUN_TMP/rf-old.json" "$RUN_TMP/rf-empty-tpl.json" 2>&1 >"$RUN_TMP/rf-old.out")"
+if [[ $RF_RC -eq 0 ]] && python3 -c '
+import json, sys
+d = json.load(open(sys.argv[1]))
+sys.exit(0 if d == {"mcpServers": {}} else 1)
+' "$RUN_TMP/rf-old.json" && cmp -s "$RF_OLD" "$RUN_TMP/rf-bk/rf-old.json" && grep -q "comments removed" <<< "$RF_ERR"; then
+  pass "mcp merge: the 0.0.2 commented template is accepted, rewritten as valid JSON, original saved, notice printed"
+else
+  fail "mcp merge: 0.0.2 template (check rc=$RF_RC, err=$RF_ERR)"
+fi
+cp "$RF_OLD" "$RUN_TMP/rf-old2.json"
+python3 "$RF_HELPER" mcp-merge "$RUN_TMP/rf-old2.json" "$RUN_TMP/rf-empty-tpl.json" > /dev/null 2>&1
+if cmp -s "$RF_OLD" "$RUN_TMP/rf-old2.json.bak" && [[ "$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1])))' "$RUN_TMP/rf-old2.json")" == "{'mcpServers': {}}" ]]; then
+  pass "mcp merge: without a backup dir the original is kept as a .bak sibling"
+else
+  fail "mcp merge: .bak sibling missing"
+fi
+printf '{\n  "mcpServers": {\n    // my note\n    "mine": {"command": "mine", "args": ["--url", "http://x//y"]},\n    "note": {"command": "// not a comment"}\n  }\n}\n' > "$RUN_TMP/rf-jsonc.json"
+FX_BACKUP_DIR="$RUN_TMP/rf-bk2" python3 "$RF_HELPER" mcp-merge "$RUN_TMP/rf-jsonc.json" "$RUN_TMP/rf-empty-tpl.json" > /dev/null 2>&1
+if python3 -c '
+import json, sys
+s = json.load(open(sys.argv[1]))["mcpServers"]
+sys.exit(0 if s["mine"] == {"command": "mine", "args": ["--url", "http://x//y"]} and s["note"]["command"] == "// not a comment" else 1)
+' "$RUN_TMP/rf-jsonc.json"; then
+  pass "mcp merge: a real server is kept and // inside string values is untouched"
+else
+  fail "mcp merge: JSONC server lost or string mangled"
+fi
+printf '{\n  "mcpServers": {\n    // note\n    "a": {"command": "a"}\n' > "$RUN_TMP/rf-jsonc-bad.json"
+RF_BEFORE="$(sha256sum < "$RUN_TMP/rf-jsonc-bad.json")"; RF_RC=0
+FX_BACKUP_DIR="$RUN_TMP/rf-bk3" python3 "$RF_HELPER" mcp-merge "$RUN_TMP/rf-jsonc-bad.json" "$RUN_TMP/rf-empty-tpl.json" > /dev/null 2>&1 || RF_RC=$?
+if [[ $RF_RC -eq 4 && "$(sha256sum < "$RUN_TMP/rf-jsonc-bad.json")" == "$RF_BEFORE" && ! -e "$RUN_TMP/rf-bk3" ]]; then
+  pass "mcp merge: a broken commented file is still refused and nothing is written"
+else
+  fail "mcp merge: broken JSONC rc=$RF_RC or written"
+fi
+# Bug 52 backup path: never follow or overwrite a link (nor any existing file).
+# Each case: exit 4, victim untouched, nothing written outside, .mcp.json unchanged.
+rf_b52_new() {  # fresh target dir with a commented .mcp.json, and a victim outside it
+  rm -rf "$RUN_TMP/b52f-t" "$RUN_TMP/b52f-out"; mkdir -p "$RUN_TMP/b52f-t" "$RUN_TMP/b52f-out"
+  cp "$RF_OLD" "$RUN_TMP/b52f-t/.mcp.json"
+  printf 'VICTIM' > "$RUN_TMP/b52f-out/victim"
+  RF_B52_MCP="$(sha256sum < "$RUN_TMP/b52f-t/.mcp.json")"
+  RF_RC=0
+}
+rf_b52_run() {  # optional FX_BACKUP_DIR as $1
+  if [[ -n "${1:-}" ]]; then
+    FX_TARGET_ROOT="$RUN_TMP/b52f-t" FX_BACKUP_DIR="$1" python3 "$RF_HELPER" mcp-merge "$RUN_TMP/b52f-t/.mcp.json" "$RUN_TMP/rf-empty-tpl.json" > /dev/null 2>&1 || RF_RC=$?
+  else
+    FX_TARGET_ROOT="$RUN_TMP/b52f-t" python3 "$RF_HELPER" mcp-merge "$RUN_TMP/b52f-t/.mcp.json" "$RUN_TMP/rf-empty-tpl.json" > /dev/null 2>&1 || RF_RC=$?
+  fi
+}
+rf_b52_check() {  # name
+  if [[ $RF_RC -eq 4 && "$(sha256sum < "$RUN_TMP/b52f-t/.mcp.json")" == "$RF_B52_MCP" \
+        && "$(cat "$RUN_TMP/b52f-out/victim")" == "VICTIM" \
+        && "$(ls -A "$RUN_TMP/b52f-out")" == "victim" ]]; then
+    pass "mcp merge backup: $1 is refused (exit 4), victim and .mcp.json untouched, nothing written"
+  else
+    fail "mcp merge backup: $1 rc=$RF_RC or the victim/.mcp.json changed or a file was written"
+  fi
+}
+rf_b52_new; ln -s "$RUN_TMP/b52f-out/victim" "$RUN_TMP/b52f-t/.mcp.json.bak"
+rf_b52_run; rf_b52_check "a .mcp.json.bak symlink"
+rf_b52_new; ln -s "$RUN_TMP/b52f-out/victim" "$RUN_TMP/b52f-t/.mcp.json.bak"
+rf_b52_run "$RUN_TMP/b52f-t/bk"
+if [[ $RF_RC -eq 0 ]] && [[ "$(cat "$RUN_TMP/b52f-out/victim")" == "VICTIM" ]]; then
+  pass "mcp merge backup: with a backup dir the .bak symlink is not involved"
+else
+  fail "mcp merge backup: backup dir case rc=$RF_RC"
+fi
+rf_b52_new; printf 'OLD-BAK' > "$RUN_TMP/b52f-t/.mcp.json.bak"
+rf_b52_run
+if [[ $RF_RC -eq 4 && "$(sha256sum < "$RUN_TMP/b52f-t/.mcp.json")" == "$RF_B52_MCP" && "$(cat "$RUN_TMP/b52f-t/.mcp.json.bak")" == "OLD-BAK" ]]; then
+  pass "mcp merge backup: an existing regular .mcp.json.bak is refused, not overwritten"
+else
+  fail "mcp merge backup: existing .bak rc=$RF_RC"
+fi
+rf_b52_new; ln -s "$RUN_TMP/b52f-out" "$RUN_TMP/b52f-t/.autonomous-team"
+rf_b52_run "$RUN_TMP/b52f-t/.autonomous-team/adopted-originals/run1"; rf_b52_check "a symlinked .autonomous-team"
+rf_b52_new; mkdir -p "$RUN_TMP/b52f-t/.autonomous-team"; ln -s "$RUN_TMP/b52f-out" "$RUN_TMP/b52f-t/.autonomous-team/adopted-originals"
+rf_b52_run "$RUN_TMP/b52f-t/.autonomous-team/adopted-originals/run1"; rf_b52_check "a symlinked adopted-originals"
+rf_b52_new; mkdir -p "$RUN_TMP/b52f-t/.autonomous-team/adopted-originals"; ln -s "$RUN_TMP/b52f-out" "$RUN_TMP/b52f-t/.autonomous-team/adopted-originals/run1"
+rf_b52_run "$RUN_TMP/b52f-t/.autonomous-team/adopted-originals/run1"; rf_b52_check "a symlinked run dir"
+rf_b52_new; mkdir -p "$RUN_TMP/b52f-t/bk"; printf 'OLD' > "$RUN_TMP/b52f-t/bk/.mcp.json"
+rf_b52_run "$RUN_TMP/b52f-t/bk"
+if [[ $RF_RC -eq 4 && "$(sha256sum < "$RUN_TMP/b52f-t/.mcp.json")" == "$RF_B52_MCP" && "$(cat "$RUN_TMP/b52f-t/bk/.mcp.json")" == "OLD" ]]; then
+  pass "mcp merge backup: an existing saved original in the backup dir is not overwritten"
+else
+  fail "mcp merge backup: existing backup file rc=$RF_RC"
+fi
+printf '{"mcpServers": {"a": {"command": "a",},}}\n' > "$RUN_TMP/rf-trail.json"; RF_RC=0
+python3 "$RF_HELPER" mcp-check "$RUN_TMP/rf-trail.json" > /dev/null 2>&1 || RF_RC=$?
+if [[ $RF_RC -eq 4 ]]; then pass "mcp check: trailing commas are still refused"; else fail "mcp check: trailing comma accepted"; fi
 printf '{"mcpServers": {}}\n' > "$RUN_TMP/rf-empty-tpl.json"; rm -f "$RUN_TMP/rf-new.json"
 RF_OUT="$(python3 "$RF_HELPER" mcp-merge "$RUN_TMP/rf-new.json" "$RUN_TMP/rf-empty-tpl.json")"
 if [[ "$RF_OUT" == none && ! -e "$RUN_TMP/rf-new.json" ]]; then
@@ -1587,6 +1686,27 @@ if python3 -c "import json,sys; d=json.load(open(sys.argv[1])); assert not d['mc
 else
   fail "mcp merge: the shipped template is not valid JSON"
 fi
+
+# Backup folder under a link: --adopt over a clash is refused up front (exit 4),
+# nothing written outside the target, the target's files unchanged.
+b52f_adopt_case() {  # name, setup (function name)
+  local name="$1" setup="$2" t="$RUN_TMP/b52f-adopt" out="$RUN_TMP/b52f-adopt-out"
+  pf_make_fixture "$t"; rm -rf "$out"; mkdir -p "$out"; printf 'VICTIM' > "$out/victim"
+  "$setup" "$t" "$out"
+  local before out_before rc=0
+  before="$(pf_tree_hash "$t")"; out_before="$(pf_tree_hash "$out")"
+  bash "$BOOTSTRAP" --repo acme/b52f --adopt "$t" > "$RUN_TMP/b52f-adopt.log" 2>&1 || rc=$?
+  if [[ $rc -eq 4 && "$(pf_tree_hash "$t")" == "$before" && "$(pf_tree_hash "$out")" == "$out_before" \
+        && "$(ls -A "$out")" == "victim" ]] && grep -q "Refusing to install" "$RUN_TMP/b52f-adopt.log"; then
+    pass "adopt backup: $name is refused (exit 4), nothing written, target and outside folder unchanged"
+  else
+    fail "adopt backup: $name rc=$rc (see $RUN_TMP/b52f-adopt.log)"
+  fi
+}
+b52f_setup_at() { ln -s "$2" "$1/.autonomous-team"; }
+b52f_setup_ao() { mkdir -p "$1/.autonomous-team"; ln -s "$2" "$1/.autonomous-team/adopted-originals"; }
+b52f_adopt_case "a symlinked .autonomous-team" b52f_setup_at
+b52f_adopt_case "a symlinked adopted-originals" b52f_setup_ao
 
 # Full install into a repo that already has every root file.
 RF_T="$RUN_TMP/rf-install"; rm -rf "$RF_T"; mkdir -p "$RF_T/.claude"

@@ -19,10 +19,13 @@ line on stderr and writes nothing):
       created | appended | replaced | unchanged.
   mcp-check FILE
       FILE (may be absent) is a JSON object, and its "mcpServers", if any,
-      is an object.
+      is an object. Full-line // comments (an older engine's template) are
+      tolerated; nothing else that is not strict JSON is.
   mcp-merge FILE TEMPLATE
       Add the servers TEMPLATE names that FILE lacks. A server FILE already
-      has is never changed. A template with no servers writes nothing.
+      has is never changed. A template with no servers writes nothing, except
+      that a FILE with full-line // comments is rewritten as plain JSON (its
+      servers kept; the original saved under $FX_BACKUP_DIR, else FILE.bak).
       Prints created | merged | unchanged | none.
   json-check FILE
       FILE (may be absent) is a JSON object.
@@ -30,6 +33,7 @@ line on stderr and writes nothing):
       Write SRC's text to DST through the same safe write (never follows a
       symlink at DST or above it).
   path-check ROOT PATH...
+  backup-check ROOT BACKUP_REL PATH...
       Refuse when any PATH (relative to ROOT), or a directory between ROOT and
       it, is a symlink. ROOT itself may be one.
 
@@ -252,6 +256,35 @@ def path_check(root, paths):
         _refuse_symlinks(os.path.join(root, rel), root)
 
 
+def backup_check(root, backup_rel, paths):
+    """Refuse, before anything is written, a backup folder the installer cannot
+    safely fill: a link or non-directory anywhere on BACKUP_REL or on the
+    directories above each saved PATH, or a destination that already exists."""
+    cur = os.path.abspath(root)
+    parts = [p for p in backup_rel.split("/") if p]
+    chain = []
+    for part in parts:
+        cur = os.path.join(cur, part)
+        chain.append(cur)
+    for rel in paths:
+        chain.extend(os.path.join(os.path.abspath(root), backup_rel, *sub)
+                     for sub in _prefixes(os.path.dirname(rel)))
+        dest = os.path.join(os.path.abspath(root), backup_rel, rel)
+        if os.path.lexists(dest):
+            raise Refused(f"{dest}: already exists; refusing to overwrite a saved original.")
+    for c in chain:
+        if os.path.islink(c):
+            raise Refused(f"{c}: is a symbolic link; refusing to save originals through it. "
+                          "Replace it with a real directory and re-run.")
+        if os.path.lexists(c) and not os.path.isdir(c):
+            raise Refused(f"{c}: not a directory; refusing to save originals there.")
+
+
+def _prefixes(reldir):
+    parts = [p for p in reldir.split("/") if p and p != "."]
+    return [parts[:i] for i in range(1, len(parts) + 1)]
+
+
 # --- JSON that keeps the file's look ---------------------------------------
 
 def dump_json_like(original_text, obj):
@@ -273,9 +306,32 @@ def write_json_like(path, original_text, obj, root=None):
 
 # --- .mcp.json -------------------------------------------------------------
 
+def _strip_full_line_comments(text):
+    """Drop only lines whose first non-space characters are //. Nothing inline."""
+    return "".join(l for l in text.splitlines(True) if not l.lstrip(" \t").startswith("//"))
+
+
 def _load_mcp(path, text):
+    """Parse .mcp.json. Returns (data, had_comments).
+
+    Engines before 0.1 wrote a template with full-line // comments. When strict
+    JSON fails, one conservative retry is made with those lines removed (no
+    inline comments, no trailing commas); anything still unparseable is refused
+    with the strict parser's message.
+    """
+    had_comments = False
     try:
-        data = json.loads(text)
+        try:
+            data = json.loads(text)
+        except ValueError as exc:
+            stripped = _strip_full_line_comments(text)
+            if stripped == text:
+                raise
+            try:
+                data = json.loads(stripped)
+            except ValueError:
+                raise exc
+            had_comments = True
     except RecursionError:
         raise Refused(f"{path}: JSON nested too deeply; left untouched.")
     except ValueError as exc:
@@ -284,7 +340,68 @@ def _load_mcp(path, text):
         raise Refused(f"{path}: top level is not a JSON object; left untouched.")
     if "mcpServers" in data and not isinstance(data["mcpServers"], dict):
         raise Refused(f"{path}: \"mcpServers\" is not an object; left untouched.")
-    return data
+    return data, had_comments
+
+
+def _make_checked_dir(bdir, root):
+    """Create bdir one component at a time below root, refusing any link or non-dir."""
+    abdir = os.path.abspath(bdir)
+    aroot = os.path.abspath(root)
+    if not (abdir + os.sep).startswith(aroot + os.sep):
+        # Outside the root: only the leaf is ours to check.
+        aroot = os.path.dirname(abdir)
+    rel = os.path.relpath(abdir, aroot)
+    cur = aroot
+    for part in ([] if rel == "." else rel.split(os.sep)):
+        cur = os.path.join(cur, part)
+        if os.path.islink(cur):
+            raise Refused(f"{cur}: is a symbolic link; refusing to save the original through it.")
+        if os.path.lexists(cur):
+            if not os.path.isdir(cur):
+                raise Refused(f"{cur}: not a directory; refusing to save the original there.")
+        else:
+            try:
+                os.mkdir(cur)
+            except FileExistsError:
+                raise Refused(f"{cur}: appeared while saving the original; refusing.")
+    return abdir
+
+
+def _save_original(path, text):
+    """Keep the replaced bytes: under FX_BACKUP_DIR (the installer's per-run
+    adopted-originals directory) when set, else a .bak sibling. Returns the place.
+    Never follows a link and never overwrites: any problem refuses (exit 4)."""
+    root = _root_for(path)
+    bdir = os.environ.get("FX_BACKUP_DIR")
+    if bdir:
+        _refuse_symlinks(bdir, root)
+        _make_checked_dir(bdir, root)
+        dest = os.path.join(bdir, os.path.basename(path))
+    else:
+        dest = path + ".bak"
+    _refuse_symlinks(dest, root)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(dest, flags, 0o600)
+    except FileExistsError:
+        raise Refused(f"{dest}: already exists; refusing to overwrite a saved original. "
+                      "Move it aside and re-run.")
+    except OSError as exc:
+        if exc.errno == errno.ELOOP:
+            raise Refused(f"{dest}: is a symbolic link; refusing to write through it.")
+        raise
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+    except BaseException:
+        try:
+            os.unlink(dest)
+        except OSError:
+            pass
+        raise
+    return dest
 
 
 def mcp_check(path):
@@ -319,20 +436,28 @@ def mcp_merge(path, template):
     except ValueError as exc:
         raise Refused(f"{template}: engine template is not valid JSON ({exc})")
     servers = tdata.get("mcpServers") if isinstance(tdata, dict) else None
-    if not isinstance(servers, dict) or not servers:
-        return "none"
+    if not isinstance(servers, dict):
+        servers = {}
     text = _read(path)
     if text is None:
+        if not servers:
+            return "none"
         _write(path, dump_json_like(None, {"mcpServers": servers}))
         return "created"
-    data = _load_mcp(path, text)
+    data, had_comments = _load_mcp(path, text)
     have = data.setdefault("mcpServers", {})
     added = [k for k in servers if k not in have]
-    if not added:
-        return "unchanged"
+    if not added and not had_comments:
+        return "unchanged" if servers else "none"
     for k in added:
         have[k] = servers[k]
-    write_json_like(path, text, data)
+    if had_comments:
+        saved = _save_original(path, text)
+        print(f"{path}: comments removed (the file had // comment lines from an older engine template); "
+              f"original saved to {saved}", file=sys.stderr)
+        write_json_like(path, _strip_full_line_comments(text), data)
+    else:
+        write_json_like(path, text, data)
     return "merged"
 
 
@@ -351,6 +476,8 @@ def main(argv):
             json_check(*args)
         elif cmd == "copy" and len(args) == 2:
             copy_file(*args)
+        elif cmd == "backup-check" and len(args) >= 2:
+            backup_check(args[0], args[1], args[2:])
         elif cmd == "path-check" and len(args) >= 2:
             path_check(args[0], args[1:])
         else:

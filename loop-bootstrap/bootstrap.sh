@@ -1170,6 +1170,13 @@ root_files_precheck() {
   [[ $rc -eq 0 ]] && { python3 "$ROOT_FILES_PY" json-check "$TARGET/.claude/settings.json" || rc=$?; }
   # Never write through a link: these are all paths the installer writes or merges.
   [[ $rc -eq 0 ]] && { python3 "$ROOT_FILES_PY" path-check "$TARGET" requirements.txt requirements-fulcrumaxe.txt .claude/settings.json || rc=$?; }
+  # Originals are saved under .autonomous-team/adopted-originals/<run>/ before they are
+  # replaced: never through a link, never onto an existing file (checked before any write).
+  if [[ $rc -eq 0 && "$DRY_RUN" != "true" && ( "${#PF_CLASHES[@]}" -gt 0 || "$MF_STATE" == "corrupt" ) ]]; then
+    local bk_paths=("${PF_CLASHES[@]}")
+    [[ "$MF_STATE" == "corrupt" ]] && bk_paths+=("$MANIFEST_REL")
+    python3 "$ROOT_FILES_PY" backup-check "$TARGET" "$PF_BACKUP_REL" "${bk_paths[@]}" || rc=$?
+  fi
   if [[ $rc -ne 0 ]]; then
     echo "Refusing to install: a root file is not in a state the installer can safely edit (nothing written)." >&2
     exit "$ROOT_FILES_EXIT"
@@ -1944,7 +1951,8 @@ fi
 # 14. .mcp.json (I1): merge, never overwrite. The engine needs no MCP server of
 #     its own today, so the template names none and nothing is written; a
 #     server the template names is added only when the user's file lacks that
-#     name. A user's servers and layout are kept.
+#     name. A user's servers and layout are kept. Full-line // comments from an
+#     older template are removed (original saved first).
 MCP_TEMPLATE="$SCRIPT_DIR/templates/.mcp.json.template"
 MCP_DST="$TARGET/.mcp.json"
 if [[ ! -f "$MCP_TEMPLATE" ]]; then
@@ -1952,7 +1960,9 @@ if [[ ! -f "$MCP_TEMPLATE" ]]; then
 elif [[ "$DRY_RUN" == "true" ]]; then
   echo "[dry-run] .mcp.json: would merge the engine's servers (none today) into $MCP_DST"
 else
-  MCP_RESULT="$(python3 "$ROOT_FILES_PY" mcp-merge "$MCP_DST" "$MCP_TEMPLATE")" || exit "$ROOT_FILES_EXIT"
+  # An older engine's .mcp.json had // comment lines; they are removed and the
+  # original is saved in this run's adopted-originals directory first.
+  MCP_RESULT="$(FX_BACKUP_DIR="$TARGET/$PF_BACKUP_REL" python3 "$ROOT_FILES_PY" mcp-merge "$MCP_DST" "$MCP_TEMPLATE")" || exit "$ROOT_FILES_EXIT"
   echo ".mcp.json: $MCP_RESULT"
   # A file the engine created is the engine's to remove; a merged one is the user's.
   [[ "$MCP_RESULT" == created ]] && echo ".mcp.json" >> "$PF_CREATED_FILE"
