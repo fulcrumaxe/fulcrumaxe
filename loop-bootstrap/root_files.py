@@ -313,17 +313,64 @@ def _load_mcp(path, text):
     return data, had_comments
 
 
+def _make_checked_dir(bdir, root):
+    """Create bdir one component at a time below root, refusing any link or non-dir."""
+    abdir = os.path.abspath(bdir)
+    aroot = os.path.abspath(root)
+    if not (abdir + os.sep).startswith(aroot + os.sep):
+        # Outside the root: only the leaf is ours to check.
+        aroot = os.path.dirname(abdir)
+    rel = os.path.relpath(abdir, aroot)
+    cur = aroot
+    for part in ([] if rel == "." else rel.split(os.sep)):
+        cur = os.path.join(cur, part)
+        if os.path.islink(cur):
+            raise Refused(f"{cur}: is a symbolic link; refusing to save the original through it.")
+        if os.path.lexists(cur):
+            if not os.path.isdir(cur):
+                raise Refused(f"{cur}: not a directory; refusing to save the original there.")
+        else:
+            try:
+                os.mkdir(cur)
+            except FileExistsError:
+                raise Refused(f"{cur}: appeared while saving the original; refusing.")
+    return abdir
+
+
 def _save_original(path, text):
     """Keep the replaced bytes: under FX_BACKUP_DIR (the installer's per-run
-    adopted-originals directory) when set, else a .bak sibling. Returns the place."""
+    adopted-originals directory) when set, else a .bak sibling. Returns the place.
+    Never follows a link and never overwrites: any problem refuses (exit 4)."""
+    root = _root_for(path)
     bdir = os.environ.get("FX_BACKUP_DIR")
     if bdir:
+        _refuse_symlinks(bdir, root)
+        _make_checked_dir(bdir, root)
         dest = os.path.join(bdir, os.path.basename(path))
-        os.makedirs(bdir, exist_ok=True)
     else:
         dest = path + ".bak"
-    with open(dest, "w", encoding="utf-8", newline="") as f:
-        f.write(text)
+    _refuse_symlinks(dest, root)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(dest, flags, 0o600)
+    except FileExistsError:
+        raise Refused(f"{dest}: already exists; refusing to overwrite a saved original. "
+                      "Move it aside and re-run.")
+    except OSError as exc:
+        if exc.errno == errno.ELOOP:
+            raise Refused(f"{dest}: is a symbolic link; refusing to write through it.")
+        raise
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+    except BaseException:
+        try:
+            os.unlink(dest)
+        except OSError:
+            pass
+        raise
     return dest
 
 
