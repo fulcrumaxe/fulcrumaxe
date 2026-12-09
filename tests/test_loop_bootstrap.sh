@@ -1575,6 +1575,51 @@ fi
 printf '[1, 2]\n' > "$RUN_TMP/rf-badmcp2.json"; RF_RC=0
 python3 "$RF_HELPER" mcp-check "$RUN_TMP/rf-badmcp2.json" > /dev/null 2>&1 || RF_RC=$?
 if [[ $RF_RC -eq 4 ]]; then pass "mcp merge: a non-object top level is refused"; else fail "mcp merge: non-object accepted"; fi
+
+# .mcp.json from engine 0.0.2: JSON with full-line // comments (bug 52).
+printf '{"mcpServers": {}}\n' > "$RUN_TMP/rf-empty-tpl.json"
+RF_OLD="$REPO_ROOT/tests/fixtures/mcp/mcp-0.0.2.jsonc"
+cp "$RF_OLD" "$RUN_TMP/rf-old.json"; rm -rf "$RUN_TMP/rf-bk"
+RF_RC=0; python3 "$RF_HELPER" mcp-check "$RUN_TMP/rf-old.json" > /dev/null 2>&1 || RF_RC=$?
+RF_ERR="$(FX_BACKUP_DIR="$RUN_TMP/rf-bk" python3 "$RF_HELPER" mcp-merge "$RUN_TMP/rf-old.json" "$RUN_TMP/rf-empty-tpl.json" 2>&1 >"$RUN_TMP/rf-old.out")"
+if [[ $RF_RC -eq 0 ]] && python3 -c '
+import json, sys
+d = json.load(open(sys.argv[1]))
+sys.exit(0 if d == {"mcpServers": {}} else 1)
+' "$RUN_TMP/rf-old.json" && cmp -s "$RF_OLD" "$RUN_TMP/rf-bk/rf-old.json" && grep -q "comments removed" <<< "$RF_ERR"; then
+  pass "mcp merge: the 0.0.2 commented template is accepted, rewritten as valid JSON, original saved, notice printed"
+else
+  fail "mcp merge: 0.0.2 template (check rc=$RF_RC, err=$RF_ERR)"
+fi
+cp "$RF_OLD" "$RUN_TMP/rf-old2.json"
+python3 "$RF_HELPER" mcp-merge "$RUN_TMP/rf-old2.json" "$RUN_TMP/rf-empty-tpl.json" > /dev/null 2>&1
+if cmp -s "$RF_OLD" "$RUN_TMP/rf-old2.json.bak" && [[ "$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1])))' "$RUN_TMP/rf-old2.json")" == "{'mcpServers': {}}" ]]; then
+  pass "mcp merge: without a backup dir the original is kept as a .bak sibling"
+else
+  fail "mcp merge: .bak sibling missing"
+fi
+printf '{\n  "mcpServers": {\n    // my note\n    "mine": {"command": "mine", "args": ["--url", "http://x//y"]},\n    "note": {"command": "// not a comment"}\n  }\n}\n' > "$RUN_TMP/rf-jsonc.json"
+FX_BACKUP_DIR="$RUN_TMP/rf-bk2" python3 "$RF_HELPER" mcp-merge "$RUN_TMP/rf-jsonc.json" "$RUN_TMP/rf-empty-tpl.json" > /dev/null 2>&1
+if python3 -c '
+import json, sys
+s = json.load(open(sys.argv[1]))["mcpServers"]
+sys.exit(0 if s["mine"] == {"command": "mine", "args": ["--url", "http://x//y"]} and s["note"]["command"] == "// not a comment" else 1)
+' "$RUN_TMP/rf-jsonc.json"; then
+  pass "mcp merge: a real server is kept and // inside string values is untouched"
+else
+  fail "mcp merge: JSONC server lost or string mangled"
+fi
+printf '{\n  "mcpServers": {\n    // note\n    "a": {"command": "a"}\n' > "$RUN_TMP/rf-jsonc-bad.json"
+RF_BEFORE="$(sha256sum < "$RUN_TMP/rf-jsonc-bad.json")"; RF_RC=0
+FX_BACKUP_DIR="$RUN_TMP/rf-bk3" python3 "$RF_HELPER" mcp-merge "$RUN_TMP/rf-jsonc-bad.json" "$RUN_TMP/rf-empty-tpl.json" > /dev/null 2>&1 || RF_RC=$?
+if [[ $RF_RC -eq 4 && "$(sha256sum < "$RUN_TMP/rf-jsonc-bad.json")" == "$RF_BEFORE" && ! -e "$RUN_TMP/rf-bk3" ]]; then
+  pass "mcp merge: a broken commented file is still refused and nothing is written"
+else
+  fail "mcp merge: broken JSONC rc=$RF_RC or written"
+fi
+printf '{"mcpServers": {"a": {"command": "a",},}}\n' > "$RUN_TMP/rf-trail.json"; RF_RC=0
+python3 "$RF_HELPER" mcp-check "$RUN_TMP/rf-trail.json" > /dev/null 2>&1 || RF_RC=$?
+if [[ $RF_RC -eq 4 ]]; then pass "mcp check: trailing commas are still refused"; else fail "mcp check: trailing comma accepted"; fi
 printf '{"mcpServers": {}}\n' > "$RUN_TMP/rf-empty-tpl.json"; rm -f "$RUN_TMP/rf-new.json"
 RF_OUT="$(python3 "$RF_HELPER" mcp-merge "$RUN_TMP/rf-new.json" "$RUN_TMP/rf-empty-tpl.json")"
 if [[ "$RF_OUT" == none && ! -e "$RUN_TMP/rf-new.json" ]]; then

@@ -12,7 +12,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1880 |
+| engine | 1881 |
 | project | 445 |
 | unclear | 1241 |
 | files | 671 |
@@ -485,7 +485,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_install_sandbox_hook.sh | 2 | 0 | 0 |
 | tests/test_interactive_metrics.sh | 6 | 0 | 0 |
 | tests/test_kpi_api.py | 1 | 1 | 0 |
-| tests/test_loop_bootstrap.sh | 23 | 2 | 25 |
+| tests/test_loop_bootstrap.sh | 24 | 2 | 25 |
 | tests/test_loop_bootstrap_extended.sh | 35 | 3 | 5 |
 | tests/test_loop_health_watchdog.py | 2 | 1 | 0 |
 | tests/test_loop_iteration_duration_metric.py | 4 | 4 | 0 |

@@ -19,10 +19,13 @@ line on stderr and writes nothing):
       created | appended | replaced | unchanged.
   mcp-check FILE
       FILE (may be absent) is a JSON object, and its "mcpServers", if any,
-      is an object.
+      is an object. Full-line // comments (an older engine's template) are
+      tolerated; nothing else that is not strict JSON is.
   mcp-merge FILE TEMPLATE
       Add the servers TEMPLATE names that FILE lacks. A server FILE already
-      has is never changed. A template with no servers writes nothing.
+      has is never changed. A template with no servers writes nothing, except
+      that a FILE with full-line // comments is rewritten as plain JSON (its
+      servers kept; the original saved under $FX_BACKUP_DIR, else FILE.bak).
       Prints created | merged | unchanged | none.
   json-check FILE
       FILE (may be absent) is a JSON object.
@@ -273,9 +276,32 @@ def write_json_like(path, original_text, obj, root=None):
 
 # --- .mcp.json -------------------------------------------------------------
 
+def _strip_full_line_comments(text):
+    """Drop only lines whose first non-space characters are //. Nothing inline."""
+    return "".join(l for l in text.splitlines(True) if not l.lstrip(" \t").startswith("//"))
+
+
 def _load_mcp(path, text):
+    """Parse .mcp.json. Returns (data, had_comments).
+
+    Engines before 0.1 wrote a template with full-line // comments. When strict
+    JSON fails, one conservative retry is made with those lines removed (no
+    inline comments, no trailing commas); anything still unparseable is refused
+    with the strict parser's message.
+    """
+    had_comments = False
     try:
-        data = json.loads(text)
+        try:
+            data = json.loads(text)
+        except ValueError as exc:
+            stripped = _strip_full_line_comments(text)
+            if stripped == text:
+                raise
+            try:
+                data = json.loads(stripped)
+            except ValueError:
+                raise exc
+            had_comments = True
     except RecursionError:
         raise Refused(f"{path}: JSON nested too deeply; left untouched.")
     except ValueError as exc:
@@ -284,7 +310,21 @@ def _load_mcp(path, text):
         raise Refused(f"{path}: top level is not a JSON object; left untouched.")
     if "mcpServers" in data and not isinstance(data["mcpServers"], dict):
         raise Refused(f"{path}: \"mcpServers\" is not an object; left untouched.")
-    return data
+    return data, had_comments
+
+
+def _save_original(path, text):
+    """Keep the replaced bytes: under FX_BACKUP_DIR (the installer's per-run
+    adopted-originals directory) when set, else a .bak sibling. Returns the place."""
+    bdir = os.environ.get("FX_BACKUP_DIR")
+    if bdir:
+        dest = os.path.join(bdir, os.path.basename(path))
+        os.makedirs(bdir, exist_ok=True)
+    else:
+        dest = path + ".bak"
+    with open(dest, "w", encoding="utf-8", newline="") as f:
+        f.write(text)
+    return dest
 
 
 def mcp_check(path):
@@ -319,20 +359,28 @@ def mcp_merge(path, template):
     except ValueError as exc:
         raise Refused(f"{template}: engine template is not valid JSON ({exc})")
     servers = tdata.get("mcpServers") if isinstance(tdata, dict) else None
-    if not isinstance(servers, dict) or not servers:
-        return "none"
+    if not isinstance(servers, dict):
+        servers = {}
     text = _read(path)
     if text is None:
+        if not servers:
+            return "none"
         _write(path, dump_json_like(None, {"mcpServers": servers}))
         return "created"
-    data = _load_mcp(path, text)
+    data, had_comments = _load_mcp(path, text)
     have = data.setdefault("mcpServers", {})
     added = [k for k in servers if k not in have]
-    if not added:
-        return "unchanged"
+    if not added and not had_comments:
+        return "unchanged" if servers else "none"
     for k in added:
         have[k] = servers[k]
-    write_json_like(path, text, data)
+    if had_comments:
+        saved = _save_original(path, text)
+        print(f"{path}: comments removed (the file had // comment lines from an older engine template); "
+              f"original saved to {saved}", file=sys.stderr)
+        write_json_like(path, _strip_full_line_comments(text), data)
+    else:
+        write_json_like(path, text, data)
     return "merged"
 
 
