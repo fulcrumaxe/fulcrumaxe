@@ -665,6 +665,27 @@ def test_two_concurrent_runs_over_one_answer_ask_answer_once(w):
     assert len(open(w.log).read().splitlines()) == 1
 
 
+def test_a_run_killed_during_the_team_log_post_still_clears_the_ask(w):
+    stub = w.root + "/scripts/rotate-team-log.sh"
+    good = open(stub).read()
+    with open(stub, "w") as f:
+        f.write("#!/bin/sh\nsleep 30\n")
+    n = w.put(w.cmd("answer_ask", {"ask_id": ASK, "choice": "approve"}))
+    p = spawn_run(w)
+    deadline = time.monotonic() + 20
+    while not os.path.exists("%s/asks/%s.answer.json" % (w.state, ASK)) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    time.sleep(0.5)
+    p.kill()
+    p.communicate()
+    assert w.outcome(n) is None
+    with open(stub, "w") as f:
+        f.write(good)
+    assert w.run().returncode == 0
+    assert w.outcome(n) == APPLIED
+    assert len(w.events("ask_cleared")) == 1
+
+
 def test_a_symlinked_lock_path_is_refused(w, tmp_path):
     n = w.put(w.cmd("start_day"))
     target = tmp_path / "elk-elsewhere"

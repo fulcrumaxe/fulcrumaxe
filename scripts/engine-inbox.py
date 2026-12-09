@@ -489,13 +489,16 @@ class Reader:
                 write_private(apath, rec)
             except (OSError, Unsafe):
                 return "unknown_ask"
+        # The event goes out before the team-log post: that post is a subprocess the caller's timeout is most likely to kill,
+        # and a killed run is retried as a repeat that emits nothing, so an event still owed must not sit behind it.
+        if a["choice"] != "defer" and not replay:
+            try:
+                engine_emit.emit("ask_cleared", {"ask_id": a["ask_id"], "how": "answered_cloud"}, self.sdir)
+            except BaseException:
+                pass  # a refused event must not undo the answer
+        if not replay:
             team_log("[%s] team-lead: cloud answer for ask %s: %s (user %s)" % (datetime.now().strftime("%H:%M"), a["ask_id"], a["choice"], user))
         if a["choice"] != "defer":
-            if not replay:
-                try:
-                    engine_emit.emit("ask_cleared", {"ask_id": a["ask_id"], "how": "answered_cloud"}, self.sdir)
-                except BaseException:
-                    pass  # a refused event must not undo the answer
             del asks[a["ask_id"]]
             engine_emit._write_atomic(cpath, cur, ".cursor-")
         return None
