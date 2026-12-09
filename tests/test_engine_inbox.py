@@ -217,6 +217,64 @@ def test_a_live_host_gets_the_file_and_writes_the_outcome_itself(w):
     assert w.outcome(again) == refused("seq_not_increasing")
 
 
+def answer_cmd(w):
+    return w.cmd("answer_ask", {"ask_id": ASK, "choice": "approve", "note": "go"})
+
+
+def test_an_answer_with_a_live_host_is_recorded_then_handed_over(w):
+    host(w)
+    c = answer_cmd(w)
+    n = w.put(c)
+    r = w.run()
+    assert r.returncode == 0 and r.stdout == ""
+    assert w.outcome(n) == APPLIED  # written by the reader, before the hand-over
+    assert os.path.exists("%s/asks/%s.answer.json" % (w.state, ASK))
+    assert json.load(open("%s/asks/%s.answer.json" % (w.state, ASK)))["command_id"] == c["command_id"]
+    assert len(w.events("ask_cleared")) == 1
+    assert os.listdir(w.state + "/engine-host-inbox") == [n + ".json"]
+    assert not os.path.exists("%s/%s.json" % (w.inbox, n)) and not os.path.exists(w.state + "/engine-notices")
+    assert len(open(w.log).read().splitlines()) == 1
+
+
+def test_an_answer_without_a_host_is_unchanged(w):
+    n = w.put(answer_cmd(w))
+    r = w.run()
+    assert r.returncode == 0 and r.stdout == ""
+    assert w.outcome(n) == APPLIED and os.path.exists("%s/%s.json" % (w.done, n))
+    assert not os.path.exists(w.state + "/engine-host-inbox") and not os.path.exists(w.state + "/engine-notices")
+    assert len(w.events("ask_cleared")) == 1
+
+
+def test_an_answer_whose_hand_over_fails_stands_once_and_falls_back_to_a_notice(w):
+    host(w)
+    os.makedirs(w.state + "/engine-host-inbox", mode=0o755)
+    os.chmod(w.state + "/engine-host-inbox", 0o755)  # not private: the link into it is refused
+    n = w.put(answer_cmd(w))
+    r = w.run()
+    assert r.returncode == 0
+    assert w.outcome(n) == APPLIED
+    assert "Owner answered ask %s with approve" % ASK in r.stdout
+    assert len(os.listdir(w.state + "/engine-notices")) == 1
+    assert len(w.events("ask_cleared")) == 1 and len(open(w.log).read().splitlines()) == 1
+    assert os.path.exists("%s/%s.json" % (w.done, n))
+    r = w.run()
+    assert len(w.events("ask_cleared")) == 1 and len(open(w.log).read().splitlines()) == 1
+
+
+def test_a_replayed_answer_is_not_handed_over_twice(w):
+    host(w)
+    c = answer_cmd(w)
+    n = w.put(c)
+    w.run()
+    assert os.listdir(w.state + "/engine-host-inbox") == [n + ".json"]
+    os.unlink("%s/engine-host-inbox/%s.json" % (w.state, n))  # the host took it
+    w.put(c)  # the runner delivers the same command again
+    w.run()
+    assert w.outcome(n) == APPLIED
+    assert os.listdir(w.state + "/engine-host-inbox") == []
+    assert len(w.events("ask_cleared")) == 1 and len(open(w.log).read().splitlines()) == 1
+
+
 def test_a_pid_alone_is_not_a_live_host(w):
     w.write_json(w.state + "/engine-host.json", {"pid": os.getpid()})
     a = w.put(w.cmd("resume_loop"))

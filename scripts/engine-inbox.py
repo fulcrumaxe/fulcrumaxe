@@ -591,6 +591,15 @@ class Reader:
             write_private(os.path.join(self.sdir, STATE), state)
             if refusal == HANDOFF:
                 return  # the host writes the outcome
+            if refusal is None and c["kind"] == "answer_ask" and self.host_live():
+                # The answer is recorded, announced and has its outcome. Now let the live host's next turn carry it to the Team
+                # Lead. The outcome is already written, so the host writes none; if the link fails the answer still stands and a
+                # notice carries it instead. Nothing here applies the answer again.
+                if self.hand_to_host(c, entry):
+                    return
+                a = c["args"]
+                self.deliver(c, "Owner answered ask %s with %s (cloud command %s). The answer is in asks/%s.answer.json."
+                             % (a["ask_id"], a["choice"], c["command_id"].lower(), a["ask_id"]))
         else:
             write_private(outcome_path, {"outcome": "applied"} if refusal is None else {"outcome": "refused", "refusal": refusal}, replace=False)
         try:
