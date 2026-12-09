@@ -261,6 +261,40 @@ def test_an_answer_whose_hand_over_fails_stands_once_and_falls_back_to_a_notice(
     assert len(w.events("ask_cleared")) == 1 and len(open(w.log).read().splitlines()) == 1
 
 
+def test_a_handed_over_answer_the_host_never_claimed_is_delivered_as_a_notice_when_taken_back(w):
+    host(w)
+    c = answer_cmd(w)
+    n = w.put(c)
+    w.run()
+    assert os.listdir(w.state + "/engine-host-inbox") == [n + ".json"]
+    ans = "%s/asks/%s.answer.json" % (w.state, ASK)
+    before = open(ans).read()
+    outcome_before = w.outcome(n)
+    host(w, age=120)  # the host went stale without claiming it
+    r = w.run()
+    assert r.returncode == 0
+    assert "Owner answered ask %s with approve" % ASK in r.stdout
+    assert len(os.listdir(w.state + "/engine-notices")) == 1
+    assert os.listdir(w.state + "/engine-host-inbox") == []
+    assert open(ans).read() == before and w.outcome(n) == outcome_before == APPLIED
+    assert len(w.events("ask_cleared")) == 1 and len(open(w.log).read().splitlines()) == 1
+    w.run()
+    assert len(os.listdir(w.state + "/engine-notices")) == 1
+
+
+def test_a_claimed_answer_is_left_alone_when_taken_back(w):
+    host(w)
+    n = w.put(answer_cmd(w))
+    w.run()
+    d = w.state + "/engine-host-inbox/claimed"
+    os.makedirs(d, mode=0o700)
+    os.rename("%s/engine-host-inbox/%s.json" % (w.state, n), "%s/%s.json" % (d, n))
+    host(w, age=120, pid=dead_pid())
+    w.run()
+    assert not os.path.exists(w.state + "/engine-notices")
+    assert os.listdir(d) == []  # a claim whose process is dead is cleaned up as before, with no second notice
+
+
 def test_a_replayed_answer_is_not_handed_over_twice(w):
     host(w)
     c = answer_cmd(w)
