@@ -13,6 +13,9 @@ POLL = os.path.join(ROOT, "scripts", "engine-team-log-poll.py")
 GH_STUB = """#!/usr/bin/env bash
 # Serves comments from $GH_FIXTURE (a JSON list); never touches the network.
 case "$*" in
+  *"labels=needs-boss"*)
+    [ -n "$GH_ISSUES_ERR" ] && { echo "gh: $GH_ISSUES_ERR" >&2; exit 1; }
+    python3 -c 'import json,sys; print(json.dumps([json.loads(sys.argv[1])]))' "${GH_ISSUES:-[]}" ;;
   *"--slurp"*) python3 -c 'import json,sys; print(json.dumps([json.load(open(sys.argv[1]))]))' "$GH_FIXTURE" ;;
   *"issues/comments/"*)
     if [ -n "$GH_COMMENT_ERR" ]; then
@@ -149,3 +152,47 @@ def test_write_cursor_leaves_no_temp_file_when_the_write_fails(tmp_path, monkeyp
 def _sub(tmp_path):
     (tmp_path / "b").mkdir()
     return tmp_path / "b"
+
+
+def test_ask_match_is_case_and_underscore_tolerant(tmp_path):
+    env, fixture, state = setup(tmp_path)
+    fixture.write_text(json.dumps([
+        {"id": 201, "node_id": "IC_x201", "body": "[10:00] team-lead: NEEDS-BOSS approve the merge of PR #5"},
+        {"id": 202, "node_id": "IC_x202", "body": "[10:01] team-lead: needs_boss decision on D#7"}]))
+    assert run(env).returncode == 0
+    asks = [e for e in events(state) if e["kind"] == "ask_raised"]
+    assert len(asks) == 2 and all(a["source"] == "team_log" for a in asks)
+    assert run(env).returncode == 0  # second tick: still exactly one per ask
+    assert len([e for e in events(state) if e["kind"] == "ask_raised"]) == 2
+
+
+def test_labelled_issue_raises_once_and_clears_on_close(tmp_path):
+    env, fixture, state = setup(tmp_path)
+    fixture.write_text("[]")
+    env["GH_ISSUES"] = '[{"number": 31}, {"number": 32, "pull_request": {}}]'
+    assert run(env).returncode == 0 and run(env).returncode == 0
+    asks = [e for e in events(state) if e["kind"] == "ask_raised"]
+    assert len(asks) == 1 and asks[0]["source"] == "issue_label"
+    env["GH_ISSUES"] = "[]"
+    assert run(env).returncode == 0
+    cleared = [e for e in events(state) if e["kind"] == "ask_cleared"]
+    assert len(cleared) == 1 and cleared[0]["ask_id"] == asks[0]["ask_id"] and cleared[0]["how"] == "answered_github"
+
+
+def test_prose_needs_boss_raises_nothing(tmp_path):
+    env, fixture, state = setup(tmp_path)
+    fixture.write_text(json.dumps([
+        {"id": 301, "node_id": "IC_y301", "body": "[10:00] team-lead: this needs boss approval, maybe"},
+        {"id": 302, "node_id": "IC_y302", "body": "[10:01] team-lead: see the needs-bossy notes"}]))
+    assert run(env).returncode == 0
+    assert [e for e in events(state) if e["kind"] == "ask_raised"] == []
+
+
+def test_issue_lookup_error_clears_nothing(tmp_path):
+    env, fixture, state = setup(tmp_path)
+    fixture.write_text("[]")
+    env["GH_ISSUES"] = '[{"number": 31}]'
+    assert run(env).returncode == 0
+    env["GH_ISSUES_ERR"] = "HTTP 502"
+    assert run(env).returncode == 0
+    assert [e for e in events(state) if e["kind"] == "ask_cleared"] == []
