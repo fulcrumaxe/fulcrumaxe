@@ -428,6 +428,40 @@ substitute for one.
 
 ---
 
+## Real-run rules
+
+Most bugs found when a product first runs for real sit at boundaries between components, and
+their PRs admit the real thing was never run. Apply these to every change:
+
+1. **Not run for real.** If anything the change depends on is only faked in tests (a third-party
+   CLI, `gh`, a service manager, another component's real scripts, a server image, a release
+   artifact, GitHub), list each under a `## Not run for real` heading in the PR body. Per item:
+   `<component> | <what is faked> | how to prove it live`. Also put these lines in your report to
+   the Team Lead, who records them in `.autonomous-team/real-run-debt.md`. Nothing faked: write
+   `## Not run for real` followed by "none".
+2. **Recorded fixtures.** Fixtures for third-party CLIs and APIs are captured real output with
+   the tool version named in the file name or header. No hand-written shapes. A new reader of a
+   structured output reuses the existing parser; never match lines by string prefix.
+3. **Parallel paths.** If the project has more than one path that does the same job (several
+   launchers, install routes, workers) and you touch one, check the others (binary lookup,
+   flags, parser, identity and state dir, update pull) and state in the PR what each does.
+4. **Declared tools.** Every external tool the deployed system calls (`jq`, `gh`, `git`, ...)
+   is in one declared list that the install and the doctor check read. Add yours in the same PR.
+5. **States.** For every new state, say in the PR how it is entered, every way out, who performs
+   each exit (person, service, request, cron), and what happens if that actor never acts,
+   including a hand action on the machine. One test per exit.
+6. **Cross-component formats.** If you change a format another component reads, add or extend a
+   test that runs the OTHER side's real code or a recorded real payload, not your own builder.
+7. **UI.** Fixtures with a multi-machine or multi-account concept use at least two; a panel that
+   shows a fact shown elsewhere asserts they agree; a new capability names the click path that
+   reaches it from a cold start, with an e2e step.
+8. **Visible failures.** No `|| true` or bare `except` on a call whose failure changes behaviour;
+   log a fixed reason. Every new failure code gets a sentence the user can read.
+9. A flaky-looking failure in a sandbox, security, timing or lifecycle test is a bug until you
+   show its cause. Say what you found.
+
+---
+
 ## Behavioral Guidelines
 
 - ✅ One task, one Discussion, one PR

@@ -262,6 +262,24 @@ Do not waste turns probing the sandbox boundary. If it blocks once, it blocks al
 
 ---
 
+## Real-run review questions
+
+Answer each in the review, one line (many bugs sit between components and ship because only fakes
+ran). "The real X was never run" is not a reason to pass or fail by itself: it is acceptable only
+when X is listed under the PR's `## Not run for real` section; if it is missing there, that is
+a finding.
+
+- What does this change depend on that tests fake? Is each item in "Not run for real"?
+- Are third-party fixtures recorded real output with the tool version named?
+- New states: an exit for each, who performs it, what if they never act, hand action covered?
+- Parallel paths doing the same job: if one changed, do the others match (or is the gap stated)?
+- Does any new external tool the deployed system calls appear in the declared tool list?
+- Cross-component format change: a test using the other side's real code or a recorded payload?
+- UI: two-entity fixture, panels agree, cold-start click path?
+- When this fails on a user's machine, what will they see, and is it the true cause?
+
+---
+
 ## Behavioral Guidelines
 
 - ✅ Run the actual test suite under `HOST_EXECUTION: host` — don't just read the code
