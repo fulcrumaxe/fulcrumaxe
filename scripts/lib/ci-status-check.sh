@@ -9,6 +9,11 @@
 #   check_ci_status <pr> <repo> [--wait]
 #     0 = every required check-run is present, completed, and green
 #     1 = otherwise (fail-closed on any ambiguity)
+#     3 = NO CI CONFIGURED on this (non-engine) repo — no workflows, no required
+#         checks — and the config key ci.allow_no_ci is true, so the merge may
+#         proceed. A distinct, loud state (CI_STATUS_STATE=no_ci), not a pass.
+#         With the key false (the default) the same condition returns 1 at
+#         once with a message telling the boss how to proceed; it never waits.
 #     2 = CI is intentionally OFF — the repo variable CI_DISABLED reads
 #         exactly "true", so no check-run can ever appear for this head.
 #         This is a STAND-DOWN, not a pass: callers must proceed loudly and
@@ -171,6 +176,224 @@
 # (it cannot conclude anything but `skipped` on this plane), not a pass rate
 # that a later measurement could improve.
 CI_REQUIRED_CHECKS=("tui" "dashboard" "ts-backend" "backend (import-smoke)" "publish denylist" "preflight (always-on gates)" "PR link policy" "PR mutation evidence" "bootstrap-suite (loop-bootstrap)" "install-layouts (both layouts)")
+
+
+# ── Where the required set comes from (bug 75) ─────────────────────────────
+# CI_REQUIRED_CHECKS above is the ENGINE REPO's own CI. It is required only
+# when the repo being merged is the engine repo. On any other repo (a customer
+# install) the required set comes from, in order:
+#   1. branch protection / rulesets on the PR's base branch, where readable;
+#   2. otherwise the github-actions check-runs that actually exist on the head
+#      (names whose every run was `skipped` are not counted — a job its own
+#      `if:` skipped is not a requirement);
+#   3. otherwise, if the repo has no active workflow at all: "no CI configured".
+#      CI_STATUS_STATE=no_ci. Proceeds (rc 3) only when .autonomous-team/
+#      config.json has {"ci": {"allow_no_ci": true}}; default false => rc 1
+#      immediately, no wait.
+# Only github-actions check-runs are read (the trust filter in the evaluator
+# is unchanged), so a protection context supplied by another app reads as absent.
+CI_ENGINE_REPOS=("fulcrumaxe/fulcrumaxe" "autonomous-agent-7/fulcrumaxe")
+CI_REQUIRED_SOURCE=""
+CI_REQUIRED_SET=()
+
+_ci_is_engine_repo() {
+  local repo r
+  repo="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
+  for r in "${CI_ENGINE_REPOS[@]}"; do [ "$repo" = "$r" ] && return 0; done
+  if [ "${CI_STATUS_TEST_MODE:-}" = "1" ]; then
+    for r in ${CI_ENGINE_REPOS_EXTRA:-}; do [ "$repo" = "$r" ] && return 0; done
+  fi
+  return 1
+}
+
+# Echoes required context names (one per line) from branch protection and from
+# rulesets on <branch>; returns 1 when neither yields any name (or neither is
+# readable — 403/404 both mean "not available to us", fall through to step 2).
+_ci_protection_required_checks() {
+  local repo="$1" branch="$2" out=""
+  [ -n "$branch" ] || return 1
+  local a b
+  a="$(gh api "repos/${repo}/branches/${branch}/protection/required_status_checks" \
+        --jq '([.contexts[]?] + [.checks[]?.context])[]' 2>/dev/null)" || a=""
+  b="$(gh api "repos/${repo}/rules/branches/${branch}" \
+        --jq '.[]? | select(.type=="required_status_checks") | .parameters.required_status_checks[]?.context' 2>/dev/null)" || b=""
+  out="$(printf '%s\n%s\n' "$a" "$b" | sed '/^$/d' | sort -u)"
+  [ -n "$out" ] || return 1
+  printf '%s\n' "$out"
+}
+
+_ci_allow_no_ci() {
+  local cfg="$_CI_REPO_ROOT/.autonomous-team/config.json"
+  if [ "${CI_STATUS_TEST_MODE:-}" = "1" ] && [ -n "${CI_STATUS_CONFIG_FILE:-}" ]; then
+    cfg="$CI_STATUS_CONFIG_FILE"
+  fi
+  [ -f "$cfg" ] || return 1
+  python3 -c '
+import json, sys
+try:
+    v = (json.load(open(sys.argv[1])).get("ci") or {}).get("allow_no_ci")
+except Exception:
+    v = None
+sys.exit(0 if v is True else 1)
+' "$cfg" 2>/dev/null
+}
+
+# Names of github-actions check-runs on the head. A job whose runs all
+# concluded `skipped` stays in the set, so the evaluator reports it as "did not
+# run" (SEC-2, D#1987) instead of passing on the jobs that are left.
+# Reads the check-runs JSON on stdin.
+_ci_ran_check_names() {
+  python3 -c '
+import json, sys
+raw = sys.stdin.read()
+try:
+    runs = json.loads(raw) if raw.strip() else []
+except Exception:
+    runs = []
+if isinstance(runs, dict):
+    runs = runs.get("check_runs", [])
+by = {}
+for r in runs:
+    if isinstance(r, dict) and (r.get("app") or {}).get("slug") == "github-actions" and r.get("name"):
+        by.setdefault(r["name"], []).append(r)
+for n in by:
+    # A name with a newline or NUL cannot be carried safely through bash and
+    # must not be silently dropped: emit a name that never matches a real
+    # check-run so the gate reports it absent and blocks.
+    print("<unsafe check-run name>" if ("\n" in n or "\r" in n or "\0" in n) else n)
+' 2>/dev/null
+}
+
+# Ran-mode guard: does the PR touch .github/workflows/ — as a new path OR as
+# the path a rename moved a file out of? `gh pr view --json files` carries no
+# previous path, so this reads REST pulls/<n>/files (paginated), which has
+# `filename`, `previous_filename` and `status`. rc 0 = clean. rc 1 = edits
+# workflows, or cannot tell (message on stdout); fails closed on a rename with
+# no readable previous_filename and on a listing shorter than changed_files.
+_ci_pr_workflow_edit() {
+  local pr="$1" repo="$2" listing total
+  # No filename ever reaches bash: jq does the matching and counting and each
+  # page emits one line of three plain integers: files listed, files whose
+  # filename or previous_filename is under .github/workflows/, and renames
+  # with no previous_filename. A crafted filename (newline, 0x1f, tab) cannot
+  # change what bash sees.
+  listing="$(gh api --paginate "repos/${repo}/pulls/${pr}/files?per_page=100" \
+    --jq '"\(length) \([.[] | select(((.filename // "")|startswith(".github/workflows/")) or ((.previous_filename // "")|startswith(".github/workflows/")))] | length) \([.[] | select(.status=="renamed" and ((.previous_filename // "") == ""))] | length)"' 2>/dev/null)" || {
+    echo "could not read the PR's file list; cannot tell whether it edits CI workflows on a repo without branch protection — failing closed"
+    return 1
+  }
+  total="$(gh pr view "$pr" --repo "$repo" --json changedFiles --jq .changedFiles 2>/dev/null)" || total=""
+  case "$total" in ''|*[!0-9]*)
+    echo "could not read the PR's changed-file count; cannot tell whether it edits CI workflows on a repo without branch protection — failing closed"
+    return 1 ;;
+  esac
+  local n=0 hit=0 bad=0 line l h r extra
+  while IFS= read -r line; do
+    if ! [[ "$line" =~ ^[0-9]+\ [0-9]+\ [0-9]+$ ]]; then
+      echo "unexpected file-list response while checking for CI workflow edits — failing closed"
+      return 1
+    fi
+    read -r l h r extra <<< "$line"
+    n=$((n + l)); hit=$((hit + h)); bad=$((bad + r))
+  done <<< "$listing"
+  if [ "$hit" -gt 0 ]; then
+    echo "this PR edits CI workflows on a repo without branch protection; merge needs \`--force-no-ci\` with a logged reason, or add branch protection"
+    return 1
+  fi
+  if [ "$bad" -gt 0 ] || [ "$n" -lt "$total" ]; then
+    echo "the PR's file list is incomplete (${n} of ${total} files, or a rename without its previous path); cannot tell whether it edits CI workflows on a repo without branch protection — failing closed"
+    return 1
+  fi
+  return 0
+}
+
+# Echoes the number of github-actions workflow runs for <sha> that are not
+# completed. Paginated; rc 1 (message on stdout) when unreadable or when fewer
+# runs were listed than total_count.
+_ci_inflight_runs() {
+  local repo="$1" sha="$2" out
+  # One line per page: "<total_count> <runs listed on this page> <not completed>".
+  out="$(gh api --paginate "repos/${repo}/actions/runs?head_sha=${sha}&per_page=100" \
+    --jq '"\(.total_count // 0) \((.workflow_runs // []) | length) \([(.workflow_runs // [])[] | select(.status != "completed")] | length)"' 2>/dev/null)" || {
+    echo "could not read the workflow runs for this head and no required checks are configured — failing closed"
+    return 1
+  }
+  local total=0 listed=0 pending=0 line t l p extra
+  while IFS= read -r line; do
+    if ! [[ "$line" =~ ^[0-9]+\ [0-9]+\ [0-9]+$ ]]; then
+      echo "unexpected workflow-run response for this head — failing closed"
+      return 1
+    fi
+    read -r t l p extra <<< "$line"
+    [ "$t" -gt "$total" ] && total="$t"
+    listed=$((listed + l)); pending=$((pending + p))
+  done <<< "$out"
+  if [ "$listed" -lt "$total" ]; then
+    echo "workflow run list for this head is incomplete (${listed} of ${total}) — failing closed"
+    return 1
+  fi
+  printf '%s' "$pending"
+}
+
+# Sets CI_REQUIRED_SOURCE (engine|protection|ran|none|pending) and CI_REQUIRED_SET.
+# rc 0 = a set was resolved; rc 1 = fail (CI_STATUS_FAIL_REASON set);
+# rc 4 = nothing to evaluate yet (workflows exist, no check-runs yet — retry).
+_ci_resolve_required() {
+  local pr="$1" repo="$2" raw="$3" sha="${4:-}"
+  CI_REQUIRED_SET=()
+  CI_STATUS_FAIL_REASON=""
+  # Test seam: a mocked check-run list (CI_STATUS_OVERRIDE_<pr>, test mode only)
+  # models the engine's own CI, so suites that drive the gate with fixture
+  # runs under arbitrary slugs keep getting the engine's required set.
+  local _mock_var="CI_STATUS_OVERRIDE_${pr}"
+  if _ci_is_engine_repo "$repo" || { [ "${CI_STATUS_TEST_MODE:-}" = "1" ] && [ -n "${!_mock_var:-}" ]; }; then
+    CI_REQUIRED_SOURCE="engine"
+    CI_REQUIRED_SET=("${CI_REQUIRED_CHECKS[@]}")
+    return 0
+  fi
+  local base names
+  base="$(gh pr view "$pr" --repo "$repo" --json baseRefName --jq .baseRefName 2>/dev/null)" || base=""
+  if names="$(_ci_protection_required_checks "$repo" "$base")"; then
+    CI_REQUIRED_SOURCE="protection"
+    mapfile -t CI_REQUIRED_SET <<< "$names"
+    return 0
+  fi
+  names="$(printf '%s' "$raw" | _ci_ran_check_names)"
+  if [ -n "$names" ]; then
+  # "ran" mode from here: the set is whatever registered, so first make sure
+  # that cannot be gamed by the PR or by a not-yet-registered check.
+  local wfmsg
+  wfmsg="$(_ci_pr_workflow_edit "$pr" "$repo")" || {
+    CI_STATUS_FAIL_REASON="$wfmsg"
+    return 1
+  }
+  local inflight
+  inflight="$(_ci_inflight_runs "$repo" "$sha")" || {
+    CI_STATUS_FAIL_REASON="$inflight"
+    return 1
+  }
+  if [ "$inflight" != "0" ]; then
+    CI_REQUIRED_SOURCE="pending"
+    CI_STATUS_FAIL_REASON="${inflight} workflow run(s) for this head have not completed (queued, in progress, waiting for approval or held by concurrency)"
+    return 4
+  fi
+    CI_REQUIRED_SOURCE="ran"
+    mapfile -t CI_REQUIRED_SET <<< "$names"
+    return 0
+  fi
+  local wf
+  wf="$(gh api "repos/${repo}/actions/workflows" --jq '[.workflows[]? | select(.state=="active")] | length' 2>/dev/null)" || wf=""
+  case "$wf" in
+    0)
+      CI_REQUIRED_SOURCE="none"
+      return 0 ;;
+    ''|*[!0-9]*)
+      CI_STATUS_FAIL_REASON="could not read the repo's workflow list and no required checks are configured — failing closed"
+      return 1 ;;
+  esac
+  CI_REQUIRED_SOURCE="pending"
+  return 4
+}
 
 # ── Gate streak markers (D#2271 PR-a) ───────────────────────────────────────
 # 138 ci_gate_stood_down rows sat in the audit trail for two weeks, each one
@@ -453,6 +676,13 @@ _ci_fetch_check_runs_json() {
 # `-c` keeps stdin free for the piped check-runs JSON.
 read -r -d '' _CI_EVAL_PY <<'PYEOF' || true
 import json, sys
+
+# The caller parses this output line by line as KEY=VALUE. Check names, run
+# URLs and error text come from the API, so a newline inside one must not be
+# able to start a new line (e.g. a forged STATUS=pass).
+_print = print
+def print(*a, **k):  # noqa: A001
+    _print(*(str(x).replace("\r", " ").replace("\n", " ") for x in a), **k)
 
 required = sys.argv[1:]
 
@@ -792,8 +1022,34 @@ check_ci_status() {
       return 1
     fi
 
+    local rrc=0
+    _ci_resolve_required "$pr" "$repo" "$raw" "$sha" || rrc=$?
+    if [ "$rrc" -eq 1 ]; then
+      CI_STATUS_STATE="fail"
+      return 1
+    elif [ "$rrc" -eq 4 ]; then
+      CI_STATUS_STATE="pending"
+      [ -n "$CI_STATUS_FAIL_REASON" ] || CI_STATUS_FAIL_REASON="repo has active workflows but no check-runs are registered yet for this head"
+      if [ "$wait_mode" = "--wait" ] && [ "$i" -lt "$max_iters" ]; then
+        sleep "$CI_POLL_INTERVAL"
+        continue
+      fi
+      return 1
+    fi
+    if [ "$CI_REQUIRED_SOURCE" = "none" ]; then
+      CI_STATUS_STATE="no_ci"
+      echo "[ci-status] NO CI CONFIGURED for ${repo}: no active workflows, no required checks (PR #$pr, sha=$sha)." >&2
+      if _ci_allow_no_ci; then
+        CI_STATUS_FAIL_REASON=""
+        echo "[ci-status] ci.allow_no_ci is true — this merge proceeds with no CI signal." >&2
+        return 3
+      fi
+      CI_STATUS_FAIL_REASON="no CI configured on ${repo} (no workflows, no required checks) and ci.allow_no_ci is false. To merge anyway, set {\"ci\": {\"allow_no_ci\": true}} in .autonomous-team/config.json, or add a workflow, or use --force-no-ci for this one merge (audited)."
+      return 1
+    fi
+
     local result status="" reason="" failing="" url=""
-    result="$(printf '%s' "$raw" | _ci_evaluate "${CI_REQUIRED_CHECKS[@]}")"
+    result="$(printf '%s' "$raw" | _ci_evaluate "${CI_REQUIRED_SET[@]}")"
     while IFS='=' read -r k v; do
       case "$k" in
         STATUS)  status="$v" ;;

@@ -26,6 +26,10 @@ CI_LIB="$REAL_REPO_ROOT/scripts/lib/ci-status-check.sh"
 # the switch override these two locally and restore them afterwards.
 export CI_STATUS_TEST_MODE=1
 export CI_KILL_SWITCH_OVERRIDE=HTTP_404
+# Bug 75: the required set is the engine repo's own CI only for the engine
+# repo. This suite's fixtures model that set under a fake slug, so name the
+# slug as an engine repo (honoured only in test mode).
+export CI_ENGINE_REPOS_EXTRA="test-owner/test-repo"
 # D#2271 PR-a: check_ci_status's STATUS=pass branch now writes an audit row
 # (ci_write_audit) on every green result — several tests below reach that
 # branch (the ALL_GREEN fixtures). Pin CI_STATUS_TEST_AUDIT_FILE globally so

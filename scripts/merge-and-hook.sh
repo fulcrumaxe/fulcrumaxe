@@ -582,6 +582,12 @@ elif [[ "$_CI_RC" -eq 2 ]]; then
   ci_write_audit "ci_gate_stood_down" "$PR" "$CI_STATUS_HEAD_SHA" "" "" "CI_DISABLED=true — CI did not run, merge proceeding with no CI signal"
   _CI_AUDIT_WRITTEN=true
   echo "[merge-and-hook] Audit row written: kind=ci_gate_stood_down pr=$PR" >&2
+elif [[ "$_CI_RC" -eq 3 ]]; then
+  # No CI configured on this repo (no workflows, no required checks) and
+  # ci.allow_no_ci is true. Not a pass: say so, and record it in its own kind.
+  echo "[merge-and-hook] NO CI CONFIGURED for PR #$PR — repo has no workflows or required checks and ci.allow_no_ci is true. This merge is NOT CI-verified. Proceeding." >&2
+  ci_write_audit "ci_gate_no_ci" "$PR" "$CI_STATUS_HEAD_SHA" "" "" "no CI configured; ci.allow_no_ci=true — merge proceeding with no CI signal"
+  _CI_AUDIT_WRITTEN=true
 elif [[ "$_CI_RC" -ne 0 ]]; then
   # D#2339: main moves while we poll, so a branch that was mergeable when Step
   # 0c ran can be conflicting by the time the wait ends. Re-probe once before
@@ -619,7 +625,9 @@ if [[ -z "$_CUR_HEAD" ]]; then
 fi
 if [[ -n "$_CI_GREEN_SHA" && "$_CUR_HEAD" != "$_CI_GREEN_SHA" ]]; then
   echo "[merge-and-hook] head moved since CI check ($_CI_GREEN_SHA -> $_CUR_HEAD) — re-gating before merge." >&2
-  if ! check_ci_status "$PR" "$_PR_REPO"; then
+  _RG_RC=0
+  check_ci_status "$PR" "$_PR_REPO" || _RG_RC=$?
+  if [[ "$_RG_RC" -ne 0 && "$_RG_RC" -ne 3 ]]; then
     echo "[merge-and-hook] CI-status gate FAILED after re-gate for PR #$PR: $CI_STATUS_FAIL_REASON" >&2
     ci_write_audit "ci_gate_block" "$PR" "$CI_STATUS_HEAD_SHA" "$CI_STATUS_FAILING_CHECKS" "$CI_STATUS_RUN_URL" "$CI_STATUS_FAIL_REASON"
     exit 1
@@ -695,7 +703,7 @@ for _MERGE_ATTEMPT in 1 2; do
     # turn CI back on.
     _REGATE_RC=0
     check_ci_status "$PR" "$_PR_REPO" || _REGATE_RC=$?
-    if [[ -z "$_MERGE_SHA" || ( "$_REGATE_RC" -ne 0 && "$_REGATE_RC" -ne 2 ) ]]; then
+    if [[ -z "$_MERGE_SHA" || ( "$_REGATE_RC" -ne 0 && "$_REGATE_RC" -ne 2 && "$_REGATE_RC" -ne 3 ) ]]; then
       echo "[merge-and-hook] CI-status gate FAILED after 409 re-gate for PR #$PR: ${CI_STATUS_FAIL_REASON:-could not resolve new head}" >&2
       ci_write_audit "ci_gate_block" "$PR" "${_MERGE_SHA:-}" "$CI_STATUS_FAILING_CHECKS" "$CI_STATUS_RUN_URL" "${CI_STATUS_FAIL_REASON:-head unresolved}"
       exit 1

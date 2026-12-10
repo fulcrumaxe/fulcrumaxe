@@ -240,6 +240,14 @@ _check_ci_passed() {
     _CI_GATE_AUDIT_WRITTEN=true
     return 0
   fi
+  # rc=3: no CI configured on this repo and ci.allow_no_ci is true. Same rule
+  # as a stand-down: proceed, loudly, with its own audit kind.
+  if [ "$_rc" -eq 3 ]; then
+    echo "[step5] no CI configured for PR #$pr — ci.allow_no_ci is true, merging with no CI signal." >&2
+    ci_write_audit "ci_gate_no_ci" "$pr" "${CI_STATUS_HEAD_SHA:-}" "" "" "no CI configured; ci.allow_no_ci=true — merge proceeding with no CI signal"
+    _CI_GATE_AUDIT_WRITTEN=true
+    return 0
+  fi
   return "$_rc"
 }
 

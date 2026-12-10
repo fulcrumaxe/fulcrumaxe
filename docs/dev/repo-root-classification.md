@@ -12,10 +12,10 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1881 |
-| project | 447 |
+| engine | 1883 |
+| project | 448 |
 | unclear | 1248 |
-| files | 671 |
+| files | 672 |
 
 | File | engine | project | unclear |
 |---|---|---|---|
@@ -269,7 +269,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/install-sandbox-hook.sh | 3 | 2 | 1 |
 | scripts/install-snapshot-timer.sh | 1 | 0 | 2 |
 | scripts/interactive-metrics-tick.sh | 1 | 1 | 3 |
-| scripts/lib/ci-status-check.sh | 1 | 2 | 2 |
+| scripts/lib/ci-status-check.sh | 1 | 3 | 2 |
 | scripts/lib/coldstart-backlog.sh | 3 | 0 | 0 |
 | scripts/lib/coldstart-halt-flow.sh | 5 | 0 | 0 |
 | scripts/lib/coldstart-noninteractive.sh | 4 | 0 | 0 |
@@ -422,6 +422,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_check_tests_live_state_paths.sh | 19 | 30 | 4 |
 | tests/test_ci_ported_export_checks.sh | 5 | 0 | 0 |
 | tests/test_ci_status_check.sh | 4 | 2 | 0 |
+| tests/test_ci_status_required_source.sh | 2 | 0 | 0 |
 | tests/test_ci_zero_actions_minutes.sh | 1 | 0 | 1 |
 | tests/test_cleanup_pre_845_pm_dupes.py | 2 | 0 | 0 |
 | tests/test_cloud_merge_paths.py | 0 | 0 | 2 |
