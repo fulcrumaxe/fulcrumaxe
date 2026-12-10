@@ -1,0 +1,194 @@
+#!/usr/bin/env python3
+"""Pick the test command an installed customer project declares for itself.
+
+Used by scripts/run-pr-tests.sh when the tree is a customer repo, where the
+engine's own routing (fx_engine/**, tests/**/*.py, ...) matches nothing.
+
+    project_test_command.py ROOT --base BASE_SHA [--head HEAD_SHA] FIELD
+
+Everything is read from git objects at BASE_SHA (the PR's merge base), never
+from the PR head, so a PR cannot pick the command that gates it. HEAD_SHA
+(default HEAD) is read only to see whether the PR changes the gate.
+
+Detection order, first match wins:
+  1. config   .autonomous-team/config.json  tests.command  (argv list)
+              optional tests.install (argv list) runs first
+  2. node     package.json scripts.test that is not npm's placeholder;
+              pnpm/yarn/npm by lockfile, install first when a lockfile exists
+              (or when the project lists dependencies but has no lockfile)
+  3. python   pytest config (pyproject [tool.pytest*], pytest.ini,
+              setup.cfg [tool:pytest]) or tests/ holding test_*.py
+  4. cargo / go   Cargo.toml -> cargo test; go.mod -> go test ./...
+  5. none     nothing declared
+
+FIELD: gate | arm | install | test | owned | json.
+  gate   "off" (no install stamp at BASE: not a customer repo),
+         "changed:<what>" (the head changes the stamp or the detected
+         command), or "ok".
+  owned  NUL-separated engine-owned paths from the base's
+         .autonomous-team/engine-files.json (they keep engine routing).
+Exit 0 on a decision; exit 2 when an explicit tests.command / tests.install
+at BASE is malformed. argv fields print NUL-separated.
+"""
+import json
+import subprocess
+import sys
+
+STAMP = ".autonomous-team/engine-install.json"
+OWNERSHIP = ".autonomous-team/engine-files.json"
+# Tool config that changes how the command runs (an .npmrc script-shell, a
+# pytest.ini, a conftest.py): any head change to these is a gate change.
+TOOL_CONFIG = (".npmrc", ".yarnrc", ".yarnrc.yml", ".pnpmfile.cjs",
+               "pnpm-workspace.yaml", "pytest.ini", "pyproject.toml",
+               "setup.cfg", "conftest.py")
+
+
+class GitSource:
+    def __init__(self, root, sha):
+        self.root, self.sha = root, sha
+        out = self._git("ls-tree", "-r", "--name-only", "-z", sha)
+        self.files = set((out or b"").decode("utf-8", "replace").split("\0")) - {""}
+
+    def _git(self, *args):
+        p = subprocess.run(["git", "-C", self.root, *args], capture_output=True)
+        return p.stdout if p.returncode == 0 else None
+
+    def has(self, name):
+        return name in self.files
+
+    def text(self, name):
+        if name not in self.files:
+            return ""
+        out = self._git("show", "%s:%s" % (self.sha, name))
+        return (out or b"").decode("utf-8", "replace")
+
+    def json(self, name):
+        try:
+            d = json.loads(self.text(name))
+        except ValueError:
+            return None
+        return d if isinstance(d, dict) else None
+
+    def has_test_py(self):
+        return any(f.startswith("tests/") and f.rsplit("/", 1)[-1].startswith("test_")
+                   and f.endswith(".py") for f in self.files)
+
+
+def _argv(value, key):
+    if (not isinstance(value, list) or not value
+            or not all(isinstance(x, str) and x for x in value)):
+        raise ValueError(
+            "tests.%s in .autonomous-team/config.json must be a non-empty "
+            "list of non-empty strings (an argv list, not a shell string)" % key)
+    return value
+
+
+def detect(src):
+    cfg = src.json(".autonomous-team/config.json")
+    tests = cfg.get("tests") if cfg else None
+    if isinstance(tests, dict) and "command" in tests:
+        out = {"arm": "config", "test": _argv(tests["command"], "command"),
+               "install": None}
+        if "install" in tests:
+            out["install"] = _argv(tests["install"], "install")
+        return out
+
+    pkg = src.json("package.json")
+    if pkg:
+        scripts = pkg.get("scripts")
+        script = scripts.get("test") if isinstance(scripts, dict) else None
+        if (isinstance(script, str) and script.strip()
+                and "no test specified" not in script):
+            if src.has("pnpm-lock.yaml"):
+                tool, install = "pnpm", ["pnpm", "install", "--frozen-lockfile"]
+            elif src.has("yarn.lock"):
+                tool, install = "yarn", ["yarn", "install", "--frozen-lockfile"]
+            elif src.has("package-lock.json") or src.has("npm-shrinkwrap.json"):
+                tool, install = "npm", ["npm", "ci"]
+            else:
+                tool = "npm"
+                has_deps = any(isinstance(pkg.get(k), dict) and pkg.get(k)
+                               for k in ("dependencies", "devDependencies"))
+                install = ["npm", "install"] if has_deps else None
+            return {"arm": "node", "test": [tool, "test"], "install": install,
+                    "script": script}
+
+    pytest_cfg = (
+        src.has("pytest.ini")
+        or "[tool.pytest" in src.text("pyproject.toml")
+        or "[tool:pytest]" in src.text("setup.cfg")
+        or src.has_test_py()
+    )
+    if pytest_cfg:
+        return {"arm": "python", "test": ["python3", "-m", "pytest", "-q"],
+                "install": None}
+
+    if src.has("Cargo.toml"):
+        return {"arm": "cargo", "test": ["cargo", "test"], "install": None}
+    if src.has("go.mod"):
+        return {"arm": "go", "test": ["go", "test", "./..."], "install": None}
+    return {"arm": "none", "test": None, "install": None}
+
+
+def gate(base, head):
+    """off / changed:<what> / ok. Fail closed: any doubt about the head is a change."""
+    if not base.has(STAMP):
+        return "off"
+    base_d = detect(base)  # malformed base config raises -> caller exits
+    if base.text(STAMP) != head.text(STAMP) or not head.has(STAMP):
+        return "changed:the install stamp"
+    for name in TOOL_CONFIG:
+        if base.text(name) != head.text(name) or base.has(name) != head.has(name):
+            return "changed:" + name
+    try:
+        head_d = detect(head)
+    except ValueError:
+        return "changed:tests.command/tests.install"
+    if head_d != base_d:
+        return "changed:the project's test command"
+    return "ok"
+
+
+def owned(base):
+    d = base.json(OWNERSHIP)
+    files = d.get("files") if d else None
+    if not isinstance(files, list):
+        return []
+    return [e["path"] for e in files if isinstance(e, dict) and isinstance(e.get("path"), str)]
+
+
+def main(argv):
+    args = argv[1:]
+    try:
+        root = args[0]
+        base_sha = args[args.index("--base") + 1]
+        head_sha = args[args.index("--head") + 1] if "--head" in args else "HEAD"
+        field = args[-1] if args[-1] not in (base_sha, head_sha) else "json"
+    except (IndexError, ValueError):
+        print(__doc__, file=sys.stderr)
+        return 2
+    base, head = GitSource(root, base_sha), GitSource(root, head_sha)
+    try:
+        if field == "gate":
+            sys.stdout.write(gate(base, head))
+            return 0
+        if field == "owned":
+            for p in owned(base):
+                sys.stdout.write(p + "\0")
+            return 0
+        d = detect(base)
+    except ValueError as e:
+        print("[project-tests] %s" % e, file=sys.stderr)
+        return 2
+    if field == "arm":
+        sys.stdout.write(d["arm"])
+    elif field in ("install", "test"):
+        for a in d[field] or []:
+            sys.stdout.write(a + "\0")
+    else:
+        print(json.dumps(d))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
