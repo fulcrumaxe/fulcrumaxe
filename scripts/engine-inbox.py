@@ -55,7 +55,8 @@ STATE = "engine-inbox-state.json"
 LOCK = "engine-inbox.lock"
 LOCK_WAIT_S = 45  # within the callers' 60 s timeout; ENGINE_INBOX_LOCK_WAIT_S overrides it (tests)
 CONTROL = re.compile("[\x00-\x1f\x7f-\x9f‎‏‪-‮⁦-⁩]")
-FIELDS = {"v", "command_id", "command_seq", "runner_id", "repo_gh_id", "kind", "args", "issued_by", "issued_at", "expires_at", "halt_epoch"}
+PURPOSE = "engine_command_v1"  # the cloud's domain-separation tag; any other value is not one of our commands
+FIELDS = {"v", "purpose", "command_id", "command_seq", "runner_id", "repo_gh_id", "kind", "args", "issued_by", "issued_at", "expires_at", "halt_epoch"}
 ARGS = {"start_day": set(), "pause_loop": set(), "resume_loop": set(), "answer_ask": {"ask_id", "choice", "note"},
         "set_dial": {"dial_class", "level", "ttl"}, "request_spawn": {"role", "discussion"}, "stop_agent": {"agent_id"}}
 HANDED = ("start_day", "pause_loop", "resume_loop", "request_spawn", "stop_agent")
@@ -126,7 +127,7 @@ def valid_command(c, name, settable):
 
 
 def _valid_command(c, name, settable):
-    if not isinstance(c, dict) or set(c) != FIELDS or not _int(c["v"], 1, 1) or not isinstance(c["kind"], str) or c["kind"] not in ARGS:
+    if not isinstance(c, dict) or set(c) != FIELDS or not _int(c["v"], 1, 1) or c["purpose"] != PURPOSE or not isinstance(c["kind"], str) or c["kind"] not in ARGS:
         return False
     if not all(isinstance(c[k], str) and UUID_RE.fullmatch(c[k]) for k in ("command_id", "runner_id", "issued_by")):
         return False
