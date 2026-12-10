@@ -21,7 +21,7 @@ PASS=0; FAIL=0
 ok()  { echo "  PASS: $1"; PASS=$((PASS + 1)); }
 bad() { echo "  FAIL: $1"; FAIL=$((FAIL + 1)); }
 check() { if "${@:2}"; then ok "$1"; else bad "$1"; fi; }
-slug() { printf '%s' "$1" | sed 's/[^A-Za-z0-9]/-/g'; }
+slug() { local p="${1//$'\n'/-}"; printf '%s' "$p" | sed 's/[^A-Za-z0-9]/-/g'; }
 # Files named .claude/projects/... anywhere in the repo, outside .git.
 stray() { find "$1" -path '*/.claude/projects*' -not -path '*/.git/*' | head -1; }
 
@@ -83,6 +83,111 @@ check "first engine start does the seeding" grep -q 'seed-memories.sh' "$FINAL/s
 echo "--- guards ---"
 check "FX_SKIP_MEMORY_SEED=1 is a no-op" bash -c 'FX_SKIP_MEMORY_SEED=1 CLAUDE_CONFIG_DIR="$1/skipcfg" bash "$2" --repo "$3" --seeds "$3/templates/memory-seed" >/dev/null && test ! -e "$1/skipcfg"' _ "$WORK" "$SEEDER" "$FINAL"
 check "refuses a config dir inside the repo" bash -c '! CLAUDE_CONFIG_DIR="$1/.claude" bash "$2" --repo "$1" --seeds "$1/templates/memory-seed" >/dev/null 2>&1' _ "$FINAL" "$SEEDER"
+
+echo "--- refusals: symlinks, repo-internal paths, newline slug ---"
+SEEDS_T="$WORK/seeds_t"; mkdir -p "$SEEDS_T"
+printf -- '---\nname: s1\ndescription: "first"\n---\nbody\n' > "$SEEDS_T/s1.md"
+# fresh_repo <name> — a clean repo dir; sets R (real path) and S (its slug).
+fresh_repo() { R="$WORK/r_$1/repo"; mkdir -p "$R"; R="$(cd "$R" && pwd -P)"; S="$(slug "$R")"; }
+# seed <cfg> [repo] — run the seeder; sets RC and ERR (stderr).
+seed() { RC=0; ERR="$(CLAUDE_CONFIG_DIR="$1" bash "$SEEDER" --repo "${2:-$R}" --seeds "$SEEDS_T" 2>&1 >/dev/null)" || RC=$?; }
+# nofiles <dir> — no regular file anywhere under <dir>
+nofiles() { test -z "$(find "$1" -type f 2>/dev/null | head -1)"; }
+has() { grep -q -- "$1" <<<"$2"; }
+
+# (a) dangling MEMORY.md symlink
+fresh_repo a; C="$WORK/cfg_a"; mkdir -p "$C/projects/$S/memory" "$WORK/out_a"
+ln -s "$WORK/out_a/target.md" "$C/projects/$S/memory/MEMORY.md"
+seed "$C"
+check "(a) dangling MEMORY.md symlink refused, exit 3" test "$RC" = 3
+check "(a) refusal names the symlink on stderr" has "refused (symlink)" "$ERR"
+check "(a) target outside not created" test ! -e "$WORK/out_a/target.md"
+check "(a) no seed written" test ! -e "$C/projects/$S/memory/s1.md"
+
+# (b) memory dir is a symlink
+fresh_repo b; C="$WORK/cfg_b"; mkdir -p "$C/projects/$S" "$WORK/out_b"
+ln -s "$WORK/out_b" "$C/projects/$S/memory"
+seed "$C"
+check "(b) memory symlink refused, exit 3" test "$RC" = 3
+check "(b) nothing written through the symlink" nofiles "$WORK/out_b"
+
+# (c) existing MEMORY.md symlink
+fresh_repo c; C="$WORK/cfg_c"; mkdir -p "$C/projects/$S/memory" "$WORK/out_c"
+printf -- '- [old](old.md)\n' > "$WORK/out_c/real_index.md"
+cp "$WORK/out_c/real_index.md" "$WORK/index_c_before.md"
+ln -s "$WORK/out_c/real_index.md" "$C/projects/$S/memory/MEMORY.md"
+seed "$C"
+check "(c) MEMORY.md symlink refused, exit 3" test "$RC" = 3
+check "(c) symlink target unchanged" cmp -s "$WORK/out_c/real_index.md" "$WORK/index_c_before.md"
+check "(c) no seed written" test ! -e "$C/projects/$S/memory/s1.md"
+
+# projects symlinked into the repo
+fresh_repo d; C="$WORK/cfg_d"; mkdir -p "$C" "$R/inrepo"
+ln -s "$R/inrepo" "$C/projects"
+seed "$C"
+check "projects symlink into the repo refused (exit 2 or 3)" bash -c 'test "$1" = 2 -o "$1" = 3' _ "$RC"
+check "projects symlink: nothing written in the repo" nofiles "$R/inrepo"
+fresh_repo d2; C="$WORK/cfg_d2"; mkdir -p "$C" "$WORK/out_d2"
+ln -s "$WORK/out_d2" "$C/projects"
+seed "$C"
+check "projects symlink elsewhere refused as a symlink, exit 3" test "$RC" = 3
+check "projects symlink elsewhere: nothing written through it" nofiles "$WORK/out_d2"
+
+# CLAUDE_CONFIG_DIR itself symlinked to the repo
+fresh_repo e; mkdir -p "$R/cfgdir"; ln -s "$R/cfgdir" "$WORK/cfg_e"
+seed "$WORK/cfg_e"
+check "config dir symlinked to the repo refused (exit 2)" test "$RC" = 2
+check "config-dir symlink: refusal says inside the repo" has "inside the repo" "$ERR"
+check "config-dir symlink: nothing written in the repo" nofiles "$R/cfgdir"
+
+# relative CLAUDE_CONFIG_DIR resolving into the repo, and one resolving elsewhere
+fresh_repo f
+RC=0; ERR="$(cd "$R" && CLAUDE_CONFIG_DIR=.claude-rel bash "$SEEDER" --repo "$R" --seeds "$SEEDS_T" 2>&1 >/dev/null)" || RC=$?
+check "relative config dir into the repo refused, exit 2" test "$RC" = 2
+check "relative config dir: repo untouched" test ! -e "$R/.claude-rel"
+mkdir -p "$WORK/rel_base"
+RC=0; (cd "$WORK/rel_base" && CLAUDE_CONFIG_DIR=relcfg bash "$SEEDER" --repo "$R" --seeds "$SEEDS_T" >/dev/null 2>&1) || RC=$?
+check "relative config dir outside the repo works" test "$RC" = 0
+check "relative config dir lands under the cwd" test -f "$WORK/rel_base/relcfg/projects/$(slug "$R")/memory/s1.md"
+
+# a sibling dir sharing the repo's name as a string prefix is NOT inside the repo
+fresh_repo g; mkdir -p "${R}-sibling"
+seed "${R}-sibling/cfg"
+check "string-prefix sibling of the repo is allowed" test "$RC" = 0
+
+# newline in the repo path maps to "-"
+NL="$WORK/r_nl/re"$'\n'"po"; mkdir -p "$NL"; NLR="$(cd "$NL" && pwd -P)"
+C="$WORK/cfg_nl"; seed "$C" "$NLR"
+check "newline repo path seeds (exit 0)" test "$RC" = 0
+check "newline in the path becomes - in the slug" test -f "$C/projects/$(slug "$NLR")/memory/s1.md"
+check "only one project dir created" test "$(find "$C/projects" -mindepth 1 -maxdepth 1 | wc -l)" = 1
+
+# states: seeded, then skipped-exists, each with a user-visible line
+fresh_repo h; C="$WORK/cfg_h"
+OUT1="$(CLAUDE_CONFIG_DIR="$C" bash "$SEEDER" --repo "$R" --seeds "$SEEDS_T" 2>&1)"
+OUT2="$(CLAUDE_CONFIG_DIR="$C" bash "$SEEDER" --repo "$R" --seeds "$SEEDS_T" 2>&1)"
+check "state seeded prints 'seeded'" has "seed-memories: seeded 1" "$OUT1"
+check "state skipped-exists prints 'skipped'" has "seed-memories: skipped" "$OUT2"
+check "no temp files left behind" test -z "$(find "$C" -name '.seed.*' -o -name '.index.*' | head -1)"
+# failed: the config dir cannot be created under a regular file
+fresh_repo i; : > "$WORK/notadir"
+seed "$WORK/notadir/cfg"
+check "state failed exits non-zero (not a refusal code)" bash -c 'test "$1" != 0 -a "$1" != 2 -a "$1" != 3' _ "$RC"
+check "state failed prints a reason" has "seed-memories: failed" "$ERR"
+
+# start-the-day prints a warn line when seeding fails (only that block is run)
+BLOCK="$WORK/std_block.sh"
+{
+  echo 'SCRIPT_DIR="$1"; PROJECT_ROOT="$2"; REPO_ROOT="$3"'
+  awk '/^if \[\[ -f "\$SCRIPT_DIR\/seed-memories.sh"/{p=1} p{print} p&&/^fi$/{exit}' "$REPO_ROOT/scripts/start-the-day.sh"
+} > "$BLOCK"
+check "start-the-day seeding block extracted" grep -q 'memory seeding skipped' "$BLOCK"
+fresh_repo j; mkdir -p "$WORK/std_cfg" "$WORK/std_out"; ln -s "$WORK/std_out" "$WORK/std_cfg/projects"
+STD_OUT="$(CLAUDE_CONFIG_DIR="$WORK/std_cfg" bash "$BLOCK" "$FINAL/scripts" "$R" "$FINAL" 2>&1)"
+check "start-the-day prints the warn line on failure" has "^warn: memory seeding skipped: seed-memories: refused" "$STD_OUT"
+check "start-the-day warns once" test "$(printf '%s\n' "$STD_OUT" | grep -c '^warn:')" = 1
+STD_OK="$(CLAUDE_CONFIG_DIR="$WORK/std_ok" bash "$BLOCK" "$FINAL/scripts" "$R" "$FINAL" 2>&1)"
+check "start-the-day prints nothing on success" test -z "$STD_OK"
 
 echo ""
 echo "=== $PASS passed, $FAIL failed ==="

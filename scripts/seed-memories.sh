@@ -14,6 +14,17 @@
 # MEMORY.md (creating the index if there is none). Existing index lines are
 # never rewritten.
 #
+# It refuses (exit 3) to write when the config dir, projects, the slug directory,
+# memory or MEMORY.md is a symlink, and (exit 2) when the destination resolves
+# inside the repo. New files and the index are written to a temp file in the
+# same directory and moved into place. Outcomes, one line each: seeded,
+# skipped (nothing missing), refused (symlink), refused (inside the repo),
+# failed (exit 1).
+#
+# Trust boundary: the seeds are read from the engine's installed templates
+# (templates/memory-seed), which the install manifest tracks; a change to them
+# is reviewed like any other engine change. This script does not vouch for them.
+#
 # Usage:
 #   seed-memories.sh --repo <abs path of the final checkout> --seeds <dir of *.md>
 #                    [--dry-run]
@@ -22,7 +33,7 @@
 # checkout has been moved): a run with nothing missing changes nothing.
 # FX_SKIP_MEMORY_SEED=1 turns it into a no-op (throwaway mirrors, test runs).
 
-set -euo pipefail
+set -Eeuo pipefail
 
 REPO=""
 SEEDS=""
@@ -32,7 +43,7 @@ while [[ $# -gt 0 ]]; do
     --repo) REPO="${2:-}"; shift 2 ;;
     --seeds) SEEDS="${2:-}"; shift 2 ;;
     --dry-run) DRY_RUN=true; shift ;;
-    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,34p' "$0"; exit 0 ;;
     *) echo "seed-memories: unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -59,17 +70,49 @@ if [[ -z "${CLAUDE_CONFIG_DIR:-}" && -z "${HOME:-}" ]]; then
   echo "seed-memories: neither CLAUDE_CONFIG_DIR nor HOME is set" >&2
   exit 2
 fi
+# Absolute, without a trailing slash, so the checks below test the path itself.
+case "$CONFIG_DIR" in /*) ;; *) CONFIG_DIR="$PWD/$CONFIG_DIR" ;; esac
+while [[ "$CONFIG_DIR" != "/" && "$CONFIG_DIR" == */ ]]; do CONFIG_DIR="${CONFIG_DIR%/}"; done
 
 REPO_ABS="$(cd "$REPO" && pwd -P)"
-SLUG="$(printf '%s' "$REPO_ABS" | sed 's/[^A-Za-z0-9]/-/g')"
+# Every character that is not a letter or digit, a newline included, becomes "-".
+SLUG="$(printf '%s' "${REPO_ABS//$'\n'/-}" | sed 's/[^A-Za-z0-9]/-/g')"
 DEST="$CONFIG_DIR/projects/$SLUG/memory"
 
-# Never write inside the repo, whatever the environment says.
-case "$DEST/" in
-  "$REPO_ABS"/*)
-    echo "seed-memories: refusing: the memory directory $DEST is inside the repo" >&2
-    exit 2 ;;
-esac
+TMPS=()
+cleanup() { [[ ${#TMPS[@]} -eq 0 ]] || rm -f "${TMPS[@]}"; }
+trap cleanup EXIT
+trap 'echo "seed-memories: failed: a command failed at line $LINENO" >&2' ERR
+fail() { echo "seed-memories: failed: $*" >&2; exit 1; }
+
+# canon <path> — physical path of <path>, resolving the deepest part that
+# exists and appending the rest, so a not-yet-created directory is still judged
+# by where it would really land. Creates nothing.
+canon() {
+  local p="$1" rest=""
+  while [[ ! -d "$p" ]]; do
+    rest="/$(basename "$p")$rest"
+    p="$(dirname "$p")"
+  done
+  printf '%s%s' "$(cd "$p" && pwd -P)" "$rest"
+}
+inside_repo() { [[ "$1" == "$REPO_ABS" || "$1" == "$REPO_ABS"/* ]]; }
+
+# Never write inside the repo, whatever the environment says (symlinks and
+# relative paths resolved first; path-component match, not a string prefix).
+CONFIG_REAL="$(canon "$CONFIG_DIR")"
+if inside_repo "$CONFIG_REAL" || inside_repo "$(canon "$DEST")"; then
+  echo "seed-memories: refused (inside the repo): the memory directory $DEST would be inside $REPO_ABS" >&2
+  exit 2
+fi
+# Never write through a symlink: not the config dir, projects, the slug dir,
+# memory, or its index.
+for p in "$CONFIG_DIR" "$CONFIG_DIR/projects" "$CONFIG_DIR/projects/$SLUG" "$DEST" "$DEST/MEMORY.md"; do
+  if [[ -L "$p" ]]; then
+    echo "seed-memories: refused (symlink): $p is a symlink; nothing was written" >&2
+    exit 3
+  fi
+done
 
 # frontmatter_field <file> <key> — value of a top-level key in the leading
 # --- block, with one pair of surrounding quotes removed.
@@ -102,25 +145,57 @@ for f in "$SEEDS"/*.md; do
     continue
   fi
   mkdir -p "$DEST"
-  cp "$f" "$DEST/$base"
-  chmod u+w "$DEST/$base"
+  # Re-check after creating: a component swapped for a symlink meanwhile.
+  if [[ -L "$DEST" || -L "$CONFIG_DIR/projects" || -L "$CONFIG_DIR/projects/$SLUG" ]]; then
+    echo "seed-memories: refused (symlink): $DEST changed under us; nothing more was written" >&2
+    exit 3
+  fi
+  tmp="$(mktemp "$DEST/.seed.XXXXXX")"; TMPS+=("$tmp")
+  cp "$f" "$tmp"
+  chmod 644 "$tmp"
+  # ln refuses an existing name (a dangling symlink included), so a file that
+  # appeared since the check above is never replaced.
+  if ln "$tmp" "$DEST/$base" 2>/dev/null; then
+    rm -f "$tmp"
+  elif [[ -e "$DEST/$base" || -L "$DEST/$base" ]]; then
+    rm -f "$tmp"
+    kept=$((kept + 1))
+    continue
+  else
+    fail "could not place $DEST/$base"
+  fi
   name="$(frontmatter_field "$f" name)"
   desc="$(frontmatter_field "$f" description)"
   [[ -n "$name" ]] || name="${base%.md}"
   index="$DEST/MEMORY.md"
-  # Append only when the index does not already point at this file.
+  if [[ -L "$index" ]]; then
+    echo "seed-memories: refused (symlink): $index is a symlink" >&2
+    exit 3
+  fi
+  # Append only when the index does not already point at this file. The new
+  # index is built beside the old one and renamed over it.
   if [[ ! -f "$index" ]] || ! grep -qF "($base)" "$index"; then
-    if [[ -s "$index" && -n "$(tail -c1 "$index")" ]]; then
-      printf '\n' >> "$index"
+    itmp="$(mktemp "$DEST/.index.XXXXXX")"; TMPS+=("$itmp")
+    if [[ -f "$index" ]]; then
+      cat "$index" > "$itmp"
+      if [[ -s "$index" && -n "$(tail -c1 "$index")" ]]; then
+        printf '\n' >> "$itmp"
+      fi
     fi
     if [[ -n "$desc" ]]; then
-      printf -- '- [%s](%s) — %s\n' "$name" "$base" "$desc" >> "$index"
+      printf -- '- [%s](%s) — %s\n' "$name" "$base" "$desc" >> "$itmp"
     else
-      printf -- '- [%s](%s)\n' "$name" "$base" >> "$index"
+      printf -- '- [%s](%s)\n' "$name" "$base" >> "$itmp"
     fi
+    chmod 644 "$itmp"
+    mv -f "$itmp" "$index"
   fi
   added=$((added + 1))
 done
 shopt -u nullglob
 
-echo "seed-memories: $DEST — $added added, $kept already present"
+if [[ "$added" -gt 0 ]]; then
+  echo "seed-memories: seeded $added file(s) into $DEST ($kept already present)"
+else
+  echo "seed-memories: skipped, nothing missing in $DEST ($kept already present)"
+fi
