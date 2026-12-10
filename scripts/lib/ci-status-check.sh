@@ -222,6 +222,48 @@ _ci_protection_required_checks() {
   printf '%s\n' "$out"
 }
 
+# ── The generated pipeline (fulcrumaxe-ci) ──────────────────────────────────
+# scripts/lib/customer-ci-workflow.py writes this workflow into a customer repo
+# that had none. When the PR's BASE branch carries it, its job is required in
+# every non-engine mode below: otherwise a PR on a "ran"-mode repo could pass
+# simply because that job never ran. The file is read from the base branch,
+# never from the PR head, so a PR cannot declare the requirement away.
+# The name is the job's own `name:` (a check-run is named after it), kept in
+# step with customer-ci-workflow.py CHECK_NAME.
+CI_GENERATED_WORKFLOW=".github/workflows/fulcrumaxe-ci.yml"
+CI_GENERATED_CHECK="fulcrumaxe-ci / test"
+CI_GENERATED_HINT="the generated pipeline (${CI_GENERATED_CHECK}) has not reported for this head; likely causes: GitHub Actions is disabled on the repo, the repo is out of Actions minutes, or ${CI_GENERATED_WORKFLOW} is missing on the PR head"
+
+# rc 0 = the base branch has the generated workflow; rc 1 = it does not (404);
+# rc 2 = cannot tell (any other failure) -- the caller fails closed.
+_ci_base_has_generated_workflow() {
+  local repo="$1" base="$2" out
+  [ -n "$base" ] || return 1
+  local ref
+  ref="$(python3 -c 'import sys, urllib.parse; sys.stdout.write(urllib.parse.quote(sys.argv[1], safe=""))' "$base")" || return 2
+  out="$(gh api "repos/${repo}/contents/${CI_GENERATED_WORKFLOW}?ref=${ref}" --jq .path 2>&1)" && return 0
+  case "$out" in
+    *"HTTP 404"*|*"Not Found"*) return 1 ;;
+  esac
+  return 2
+}
+
+# Adds the generated job to CI_REQUIRED_SET when the base has the workflow.
+# rc 1 (state pending, reason set) when that job has not registered a check-run
+# for this head: it may still be queued, and a PR must not pass without it.
+_ci_require_generated() {
+  local gen="$1" ran="$2" n
+  [ "$gen" = 1 ] || return 0
+  for n in "${CI_REQUIRED_SET[@]}"; do [ "$n" = "$CI_GENERATED_CHECK" ] && return 0; done
+  CI_REQUIRED_SET+=("$CI_GENERATED_CHECK")
+  if ! printf '%s\n' "$ran" | grep -qxF -- "$CI_GENERATED_CHECK"; then
+    CI_REQUIRED_SOURCE="pending"
+    CI_STATUS_FAIL_REASON="$CI_GENERATED_HINT"
+    return 1
+  fi
+  return 0
+}
+
 _ci_allow_no_ci() {
   local cfg="$_CI_REPO_ROOT/.autonomous-team/config.json"
   if [ "${CI_STATUS_TEST_MODE:-}" = "1" ] && [ -n "${CI_STATUS_CONFIG_FILE:-}" ]; then
@@ -351,14 +393,43 @@ _ci_resolve_required() {
     CI_REQUIRED_SET=("${CI_REQUIRED_CHECKS[@]}")
     return 0
   fi
-  local base names
+  local base names gen=0 grc=0 ran
   base="$(gh pr view "$pr" --repo "$repo" --json baseRefName --jq .baseRefName 2>/dev/null)" || base=""
+  _ci_base_has_generated_workflow "$repo" "$base" || grc=$?
+  case "$grc" in
+    0) gen=1 ;;
+    1) ;;
+    *)
+      CI_STATUS_FAIL_REASON="could not read ${CI_GENERATED_WORKFLOW} on the base branch to see whether the generated pipeline is required — failing closed"
+      return 1 ;;
+  esac
+  ran="$(printf '%s' "$raw" | _ci_ran_check_names)"
+  if [ "$gen" = 1 ]; then
+    # A PR that edits workflows could rewrite the generated job to pass.
+    local gwf
+    gwf="$(_ci_pr_workflow_edit "$pr" "$repo")" || {
+      case "$gwf" in
+        *"edits CI workflows"*)
+          CI_STATUS_FAIL_REASON="base has the engine's generated CI workflow; a PR that edits workflows needs --force-no-ci" ;;
+        *)
+          CI_STATUS_FAIL_REASON="base has the engine's generated CI workflow, so workflow edits are checked: ${gwf}" ;;
+      esac
+      return 1
+    }
+  fi
   if names="$(_ci_protection_required_checks "$repo" "$base")"; then
     CI_REQUIRED_SOURCE="protection"
     mapfile -t CI_REQUIRED_SET <<< "$names"
+    _ci_require_generated "$gen" "$ran" || return 4
     return 0
   fi
-  names="$(printf '%s' "$raw" | _ci_ran_check_names)"
+  names="$ran"
+  if [ -z "$names" ] && [ "$gen" = 1 ]; then
+    # Workflows exist (the generated one) but nothing has reported for this head.
+    CI_REQUIRED_SOURCE="pending"
+    CI_STATUS_FAIL_REASON="$CI_GENERATED_HINT"
+    return 4
+  fi
   if [ -n "$names" ]; then
   # "ran" mode from here: the set is whatever registered, so first make sure
   # that cannot be gamed by the PR or by a not-yet-registered check.
@@ -379,6 +450,7 @@ _ci_resolve_required() {
   fi
     CI_REQUIRED_SOURCE="ran"
     mapfile -t CI_REQUIRED_SET <<< "$names"
+    _ci_require_generated "$gen" "$ran" || return 4
     return 0
   fi
   local wf
@@ -902,9 +974,20 @@ def _surviving_candidates(entries, name):
     candidates += [r for r, rank in ranked if rank is None]
     return candidates
 
+# The generated pipeline's job is skipped by its own `if:` on a title or body
+# edit. That run is newer but says nothing about the head, so it must not
+# replace an earlier real result for the same head (kept in step with
+# CI_GENERATED_CHECK above). A name whose only runs were skipped still reads as
+# "did not run".
+_GENERATED_CHECK = "fulcrumaxe-ci / test"
+
 missing, pending, failing, did_not_run = [], [], [], []
 for name in required:
     entries = by_name.get(name)
+    if entries and name == _GENERATED_CHECK:
+        real = [r for r in entries if _bucket(r) != "did_not_run"]
+        if real:
+            entries = real
     if not entries:
         missing.append(name)
         continue
@@ -1034,6 +1117,7 @@ check_ci_status() {
         sleep "$CI_POLL_INTERVAL"
         continue
       fi
+      [ "$wait_mode" = "--wait" ] && CI_STATUS_FAIL_REASON="CI wait timed out after ${CI_MAX_WAIT_SECONDS}s — ${CI_STATUS_FAIL_REASON}"
       return 1
     fi
     if [ "$CI_REQUIRED_SOURCE" = "none" ]; then

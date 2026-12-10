@@ -2456,6 +2456,33 @@ print(f"Wrote {out} ({len(entries)} files)")
 MF_WRITE_PY
 fi
 
+# 21c. CI pipeline for a repo that has none. Only when the target has no
+#      .github/workflows/ entries at all: an existing workflow is the
+#      customer's CI and is never touched, and once this file exists the
+#      directory is non-empty, so an update never rewrites it. Deliberately not
+#      recorded in the ownership manifest above: after it is written the file
+#      belongs to the customer. Nothing is written when no test command can be
+#      detected (a pipeline that ran nothing would pass trivially).
+#      LOOP_BOOTSTRAP_CI_TIMEOUT_MINUTES overrides the 10 minute job limit.
+CUSTOMER_CI_PY="$REPO_ROOT/scripts/lib/customer-ci-workflow.py"
+if [[ -f "$CUSTOMER_CI_PY" ]]; then
+  if [[ "$DRY_RUN" == "true" ]]; then
+    if CI_WF_OUT="$(python3 "$CUSTOMER_CI_PY" "$TARGET" 2>&1 >/dev/null)"; then
+      echo "[dry-run] would write: $TARGET/.github/workflows/fulcrumaxe-ci.yml"
+    else
+      echo "[dry-run] no CI workflow generated: ${CI_WF_OUT:-none}"
+    fi
+  else
+    CI_WF_RC=0
+    python3 "$CUSTOMER_CI_PY" "$TARGET" --write \
+      --timeout-minutes "${LOOP_BOOTSTRAP_CI_TIMEOUT_MINUTES:-10}" || CI_WF_RC=$?
+    case "$CI_WF_RC" in
+      0|3|4) ;;
+      *) echo "WARNING: CI workflow generation failed (exit $CI_WF_RC); install continues without it" >&2 ;;
+    esac
+  fi
+fi
+
 # 22. Post-install import-smoke-test (D#1890 Spec §1.6, §1.8) — verify the
 #     derived payload actually starts instead of printing "Bootstrap
 #     complete" over a broken install, which is what this script did before
