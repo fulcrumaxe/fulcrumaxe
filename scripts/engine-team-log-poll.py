@@ -21,9 +21,10 @@ FIRST_RUN_MAX = 100
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 LINE = re.compile(r"^\s*\[\d{1,2}:\d{2}\]\s+([A-Za-z][A-Za-z-]*?)(?:-\d+)?\s*:")
 ROLES = {r for r in json.load(open(engine_emit.SCHEMA_PATH))["$defs"]["role"]["enum"] if r != "other"}
-NEEDS_BOSS = re.compile(r"needs[-_ ]?boss", re.I)  # "needs-boss", "NEEDS-BOSS", "needs boss", "needs_boss"
+# The token as a whole word, any case: "needs-boss", "NEEDS-BOSS", "needs_boss". Prose like "needs boss approval" is not an ask.
+NEEDS_BOSS = re.compile(r"(?<![\w-])needs[-_]boss(?![\w-])", re.I)
 ISSUE_ASK_LABEL = "needs-boss"
-CATEGORIES = [("needs_boss", r"needs[-_ ]?boss"), ("blocked", r"\bblock"), ("merged", r"\bmerged\b"),
+CATEGORIES = [("needs_boss", NEEDS_BOSS.pattern), ("blocked", r"\bblock"), ("merged", r"\bmerged\b"),
               ("spawning", r"\bspawn"), ("heartbeat", r"heartbeat"), ("activated", r"\bactivated\b"),
               ("starting", r"\bstart(?:ed|ing)\b|\bimplementing\b")]
 ASK_KINDS = [("credential", r"credential|token|auth|secret"), ("budget", r"budget|usage|\bcap\b"),
@@ -112,11 +113,12 @@ def check_open_asks(repo, c, sdir):
 def issue_asks(repo, c, sdir):
     """Open issues labelled needs-boss are asks too: raise once, clear when closed or unlabelled."""
     asks = c.setdefault("open_issue_asks", {})
-    try:
-        rows = json.loads(gh(["issue", "list", "--repo", repo, "--label", ISSUE_ASK_LABEL, "--state", "open",
-                              "--limit", "100", "--json", "number"]))
-    except (RuntimeError, subprocess.SubprocessError, ValueError):
-        return False  # keep what we know and look again next tick
+    try:  # REST, paginated: an ask past the first page is never mistaken for a closed one
+        pages = json.loads(gh(["api", "--paginate", "--slurp",
+                               "repos/%s/issues?labels=%s&state=open&per_page=100" % (repo, ISSUE_ASK_LABEL)]))
+        rows = [r for page in pages for r in page if "pull_request" not in r]
+    except (RuntimeError, subprocess.SubprocessError, ValueError, TypeError):
+        return False  # lookup failed: leave the open set untouched, no clears on error
     now = {h16("issue:%d" % r["number"]): r["number"] for r in rows if isinstance(r.get("number"), int)}
     changed = False
     for aid, num in now.items():
