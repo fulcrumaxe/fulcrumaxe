@@ -278,7 +278,8 @@ class Reader:
 
     def judge(self, c, bridge, now, state, replay=True):
         """The refusal word for a command that must not be applied, else None."""
-        if c["repo_gh_id"] != bridge.get("repo_gh_id") or isinstance(bridge.get("repo_gh_id"), bool):
+        rid = cd.bridge_repo_id(bridge)
+        if rid is None or c["repo_gh_id"] != rid:
             return "wrong_repo"
         if not cd.operate_enabled(bridge):
             return "operate_off"

@@ -54,7 +54,7 @@ class World:
         self.write_json(self.state + "/engine-team-log-cursor.json", {"issue": 1, "last_id": 5, "open_asks": {ASK: 77}})
         self.seq = 0
 
-    def config(self, operate=True, repo=REPO_ID):
+    def config(self, operate=True, repo=str(REPO_ID)):  # the runner writes the id as a decimal string
         self.write_json(self.root + "/.autonomous-team/config.json", {"cloud_bridge": {"operate": operate, "repo_gh_id": repo}}, 0o644)
 
     def write_json(self, path, value, mode=0o600):
@@ -808,6 +808,29 @@ def test_every_kind_with_the_cloud_purpose_is_accepted(w):
     names = [w.put(c) for c in cmds]
     w.run()
     assert all(w.outcome(n) == APPLIED for n in names)
+
+
+def _kind_cmds(w):
+    return [w.cmd("start_day"), w.cmd("pause_loop"), w.cmd("resume_loop"),
+            w.cmd("answer_ask", {"ask_id": ASK, "choice": "approve"}),
+            w.cmd("request_spawn", {"role": "executor", "discussion": 7}), w.cmd("stop_agent", {"agent_id": "abc123"})]
+
+
+@pytest.mark.parametrize("bridge_id", [str(REPO_ID), REPO_ID])
+def test_string_or_int_bridge_id_accepts_every_kind(w, bridge_id):
+    w.config(repo=bridge_id)
+    names = [w.put(c) for c in _kind_cmds(w)]
+    w.run()
+    assert all(w.outcome(n) == APPLIED for n in names)
+
+
+@pytest.mark.parametrize("bridge_id", [str(REPO_ID + 1), REPO_ID + 1, True, 4242.0, "", " 4242", "4242 ", "04242", "+4242", "-4242",
+                                       "4.242e3", "4242e0", "0x1092", "\u0664\u0662\u0664\u0662", "4242\n", None, [4242], "1" * 21])
+def test_wrong_or_malformed_bridge_id_is_refused_wrong_repo(w, bridge_id):
+    w.config(repo=bridge_id)
+    n = w.put(w.cmd("start_day"))
+    w.run()
+    assert w.outcome(n) == refused("wrong_repo")
 
 
 def test_a_cloud_shaped_command_with_all_twelve_fields_is_accepted(w):

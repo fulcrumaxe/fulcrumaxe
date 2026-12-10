@@ -83,6 +83,25 @@ def load_bridge(repo_root):
     return bridge
 
 
+REPO_ID_RE = re.compile(r"[1-9][0-9]{0,19}")
+
+
+def bridge_repo_id(bridge):
+    """The bridge block's repo_gh_id as an int, or None when it is not one.
+
+    The runner writes the id as a decimal string; older configs carry an int. Both are the same id. Accepted: a
+    non-bool int, or 1-20 ASCII digits with no sign, space or leading zero. Everything else (bool, float,
+    empty, " 1", "01", "1e3", non-ASCII digits) is None, never coerced."""
+    v = bridge.get("repo_gh_id")
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, int):
+        return v
+    if isinstance(v, str) and REPO_ID_RE.fullmatch(v):
+        return int(v)
+    return None
+
+
 def operate_enabled(bridge):
     """False only when operate is absent or exactly false; any other non-true value is a misconfiguration."""
     op = bridge.get("operate", False)
@@ -300,7 +319,7 @@ def decide(repo_root, decision_type, key, subject, command_id=None, timeout=TIME
             return EXIT_ACT, "off", None
         if halted_locally():
             return EXIT_HALTED, "halted", None
-        repo_gh_id = bridge.get("repo_gh_id")
+        repo_gh_id = bridge_repo_id(bridge)
         path = socket_path(bridge)
         body = build_request(repo_gh_id, decision_type, key, subject, command_id)
         check_socket_file(path)
