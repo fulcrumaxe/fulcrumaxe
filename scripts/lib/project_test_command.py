@@ -36,6 +36,11 @@ import sys
 
 STAMP = ".autonomous-team/engine-install.json"
 OWNERSHIP = ".autonomous-team/engine-files.json"
+# Tool config that changes how the command runs (an .npmrc script-shell, a
+# pytest.ini, a conftest.py): any head change to these is a gate change.
+TOOL_CONFIG = (".npmrc", ".yarnrc", ".yarnrc.yml", ".pnpmfile.cjs",
+               "pnpm-workspace.yaml", "pytest.ini", "pyproject.toml",
+               "setup.cfg", "conftest.py")
 
 
 class GitSource:
@@ -132,6 +137,9 @@ def gate(base, head):
     base_d = detect(base)  # malformed base config raises -> caller exits
     if base.text(STAMP) != head.text(STAMP) or not head.has(STAMP):
         return "changed:the install stamp"
+    for name in TOOL_CONFIG:
+        if base.text(name) != head.text(name) or base.has(name) != head.has(name):
+            return "changed:" + name
     try:
         head_d = detect(head)
     except ValueError:

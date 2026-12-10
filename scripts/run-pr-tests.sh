@@ -72,8 +72,8 @@
 # scripts/lib/project_test_command.py: tests.command in
 # .autonomous-team/config.json, package.json scripts.test, pytest, cargo, go),
 # bounded by RUN_PR_TESTS_PROJECT_TIMEOUT (default 900s, install + test share
-# it) with the same scratch AUTONOMOUS_TEAM_STATE_DIR, GATE1_NO_GH=1 and no
-# *_TOKEN variables. The gate is read from the base only: without a base sha
+# it) with the same scratch AUTONOMOUS_TEAM_STATE_DIR, no *_TOKEN variables
+# and an empty GH_CONFIG_DIR. The gate is read from the base only: without a base sha
 # project mode is OFF, and a PR that changes the stamp or the detected command
 # gets no project run (a person must merge it). Engine-owned paths (the base's
 # .autonomous-team/engine-files.json, fx_engine/) keep engine routing. A
@@ -316,6 +316,7 @@ fi
 # stay on the engine routing (unrouted for a project's own files): the first
 # PR that introduces or changes a test command needs a person to merge it.
 PROJECT_MODE=false
+PROJECT_GATE_CHANGED=false
 PROJECT_ARM=none
 PROJECT_TESTS_JSON=""
 PROJECT_INSTALL_ARGV=()
@@ -323,7 +324,9 @@ PROJECT_TEST_ARGV=()
 PROJECT_OWNED=()
 _PTC="$SCRIPT_DIR/lib/project_test_command.py"
 _PROJECT_BASE=""
-if [ -n "$PR_BASE_SHA_ARG" ]; then
+if [ -n "$PR_BASE_SHA_ARG" ] && ! [[ "$PR_BASE_SHA_ARG" =~ ^[0-9a-f]{40}$ ]]; then
+  echo "[run-pr-tests] --pr-base-sha is not 40 hex characters; project tests stay off (fail closed)" >&2
+elif [ -n "$PR_BASE_SHA_ARG" ]; then
   _PROJECT_BASE="$(git -C "$REPO_ROOT" merge-base "$PR_BASE_SHA_ARG" "$TREE_HEAD_SHA" 2>/dev/null || true)"
 fi
 if [ -z "$_PROJECT_BASE" ]; then
@@ -336,7 +339,12 @@ else
   [ "$_PTC_RC" -eq 0 ] || exit 1
   case "$_PROJECT_GATE" in
     changed:*)
-      echo "[run-pr-tests] the PR changes its own test command (${_PROJECT_GATE#changed:}); project tests are not run and its files stay unrouted -- a person must merge it" >&2
+      # Every changed file routes to nothing (engine routing is skipped too)
+      # and the manifest is marked partial, which the receipt check always
+      # refuses: no receipt can authorize a PR that edits its own gate.
+      PROJECT_GATE_CHANGED=true
+      echo "[run-pr-tests] the PR changes its own test command (${_PROJECT_GATE#changed:}); no suite is run, every file stays unrouted and the receipt is marked partial -- a person must merge it" >&2
+      PROJECT_TESTS_JSON=',"project_tests":{"detected":false,"gate_changed":true}'
       ;;
     ok)
       PROJECT_ARM="$(python3 -I "$_PTC" "$REPO_ROOT" --base "$_PROJECT_BASE" arm)" || exit 1
@@ -390,6 +398,12 @@ GENERIC_BASH_FILES=()
 while IFS= read -r f; do
   [ -n "$f" ] || continue
   suite=""
+  if [ "$PROJECT_GATE_CHANGED" = "true" ]; then
+    ROUTING_FILES+=("$f")
+    ROUTING_SUITES+=("")
+    ROUTING_REASONS+=("")
+    continue
+  fi
   if [ "$PROJECT_MODE" = "true" ] && ! _is_engine_owned "$f"; then
     ROUTING_FILES+=("$f")
     ROUTING_SUITES+=("project-tests")
@@ -583,6 +597,7 @@ declare -A _RAN_COMMANDS=()
 # into that suite's process tree by PID so it doesn't linger as an orphan
 # after this script exits.
 _MANIFEST_EMITTED=false
+LAST_SUITE_EXIT=0
 _CURRENT_SUITE_PID=""
 
 # Sends $2 (default TERM) to every descendant of PID $1, deepest first,
@@ -650,6 +665,7 @@ run_suite() {
   local suite_pid=$!
   _CURRENT_SUITE_PID="$suite_pid"
   wait "$suite_pid" || exit_code=$?
+  LAST_SUITE_EXIT=$exit_code
   _CURRENT_SUITE_PID=""
   sed 's/^/    /' "$outfile" 2>/dev/null
   rm -f "$outfile"
@@ -708,7 +724,10 @@ fi
 # arm needs one; a failed install fails the run and the test command is not
 # attempted against a half-installed tree. Install and test share ONE budget
 # (RUN_PR_TESTS_PROJECT_TIMEOUT, default 900s). The project command gets no
-# gh credential: GATE1_NO_GH=1 and every *_TOKEN variable unset.
+# token: every *_TOKEN variable is unset and GH_CONFIG_DIR points at an empty
+# dir, so `gh` has no stored credential from the config dir. (GATE1_NO_GH=1 is
+# only a marker for the child; a credential in the system keyring is out of
+# reach of any env trick here -- only GATE1_RUNNER_UID containment closes that.)
 if [ "$PROJECT_MODE" = "true" ]; then
   PROJECT_STATE_DIR=$(mktemp -d)
   _PROJECT_TIMEOUT="${RUN_PR_TESTS_PROJECT_TIMEOUT:-900}"
@@ -717,14 +736,14 @@ if [ "$PROJECT_MODE" = "true" ]; then
   while IFS= read -r _v; do
     _PROJECT_ENV+=(-u "$_v")
   done < <(compgen -e | grep -E '(^GH_TOKEN$|^GITHUB_TOKEN$|_TOKEN$)' || true)
-  _PROJECT_ENV+=(GATE1_NO_GH=1 AUTONOMOUS_TEAM_STATE_DIR="$PROJECT_STATE_DIR")
-  _PROJECT_ENV+=(GATE1_NO_GH=1 AUTONOMOUS_TEAM_STATE_DIR="$PROJECT_STATE_DIR")
+  mkdir -p "$PROJECT_STATE_DIR/gh-empty"
+  _PROJECT_ENV+=(GATE1_NO_GH=1 GH_CONFIG_DIR="$PROJECT_STATE_DIR/gh-empty" AUTONOMOUS_TEAM_STATE_DIR="$PROJECT_STATE_DIR")
   _PROJECT_INSTALL_OK=true
   if [ ${#PROJECT_INSTALL_ARGV[@]} -gt 0 ]; then
     RUN_SUITE_TIMEOUT_SECONDS="$_PROJECT_TIMEOUT" \
       run_suite "project-tests:install" "${PROJECT_INSTALL_ARGV[*]}" "$REPO_ROOT" \
       "${_PROJECT_ENV[@]}" "${PROJECT_INSTALL_ARGV[@]}"
-    [ "$AGGREGATE_EXIT" -eq 0 ] || _PROJECT_INSTALL_OK=false
+    [ "$LAST_SUITE_EXIT" -eq 0 ] || _PROJECT_INSTALL_OK=false
   fi
   if [ "$_PROJECT_INSTALL_OK" = "true" ]; then
     _PROJECT_LEFT=$(( _PROJECT_TIMEOUT - ($(date +%s) - _PROJECT_T0) ))
@@ -920,6 +939,10 @@ if [ ${#RESULTS[@]} -eq 0 ]; then
 else
   JOINED=$(IFS=,; echo "${RESULTS[*]}")
   _FINAL_MANIFEST="{\"routing\":$ROUTING_JSON,\"tests_run\":[$JOINED],\"measured_tree\":$MEASURED_TREE_JSON$PROJECT_TESTS_JSON}"
+fi
+if [ "$PROJECT_GATE_CHANGED" = "true" ]; then
+  _FINAL_MANIFEST="${_FINAL_MANIFEST%\}},\"partial\":true}"
+  AGGREGATE_EXIT=1
 fi
 echo "$_FINAL_MANIFEST"
 _emit_manifest_out "$_FINAL_MANIFEST"

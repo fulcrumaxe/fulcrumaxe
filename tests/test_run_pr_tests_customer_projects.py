@@ -316,3 +316,121 @@ def test_engine_repo_routing_unchanged(repo):
         {"file": "src/a.js", "suite": None},
     ]
     assert [t["command"] for t in m["tests_run"]] == ["bash tests/test_x.sh"]
+
+
+# ---- round 3: no receipt can authorize a changed gate; tool config ---------
+
+CHECK_LIB = ENGINE / "scripts" / "lib" / "gate1-receipt-check.sh"
+
+
+def _decide(manifest):
+    """Feed the runner's manifest to the real receipt check (_g1rc_decide)
+    and return its state (first output line)."""
+    mt = manifest["measured_tree"]
+    receipt = {
+        "schema": 1,
+        "caller": {
+            "pr": 1, "repo": "test/repo", "pr_head_sha": mt["pr_head_sha"],
+            "tree_root": mt["path"], "gate1_runner_copy": "/tmp/op/scripts/run-pr-tests.sh",
+            "gate1_containment": "NONE (same-uid)",
+            "containment_probes": {"gh-credential": "NOT-DENIED", "state-dir": "NOT-DENIED",
+                                   "operator-checkout-write": "NOT-DENIED", "network": "NOT-DENIED"},
+            "containment_verdict": "UNCONTAINED",
+            "env": {"AUTONOMOUS_TEAM_REPO": "test/repo", "AUTONOMOUS_TEAM_STATE_DIR": "/tmp/x",
+                    "seed_files": {".autonomous-team/config.json": False,
+                                   ".autonomous-team/project.json": False}},
+            "written_at": "2026-01-01T00:00:00Z", "receipt_path": "/tmp/fake-receipt.json",
+        },
+        "head_reported": {k: manifest.get(k, False if k == "partial" else [])
+                          for k in ("routing", "tests_run", "partial", "measured_tree")},
+    }
+    ledger = Path(mt["path"]).parent / "ledger.json"
+    ledger.write_text('{"note":"t","ledger":{}}')
+    out = subprocess.run(
+        ["bash", "-c", 'source "$1"; _g1rc_decide "$2" 1 "$3" "$4" "Gate 1: PASS" test/repo',
+         "x", str(CHECK_LIB), json.dumps(receipt), mt["pr_head_sha"], str(ledger)],
+        capture_output=True, text=True)
+    return out.stdout.splitlines()[0] if out.stdout else out.stderr
+
+
+def test_changed_gate_cannot_be_authorized_by_the_receipt_check(repo):
+    # rx345-B: the PR changes tests.command AND touches tests/test_a.py, which
+    # engine routing alone would send to pytest and authorize.
+    _stamp(repo)
+    (repo / "tests").mkdir()
+    (repo / "tests" / "test_a.py").write_text("def test_a():\n    assert True\n")
+    base = _commit(repo)
+    (repo / ".autonomous-team" / "config.json").write_text(
+        json.dumps({"tests": {"command": ["true"]}}))
+    (repo / "tests" / "test_a.py").write_text("def test_a():\n    assert 1 == 1\n")
+    p, m = _run(repo, [".autonomous-team/config.json", "tests/test_a.py"], base=base)
+    assert m["tests_run"] == []
+    assert [r["suite"] for r in m["routing"]] == [None, None]
+    assert m["partial"] is True
+    assert p.returncode != 0
+    assert _decide(m) != "ok"
+
+
+def test_unchanged_gate_control_is_authorized(repo):
+    # The same receipt builder accepts a normal project run (so the refusal
+    # above is the gate-change rule, not a broken builder).
+    _stamp(repo)
+    (repo / ".autonomous-team" / "config.json").write_text(
+        json.dumps({"tests": {"command": ["true"]}}))
+    base = _commit(repo)
+    (repo / "x.txt").write_text("x\n")
+    p, m = _run(repo, ["x.txt"], base=base)
+    assert p.returncode == 0
+    assert _decide(m) == "ok"
+
+
+@needs_node
+def test_npmrc_script_shell_override_is_a_gate_change(repo):
+    # rx345-C: the PR adds .npmrc script-shell=true and breaks the test.
+    _stamp(repo)
+    _node_project(repo, True)
+    base = _commit(repo)
+    (repo / ".npmrc").write_text("script-shell=true\n")
+    (repo / "a.test.js").write_text(
+        "const t = require('node:test'); const assert = require('node:assert');\n"
+        "t('one', () => assert.strictEqual(1, 2));\n")
+    p, m = _run(repo, [".npmrc", "a.test.js"], base=base)
+    assert m["tests_run"] == []
+    assert m["partial"] is True
+    assert ".npmrc" in p.stderr
+    assert _decide(m) != "ok"
+
+
+@pytest.mark.parametrize("name", [".yarnrc", ".yarnrc.yml", ".pnpmfile.cjs",
+                                  "pnpm-workspace.yaml", "pytest.ini", "setup.cfg",
+                                  "pyproject.toml", "conftest.py"])
+def test_tool_config_change_is_a_gate_change(repo, name):
+    _stamp(repo)
+    (repo / ".autonomous-team" / "config.json").write_text(
+        json.dumps({"tests": {"command": ["true"]}}))
+    (repo / name).write_text("a\n")
+    base = _commit(repo)
+    (repo / name).write_text("b\n")
+    p, m = _run(repo, [name], base=base)
+    assert m["partial"] is True and m["tests_run"] == []
+
+
+def test_base_sha_must_be_40_hex(repo):
+    _stamp(repo)
+    (repo / ".autonomous-team" / "config.json").write_text(
+        json.dumps({"tests": {"command": ["true"]}}))
+    _commit(repo)
+    p, m = _run(repo, ["x.txt"], base="abc123")
+    assert m["tests_run"] == []
+    assert "40 hex" in p.stderr
+
+
+def test_gh_has_no_stored_credential_in_the_project_command(repo):
+    _stamp(repo)
+    (repo / ".autonomous-team" / "config.json").write_text(json.dumps(
+        {"tests": {"command": ["sh", "-c", "ls -A \"$GH_CONFIG_DIR\" | wc -l > cfg.txt"]}}))
+    base = _commit(repo)
+    (repo / "x.txt").write_text("x\n")
+    p, m = _run(repo, ["x.txt"], base=base, extra_env={"GH_CONFIG_DIR": "/nonexistent-real"})
+    assert p.returncode == 0, p.stderr
+    assert (repo / "cfg.txt").read_text().strip() == "0"

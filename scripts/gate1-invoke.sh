@@ -239,8 +239,23 @@ fi
 # leaves project tests OFF (fail closed).
 if [ -n "$PR_BASE_SHA_ARG" ]; then
   PR_BASE_SHA="$PR_BASE_SHA_ARG"
+  if ! [[ "$PR_BASE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+    echo "gate1-invoke: --pr-base-sha must be 40 hex characters" >&2
+    exit 1
+  fi
 else
   PR_BASE_SHA="$(gh pr view "$PR_NUMBER" --repo "$REPO" --json baseRefOid --jq '.baseRefOid' 2>/dev/null || true)"
+  # Project mode is only on when the PR targets the default branch. A stacked
+  # PR (base branch != default) reads its gate from the merge-base of the
+  # default branch tip and the head instead, so a parent PR's edited gate is
+  # not trusted. Any doubt drops the base: the runner then leaves it OFF.
+  _BASE_REF="$(gh pr view "$PR_NUMBER" --repo "$REPO" --json baseRefName --jq '.baseRefName' 2>/dev/null || true)"
+  _DEFAULT_REF="$(gh repo view "$REPO" --json defaultBranchRef --jq '.defaultBranchRef.name' 2>/dev/null || true)"
+  if [ -n "$_BASE_REF" ] && [ -n "$_DEFAULT_REF" ] && [ "$_BASE_REF" != "$_DEFAULT_REF" ]; then
+    echo "gate1-invoke: stacked PR (base branch $_BASE_REF, default $_DEFAULT_REF): reading the project test gate from the default branch merge-base" >&2
+    PR_BASE_SHA="$(gh api "repos/$REPO/commits/$_DEFAULT_REF" --jq '.sha' 2>/dev/null || true)"
+  fi
+  [[ "$PR_BASE_SHA" =~ ^[0-9a-f]{40}$ ]] || PR_BASE_SHA=""
 fi
 
 if [ -z "$PR_HEAD_SHA" ]; then

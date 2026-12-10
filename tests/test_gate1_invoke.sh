@@ -104,6 +104,7 @@ chmod +x "$OP_DIR/scripts/gate1-verify-containment.sh"
 cat > "$OP_DIR/scripts/run-pr-tests.sh" <<'STUB'
 #!/usr/bin/env bash
 echo "OPERATOR_COPY_RAN pr=$1 tree=${RUN_PR_TESTS_TREE_ROOT:-<unset>}"
+echo "OPERATOR_ARGS $*"
 shift
 MANIFEST_OUT=""
 while [ $# -gt 0 ]; do
@@ -169,6 +170,23 @@ if echo "$OUT_3" | grep -qF "OPERATOR_COPY_RAN pr=999 tree=$HEAD_DIR"; then
   pass "item3-operator-copy-ran-against-head-tree"
 else
   fail "item3-operator-copy-ran-against-head-tree" "expected OPERATOR_COPY_RAN pr=999 tree=$HEAD_DIR, got: $OUT_3"
+fi
+
+# ── --pr-base-sha: validated, and passed through to the runner ─────────────
+
+BASE_SHA_OK="abcdef0123456789abcdef0123456789abcdef01"
+OUT_BASE=$(bash "$OP_DIR/scripts/gate1-invoke.sh" --pr 999 --tree "$HEAD_DIR" "${GATE1_ARGS[@]}" --pr-base-sha "$BASE_SHA_OK" 2>&1)
+if echo "$OUT_BASE" | grep -qF -- "--pr-base-sha $BASE_SHA_OK"; then
+  pass "base-sha-passed-through"
+else
+  fail "base-sha-passed-through" "runner args lacked --pr-base-sha: $OUT_BASE"
+fi
+OUT_BASE_BAD=$(bash "$OP_DIR/scripts/gate1-invoke.sh" --pr 999 --tree "$HEAD_DIR" "${GATE1_ARGS[@]}" --pr-base-sha "not-a-sha" 2>&1)
+RC_BASE_BAD=$?
+if [ "$RC_BASE_BAD" -ne 0 ] && ! echo "$OUT_BASE_BAD" | grep -q OPERATOR_COPY_RAN; then
+  pass "base-sha-must-be-40-hex"
+else
+  fail "base-sha-must-be-40-hex" "rc=$RC_BASE_BAD out=$OUT_BASE_BAD"
 fi
 
 # ── item 4: exit code passes through exactly ───────────────────────────────
