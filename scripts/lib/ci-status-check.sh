@@ -257,7 +257,10 @@ for r in runs:
     if isinstance(r, dict) and (r.get("app") or {}).get("slug") == "github-actions" and r.get("name"):
         by.setdefault(r["name"], []).append(r)
 for n in by:
-    print(n)
+    # A name with a newline or NUL cannot be carried safely through bash and
+    # must not be silently dropped: emit a name that never matches a real
+    # check-run so the gate reports it absent and blocks.
+    print("<unsafe check-run name>" if ("\n" in n or "\r" in n or "\0" in n) else n)
 ' 2>/dev/null
 }
 
@@ -269,8 +272,13 @@ for n in by:
 # no readable previous_filename and on a listing shorter than changed_files.
 _ci_pr_workflow_edit() {
   local pr="$1" repo="$2" listing total
+  # No filename ever reaches bash: jq does the matching and counting and each
+  # page emits one line of three plain integers: files listed, files whose
+  # filename or previous_filename is under .github/workflows/, and renames
+  # with no previous_filename. A crafted filename (newline, 0x1f, tab) cannot
+  # change what bash sees.
   listing="$(gh api --paginate "repos/${repo}/pulls/${pr}/files?per_page=100" \
-    --jq '.[] | [.filename, (.previous_filename // ""), .status] | join("\u001f")' 2>/dev/null)" || {
+    --jq '"\(length) \([.[] | select(((.filename // "")|startswith(".github/workflows/")) or ((.previous_filename // "")|startswith(".github/workflows/")))] | length) \([.[] | select(.status=="renamed" and ((.previous_filename // "") == ""))] | length)"' 2>/dev/null)" || {
     echo "could not read the PR's file list; cannot tell whether it edits CI workflows on a repo without branch protection — failing closed"
     return 1
   }
@@ -279,19 +287,20 @@ _ci_pr_workflow_edit() {
     echo "could not read the PR's changed-file count; cannot tell whether it edits CI workflows on a repo without branch protection — failing closed"
     return 1 ;;
   esac
-  local n=0 hit=0 bad=0 f prev st
-  while IFS=$'\037' read -r f prev st; do
-    [ -n "$f" ] || continue
-    n=$((n + 1))
-    case "$f" in .github/workflows/*) hit=1 ;; esac
-    case "$prev" in .github/workflows/*) hit=1 ;; esac
-    [ "$st" = "renamed" ] && [ -z "$prev" ] && bad=1
+  local n=0 hit=0 bad=0 line l h r extra
+  while IFS= read -r line; do
+    if ! [[ "$line" =~ ^[0-9]+\ [0-9]+\ [0-9]+$ ]]; then
+      echo "unexpected file-list response while checking for CI workflow edits — failing closed"
+      return 1
+    fi
+    read -r l h r extra <<< "$line"
+    n=$((n + l)); hit=$((hit + h)); bad=$((bad + r))
   done <<< "$listing"
-  if [ "$hit" -eq 1 ]; then
+  if [ "$hit" -gt 0 ]; then
     echo "this PR edits CI workflows on a repo without branch protection; merge needs \`--force-no-ci\` with a logged reason, or add branch protection"
     return 1
   fi
-  if [ "$bad" -eq 1 ] || [ "$n" -lt "$total" ]; then
+  if [ "$bad" -gt 0 ] || [ "$n" -lt "$total" ]; then
     echo "the PR's file list is incomplete (${n} of ${total} files, or a rename without its previous path); cannot tell whether it edits CI workflows on a repo without branch protection — failing closed"
     return 1
   fi
@@ -302,20 +311,23 @@ _ci_pr_workflow_edit() {
 # completed. Paginated; rc 1 (message on stdout) when unreadable or when fewer
 # runs were listed than total_count.
 _ci_inflight_runs() {
-  local repo="$1" sha="$2" out total listed pending
+  local repo="$1" sha="$2" out
+  # One line per page: "<total_count> <runs listed on this page> <not completed>".
   out="$(gh api --paginate "repos/${repo}/actions/runs?head_sha=${sha}&per_page=100" \
-    --jq '"T\(.total_count)", (.workflow_runs[]? | "S\(.status)")' 2>/dev/null)" || out="__unreadable__"
-  if [ "$out" = "__unreadable__" ]; then
+    --jq '"\(.total_count // 0) \((.workflow_runs // []) | length) \([(.workflow_runs // [])[] | select(.status != "completed")] | length)"' 2>/dev/null)" || {
     echo "could not read the workflow runs for this head and no required checks are configured — failing closed"
     return 1
-  fi
-  total="$(printf '%s\n' "$out" | sed -n 's/^T//p' | sort -n | tail -1)"
-  listed="$(printf '%s\n' "$out" | grep -c '^S' || true)"
-  pending="$(printf '%s\n' "$out" | grep '^S' | grep -vc '^Scompleted$' || true)"
-  case "$total" in ''|*[!0-9]*)
-    echo "could not read the workflow run count for this head — failing closed"
-    return 1 ;;
-  esac
+  }
+  local total=0 listed=0 pending=0 line t l p extra
+  while IFS= read -r line; do
+    if ! [[ "$line" =~ ^[0-9]+\ [0-9]+\ [0-9]+$ ]]; then
+      echo "unexpected workflow-run response for this head — failing closed"
+      return 1
+    fi
+    read -r t l p extra <<< "$line"
+    [ "$t" -gt "$total" ] && total="$t"
+    listed=$((listed + l)); pending=$((pending + p))
+  done <<< "$out"
   if [ "$listed" -lt "$total" ]; then
     echo "workflow run list for this head is incomplete (${listed} of ${total}) — failing closed"
     return 1
@@ -664,6 +676,13 @@ _ci_fetch_check_runs_json() {
 # `-c` keeps stdin free for the piped check-runs JSON.
 read -r -d '' _CI_EVAL_PY <<'PYEOF' || true
 import json, sys
+
+# The caller parses this output line by line as KEY=VALUE. Check names, run
+# URLs and error text come from the API, so a newline inside one must not be
+# able to start a new line (e.g. a forged STATUS=pass).
+_print = print
+def print(*a, **k):  # noqa: A001
+    _print(*(str(x).replace("\r", " ").replace("\n", " ") for x in a), **k)
 
 required = sys.argv[1:]
 

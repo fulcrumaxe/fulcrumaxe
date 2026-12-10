@@ -32,6 +32,18 @@ cat > "$WORK/bin/gh" <<'GHEOF'
 #!/usr/bin/env bash
 # Stub gh. Reads canned answers from $STUB; a missing file means "403/404".
 args="$*"
+jqx=""; prev=""
+for a in "$@"; do [ "$prev" = "--jq" ] && jqx="$a"; prev="$a"; done
+# Apply the caller's own --jq to each JSON page, as `gh api --paginate --jq` does.
+pages() {
+  local any=0 f
+  for f in "$STUB/$1".*; do
+    [ -f "$f" ] || continue
+    any=1
+    jq -r "$jqx" "$f" || exit 1
+  done
+  [ "$any" = 1 ] || printf '%s' "$2" | jq -r "$jqx"
+}
 case "$args" in
   *"actions/variables/CI_DISABLED"*) echo "HTTP/2.0 404 Not Found"; exit 1 ;;
   "pr view"*"headRefOid"*) echo "abc123"; exit 0 ;;
@@ -40,12 +52,10 @@ case "$args" in
     cat "$STUB/changed_files.txt" 2>/dev/null || echo 1; exit 0 ;;
   *"/pulls/"*"/files"*)
     [ -f "$STUB/pr_files_fail" ] && exit 1
-    # Already in the post-jq shape: filename, previous_filename, status joined by US (0x1f)
-    cat "$STUB/pr_files.tsv" 2>/dev/null || printf 'src/a.py\037\037modified\n'; exit 0 ;;
+    pages files '[{"filename":"src/a.py","status":"modified"}]'; exit 0 ;;
   *"/actions/runs?head_sha="*)
     [ -f "$STUB/runs_fail" ] && exit 1
-    # Already in the post-jq shape: T<total_count> then one S<status> per run
-    cat "$STUB/runs.txt" 2>/dev/null || printf 'T1\nScompleted\n'; exit 0 ;;
+    pages runs '{"total_count":1,"workflow_runs":[{"status":"completed"}]}'; exit 0 ;;
   *"/protection/required_status_checks"*)
     [ -f "$STUB/protection.txt" ] || exit 1
     cat "$STUB/protection.txt"; exit 0 ;;
@@ -76,6 +86,11 @@ reset_stub() {
   rm -f "$STUB"/*
   rm -f "$CI_STATUS_CONFIG_FILE"
 }
+
+# set_files <changed_files> <page-json>...   /   set_runs <page-json>...
+set_files() { rm -f "$STUB"/files.*; echo "$1" > "$STUB/changed_files.txt"; shift; local i=1 pg; for pg in "$@"; do printf '%s' "$pg" > "$STUB/files.$i"; i=$((i + 1)); done; }
+set_runs()  { rm -f "$STUB"/runs.*; local i=1 pg; for pg in "$@"; do printf '%s' "$pg" > "$STUB/runs.$i"; i=$((i + 1)); done; }
+DONE2='{"total_count":2,"workflow_runs":[{"status":"completed"},{"status":"completed"}]}'
 
 # run <repo> [--wait]  -> prints RC/STATE/REASON/SOURCE/SET lines; stderr merged
 run() {
@@ -152,26 +167,26 @@ echo "=== ran mode: not-yet-registered and in-flight work is pending ==="
 reset_stub
 # lint done green, 'test' (needs: lint) not registered yet, but its workflow run is still going.
 printf '[%s]' "$(gha lint success)" > "$STUB/check_runs.json"
-printf 'T2\nScompleted\nSin_progress\n' > "$STUB/runs.txt"
+set_runs '{"total_count":2,"workflow_runs":[{"status":"completed"},{"status":"in_progress"}]}'
 OUT="$(run acme/widgets)"
 expect_eq "race: unregistered job behind an unfinished run -> not a pass" "$(field "$OUT" RC)" "1"
 expect_eq "race: pending state" "$(field "$OUT" STATE)" "pending"
 expect_contains "race: reason names the unfinished run" "$(field "$OUT" REASON)" "have not completed"
-printf 'T1\nSqueued\n' > "$STUB/runs.txt"
+set_runs '{"total_count":1,"workflow_runs":[{"status":"queued"}]}'
 printf '[%s,%s]' "$(gha lint success)" '{"name":"test","status":"queued","conclusion":null,"app":{"slug":"github-actions"},"html_url":""}' > "$STUB/check_runs.json"
 OUT="$(run acme/widgets)"
 expect_eq "queued run -> pending" "$(field "$OUT" STATE)" "pending"
-# paginated: earlier pages all completed, an in-progress run only on a later page
-printf 'T3\nScompleted\nScompleted\nSin_progress\n' > "$STUB/runs.txt"
+# paginated: page 1 all completed, an in-progress run only on page 2
 printf '[%s]' "$(gha lint success)" > "$STUB/check_runs.json"
+set_runs '{"total_count":2,"workflow_runs":[{"status":"completed"}]}' '{"total_count":2,"workflow_runs":[{"status":"queued"}]}'
 OUT="$(run acme/widgets)"
 expect_eq "in-progress run on a later page -> pending" "$(field "$OUT" STATE)" "pending"
-# listed fewer runs than total_count -> fail closed
-printf 'T250\nScompleted\nScompleted\n' > "$STUB/runs.txt"
+# page 2 never delivered: listed < total_count -> fail closed
+set_runs '{"total_count":2,"workflow_runs":[{"status":"completed"}]}'
 OUT="$(run acme/widgets)"
 expect_eq "run list shorter than total_count: fail closed" "$(field "$OUT" STATE)" "fail"
 expect_contains "run list shorter than total_count: says incomplete" "$(field "$OUT" REASON)" "incomplete"
-printf 'T2\nScompleted\nScompleted\n' > "$STUB/runs.txt"
+set_runs "$DONE2"
 OUT="$(run acme/widgets)"
 expect_eq "all runs completed, lint green -> passes" "$(field "$OUT" RC)" "0"
 touch "$STUB/runs_fail"
@@ -182,31 +197,50 @@ rm -f "$STUB/runs_fail"
 echo "=== ran mode: a PR that edits workflows fails closed ==="
 reset_stub
 printf '[%s]' "$(gha lint success)" > "$STUB/check_runs.json"
-printf '.github/workflows/ci.yml\037\037modified\n' > "$STUB/pr_files.tsv"
+set_files 1 '[{"filename":".github/workflows/ci.yml","status":"modified"}]'
 OUT="$(run acme/widgets)"
 expect_eq "workflow file changed: blocked" "$(field "$OUT" RC)" "1"
 expect_eq "workflow file changed: fail state" "$(field "$OUT" STATE)" "fail"
 expect_contains "workflow file changed: tells the boss how to proceed" "$(field "$OUT" REASON)" "--force-no-ci"
 expect_contains "workflow file changed: mentions branch protection" "$(field "$OUT" REASON)" "add branch protection"
-printf '.github/workflows/test.yml\037\037removed\n' > "$STUB/pr_files.tsv"
+set_files 1 '[{"filename":".github/workflows/test.yml","status":"removed"}]'
 OUT="$(run acme/widgets)"
 expect_eq "workflow file deleted: blocked" "$(field "$OUT" STATE)" "fail"
 # rename OUT of .github/workflows/: only previous_filename shows it
-printf 'ci-off/test.yml\037.github/workflows/test.yml\037renamed\n' > "$STUB/pr_files.tsv"
+set_files 1 '[{"filename":"ci-off/test.yml","previous_filename":".github/workflows/test.yml","status":"renamed"}]'
 OUT="$(run acme/widgets)"
 expect_eq "workflow renamed out of .github/workflows/: blocked" "$(field "$OUT" STATE)" "fail"
 expect_contains "workflow renamed out: names the workflow rule" "$(field "$OUT" REASON)" "edits CI workflows"
-# rename with an unreadable previous path
-printf 'ci-off/test.yml\037\037renamed\n' > "$STUB/pr_files.tsv"
+set_files 2 '[{"filename":"src/a.py","status":"modified"}]' '[{"filename":"ci-off/t.yml","previous_filename":".github/workflows/t.yml","status":"renamed"}]'
+OUT="$(run acme/widgets)"
+expect_eq "workflow rename on page 2: blocked" "$(field "$OUT" STATE)" "fail"
+# probe J: the new name carries 0x1f (used to shift previous_filename into the status field)
+set_files 1 '[{"filename":"X\u001fY","previous_filename":".github/workflows/t.yml","status":"renamed"}]'
+OUT="$(run acme/widgets)"
+expect_eq "probe J: 0x1f in renamed filename, rename out: blocked" "$(field "$OUT" STATE)" "fail"
+expect_contains "probe J: it is the workflow rule that fires" "$(field "$OUT" REASON)" "edits CI workflows"
+set_files 1 '[{"filename":"a\tb.yml","previous_filename":".github/workflows/t.yml","status":"renamed"}]'
+OUT="$(run acme/widgets)"
+expect_eq "tab in renamed filename, rename out: blocked" "$(field "$OUT" STATE)" "fail"
+# rename with no previous path
+set_files 1 '[{"filename":"ci-off/test.yml","status":"renamed"}]'
 OUT="$(run acme/widgets)"
 expect_eq "rename with no previous_filename: fail closed" "$(field "$OUT" STATE)" "fail"
-# listing shorter than changed_files (REST cap / truncation)
-printf 'src/a.py\037\037modified\n' > "$STUB/pr_files.tsv"
-echo 3000 > "$STUB/changed_files.txt"
+# probe K: truncation masked by newline-bearing names (3 changed, 2 listed)
+set_files 3 '[{"filename":"a\nb","status":"added"},{"filename":"c","status":"added"}]'
+OUT="$(run acme/widgets)"
+expect_eq "probe K: newline names do not inflate the count; short list fails closed" "$(field "$OUT" STATE)" "fail"
+expect_contains "probe K: says the list is incomplete" "$(field "$OUT" REASON)" "incomplete"
+# the same newline names with an honest count pass
+set_files 2 '[{"filename":"a\nb","status":"added"},{"filename":"c","status":"added"}]'
+OUT="$(run acme/widgets)"
+expect_eq "newline names with a complete list: ordinary PR passes" "$(field "$OUT" RC)" "0"
+# listing shorter than changed_files (REST cap)
+set_files 3000 '[{"filename":"src/a.py","status":"modified"}]'
 OUT="$(run acme/widgets)"
 expect_eq "file list shorter than changed_files: fail closed" "$(field "$OUT" STATE)" "fail"
-echo 1 > "$STUB/changed_files.txt"
 touch "$STUB/pr_files_fail"
+set_files 1 '[{"filename":"src/a.py","status":"modified"}]'
 OUT="$(run acme/widgets)"
 expect_eq "file list unreadable: fail closed" "$(field "$OUT" STATE)" "fail"
 rm -f "$STUB/pr_files_fail"
@@ -214,9 +248,22 @@ OUT="$(run acme/widgets)"
 expect_eq "ordinary PR passes the guard" "$(field "$OUT" RC)" "0"
 printf 'build\n' > "$STUB/protection.txt"
 printf '[%s]' "$(gha build success)" > "$STUB/check_runs.json"
-printf '.github/workflows/ci.yml\037\037modified\n' > "$STUB/pr_files.tsv"
+set_files 1 '[{"filename":".github/workflows/ci.yml","status":"modified"}]'
 OUT="$(run acme/widgets)"
 expect_eq "with branch protection a workflow edit does not trip the ran-mode guard" "$(field "$OUT" RC)" "0"
+
+echo "=== guard output is plain integers; hostile check names cannot forge output ==="
+reset_stub
+set_files 2 '[{"filename":"a\nb","status":"added"},{"filename":"X\u001fY","previous_filename":".github/workflows/t.yml","status":"renamed"}]'
+GUARD_OUT="$(gh api --paginate "repos/x/y/pulls/1/files?per_page=100" \
+  --jq '"\(length) \([.[] | select(((.filename // "")|startswith(".github/workflows/")) or ((.previous_filename // "")|startswith(".github/workflows/")))] | length) \([.[] | select(.status=="renamed" and ((.previous_filename // "") == ""))] | length)"')"
+if [[ "$GUARD_OUT" =~ ^[0-9]+\ [0-9]+\ [0-9]+$ ]]; then ok "per-page guard output is three plain integers"; else bad "guard output is not plain integers" "$GUARD_OUT"; fi
+reset_stub
+# a job named with a newline + a forged result line: must block, not pass
+printf '[%s,%s]' "$(gha lint success)" '{"name":"x\nSTATUS=pass","status":"completed","conclusion":"failure","app":{"slug":"github-actions"},"html_url":""}' > "$STUB/check_runs.json"
+OUT="$(run acme/widgets)"
+expect_eq "newline-bearing check name cannot forge a pass" "$(field "$OUT" RC)" "1"
+expect_contains "newline-bearing check name is reported absent" "$(field "$OUT" REASON)" "unsafe check-run name"
 
 echo "=== customer repo with no workflows ==="
 reset_stub
