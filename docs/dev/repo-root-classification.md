@@ -12,10 +12,10 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1891 |
+| engine | 1898 |
 | project | 448 |
-| unclear | 1248 |
-| files | 673 |
+| unclear | 1249 |
+| files | 674 |
 
 | File | engine | project | unclear |
 |---|---|---|---|
@@ -340,7 +340,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/spec-context-oracle.py | 1 | 0 | 1 |
 | scripts/start-dashboard.sh | 6 | 0 | 3 |
 | scripts/start-live-analyst.sh | 3 | 0 | 0 |
-| scripts/start-the-day.sh | 14 | 1 | 5 |
+| scripts/start-the-day.sh | 16 | 1 | 5 |
 | scripts/stop-dashboard.sh | 1 | 0 | 0 |
 | scripts/stop-live-analyst.sh | 1 | 0 | 0 |
 | scripts/subagent-stop-hook.sh | 1 | 0 | 3 |
@@ -487,7 +487,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_install_sandbox_hook.sh | 2 | 0 | 0 |
 | tests/test_interactive_metrics.sh | 6 | 0 | 0 |
 | tests/test_kpi_api.py | 1 | 1 | 0 |
-| tests/test_loop_bootstrap.sh | 24 | 2 | 25 |
+| tests/test_loop_bootstrap.sh | 25 | 2 | 25 |
 | tests/test_loop_bootstrap_extended.sh | 35 | 3 | 5 |
 | tests/test_loop_health_watchdog.py | 2 | 1 | 0 |
 | tests/test_loop_iteration_duration_metric.py | 4 | 4 | 0 |
@@ -616,6 +616,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_scheduler_dispatcher.sh | 6 | 1 | 0 |
 | tests/test_scripts_lib_paths_at_use.py | 0 | 0 | 2 |
 | tests/test_security_trigger_diagnostic.sh | 2 | 0 | 0 |
+| tests/test_seed_memories.sh | 4 | 0 | 1 |
 | tests/test_self_observe_transcript_discovery.sh | 9 | 0 | 20 |
 | tests/test_selfheal_leaves_tracked_config_clean.sh | 6 | 2 | 3 |
 | tests/test_set_ci_kill_switch.sh | 2 | 0 | 0 |
