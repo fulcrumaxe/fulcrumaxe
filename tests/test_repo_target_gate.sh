@@ -42,6 +42,7 @@
 # Expects: all assertions pass, exit 0
 
 set -uo pipefail
+export FX_SKIP_MEMORY_SEED=1  # real bootstrap runs must not seed the developer's own Claude memory
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CHECK="$REPO_ROOT/open-source/checks/repo-target-gate.sh"

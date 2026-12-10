@@ -35,6 +35,7 @@ from testsupport.fixture_paths import FIXTURE_MAIN_REPO
 # environment by default, so setting it once here, before any test module
 # imports hooks.sandbox_rules, covers both.
 os.environ.setdefault("SANDBOX_MAIN_REPO_ROOT", FIXTURE_MAIN_REPO)
+os.environ.setdefault("FX_SKIP_MEMORY_SEED", "1")  # real bootstrap runs must not seed the developer's own Claude memory
 
 from fx_engine.blackboard import Blackboard
 from fx_engine.budget import BudgetTracker

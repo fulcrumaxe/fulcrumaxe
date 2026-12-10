@@ -18,6 +18,9 @@ RUN_TMP="$(mktemp -d /tmp/test_loop_bootstrap.XXXXXX)"
 trap 'rm -rf "$RUN_TMP"; rm -f "$REPO_ROOT"/loop-bootstrap/.bootstrap-st-copy.*.sh' EXIT
 
 TARGET="$RUN_TMP/test-cold-start"
+# Seeded memories land in the user's Claude config dir, never in the repo; keep
+# this suite out of the real one.
+export CLAUDE_CONFIG_DIR="$RUN_TMP/claude-config"
 
 PASS=0
 FAIL=0
@@ -192,8 +195,8 @@ bash "$BOOTSTRAP" --repo acme/test-cold-start "$TARGET"
 
 # Derive slug the same way bootstrap.sh does
 TARGET_REAL="$(realpath "$TARGET")"
-TARGET_SLUG=$(echo "$TARGET_REAL" | sed 's|^/||; s|/|-|g')
-MEMORY_DEST="$TARGET_REAL/.claude/projects/-${TARGET_SLUG}/memory"
+TARGET_SLUG=$(printf '%s' "$TARGET_REAL" | sed 's/[^A-Za-z0-9]/-/g')
+MEMORY_DEST="$CLAUDE_CONFIG_DIR/projects/${TARGET_SLUG}/memory"
 
 echo ""
 echo "--- Asserting memories ---"
@@ -220,10 +223,15 @@ if [[ -f "$MEMORY_DEST/feedback_no_runaway_loops.md" ]]; then
 else
   pass "tier:hardwire-candidate memory correctly excluded (feedback_no_runaway_loops.md)"
 fi
-if [[ -f "$MEMORY_DEST/MEMORY.md" ]]; then
-  fail "scripts/memory-triage/MEMORY.md (the corpus index) was installed — it is corpus tooling, not adopter guidance"
+if [[ -f "$MEMORY_DEST/MEMORY.md" ]] && ! diff -q "$MEMORY_DEST/MEMORY.md" "$REPO_ROOT/scripts/memory-triage/MEMORY.md" >/dev/null; then
+  pass "memory index is the generated one, not the corpus MEMORY.md"
 else
-  pass "scripts/memory-triage/MEMORY.md correctly not installed"
+  fail "memory index missing or is the corpus MEMORY.md (corpus tooling, not adopter guidance)"
+fi
+if [[ -d "$TARGET/.claude/projects" ]]; then
+  fail "bootstrap wrote .claude/projects inside the repo"
+else
+  pass "nothing written under .claude/projects in the repo"
 fi
 
 # D#2598 fix-round 2 item 1: no memory bootstrap installs (i.e. every

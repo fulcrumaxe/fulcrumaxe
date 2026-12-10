@@ -3,6 +3,7 @@
 # repo and leaves a layout 1 install where it is. Real bootstrap runs into
 # throwaway git repos; no network (gh is a stub that fails).
 set -euo pipefail
+export FX_SKIP_MEMORY_SEED=1  # real bootstrap runs must not seed the developer's own Claude memory
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BOOTSTRAP="$REPO_ROOT/loop-bootstrap/bootstrap.sh"

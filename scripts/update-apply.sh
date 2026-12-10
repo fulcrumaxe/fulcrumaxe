@@ -47,14 +47,11 @@
 # are disclosed rather than claimed away — both here and in the preview's own
 # printed output:
 #
-#   1. The memory destination path is derived from the target's absolute
-#      path (bootstrap.sh's TARGET_SLUG), so the mirror writes into
-#      .claude/projects/-<mirror-slug>/ where the real run writes into
-#      .claude/projects/-<target-slug>/. The diff normalizes the mirror side
-#      back to the target slug before comparing, so those files are
-#      classified against their real counterparts rather than all showing up
-#      as creations. This is a genuine preview/real divergence, caught and
-#      corrected — not one we discovered by trusting the preview.
+#   1. The engine's seeded memories are written to the user's own Claude
+#      project memory for the real checkout path (outside the repo), by
+#      scripts/seed-memories.sh. The mirror run sets FX_SKIP_MEMORY_SEED=1 so a
+#      preview never writes there; the seed files it would add under
+#      templates/memory-seed/ are in the diff like any other engine file.
 #
 #   2. The mirror run is executed with `gh` de-authenticated (empty
 #      GH_TOKEN/GITHUB_TOKEN, throwaway GH_CONFIG_DIR) so that previewing an
@@ -421,7 +418,7 @@ else
   mkdir -p "$GH_SANDBOX"
 
   set +e
-  env GH_TOKEN="" GITHUB_TOKEN="" GH_CONFIG_DIR="$GH_SANDBOX" \
+  env GH_TOKEN="" GITHUB_TOKEN="" GH_CONFIG_DIR="$GH_SANDBOX" FX_SKIP_MEMORY_SEED=1 \
     bash "$ENGINE_ROOT/loop-bootstrap/bootstrap.sh" --repo "$TARGET_REPO" "$MIRROR" \
     >"$MIRROR_LOG" 2>&1
   MIRROR_RC=$?

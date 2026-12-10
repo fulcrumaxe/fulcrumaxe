@@ -443,10 +443,16 @@ fi
 #   Default: skip individual agent files that already exist in the target (project-local overrides preserved).
 #   --force:  overwrite all agent files unconditionally.
 
-# Derive the memory destination path from the target's absolute path
-# /home/user/my-project → -home-user-my-project
-TARGET_SLUG=$(echo "$TARGET" | sed 's|^/||; s|/|-|g')
-MEMORY_DEST="$TARGET/.claude/projects/-${TARGET_SLUG}/memory"
+# The engine's seeded memories go to the user's own Claude Code project memory
+# for the repo's REAL checkout path, never into the repo. Claude Code's slug is
+# the absolute path with every non-alphanumeric character replaced by "-".
+# $TARGET is the real path here (the staging swap below happens later and does
+# not change it). scripts/seed-memories.sh does the merge; this is for messages.
+TARGET_SLUG=$(printf '%s' "$(cd "$TARGET" 2>/dev/null && pwd -P || printf '%s' "$TARGET")" | sed 's/[^A-Za-z0-9]/-/g')
+MEMORY_DEST="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/${TARGET_SLUG}/memory"
+# The seed files themselves travel inside the engine tree, here, so a later
+# start in a moved checkout can seed again.
+MEMORY_SEED_REL="templates/memory-seed"
 
 # fx_unlink <path>: remove <path> if it is a symlink, so the write that follows
 # creates a new file there instead of writing through the link.
@@ -1012,8 +1018,8 @@ preflight_scan() {
     for f in "$REPO_ROOT/scripts/memory-triage"/*.md; do
       [[ -f "$f" && "$(basename "$f")" != "MEMORY.md" ]] || continue
       memory_is_tier_transferable "$f" || continue
-      _pf_payload ".claude/projects/-${TARGET_SLUG}/memory/$(basename "$f")" "scripts/memory-triage/$(basename "$f")"
-      _pf_candidate "$f" ".claude/projects/-${TARGET_SLUG}/memory/$(basename "$f")"
+      _pf_payload "$MEMORY_SEED_REL/$(basename "$f")" "scripts/memory-triage/$(basename "$f")"
+      _pf_candidate "$f" "$MEMORY_SEED_REL/$(basename "$f")"
     done
   fi
 
@@ -1402,7 +1408,6 @@ if [[ "$DRY_RUN" != "true" ]]; then
   rsync -a "${FX_STAGE_EXCLUDES[@]}" "$FX_REAL_TARGET/" "$FX_STAGE_BASE/tree/"
   TARGET="$FX_STAGE_BASE/tree"
   fx_strip_stage_links
-  MEMORY_DEST="$TARGET/.claude/projects/-${TARGET_SLUG}/memory"
   export FX_TARGET_ROOT="$TARGET"
   echo ""
   echo "==> staging the install (nothing is written to $FX_REAL_TARGET until the import check passes)"
@@ -1444,17 +1449,16 @@ fi
 #    scripts/memory-triage/ is deliberately excluded from the bulk scripts/
 #    rsync below, so an adopter never gets the raw corpus in their own tree.
 echo ""
-echo "==> memories (tier:transferable, from scripts/memory-triage/) → $MEMORY_DEST"
+echo "==> memory seeds (tier:transferable, from scripts/memory-triage/) → $(fx_eng)/$MEMORY_SEED_REL (seeded into $MEMORY_DEST after the install commits)"
 MEMORY_TRIAGE_DIR="$REPO_ROOT/scripts/memory-triage"
 if [[ ! -d "$MEMORY_TRIAGE_DIR" ]]; then
   echo "warn: source dir missing, skipping: scripts/memory-triage" >&2
 else
-  [[ "$DRY_RUN" == "true" ]] || mkdir -p "$MEMORY_DEST"
   shopt -s nullglob
   for f in "$MEMORY_TRIAGE_DIR"/*.md; do
     [[ "$(basename "$f")" == "MEMORY.md" ]] && continue
     memory_is_tier_transferable "$f" || continue
-    do_install "$f" "$MEMORY_DEST"
+    do_install "$f" "$(fx_eng)/$MEMORY_SEED_REL"
   done
   shopt -u nullglob
 fi
@@ -2528,6 +2532,18 @@ if [[ "$DRY_RUN" != "true" ]]; then
     echo "==> moving the layout 1 files to layout 2"
     python3 "$SCRIPT_DIR/migrate_layout.py" finish "$TARGET" "$MIG_TMP/plan.json" || exit $?
   fi
+fi
+
+# Seed the engine's memories into the user's own Claude project memory for the
+# final checkout path. Merge only: missing files are added, nothing the engine
+# has learned there is touched. Never writes inside the repo.
+echo ""
+echo "==> seeding memories into $MEMORY_DEST"
+if [[ "$DRY_RUN" == "true" ]]; then
+  echo "[dry-run] would seed $(fx_eng)/$MEMORY_SEED_REL into $MEMORY_DEST (missing files only)"
+else
+  bash "$(fx_eng)/scripts/seed-memories.sh" --repo "$TARGET" --seeds "$(fx_eng)/$MEMORY_SEED_REL" \
+    || echo "warn: memory seeding failed; it will be retried at the next engine start" >&2
 fi
 
 # Post-commit steps: these act on GitHub through scripts that are now in the
