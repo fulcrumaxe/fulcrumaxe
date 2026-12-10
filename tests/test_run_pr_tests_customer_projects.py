@@ -32,7 +32,7 @@ def repo(tmp_path):
     root = tmp_path / "proj"
     (root / "scripts" / "lib").mkdir(parents=True)
     shutil.copy(ENGINE / "scripts" / "run-pr-tests.sh", root / "scripts")
-    for name in ("repo-resolve.sh", "worktree-ground-check.sh", "project_test_command.py"):
+    for name in ("repo-resolve.sh", "pr-base-derive.sh", "worktree-ground-check.sh", "project_test_command.py"):
         shutil.copy(LIB / name, root / "scripts" / "lib")
     _git(root, "init", "-q")
     return root
@@ -224,7 +224,8 @@ def test_no_tests_at_all_keeps_unrouted_and_says_so(repo):
 def test_no_base_sha_keeps_project_mode_off(repo):
     _stamp(repo)
     _node_project(repo, True)
-    p, m = _run(repo, ["src/a.js"], base=None)
+    # gh cannot answer: the runner's own base lookup fails closed
+    p, m = _run(repo, ["src/a.js"], base=None, extra_env=_failing_gh(repo))
     assert m["routing"] == [{"file": "src/a.js", "suite": None}]
     assert m["tests_run"] == []
     assert "project tests off" in p.stderr
@@ -434,3 +435,123 @@ def test_gh_has_no_stored_credential_in_the_project_command(repo):
     p, m = _run(repo, ["x.txt"], base=base, extra_env={"GH_CONFIG_DIR": "/nonexistent-real"})
     assert p.returncode == 0, p.stderr
     assert (repo / "cfg.txt").read_text().strip() == "0"
+
+
+def _failing_gh(root):
+    bindir = root.parent / "failbin"
+    bindir.mkdir(exist_ok=True)
+    gh = bindir / "gh"
+    gh.write_text("#!/usr/bin/env bash\nexit 1\n")
+    gh.chmod(0o755)
+    return {"PATH": f"{bindir}:{os.environ['PATH']}"}
+
+
+def _fake_gh(root, base_sha, base_ref="main", default_ref="main", default_tip=None,
+             pr_view_log=None):
+    """gh stub: ONE `pr view --json baseRefOid,baseRefName` answers a tab pair
+    (what the real --jq prints); the default branch tip comes from the
+    branches endpoint only (a commits/ endpoint answers nothing)."""
+    bindir = root.parent / "fakebin"
+    bindir.mkdir(exist_ok=True)
+    gh = bindir / "gh"
+    tip = base_sha if default_tip is None else default_tip
+    log = f'echo "$a" >> {pr_view_log}\n' if pr_view_log else ""
+    gh.write_text(
+        "#!/usr/bin/env bash\n"
+        'a="$*"\n'
+        + log +
+        'case "$a" in\n'
+        '  *"pr view"*baseRefOid*baseRefName*) printf "%%s\\t%%s\\n" "%s" "%s";;\n'
+        '  *"pr view"*) exit 1;;\n'
+        '  *defaultBranchRef*) echo %s;;\n'
+        '  *repos/*/branches/*) echo %s;;\n'
+        '  *) exit 1;;\n'
+        "esac\n" % (base_sha, base_ref, default_ref, tip))
+    gh.chmod(0o755)
+    return {"PATH": f"{bindir}:{os.environ['PATH']}"}
+
+
+@needs_node
+def test_bare_call_derives_base_and_routes_project_tests(repo):
+    _stamp(repo)
+    _node_project(repo, True)
+    base = _commit(repo)
+    (repo / "src" / "b.js").write_text("exports.two = () => 2;\n")
+    p, m = _run(repo, ["src/b.js"], base=None, extra_env=_fake_gh(repo, base))
+    assert p.returncode == 0, p.stderr + p.stdout
+    assert m["routing"] == [{"file": "src/b.js", "suite": "project-tests"}]
+    assert m["project_tests"]["arm"] == "node"
+
+
+def test_bare_call_fails_closed_when_base_lookup_fails(repo):
+    _stamp(repo)
+    (repo / "package.json").write_text('{"scripts":{"test":"echo hi"}}')
+    _commit(repo)
+    (repo / "x.js").write_text("1\n")
+    env = _fake_gh(repo, "")  # gh answers an empty base
+    p, m = _run(repo, ["x.js"], base=None, extra_env=env)
+    assert m["routing"] == [{"file": "x.js", "suite": None}]
+    assert m["tests_run"] == []
+
+
+def test_stacked_bare_call_reads_gate_from_default_branch_not_pr_base(repo):
+    _stamp(repo)
+    (repo / "package.json").write_text('{"scripts":{"test":"echo hi"}}')
+    base = _commit(repo)
+    (repo / "x.js").write_text("1\n")
+    # gh says the PR targets another branch; the default tip is `base`
+    env = _fake_gh(repo, "0" * 40, base_ref="feature", default_tip=base)
+    p, m = _run(repo, ["x.js"], base=None, extra_env=env)
+    assert m["routing"] == [{"file": "x.js", "suite": "project-tests"}]
+
+
+def test_base_oid_not_default_tip_fails_closed(repo):
+    """CWE-367: the pair says base branch == default but the oid is some other
+    commit (an author-controlled one). Project mode must stay off, never ok."""
+    _stamp(repo)
+    (repo / "package.json").write_text('{"scripts":{"test":"echo hi"}}')
+    real_tip = _commit(repo)
+    # the author's own commit: a neutered test command
+    (repo / "package.json").write_text('{"scripts":{"test":"true"}}')
+    evil = _commit(repo)
+    (repo / "x.js").write_text("1\n")
+    env = _fake_gh(repo, evil, base_ref="main", default_ref="main", default_tip=real_tip)
+    p, m = _run(repo, ["x.js"], base=None, extra_env=env)
+    assert m["routing"] == [{"file": "x.js", "suite": None}]
+    assert m["tests_run"] == []
+    assert "project_tests" not in m or m["project_tests"].get("arm") in (None, "none")
+
+
+def test_base_derived_with_one_pr_view_call(repo, tmp_path):
+    _stamp(repo)
+    (repo / "package.json").write_text('{"scripts":{"test":"echo hi"}}')
+    base = _commit(repo)
+    (repo / "x.js").write_text("1\n")
+    log = tmp_path / "gh.log"
+    env = _fake_gh(repo, base, pr_view_log=log)
+    _run(repo, ["x.js"], base=None, extra_env=env)
+    calls = [ln for ln in log.read_text().splitlines() if ln.startswith("pr view")]
+    assert len(calls) == 1 and "baseRefOid,baseRefName" in calls[0]
+    assert not any("commits/" in ln for ln in log.read_text().splitlines())
+
+
+@needs_node
+def test_no_pr_base_suppresses_derivation_while_gh_works(repo):
+    _stamp(repo)
+    _node_project(repo, True)
+    base = _commit(repo)
+    (repo / "src" / "b.js").write_text("exports.two = () => 2;\n")
+    sha = _commit(repo)
+    flist = repo.parent / "files.txt"
+    flist.write_text("src/b.js\n")
+    env = {**os.environ, "AUTONOMOUS_TEAM_REPO": "test/repo",
+           "FLAKY_HISTORY_PATH": str(repo.parent / "flaky.jsonl"),
+           **_fake_gh(repo, base)}
+    p = subprocess.run(["bash", str(repo / "scripts" / "run-pr-tests.sh"), "1",
+                        "--pr-head-sha", sha, "--changed-files-from", str(flist),
+                        "--no-pr-base"], cwd=repo, capture_output=True, text=True,
+                       env=env, timeout=120)
+    out = p.stdout
+    m = json.loads(out[out.rfind('{"routing"'):])
+    assert m["routing"] == [{"file": "src/b.js", "suite": None}]
+    assert m["tests_run"] == []

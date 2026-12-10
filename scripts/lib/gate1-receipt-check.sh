@@ -301,6 +301,14 @@ if rc_resolved == tr_resolved or rc_resolved.startswith(tr_resolved.rstrip("/") 
 # --- partial run (item 21): head-influenced, but reportable as a rejection.
 # Shape already validated above (real bool); this is the value check.
 if partial is True:
+    _mt = head_reported.get("measured_tree")
+    if isinstance(_mt, dict) and _mt.get("project_gate_changed") is True:
+        emit(
+            "partial",
+            "Gate 1: the PR changes its own project test command, so no "
+            "suite was run and the receipt cannot authorize a pass -- a "
+            "person must merge it",
+        )
     emit(
         "partial",
         "Gate 1 receipt's head_reported.partial is true -- the run was "

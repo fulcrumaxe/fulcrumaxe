@@ -372,6 +372,8 @@ else
   # distinguishable in the review log from a real wrapper run, not silently
   # indistinguishable from one.
   echo "gate1_wrapper=MISSING -- falling back to bare run-pr-tests.sh (runner-copy/tree separation not in effect for this run)" >&2
+  # The bare runner derives the PR's base sha itself (failing closed), so a
+  # customer repo still gets its project tests run on this path.
   TESTS_JSON=$(bash scripts/run-pr-tests.sh $PR_NUMBER)
 fi
 ```

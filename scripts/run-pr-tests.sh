@@ -105,7 +105,7 @@ _json_str() {
   printf '%s' "$1" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))'
 }
 
-# PR_NUMBER is the sole positional argument. Three optional flags (D#2566
+# PR_NUMBER is the sole positional argument. Optional flags (D#2566
 # PR-1) let a caller that already knows the answer skip this script's own
 # `gh` calls entirely — the caller-imposed design a contained uid needs,
 # since a contained uid holds no `gh` credential:
@@ -122,6 +122,7 @@ _json_str() {
 PR_NUMBER=""
 PR_HEAD_SHA_ARG=""
 PR_BASE_SHA_ARG=""
+NO_PR_BASE=false
 CHANGED_FILES_FROM=""
 MANIFEST_OUT=""
 while [ $# -gt 0 ]; do
@@ -133,6 +134,12 @@ while [ $# -gt 0 ]; do
     --pr-base-sha)
       PR_BASE_SHA_ARG="${2:-}"
       shift 2
+      ;;
+    --no-pr-base)
+      # The caller already tried to resolve the base and doubted it (gate1-invoke
+      # on a stacked PR it could not place): do not derive one here.
+      NO_PR_BASE=true
+      shift
       ;;
     --changed-files-from)
       CHANGED_FILES_FROM="${2:-}"
@@ -159,7 +166,7 @@ while [ $# -gt 0 ]; do
 done
 
 if [ -z "$PR_NUMBER" ]; then
-  echo "Usage: $0 PR_NUMBER [--pr-head-sha SHA] [--changed-files-from FILE] [--manifest-out PATH]" >&2
+  echo "Usage: $0 PR_NUMBER [--pr-head-sha SHA] [--changed-files-from FILE] [--manifest-out PATH] [--pr-base-sha SHA | --no-pr-base]" >&2
   exit 1
 fi
 
@@ -188,6 +195,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${RUN_PR_TESTS_TREE_ROOT:-$SCRIPT_DIR/..}" && pwd)"
 # shellcheck source=scripts/lib/repo-resolve.sh
 source "$SCRIPT_DIR/lib/repo-resolve.sh"
+# shellcheck source=scripts/lib/pr-base-derive.sh
+source "$SCRIPT_DIR/lib/pr-base-derive.sh"
 # shellcheck source=scripts/lib/worktree-ground-check.sh
 source "$SCRIPT_DIR/lib/worktree-ground-check.sh"
 # The PR file list is a code-plane read; an empty slug would silently answer
@@ -324,6 +333,17 @@ PROJECT_TEST_ARGV=()
 PROJECT_OWNED=()
 _PTC="$SCRIPT_DIR/lib/project_test_command.py"
 _PROJECT_BASE=""
+# A bare `run-pr-tests.sh N` (no --pr-base-sha) used to leave project mode off on
+# customer repos, so no receipt could ever show a real project-tests run (engine
+# E2E bug 72 follow-up). Derive the base the way gate1-invoke does: the PR's own
+# base when it targets the default branch, else the default branch tip (a stacked
+# PR's gate is never read from its parent). Any failed lookup leaves it empty,
+# which keeps project mode off (fail closed).
+if [ -z "$PR_BASE_SHA_ARG" ] && [ "$NO_PR_BASE" != true ] \
+   && [ -f "$REPO_ROOT/.autonomous-team/engine-install.json" ]; then
+  PR_BASE_SHA_ARG="$(pr_base_derive "$PR_NUMBER" "$REPO")"
+  [[ "$PR_BASE_SHA_ARG" =~ ^[0-9a-f]{40}$ ]] || PR_BASE_SHA_ARG=""
+fi
 if [ -n "$PR_BASE_SHA_ARG" ] && ! [[ "$PR_BASE_SHA_ARG" =~ ^[0-9a-f]{40}$ ]]; then
   echo "[run-pr-tests] --pr-base-sha is not 40 hex characters; project tests stay off (fail closed)" >&2
 elif [ -n "$PR_BASE_SHA_ARG" ]; then

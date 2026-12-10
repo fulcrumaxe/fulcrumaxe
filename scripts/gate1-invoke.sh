@@ -140,6 +140,8 @@ CONTAINMENT_SCRIPT="$SCRIPT_DIR/gate1-verify-containment.sh"
 source "$SCRIPT_DIR/lib/repo-resolve.sh"
 # shellcheck source=scripts/lib/gate1-receipt.sh
 source "$SCRIPT_DIR/lib/gate1-receipt.sh"
+# shellcheck source=scripts/lib/pr-base-derive.sh
+source "$SCRIPT_DIR/lib/pr-base-derive.sh"
 
 PR_NUMBER=""
 TREE_ROOT=""
@@ -244,17 +246,9 @@ if [ -n "$PR_BASE_SHA_ARG" ]; then
     exit 1
   fi
 else
-  PR_BASE_SHA="$(gh pr view "$PR_NUMBER" --repo "$REPO" --json baseRefOid --jq '.baseRefOid' 2>/dev/null || true)"
-  # Project mode is only on when the PR targets the default branch. A stacked
-  # PR (base branch != default) reads its gate from the merge-base of the
-  # default branch tip and the head instead, so a parent PR's edited gate is
-  # not trusted. Any doubt drops the base: the runner then leaves it OFF.
-  _BASE_REF="$(gh pr view "$PR_NUMBER" --repo "$REPO" --json baseRefName --jq '.baseRefName' 2>/dev/null || true)"
-  _DEFAULT_REF="$(gh repo view "$REPO" --json defaultBranchRef --jq '.defaultBranchRef.name' 2>/dev/null || true)"
-  if [ -n "$_BASE_REF" ] && [ -n "$_DEFAULT_REF" ] && [ "$_BASE_REF" != "$_DEFAULT_REF" ]; then
-    echo "gate1-invoke: stacked PR (base branch $_BASE_REF, default $_DEFAULT_REF): reading the project test gate from the default branch merge-base" >&2
-    PR_BASE_SHA="$(gh api "repos/$REPO/commits/$_DEFAULT_REF" --jq '.sha' 2>/dev/null || true)"
-  fi
+  # One shared derivation, one gh call for oid+name (CWE-367); a stacked PR
+  # reads its gate from the default branch tip. Any doubt drops the base.
+  PR_BASE_SHA="$(pr_base_derive "$PR_NUMBER" "$REPO")"
   [[ "$PR_BASE_SHA" =~ ^[0-9a-f]{40}$ ]] || PR_BASE_SHA=""
 fi
 
@@ -347,7 +341,9 @@ print(json.dumps({
 ' "${AUTONOMOUS_TEAM_REPO:-}" "$STATE_DIR" "$SEED_CONFIG_PRESENT" "$SEED_PROJECT_PRESENT")"
 
 RUNNER_ARGS=("$PR_NUMBER" --manifest-out "$MANIFEST_PATH" --pr-head-sha "$PR_HEAD_SHA" --changed-files-from "$CHANGED_FILES_FROM")
-[ -z "${PR_BASE_SHA:-}" ] || RUNNER_ARGS+=(--pr-base-sha "$PR_BASE_SHA")
+# An unresolved base is passed on explicitly: the runner derives a base itself
+# when none is given, and must not undo a doubt raised here (stacked PR).
+if [ -n "${PR_BASE_SHA:-}" ]; then RUNNER_ARGS+=(--pr-base-sha "$PR_BASE_SHA"); else RUNNER_ARGS+=(--no-pr-base); fi
 
 # _gate1_strip_gh_from_path — prints a PATH with every directory containing
 # an executable named `gh` removed. Used only to exercise, for verification,

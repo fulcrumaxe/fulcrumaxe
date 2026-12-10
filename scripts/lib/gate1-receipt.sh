@@ -127,11 +127,17 @@ import sys
 with open(manifest_path) as f:
     manifest = json.load(f)
 
+measured_tree = manifest.get("measured_tree", {})
+if (isinstance(measured_tree, dict)
+        and (manifest.get("project_tests") or {}).get("gate_changed") is True):
+    # The PR edits its own test command: lets the checker give a fixed reason.
+    measured_tree = {**measured_tree, "project_gate_changed": True}
+
 head_reported = {
     "routing": manifest.get("routing", []),
     "tests_run": manifest.get("tests_run", []),
     "partial": bool(manifest.get("partial", False)),
-    "measured_tree": manifest.get("measured_tree", {}),
+    "measured_tree": measured_tree,
 }
 
 receipt = {
