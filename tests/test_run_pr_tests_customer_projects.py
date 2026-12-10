@@ -1,9 +1,10 @@
 """run-pr-tests.sh on an installed customer repo runs the project's own tests.
 
-Each test builds a tiny git repo holding a copy of the script, runs it with
---pr-head-sha / --changed-files-from (so no `gh` call is made) and reads the
-JSON manifest. The marker for "customer repo" is
-.autonomous-team/engine-install.json; without it the engine routing is used.
+Each test builds a tiny git repo holding a copy of the script, commits the
+PR's BASE state (`_commit`), applies the PR's changes, then runs the script
+with --pr-head-sha / --pr-base-sha / --changed-files-from (no `gh` call) and
+reads the JSON manifest. The gate (customer repo or not, and which command) is
+read from the base: a PR cannot choose the command that gates it.
 """
 import json
 import os
@@ -16,6 +17,7 @@ import pytest
 
 ENGINE = Path(__file__).resolve().parent.parent
 LIB = ENGINE / "scripts" / "lib"
+HELPER = LIB / "project_test_command.py"
 
 
 def _git(root, *args):
@@ -42,20 +44,30 @@ def _stamp(root):
     (d / "engine-install.json").write_text('{"layout": 1}')
 
 
-def _run(root, files, extra_env=None):
+def _commit(root):
     _git(root, "add", "-A")
     _git(root, "commit", "-q", "--allow-empty", "-m", "fixture")
-    sha = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"],
-                         capture_output=True, text=True, check=True).stdout.strip()
+    return subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"],
+                          capture_output=True, text=True, check=True).stdout.strip()
+
+
+def _run(root, files, base="HEAD", extra_env=None):
+    """Commit the head state and run. `base` is the sha of the PR's base commit
+    (make it with _commit() before applying the PR's changes); "HEAD" means a
+    PR with no changes to the gate; None means no --pr-base-sha at all."""
+    if base == "HEAD":
+        base = _commit(root)
+    sha = _commit(root)
     flist = root.parent / "files.txt"
     flist.write_text("\n".join(files) + "\n")
     env = {**os.environ, "AUTONOMOUS_TEAM_REPO": "test/repo",
            "FLAKY_HISTORY_PATH": str(root.parent / "flaky.jsonl"),
            "RUN_PR_TESTS_PROJECT_TIMEOUT": "60", **(extra_env or {})}
-    p = subprocess.run(
-        ["bash", str(root / "scripts" / "run-pr-tests.sh"), "1",
-         "--pr-head-sha", sha, "--changed-files-from", str(flist)],
-        cwd=root, capture_output=True, text=True, env=env, timeout=120)
+    cmd = ["bash", str(root / "scripts" / "run-pr-tests.sh"), "1",
+           "--pr-head-sha", sha, "--changed-files-from", str(flist)]
+    if base:
+        cmd += ["--pr-base-sha", base]
+    p = subprocess.run(cmd, cwd=root, capture_output=True, text=True, env=env, timeout=120)
     out = p.stdout
     manifest = json.loads(out[out.rfind('{"routing"'):]) if '{"routing"' in out else None
     return p, manifest
@@ -68,7 +80,7 @@ needs_node = pytest.mark.skipif(shutil.which("node") is None or shutil.which("np
 def _node_project(root, passing):
     (root / "package.json").write_text(json.dumps(
         {"name": "x", "version": "1.0.0", "scripts": {"test": "node --test"}}))
-    (root / "src").mkdir()
+    (root / "src").mkdir(exist_ok=True)
     (root / "src" / "a.js").write_text("exports.one = () => 1;\n")
     (root / "a.test.js").write_text(
         "const t = require('node:test'); const assert = require('node:assert');\n"
@@ -77,24 +89,30 @@ def _node_project(root, passing):
 
 
 @needs_node
-def test_node_pass(repo):
+def test_node_pass_base_and_head_commands_equal(repo):
     _stamp(repo)
     _node_project(repo, True)
-    p, m = _run(repo, ["src/a.js"])
+    base = _commit(repo)
+    (repo / "src" / "b.js").write_text("exports.two = () => 2;\n")
+    p, m = _run(repo, ["src/b.js"], base=base)
     assert p.returncode == 0, p.stderr + p.stdout
-    assert m["routing"] == [{"file": "src/a.js", "suite": "project-tests"}]
+    assert m["routing"] == [{"file": "src/b.js", "suite": "project-tests"}]
     assert [t["command"] for t in m["tests_run"]] == ["npm test"]
     assert m["tests_run"][0]["exit_code"] == 0
     assert m["project_tests"]["arm"] == "node"
+    assert m["project_tests"]["gate_from"] == "base"
 
 
 @needs_node
 def test_node_fail(repo):
     _stamp(repo)
-    _node_project(repo, False)
-    p, m = _run(repo, ["src/a.js"])
-    assert p.returncode != 0
-    assert p.returncode != 6
+    _node_project(repo, True)
+    base = _commit(repo)
+    (repo / "a.test.js").write_text(
+        "const t = require('node:test'); const assert = require('node:assert');\n"
+        "t('one', () => assert.strictEqual(1, 2));\n")
+    p, m = _run(repo, ["a.test.js"], base=base)
+    assert p.returncode not in (0, 6)
     assert m["tests_run"][0]["exit_code"] != 0
 
 
@@ -108,8 +126,9 @@ def test_node_lockfile_selects_install_and_tool(repo):
         for other in ("package-lock.json", "pnpm-lock.yaml", "yarn.lock"):
             (repo / other).unlink(missing_ok=True)
         (repo / lock).write_text("")
+        sha = _commit(repo)
         d = json.loads(subprocess.run(
-            [sys.executable, "-I", str(LIB / "project_test_command.py"), str(repo)],
+            [sys.executable, "-I", str(HELPER), str(repo), "--base", sha, "json"],
             capture_output=True, text=True, check=True).stdout)
         assert d["install"] == install and d["test"] == [tool, "test"]
 
@@ -127,7 +146,6 @@ def test_npm_placeholder_is_no_tests(repo):
 
 
 def test_python_project(repo):
-    pytest.importorskip("pytest")
     _stamp(repo)
     (repo / "tests").mkdir()
     (repo / "tests" / "test_a.py").write_text("def test_a():\n    assert True\n")
@@ -147,17 +165,39 @@ def test_python_project_failing(repo):
     assert m["tests_run"][0]["exit_code"] == 1
 
 
-def test_config_override_wins_over_package_json(repo):
+def test_config_override_wins_over_package_json_and_gets_scratch_env(repo):
     _stamp(repo)
     (repo / "package.json").write_text('{"scripts":{"test":"exit 1"}}')
     (repo / ".autonomous-team" / "config.json").write_text(json.dumps(
-        {"tests": {"command": ["sh", "-c", "echo $AUTONOMOUS_TEAM_STATE_DIR > state.txt"]}}))
-    p, m = _run(repo, ["x.txt"])
+        {"tests": {"command": [
+            "sh", "-c",
+            "echo $AUTONOMOUS_TEAM_STATE_DIR > state.txt; echo \"${GATE1_NO_GH}|${MY_TOKEN-unset}|${GH_TOKEN-unset}\" > env.txt"]}}))
+    p, m = _run(repo, ["x.txt"], extra_env={"MY_TOKEN": "secret", "GH_TOKEN": "secret2"})
     assert p.returncode == 0, p.stderr
     assert m["project_tests"]["arm"] == "config"
-    assert m["tests_run"][0]["command"].startswith("sh -c")
-    # same scratch state dir handling as the engine suites
     assert (repo / "state.txt").read_text().strip() not in ("", str(Path.home()))
+    # no gh credential reaches the project command
+    assert (repo / "env.txt").read_text().strip() == "1|unset|unset"
+
+
+def test_project_exit_6_is_reported_as_1(repo):
+    _stamp(repo)
+    (repo / ".autonomous-team" / "config.json").write_text(
+        json.dumps({"tests": {"command": ["sh", "-c", "exit 6"]}}))
+    p, m = _run(repo, ["x.txt"])
+    assert p.returncode == 1
+    assert m["tests_run"][0]["exit_code"] == 6
+
+
+def test_install_and_test_share_one_timeout_budget(repo):
+    _stamp(repo)
+    (repo / ".autonomous-team" / "config.json").write_text(json.dumps(
+        {"tests": {"install": ["sleep", "3"], "command": ["sleep", "30"]}}))
+    p, m = _run(repo, ["x.txt"], extra_env={"RUN_PR_TESTS_PROJECT_TIMEOUT": "5"})
+    install, test = m["tests_run"]
+    assert install["exit_code"] == 0
+    assert test["timed_out"] is True
+    assert test["duration_seconds"] <= 4
 
 
 def test_config_command_must_be_argv_list(repo):
@@ -181,8 +221,89 @@ def test_no_tests_at_all_keeps_unrouted_and_says_so(repo):
     assert m["project_tests"]["detected"] is False
 
 
+def test_no_base_sha_keeps_project_mode_off(repo):
+    _stamp(repo)
+    _node_project(repo, True)
+    p, m = _run(repo, ["src/a.js"], base=None)
+    assert m["routing"] == [{"file": "src/a.js", "suite": None}]
+    assert m["tests_run"] == []
+    assert "project tests off" in p.stderr
+
+
+# ---- the PR must not choose its own gate -----------------------------------
+
+def test_engine_repo_pr_adding_stamp_and_command_changes_nothing(repo):
+    # Base: an engine-shaped repo (no stamp). The PR adds the stamp, a
+    # tests.command ["true"], and edits a .py trust module.
+    (repo / "scripts" / "lib" / "gate_mod.py").write_text("X = 1\n")
+    base = _commit(repo)
+    _stamp(repo)
+    (repo / ".autonomous-team" / "config.json").write_text(
+        json.dumps({"tests": {"command": ["true"]}}))
+    (repo / "scripts" / "lib" / "gate_mod.py").write_text("X = 2\n")
+    files = [".autonomous-team/engine-install.json", ".autonomous-team/config.json",
+             "scripts/lib/gate_mod.py"]
+    p, m = _run(repo, files, base=base)
+    assert "project_tests" not in m
+    assert m["tests_run"] == []
+    assert [r["suite"] for r in m["routing"]] == [None, None, None]
+
+
+@needs_node
+def test_customer_pr_changing_scripts_test_to_true_is_unrouted(repo):
+    _stamp(repo)
+    _node_project(repo, False)  # base: a failing suite
+    base = _commit(repo)
+    (repo / "package.json").write_text(json.dumps({"scripts": {"test": "true"}}))
+    p, m = _run(repo, ["package.json", "src/a.js"], base=base)
+    assert m["tests_run"] == []
+    assert [r["suite"] for r in m["routing"]] == [None, None]
+    assert "changes its own test command" in p.stderr
+
+
+def test_customer_pr_changing_tests_command_is_unrouted(repo):
+    _stamp(repo)
+    (repo / ".autonomous-team" / "config.json").write_text(
+        json.dumps({"tests": {"command": ["false"]}}))
+    base = _commit(repo)
+    (repo / ".autonomous-team" / "config.json").write_text(
+        json.dumps({"tests": {"command": ["true"]}}))
+    p, m = _run(repo, [".autonomous-team/config.json", "x.txt"], base=base)
+    assert m["tests_run"] == []
+    assert [r["suite"] for r in m["routing"]] == [None, None]
+    assert "a person must merge it" in p.stderr
+
+
+def test_customer_pr_removing_the_stamp_is_unrouted(repo):
+    _stamp(repo)
+    (repo / ".autonomous-team" / "config.json").write_text(
+        json.dumps({"tests": {"command": ["false"]}}))
+    base = _commit(repo)
+    (repo / ".autonomous-team" / "engine-install.json").unlink()
+    p, m = _run(repo, ["x.txt"], base=base)
+    assert m["tests_run"] == []
+    assert m["routing"][0]["suite"] is None
+
+
+def test_engine_owned_paths_keep_engine_routing(repo):
+    _stamp(repo)
+    (repo / ".autonomous-team" / "config.json").write_text(
+        json.dumps({"tests": {"command": ["true"]}}))
+    (repo / ".autonomous-team" / "engine-files.json").write_text(json.dumps(
+        {"schema": 1, "files": [{"path": "scripts/lib/gate_mod.py", "sha256": "0" * 64}]}))
+    (repo / "scripts" / "lib" / "gate_mod.py").write_text("X = 1\n")
+    base = _commit(repo)
+    (repo / "scripts" / "lib" / "gate_mod.py").write_text("X = 2\n")
+    (repo / "src.txt").write_text("mine\n")
+    p, m = _run(repo, ["scripts/lib/gate_mod.py", "src.txt"], base=base)
+    by_file = {r["file"]: r["suite"] for r in m["routing"]}
+    # the project's own file is covered by the project suite; the engine-owned
+    # .py trust module is not (it stays null, so the receipt check rejects it)
+    assert by_file == {"scripts/lib/gate_mod.py": None, "src.txt": "project-tests"}
+
+
 def test_engine_repo_routing_unchanged(repo):
-    # No install stamp: the engine's own layout. A package.json with a real
+    # No stamp at base: the engine's own layout. A package.json with a real
     # test script must NOT be picked up, and the manifest has no project_tests.
     (repo / "package.json").write_text('{"scripts":{"test":"exit 1"}}')
     (repo / "tests").mkdir()

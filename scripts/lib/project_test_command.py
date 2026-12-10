@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """Pick the test command an installed customer project declares for itself.
 
-Used by scripts/run-pr-tests.sh when the tree is a customer repo (it carries
-.autonomous-team/engine-install.json), where the engine's own routing
-(fx_engine/**, tests/**/*.py, ...) matches nothing.
+Used by scripts/run-pr-tests.sh when the tree is a customer repo, where the
+engine's own routing (fx_engine/**, tests/**/*.py, ...) matches nothing.
 
-    project_test_command.py ROOT [arm|install|test|display|json]
+    project_test_command.py ROOT --base BASE_SHA [--head HEAD_SHA] FIELD
+
+Everything is read from git objects at BASE_SHA (the PR's merge base), never
+from the PR head, so a PR cannot pick the command that gates it. HEAD_SHA
+(default HEAD) is read only to see whether the PR changes the gate.
 
 Detection order, first match wins:
   1. config   .autonomous-team/config.json  tests.command  (argv list)
@@ -18,13 +21,52 @@ Detection order, first match wins:
   4. cargo / go   Cargo.toml -> cargo test; go.mod -> go test ./...
   5. none     nothing declared
 
-Exit 0 on a decision (including "none"); exit 2 when an explicit
-tests.command / tests.install is malformed (an explicit setting is never
-silently ignored). argv fields print NUL-separated.
+FIELD: gate | arm | install | test | owned | json.
+  gate   "off" (no install stamp at BASE: not a customer repo),
+         "changed:<what>" (the head changes the stamp or the detected
+         command), or "ok".
+  owned  NUL-separated engine-owned paths from the base's
+         .autonomous-team/engine-files.json (they keep engine routing).
+Exit 0 on a decision; exit 2 when an explicit tests.command / tests.install
+at BASE is malformed. argv fields print NUL-separated.
 """
 import json
-import os
+import subprocess
 import sys
+
+STAMP = ".autonomous-team/engine-install.json"
+OWNERSHIP = ".autonomous-team/engine-files.json"
+
+
+class GitSource:
+    def __init__(self, root, sha):
+        self.root, self.sha = root, sha
+        out = self._git("ls-tree", "-r", "--name-only", "-z", sha)
+        self.files = set((out or b"").decode("utf-8", "replace").split("\0")) - {""}
+
+    def _git(self, *args):
+        p = subprocess.run(["git", "-C", self.root, *args], capture_output=True)
+        return p.stdout if p.returncode == 0 else None
+
+    def has(self, name):
+        return name in self.files
+
+    def text(self, name):
+        if name not in self.files:
+            return ""
+        out = self._git("show", "%s:%s" % (self.sha, name))
+        return (out or b"").decode("utf-8", "replace")
+
+    def json(self, name):
+        try:
+            d = json.loads(self.text(name))
+        except ValueError:
+            return None
+        return d if isinstance(d, dict) else None
+
+    def has_test_py(self):
+        return any(f.startswith("tests/") and f.rsplit("/", 1)[-1].startswith("test_")
+                   and f.endswith(".py") for f in self.files)
 
 
 def _argv(value, key):
@@ -36,29 +78,8 @@ def _argv(value, key):
     return value
 
 
-def _read_json(path):
-    try:
-        with open(path, encoding="utf-8") as fh:
-            data = json.load(fh)
-    except (OSError, ValueError):
-        return None
-    return data if isinstance(data, dict) else None
-
-
-def _has(root, name):
-    return os.path.isfile(os.path.join(root, name))
-
-
-def _text(root, name):
-    try:
-        with open(os.path.join(root, name), encoding="utf-8", errors="replace") as fh:
-            return fh.read()
-    except OSError:
-        return ""
-
-
-def detect(root):
-    cfg = _read_json(os.path.join(root, ".autonomous-team", "config.json"))
+def detect(src):
+    cfg = src.json(".autonomous-team/config.json")
     tests = cfg.get("tests") if cfg else None
     if isinstance(tests, dict) and "command" in tests:
         out = {"arm": "config", "test": _argv(tests["command"], "command"),
@@ -67,53 +88,87 @@ def detect(root):
             out["install"] = _argv(tests["install"], "install")
         return out
 
-    pkg = _read_json(os.path.join(root, "package.json"))
+    pkg = src.json("package.json")
     if pkg:
         scripts = pkg.get("scripts")
         script = scripts.get("test") if isinstance(scripts, dict) else None
         if (isinstance(script, str) and script.strip()
                 and "no test specified" not in script):
-            if _has(root, "pnpm-lock.yaml"):
+            if src.has("pnpm-lock.yaml"):
                 tool, install = "pnpm", ["pnpm", "install", "--frozen-lockfile"]
-            elif _has(root, "yarn.lock"):
+            elif src.has("yarn.lock"):
                 tool, install = "yarn", ["yarn", "install", "--frozen-lockfile"]
-            elif _has(root, "package-lock.json") or _has(root, "npm-shrinkwrap.json"):
+            elif src.has("package-lock.json") or src.has("npm-shrinkwrap.json"):
                 tool, install = "npm", ["npm", "ci"]
             else:
                 tool = "npm"
                 has_deps = any(isinstance(pkg.get(k), dict) and pkg.get(k)
                                for k in ("dependencies", "devDependencies"))
                 install = ["npm", "install"] if has_deps else None
-            return {"arm": "node", "test": [tool, "test"], "install": install}
+            return {"arm": "node", "test": [tool, "test"], "install": install,
+                    "script": script}
 
     pytest_cfg = (
-        _has(root, "pytest.ini")
-        or "[tool.pytest" in _text(root, "pyproject.toml")
-        or "[tool:pytest]" in _text(root, "setup.cfg")
+        src.has("pytest.ini")
+        or "[tool.pytest" in src.text("pyproject.toml")
+        or "[tool:pytest]" in src.text("setup.cfg")
+        or src.has_test_py()
     )
-    if not pytest_cfg:
-        for _base, _dirs, files in os.walk(os.path.join(root, "tests")):
-            if any(f.startswith("test_") and f.endswith(".py") for f in files):
-                pytest_cfg = True
-                break
     if pytest_cfg:
         return {"arm": "python", "test": ["python3", "-m", "pytest", "-q"],
                 "install": None}
 
-    if _has(root, "Cargo.toml"):
+    if src.has("Cargo.toml"):
         return {"arm": "cargo", "test": ["cargo", "test"], "install": None}
-    if _has(root, "go.mod"):
+    if src.has("go.mod"):
         return {"arm": "go", "test": ["go", "test", "./..."], "install": None}
     return {"arm": "none", "test": None, "install": None}
 
 
+def gate(base, head):
+    """off / changed:<what> / ok. Fail closed: any doubt about the head is a change."""
+    if not base.has(STAMP):
+        return "off"
+    base_d = detect(base)  # malformed base config raises -> caller exits
+    if base.text(STAMP) != head.text(STAMP) or not head.has(STAMP):
+        return "changed:the install stamp"
+    try:
+        head_d = detect(head)
+    except ValueError:
+        return "changed:tests.command/tests.install"
+    if head_d != base_d:
+        return "changed:the project's test command"
+    return "ok"
+
+
+def owned(base):
+    d = base.json(OWNERSHIP)
+    files = d.get("files") if d else None
+    if not isinstance(files, list):
+        return []
+    return [e["path"] for e in files if isinstance(e, dict) and isinstance(e.get("path"), str)]
+
+
 def main(argv):
-    if len(argv) < 2:
+    args = argv[1:]
+    try:
+        root = args[0]
+        base_sha = args[args.index("--base") + 1]
+        head_sha = args[args.index("--head") + 1] if "--head" in args else "HEAD"
+        field = args[-1] if args[-1] not in (base_sha, head_sha) else "json"
+    except (IndexError, ValueError):
         print(__doc__, file=sys.stderr)
         return 2
-    field = argv[2] if len(argv) > 2 else "json"
+    base, head = GitSource(root, base_sha), GitSource(root, head_sha)
     try:
-        d = detect(argv[1])
+        if field == "gate":
+            sys.stdout.write(gate(base, head))
+            return 0
+        if field == "owned":
+            for p in owned(base):
+                sys.stdout.write(p + "\0")
+            return 0
+        d = detect(base)
     except ValueError as e:
         print("[project-tests] %s" % e, file=sys.stderr)
         return 2
@@ -122,8 +177,6 @@ def main(argv):
     elif field in ("install", "test"):
         for a in d[field] or []:
             sys.stdout.write(a + "\0")
-    elif field == "display":
-        sys.stdout.write(" ".join(d["test"] or []))
     else:
         print(json.dumps(d))
     return 0

@@ -53,6 +53,9 @@
 #                               against ^[0-9a-f]{40}$ before it becomes
 #                               part of a receipt path (CWE-22) — this is
 #                               also how D#2566 item 11 is exercised.
+#   --pr-base-sha SHA           The PR's base sha (default: `gh pr view --json
+#                               baseRefOid`). Passed to run-pr-tests.sh, which
+#                               reads a customer project's test gate from it.
 #   --changed-files-from FILE   Skip this wrapper's own `gh pr diff` call
 #                               and read the changed-file list from FILE
 #                               (one path per line) instead.
@@ -142,6 +145,7 @@ PR_NUMBER=""
 TREE_ROOT=""
 MANIFEST_OUT_ARG=""
 PR_HEAD_SHA_ARG=""
+PR_BASE_SHA_ARG=""
 CHANGED_FILES_FROM_ARG=""
 RECEIPT_PATH_OUT_ARG=""
 while [ $# -gt 0 ]; do
@@ -160,6 +164,10 @@ while [ $# -gt 0 ]; do
       ;;
     --pr-head-sha)
       PR_HEAD_SHA_ARG="${2:-}"
+      shift 2
+      ;;
+    --pr-base-sha)
+      PR_BASE_SHA_ARG="${2:-}"
       shift 2
       ;;
     --changed-files-from)
@@ -224,6 +232,15 @@ if [ -n "$PR_HEAD_SHA_ARG" ]; then
   PR_HEAD_SHA="$PR_HEAD_SHA_ARG"
 else
   PR_HEAD_SHA="$(gh pr view "$PR_NUMBER" --repo "$REPO" --json headRefOid --jq '.headRefOid' 2>/dev/null || true)"
+fi
+
+# The PR's base sha: run-pr-tests.sh reads a customer project's test gate
+# from it, never from the head. Unresolved is not fatal -- the runner then
+# leaves project tests OFF (fail closed).
+if [ -n "$PR_BASE_SHA_ARG" ]; then
+  PR_BASE_SHA="$PR_BASE_SHA_ARG"
+else
+  PR_BASE_SHA="$(gh pr view "$PR_NUMBER" --repo "$REPO" --json baseRefOid --jq '.baseRefOid' 2>/dev/null || true)"
 fi
 
 if [ -z "$PR_HEAD_SHA" ]; then
@@ -315,6 +332,7 @@ print(json.dumps({
 ' "${AUTONOMOUS_TEAM_REPO:-}" "$STATE_DIR" "$SEED_CONFIG_PRESENT" "$SEED_PROJECT_PRESENT")"
 
 RUNNER_ARGS=("$PR_NUMBER" --manifest-out "$MANIFEST_PATH" --pr-head-sha "$PR_HEAD_SHA" --changed-files-from "$CHANGED_FILES_FROM")
+[ -z "${PR_BASE_SHA:-}" ] || RUNNER_ARGS+=(--pr-base-sha "$PR_BASE_SHA")
 
 # _gate1_strip_gh_from_path — prints a PATH with every directory containing
 # an executable named `gh` removed. Used only to exercise, for verification,
