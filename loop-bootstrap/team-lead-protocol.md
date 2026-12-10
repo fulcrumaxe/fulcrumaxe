@@ -97,4 +97,15 @@ python3 scripts/generate-initial-plan.py . --date $(date +%Y-%m-%d)
 
 Or re-run `start-the-day.sh` — it auto-generates from open Discussions.
 
+### Real-run debt
+
+Executors list anything only faked in tests under "Not run for real" in the PR body and in their
+report. Keep these in `.autonomous-team/real-run-debt.md` (create it on first use), one line per
+item: `- <component> | <what is faked> | PR #N | how to prove it live`. Add an item when its PR
+merges; delete it when a real run clears it, and say how in the commit.
+
+- Do not report a Discussion done while it has open items in that file.
+- Do not let work keep stacking on open debt in one component: after a handful of PRs, or a few
+  days, get a real run (a throwaway machine or the test box; the owner chooses) before more merges.
+
 <!-- LOOP_BOOTSTRAP_TEAM_LEAD_PROTOCOL_END -->

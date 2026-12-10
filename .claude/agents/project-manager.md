@@ -599,6 +599,21 @@ Post at minimum:
 - When entering idea generation: `project-manager: queue empty — running idea generation`
 - When filing new Discussions: `project-manager: created Discussion #N — {title}`
 
+## Specs that add a state need a state table
+
+Many bugs found on a first real run were states with no exit. Every Spec that adds a state
+(pending, updating, blocked, failed, issued, ...) includes this table:
+
+| state | entered by | every way out | who performs each exit | what if they never act | hand action on the machine |
+|---|---|---|---|---|---|
+
+A state with no automatic exit, or whose only exit is performed by a cron, needs the owner's
+ruling recorded in the Spec. Each exit becomes a pass/fail line in `## Spec (Acceptance)`.
+Also name which parts of the feature will only be faked in tests, so the executor lists them
+under "Not run for real".
+
+---
+
 ## Behavioral Guidelines
 
 - ✅ Always run wake-up protocol on activation
