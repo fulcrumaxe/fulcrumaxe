@@ -65,6 +65,10 @@ case "$args" in
   *"/actions/workflows"*)
     [ -f "$STUB/workflows.txt" ] || exit 1
     cat "$STUB/workflows.txt"; exit 0 ;;
+  *"/contents/.github/workflows/fulcrumaxe-ci.yml"*)
+    [ -f "$STUB/generated_unreadable" ] && { echo "gh: Server Error (HTTP 500)" >&2; exit 1; }
+    [ -f "$STUB/generated_ci" ] && { echo ".github/workflows/fulcrumaxe-ci.yml"; exit 0; }
+    echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
   *"/check-runs"*)
     cat "$STUB/check_runs.json" 2>/dev/null || echo "[]"; exit 0 ;;
 esac
@@ -307,6 +311,79 @@ printf '[]' > "$STUB/check_runs.json"
 OUT="$(run acme/widgets)"
 expect_eq "unreadable workflows: blocked" "$(field "$OUT" RC)" "1"
 expect_eq "unreadable workflows: fail state" "$(field "$OUT" STATE)" "fail"
+
+echo "=== generated pipeline (fulcrumaxe-ci.yml on the base branch) ==="
+GEN_NAME="fulcrumaxe-ci / test"
+# ran mode: the generated job is required even though it is not among the runs
+reset_stub
+touch "$STUB/generated_ci"
+printf '[%s]' "$(gha lint success)" > "$STUB/check_runs.json"
+set_runs "$DONE2"
+OUT="$(run acme/widgets)"
+expect_eq "generated, never ran (ran mode): not a pass" "$(field "$OUT" RC)" "1"
+expect_eq "generated, never ran (ran mode): pending" "$(field "$OUT" STATE)" "pending"
+expect_contains "generated, never ran: names the check" "$(field "$OUT" REASON)" "$GEN_NAME"
+# nothing registered at all, workflows exist: pending, never no_ci
+reset_stub
+touch "$STUB/generated_ci"
+printf '{"ci": {"allow_no_ci": true}}' > "$CI_STATUS_CONFIG_FILE"
+printf '[]' > "$STUB/check_runs.json"
+OUT="$(run acme/widgets)"
+expect_eq "generated, nothing registered: pending" "$(field "$OUT" STATE)" "pending"
+expect_eq "generated, nothing registered: not allowed through by allow_no_ci" "$(field "$OUT" RC)" "1"
+# registered but still running
+reset_stub
+touch "$STUB/generated_ci"
+printf '[%s]' '{"name":"fulcrumaxe-ci / test","status":"in_progress","conclusion":null,"app":{"slug":"github-actions"},"html_url":""}' > "$STUB/check_runs.json"
+set_runs '{"total_count":1,"workflow_runs":[{"status":"in_progress"}]}'
+OUT="$(run acme/widgets)"
+expect_eq "generated, running: pending" "$(field "$OUT" STATE)" "pending"
+# failing
+printf '[%s]' "$(gha "$GEN_NAME" failure)" > "$STUB/check_runs.json"
+set_runs "$DONE2"
+OUT="$(run acme/widgets)"
+expect_eq "generated, failing: fail" "$(field "$OUT" STATE)" "fail"
+expect_contains "generated, failing: names it" "$(field "$OUT" REASON)" "$GEN_NAME"
+# green
+printf '[%s]' "$(gha "$GEN_NAME" success)" > "$STUB/check_runs.json"
+OUT="$(run acme/widgets)"
+expect_eq "generated, green: passes" "$(field "$OUT" RC)" "0"
+expect_contains "generated, green: in the required set" "$(field "$OUT" SET)" "$GEN_NAME"
+# protection mode: required contexts plus the generated job
+reset_stub
+touch "$STUB/generated_ci"
+printf 'build\n' > "$STUB/protection.txt"
+printf '[%s]' "$(gha build success)" > "$STUB/check_runs.json"
+OUT="$(run acme/widgets)"
+expect_eq "generated + protection, generated missing: pending" "$(field "$OUT" STATE)" "pending"
+printf '[%s,%s]' "$(gha build success)" "$(gha "$GEN_NAME" success)" > "$STUB/check_runs.json"
+OUT="$(run acme/widgets)"
+expect_eq "generated + protection, both green: passes" "$(field "$OUT" RC)" "0"
+expect_eq "generated + protection: set has both" "$(field "$OUT" SET | tr ',' '\n' | sort | tr '\n' ',')" "build,$GEN_NAME,"
+printf '[%s,%s]' "$(gha build success)" "$(gha "$GEN_NAME" failure)" > "$STUB/check_runs.json"
+OUT="$(run acme/widgets)"
+expect_eq "generated + protection, generated red: fail" "$(field "$OUT" STATE)" "fail"
+# a PR that edits workflows cannot rewrite the generated job
+set_files 1 '[{"filename":".github/workflows/fulcrumaxe-ci.yml","status":"modified"}]'
+printf '[%s,%s]' "$(gha build success)" "$(gha "$GEN_NAME" success)" > "$STUB/check_runs.json"
+OUT="$(run acme/widgets)"
+expect_eq "generated: a PR editing workflows fails closed" "$(field "$OUT" RC)" "1"
+# unreadable base file: fail closed
+reset_stub
+touch "$STUB/generated_unreadable"
+printf '[%s]' "$(gha lint success)" > "$STUB/check_runs.json"
+OUT="$(run acme/widgets)"
+expect_eq "generated file unreadable: fail closed" "$(field "$OUT" STATE)" "fail"
+# absent file: behaviour unchanged (ran mode, no extra name)
+reset_stub
+printf '[%s]' "$(gha lint success)" > "$STUB/check_runs.json"
+OUT="$(run acme/widgets)"
+expect_eq "no generated file: set is only what ran" "$(field "$OUT" SET)" "lint"
+# the engine repo never reads it
+reset_stub
+touch "$STUB/generated_ci"
+OUT="$(run fulcrumaxe/fulcrumaxe)"
+expect_eq "engine repo: set is still the hardcoded array" "$(field "$OUT" SOURCE)" "engine"
 
 echo ""
 echo "Results: $PASS passed, $FAIL failed"

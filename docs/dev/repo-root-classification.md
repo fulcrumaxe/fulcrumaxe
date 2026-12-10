@@ -12,7 +12,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1883 |
+| engine | 1884 |
 | project | 448 |
 | unclear | 1248 |
 | files | 672 |
@@ -159,7 +159,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | hooks/sandbox.py | 1 | 1 | 1 |
 | hooks/sandbox_rules.py | 0 | 2 | 9 |
 | hooks/subagent_stop_dial_audit.py | 0 | 2 | 1 |
-| loop-bootstrap/bootstrap.sh | 10 | 3 | 15 |
+| loop-bootstrap/bootstrap.sh | 11 | 3 | 15 |
 | loop-bootstrap/scripts/setup-deps.sh | 1 | 1 | 3 |
 | scripts/agent-feed-append.sh | 1 | 0 | 2 |
 | scripts/agent-feed-rotate.sh | 1 | 0 | 2 |
