@@ -105,6 +105,9 @@ mf_path = os.path.join(root, MANIFEST)
 TREES = ("fx_engine/", "scripts/", "hooks/", "schemas/", ".claude/agents/", ".claude/commands/")
 MEMORY_RE = re.compile(r"^\.claude/projects/-[^/]+/memory/[^/]+\.md$")
 MEMORY_DIR_RE = re.compile(r"^\.claude/projects/-[^/]+(/memory)?$")
+# The seed files the engine ships (they are seeded into the user's own Claude project
+# memory, which is outside the repo and never touched here).
+SEED_RE = re.compile(r"^templates/memory-seed(/[^/]+\.md)?$")
 DENY_EXACT = {"CLAUDE.md", ".gitignore", ".mcp.json", ".claude/settings.json", ".claude/settings.local.json"}
 DENY_PREFIX = (".git/", ".autonomous-team/")
 # Single files the install writes from a template: path -> template in the engine checkout.
@@ -177,7 +180,7 @@ except Exception:
 def in_scope(rel):
     if rel in DENY_EXACT or rel.startswith(DENY_PREFIX):
         return False
-    return rel.startswith(TREES) or rel in TEMPLATE_FILES or bool(MEMORY_RE.match(rel))
+    return rel.startswith(TREES) or rel in TEMPLATE_FILES or bool(MEMORY_RE.match(rel)) or bool(SEED_RE.match(rel))
 
 
 def real_parents_in(base, rel):
@@ -445,7 +448,7 @@ for rel in remove:
     removed.append(rel)
     reld = os.path.dirname(rel)
     while reld:
-        if not (os.path.isdir(os.path.join(engine, reld)) or rel in TEMPLATE_FILES or MEMORY_DIR_RE.match(reld)):
+        if not (os.path.isdir(os.path.join(engine, reld)) or rel in TEMPLATE_FILES or MEMORY_DIR_RE.match(reld) or SEED_RE.match(reld)):
             break   # a directory the engine does not ship is not ours to remove
         if not rmdir_empty(reld):
             break

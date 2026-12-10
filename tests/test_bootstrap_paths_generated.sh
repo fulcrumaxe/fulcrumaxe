@@ -23,6 +23,7 @@
 # Usage: bash tests/test_bootstrap_paths_generated.sh
 
 set -uo pipefail
+export FX_SKIP_MEMORY_SEED=1  # real bootstrap runs must not seed the developer's own Claude memory
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REAL_EXPORT_SH="$REPO_ROOT/open-source/export.sh"

@@ -22,6 +22,7 @@
 #                the ownership manifest only lists files that are present
 # A check that cannot run counts as a failure, never as a skip.
 set -uo pipefail
+export FX_SKIP_MEMORY_SEED=1  # real bootstrap runs must not seed the developer's own Claude memory
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 BOOTSTRAP="$REPO_ROOT/loop-bootstrap/bootstrap.sh"

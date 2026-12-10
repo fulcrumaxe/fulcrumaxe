@@ -11,6 +11,10 @@
 # Appended by every /loop iteration.
 .autonomous-team/loop-metrics.jsonl
 
+# Claude Code's per-user project memory belongs under the home directory, never
+# in the repo. Ignored here so a stray copy can never be staged.
+.claude/projects/
+
 # Machine-local Claude Code settings overlay; start-the-day self-heal writes
 # here, never to the tracked .claude/settings.json.
 .claude/settings.local.json

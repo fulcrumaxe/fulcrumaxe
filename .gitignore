@@ -250,3 +250,6 @@ ts-backend/parity-report.json
 # start-the-day's self-heal registers the sandbox hook here instead of editing
 # the tracked settings file.
 .claude/settings.local.json
+
+# Per-user Claude Code project memory never belongs in the repo.
+.claude/projects/

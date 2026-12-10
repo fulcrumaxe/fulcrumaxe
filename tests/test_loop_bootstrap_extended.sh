@@ -14,6 +14,7 @@
 # RUN_TMP below, D#2254).
 
 set -euo pipefail
+export FX_SKIP_MEMORY_SEED=1  # real bootstrap runs must not seed the developer's own Claude memory
 # These suites pin the legacy (layout 1) install; layout 2 is covered by test_bootstrap_layout2.sh.
 export LOOP_BOOTSTRAP_LAYOUT=1
 

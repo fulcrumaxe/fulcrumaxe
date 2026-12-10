@@ -25,6 +25,15 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/project-root.sh" || exit 1
 PROJECT_ROOT="$(fx_project_root)" || exit 1
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$REPO_ROOT"
+# Seed the engine's lessons into the user's Claude project memory for THIS
+# checkout path (adds only what is missing). Covers an install made at a
+# temporary path and moved afterwards. Best effort; never blocks the morning.
+if [[ -f "$SCRIPT_DIR/seed-memories.sh" && -d "$REPO_ROOT/templates/memory-seed" ]]; then
+  # Non-blocking, but a failure is shown: one line with the seeder's last stderr line.
+  if ! SEED_ERR="$(bash "$SCRIPT_DIR/seed-memories.sh" --repo "$PROJECT_ROOT" --seeds "$REPO_ROOT/templates/memory-seed" 2>&1 >/dev/null)"; then
+    echo "warn: memory seeding skipped: $(printf '%s\n' "$SEED_ERR" | tail -n 1)"
+  fi
+fi
 source "$SCRIPT_DIR/lib/repo-resolve.sh"
 REPO="$(_resolve_repo)"
 REPO_OWNER="${REPO%%/*}"
