@@ -12,8 +12,8 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1898 |
-| project | 448 |
+| engine | 1901 |
+| project | 449 |
 | unclear | 1249 |
 | files | 674 |
 
@@ -321,7 +321,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/replay-hook-event.sh | 1 | 0 | 0 |
 | scripts/rollback-cutover.sh | 1 | 0 | 0 |
 | scripts/run-checklist.sh | 10 | 1 | 3 |
-| scripts/run-pr-tests.sh | 21 | 4 | 26 |
+| scripts/run-pr-tests.sh | 21 | 5 | 26 |
 | scripts/run-scenarios.sh | 1 | 0 | 1 |
 | scripts/schedule/dispatcher.sh | 5 | 3 | 0 |
 | scripts/schedule/jobs/corpus-drift-audit.sh | 4 | 0 | 0 |
@@ -462,9 +462,9 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_export_memory_tier_prune.sh | 2 | 0 | 0 |
 | tests/test_fix_rounds_metric.py | 1 | 0 | 1 |
 | tests/test_fixture_cleanup.sh | 2 | 0 | 0 |
-| tests/test_gate1_invoke.sh | 4 | 0 | 0 |
-| tests/test_gate1_receipt.sh | 6 | 0 | 0 |
-| tests/test_gate1_receipt_channel.sh | 9 | 0 | 0 |
+| tests/test_gate1_invoke.sh | 5 | 0 | 0 |
+| tests/test_gate1_receipt.sh | 7 | 0 | 0 |
+| tests/test_gate1_receipt_channel.sh | 10 | 0 | 0 |
 | tests/test_gate1_receipt_check.sh | 2 | 0 | 0 |
 | tests/test_gate1_verify_containment.sh | 2 | 0 | 0 |
 | tests/test_gate_label_drift.py | 6 | 2 | 0 |

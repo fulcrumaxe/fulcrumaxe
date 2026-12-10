@@ -530,9 +530,9 @@ def test_base_derived_with_one_pr_view_call(repo, tmp_path):
     log = tmp_path / "gh.log"
     env = _fake_gh(repo, base, pr_view_log=log)
     _run(repo, ["x.js"], base=None, extra_env=env)
-    calls = [l for l in log.read_text().splitlines() if l.startswith("pr view")]
+    calls = [ln for ln in log.read_text().splitlines() if ln.startswith("pr view")]
     assert len(calls) == 1 and "baseRefOid,baseRefName" in calls[0]
-    assert not any("commits/" in l for l in log.read_text().splitlines())
+    assert not any("commits/" in ln for ln in log.read_text().splitlines())
 
 
 @needs_node
