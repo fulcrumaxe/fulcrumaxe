@@ -25,6 +25,7 @@ for c in json.load(open(sys.argv[1])):
     if str(c["id"]) == sys.argv[2]:
         print(json.dumps(c)); sys.exit(0)
 print("gh: Not Found (HTTP 404)", file=sys.stderr); sys.exit(1)' "$GH_FIXTURE" "$id" ;;
+  *"issue list"*) echo "${GH_ISSUES:-[]}" ;;
   *) exit 1 ;;
 esac
 """
@@ -149,3 +150,28 @@ def test_write_cursor_leaves_no_temp_file_when_the_write_fails(tmp_path, monkeyp
 def _sub(tmp_path):
     (tmp_path / "b").mkdir()
     return tmp_path / "b"
+
+
+def test_ask_match_is_case_and_separator_tolerant(tmp_path):
+    env, fixture, state = setup(tmp_path)
+    fixture.write_text(json.dumps([
+        {"id": 201, "node_id": "IC_x201", "body": "[10:00] team-lead: NEEDS-BOSS approve the merge of PR #5"},
+        {"id": 202, "node_id": "IC_x202", "body": "[10:01] team-lead: needs boss decision on D#7"}]))
+    assert run(env).returncode == 0
+    asks = [e for e in events(state) if e["kind"] == "ask_raised"]
+    assert len(asks) == 2 and all(a["source"] == "team_log" for a in asks)
+    assert run(env).returncode == 0  # second tick: still exactly one per ask
+    assert len([e for e in events(state) if e["kind"] == "ask_raised"]) == 2
+
+
+def test_labelled_issue_raises_once_and_clears_on_close(tmp_path):
+    env, fixture, state = setup(tmp_path)
+    fixture.write_text("[]")
+    env["GH_ISSUES"] = '[{"number": 31}]'
+    assert run(env).returncode == 0 and run(env).returncode == 0
+    asks = [e for e in events(state) if e["kind"] == "ask_raised"]
+    assert len(asks) == 1 and asks[0]["source"] == "issue_label"
+    env["GH_ISSUES"] = "[]"
+    assert run(env).returncode == 0
+    cleared = [e for e in events(state) if e["kind"] == "ask_cleared"]
+    assert len(cleared) == 1 and cleared[0]["ask_id"] == asks[0]["ask_id"] and cleared[0]["how"] == "answered_github"

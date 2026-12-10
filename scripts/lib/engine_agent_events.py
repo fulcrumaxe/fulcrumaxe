@@ -13,6 +13,7 @@ left out when that cannot be read, never sent as 0. Prints nothing and always ex
 failure here can never block a spawn or a stop. Events go through scripts/engine-emit.sh.
 """
 import argparse
+import datetime
 import json
 import os
 import re
@@ -103,6 +104,45 @@ def own_model(path):
     return found
 
 
+def parse_ts(raw):
+    try:
+        return datetime.datetime.strptime(raw, "%Y-%m-%dT%H:%M:%S.%fZ").replace(
+            tzinfo=datetime.timezone.utc).timestamp()
+    except (TypeError, ValueError):
+        return None
+
+
+def started_at(agent_id, sdir=None):
+    """Epoch seconds of the agent's agent_started event (joined through agent_linked), or None."""
+    path = os.path.join(sdir or engine_emit.state_dir(), engine_emit.EVENTS)
+    spawn, starts = None, {}
+    try:
+        with open(path) as f:
+            for line in f:
+                if '"agent_linked"' not in line and '"agent_started"' not in line:
+                    continue
+                try:
+                    ev = json.loads(line)
+                except ValueError:
+                    continue
+                if ev.get("kind") == "agent_linked" and ev.get("agent_id") == agent_id:
+                    spawn = ev.get("spawn_id")
+                elif ev.get("kind") == "agent_started" and isinstance(ev.get("spawn_id"), str):
+                    starts[ev["spawn_id"]] = ev.get("ts")
+    except OSError:
+        return None
+    return parse_ts(starts.get(spawn)) if spawn else None
+
+
+def duration_of(agent_id, now=None):
+    """Whole seconds from start to stop, or None when the start is unknown (never 0 for unknown)."""
+    t0 = started_at(agent_id)
+    if t0 is None:
+        return None
+    d = int(round((now if now is not None else datetime.datetime.now(datetime.timezone.utc).timestamp()) - t0))
+    return d if 0 <= d <= 2678400 else None
+
+
 def stopped(a):
     verdict = str(a.verdict or "").lower().replace("-", "_")
     own = subagent_payload.find_own_transcript(a.transcript, a.agent_id, a.session, a.repo_root)
@@ -110,6 +150,7 @@ def stopped(a):
     return {"agent_id": a.agent_id, "role": role_of(a.role),
             "verdict": verdict if verdict in VERDICTS else "unknown",
             "discussion": posint(a.discussion), "pr": posint(a.pr),
+            "duration_s": duration_of(a.agent_id),
             "credential_mode": "api_key" if os.environ.get("ANTHROPIC_API_KEY") else "subscription",
             "model": own_model(own) if own else None,
             "usage": {k: totals[v] for k, v in USAGE.items()} if totals else None}

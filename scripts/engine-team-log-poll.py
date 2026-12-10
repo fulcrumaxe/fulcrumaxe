@@ -21,7 +21,9 @@ FIRST_RUN_MAX = 100
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 LINE = re.compile(r"^\s*\[\d{1,2}:\d{2}\]\s+([A-Za-z][A-Za-z-]*?)(?:-\d+)?\s*:")
 ROLES = {r for r in json.load(open(engine_emit.SCHEMA_PATH))["$defs"]["role"]["enum"] if r != "other"}
-CATEGORIES = [("needs_boss", r"needs-boss"), ("blocked", r"\bblock"), ("merged", r"\bmerged\b"),
+NEEDS_BOSS = re.compile(r"needs[-_ ]?boss", re.I)  # "needs-boss", "NEEDS-BOSS", "needs boss", "needs_boss"
+ISSUE_ASK_LABEL = "needs-boss"
+CATEGORIES = [("needs_boss", r"needs[-_ ]?boss"), ("blocked", r"\bblock"), ("merged", r"\bmerged\b"),
               ("spawning", r"\bspawn"), ("heartbeat", r"heartbeat"), ("activated", r"\bactivated\b"),
               ("starting", r"\bstart(?:ed|ing)\b|\bimplementing\b")]
 ASK_KINDS = [("credential", r"credential|token|auth|secret"), ("budget", r"budget|usage|\bcap\b"),
@@ -95,7 +97,7 @@ def check_open_asks(repo, c, sdir):
     for ask_id, cid in list(c["open_asks"].items()):
         try:
             body = json.loads(gh(["api", "repos/%s/issues/comments/%d" % (repo, cid)])).get("body", "")
-            gone = "needs-boss" not in body
+            gone = not NEEDS_BOSS.search(body)
         except NotFound:
             gone = True
         except (RuntimeError, subprocess.SubprocessError, ValueError):
@@ -105,6 +107,29 @@ def check_open_asks(repo, c, sdir):
             del c["open_asks"][ask_id]
             cleared = True
     return cleared
+
+
+def issue_asks(repo, c, sdir):
+    """Open issues labelled needs-boss are asks too: raise once, clear when closed or unlabelled."""
+    asks = c.setdefault("open_issue_asks", {})
+    try:
+        rows = json.loads(gh(["issue", "list", "--repo", repo, "--label", ISSUE_ASK_LABEL, "--state", "open",
+                              "--limit", "100", "--json", "number"]))
+    except (RuntimeError, subprocess.SubprocessError, ValueError):
+        return False  # keep what we know and look again next tick
+    now = {h16("issue:%d" % r["number"]): r["number"] for r in rows if isinstance(r.get("number"), int)}
+    changed = False
+    for aid, num in now.items():
+        if aid not in asks:
+            engine_emit.emit("ask_raised", {"ask_id": aid, "ask_kind": "other", "source": "issue_label",
+                                            "discussion": None, "pr": None}, sdir)
+            asks[aid] = num
+            changed = True
+    for aid in [a for a in asks if a not in now]:
+        engine_emit.emit("ask_cleared", {"ask_id": aid, "how": "answered_github"}, sdir)
+        del asks[aid]
+        changed = True
+    return changed
 
 
 def main():
@@ -127,14 +152,16 @@ def main():
         lid = h16(x["node_id"])
         engine_emit.emit("team_log_line", {"line_id": lid, "actor_role": actor, "category": cat,
                                            "discussion": disc, "pr": pr}, sdir)
-        if "needs-boss" in body:
+        if NEEDS_BOSS.search(body):
             engine_emit.emit("ask_raised", {"ask_id": lid, "ask_kind": ask_kind(body), "source": "team_log",
                                             "discussion": disc, "pr": pr}, sdir)
             c["open_asks"][lid] = x["id"]
         c["last_id"] = x["id"]
         write_cursor(cpath, c)
     # The cursor changes only when the source did: its mtime is the team_log age on the heartbeat.
-    if check_open_asks(repo, c, sdir) or first:
+    changed = check_open_asks(repo, c, sdir)
+    changed = issue_asks(repo, c, sdir) or changed
+    if changed or first:
         write_cursor(cpath, c)
     return 0
 
