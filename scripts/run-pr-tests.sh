@@ -64,6 +64,19 @@
 #   tui/** or root *.spec.ts      → cd tui && npm run test (if script exists)
 #   dashboard_tui/**              → tui-tester pre-merge sweep (blocks on error-severity findings)
 #
+# Customer repos: when the tree carries .autonomous-team/engine-install.json
+# (an installed project, not the engine's own repo) the engine routing above
+# matches nothing, so every changed file instead routes to suite
+# "project-tests" and the project's own declared command runs (detection
+# order in scripts/lib/project_test_command.py: tests.command in
+# .autonomous-team/config.json, package.json scripts.test, pytest, cargo, go),
+# bounded by RUN_PR_TESTS_PROJECT_TIMEOUT (default 900s) with the same scratch
+# AUTONOMOUS_TEAM_STATE_DIR. A project that declares nothing keeps the old
+# result (files unrouted, so the Gate 1 receipt check fails closed as
+# `unrouted`); stderr and a top-level `project_tests` field say so. The
+# receipt's head_reported key set is fixed, so that field is not copied there.
+# On the engine's own repo none of this runs: routing is unchanged.
+#
 # Usage:
 #   bash scripts/run-pr-tests.sh 371
 #   TESTS_JSON=$(bash scripts/run-pr-tests.sh 371)
@@ -284,6 +297,32 @@ if [ -z "$CHANGED_FILES" ]; then
   exit 0
 fi
 
+# Customer repo (installed project): see header. The marker is the install
+# stamp, which the engine's own repo never carries.
+PROJECT_MODE=false
+PROJECT_ARM=none
+PROJECT_TESTS_JSON=""
+PROJECT_INSTALL_ARGV=()
+PROJECT_TEST_ARGV=()
+if [ -f "$REPO_ROOT/.autonomous-team/engine-install.json" ]; then
+  _PTC="$SCRIPT_DIR/lib/project_test_command.py"
+  _PTC_RC=0
+  PROJECT_ARM="$(python3 -I "$_PTC" "$REPO_ROOT" arm)" || _PTC_RC=$?
+  if [ "$_PTC_RC" -ne 0 ]; then
+    exit 1
+  fi
+  if [ "$PROJECT_ARM" = "none" ]; then
+    echo "[run-pr-tests] this project declares no tests (no tests.command in .autonomous-team/config.json, no package.json test script, no pytest config, no Cargo.toml/go.mod) -- nothing to run; files stay unrouted and Gate 1 will not pass on this PR" >&2
+    PROJECT_TESTS_JSON=',"project_tests":{"detected":false,"arm":"none","note":"project declares no tests"}'
+  else
+    PROJECT_MODE=true
+    mapfile -d '' PROJECT_INSTALL_ARGV < <(python3 -I "$_PTC" "$REPO_ROOT" install)
+    mapfile -d '' PROJECT_TEST_ARGV < <(python3 -I "$_PTC" "$REPO_ROOT" test)
+    PROJECT_TESTS_JSON="$(python3 -c 'import json,sys; print(",\"project_tests\":"+json.dumps({"detected":True,"arm":sys.argv[1],"command":sys.argv[2:]}))' "$PROJECT_ARM" "${PROJECT_TEST_ARGV[@]}")"
+    echo "[run-pr-tests] customer repo: running project tests via $PROJECT_ARM (${PROJECT_TEST_ARGV[*]})" >&2
+  fi
+fi
+
 # Detect which suites to run
 RUN_PYTHON=false
 RUN_DASHBOARD=false
@@ -308,6 +347,12 @@ GENERIC_BASH_FILES=()
 while IFS= read -r f; do
   [ -n "$f" ] || continue
   suite=""
+  if [ "$PROJECT_MODE" = "true" ]; then
+    ROUTING_FILES+=("$f")
+    ROUTING_SUITES+=("project-tests")
+    ROUTING_REASONS+=("")
+    continue
+  fi
   case "$f" in
     fx_engine/*|tests/*.py|*_test.py|test_*.py)
       # tests/*.py spans nested dirs too (case globbing lets * cross a slash),
@@ -519,7 +564,7 @@ _emit_partial_manifest() {
     _joined=$(IFS=,; echo "${RESULTS[*]}")
   fi
   local _partial_json
-  _partial_json=$(printf '{"routing":%s,"tests_run":[%s],"partial":true,"measured_tree":%s}' "$ROUTING_JSON" "$_joined" "$MEASURED_TREE_JSON")
+  _partial_json=$(printf '{"routing":%s,"tests_run":[%s],"partial":true,"measured_tree":%s%s}' "$ROUTING_JSON" "$_joined" "$MEASURED_TREE_JSON" "$PROJECT_TESTS_JSON")
   printf '%s\n' "$_partial_json"
   _emit_manifest_out "$_partial_json"
   exit 124
@@ -614,6 +659,26 @@ if [ "$RUN_GENERIC_BASH" = "true" ]; then
     RUN_SUITE_TIMEOUT_SECONDS="${RUN_PR_TESTS_BASH_TIMEOUT:-120}" \
       run_suite "$gf" "bash $gf" "$REPO_ROOT" bash "$gf"
   done
+fi
+
+# Customer project's own tests (PROJECT_MODE only). Install first when the
+# arm needs one; a failed install fails the run and the test command is not
+# attempted against a half-installed tree.
+if [ "$PROJECT_MODE" = "true" ]; then
+  PROJECT_STATE_DIR=$(mktemp -d)
+  _PROJECT_TIMEOUT="${RUN_PR_TESTS_PROJECT_TIMEOUT:-900}"
+  _PROJECT_INSTALL_OK=true
+  if [ ${#PROJECT_INSTALL_ARGV[@]} -gt 0 ]; then
+    RUN_SUITE_TIMEOUT_SECONDS="$_PROJECT_TIMEOUT" \
+      run_suite "project-tests:install" "${PROJECT_INSTALL_ARGV[*]}" "$REPO_ROOT" \
+      env AUTONOMOUS_TEAM_STATE_DIR="$PROJECT_STATE_DIR" "${PROJECT_INSTALL_ARGV[@]}"
+    [ "$AGGREGATE_EXIT" -eq 0 ] || _PROJECT_INSTALL_OK=false
+  fi
+  if [ "$_PROJECT_INSTALL_OK" = "true" ]; then
+    RUN_SUITE_TIMEOUT_SECONDS="$_PROJECT_TIMEOUT" \
+      run_suite "project-tests" "${PROJECT_TEST_ARGV[*]}" "$REPO_ROOT" \
+      env AUTONOMOUS_TEAM_STATE_DIR="$PROJECT_STATE_DIR" "${PROJECT_TEST_ARGV[@]}"
+  fi
 fi
 
 # Python tests
@@ -795,10 +860,10 @@ fi
 trap - TERM INT
 _MANIFEST_EMITTED=true
 if [ ${#RESULTS[@]} -eq 0 ]; then
-  _FINAL_MANIFEST="{\"routing\":$ROUTING_JSON,\"tests_run\":[],\"measured_tree\":$MEASURED_TREE_JSON}"
+  _FINAL_MANIFEST="{\"routing\":$ROUTING_JSON,\"tests_run\":[],\"measured_tree\":$MEASURED_TREE_JSON$PROJECT_TESTS_JSON}"
 else
   JOINED=$(IFS=,; echo "${RESULTS[*]}")
-  _FINAL_MANIFEST="{\"routing\":$ROUTING_JSON,\"tests_run\":[$JOINED],\"measured_tree\":$MEASURED_TREE_JSON}"
+  _FINAL_MANIFEST="{\"routing\":$ROUTING_JSON,\"tests_run\":[$JOINED],\"measured_tree\":$MEASURED_TREE_JSON$PROJECT_TESTS_JSON}"
 fi
 echo "$_FINAL_MANIFEST"
 _emit_manifest_out "$_FINAL_MANIFEST"
