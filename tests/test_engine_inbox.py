@@ -71,7 +71,7 @@ class World:
     def cmd(self, kind, args=None, **over):
         self.seq += 1
         now = datetime.now(timezone.utc)
-        c = {"v": 1, "command_id": str(uuid.uuid4()), "command_seq": self.seq, "runner_id": str(uuid.uuid4()), "repo_gh_id": REPO_ID,
+        c = {"v": 1, "purpose": "engine_command_v1", "command_id": str(uuid.uuid4()), "command_seq": self.seq, "runner_id": str(uuid.uuid4()), "repo_gh_id": REPO_ID,
              "kind": kind, "args": args or {}, "issued_by": str(uuid.uuid4()), "issued_at": iso(now),
              "expires_at": iso(now + timedelta(seconds=300)), "halt_epoch": 0}
         c.update(over)
@@ -418,10 +418,14 @@ def test_a_malformed_command_is_refused_and_the_next_one_is_applied_during_a_hal
     assert w.outcome(ask) == APPLIED and os.path.exists(w.state + "/asks/%s.answer.json" % ASK)
 
 
-@pytest.mark.parametrize("what", ["unknown_kind", "extra_key", "bad_args", "long_note", "control_note", "long_life", "name_mismatch"])
+@pytest.mark.parametrize("what", ["missing_purpose", "wrong_purpose", "unknown_kind", "extra_key", "bad_args", "long_note", "control_note", "long_life", "name_mismatch"])
 def test_invalid_commands_are_refused(w, what):
     c = w.cmd("start_day")
-    if what == "unknown_kind":
+    if what == "missing_purpose":
+        del c["purpose"]
+    elif what == "wrong_purpose":
+        c["purpose"] = "engine_command_v2"
+    elif what == "unknown_kind":
         c["kind"] = "format_disk"
     elif what == "extra_key":
         c["extra"] = 1
@@ -794,3 +798,26 @@ def test_the_lock_file_is_private_and_a_wide_one_is_refused(w):
     assert stat.S_IMODE(os.stat(lock_path(w)).st_mode) == 0o600
     os.chmod(lock_path(w), 0o666)
     assert w.run().returncode == 2
+
+
+def test_every_kind_with_the_cloud_purpose_is_accepted(w):
+    cmds = [w.cmd("start_day"), w.cmd("pause_loop"), w.cmd("resume_loop"),
+            w.cmd("answer_ask", {"ask_id": ASK, "choice": "approve"}),
+            w.cmd("request_spawn", {"role": "executor", "discussion": 7}), w.cmd("stop_agent", {"agent_id": "abc123"})]
+    assert all(c["purpose"] == "engine_command_v1" for c in cmds)
+    names = [w.put(c) for c in cmds]
+    w.run()
+    assert all(w.outcome(n) == APPLIED for n in names)
+
+
+def test_a_cloud_shaped_command_with_all_twelve_fields_is_accepted(w):
+    # Shape copied from what the cloud signs: strict, all 12 fields, purpose included. IDs and times are placeholders.
+    now = datetime.now(timezone.utc)
+    c = {"v": 1, "purpose": "engine_command_v1", "command_id": "11111111-1111-4111-8111-111111111111", "command_seq": 1,
+         "runner_id": "22222222-2222-4222-8222-222222222222", "repo_gh_id": REPO_ID, "kind": "pause_loop", "args": {},
+         "issued_by": "33333333-3333-4333-8333-333333333333", "issued_at": iso(now),
+         "expires_at": iso(now + timedelta(seconds=300)), "halt_epoch": 0}
+    assert len(c) == 12
+    n = w.put(c)
+    w.run()
+    assert w.outcome(n) == APPLIED
