@@ -13,8 +13,11 @@ and your CI stays exactly as it is.
 
 One job, named `fulcrumaxe-ci / test`. That name does not change.
 
-- It runs on pull requests that target your default branch. It does not run on
-  pushes, so each commit costs one run, not two.
+- It runs on pull requests into any branch, so a pull request that targets
+  another pull request's branch is checked too. It does not run on pushes, so
+  each commit costs one run, not two. Editing a pull request's title or body
+  starts a run whose job is skipped, so it costs no test minutes; changing the
+  pull request's base branch does run the tests again.
 - It checks out the pull request, sets up the toolchain, installs dependencies,
   and runs your test command. Node projects use `actions/setup-node` (version
   from `.nvmrc`, then `engines.node`, then the current LTS) and install with
@@ -31,10 +34,16 @@ One job, named `fulcrumaxe-ci / test`. That name does not change.
   and a 10 minute timeout. A newer push to the same pull request cancels the
   run still in progress.
 
-Once the file is on your default branch, the merge gate requires
+Once the file is on the base branch of a pull request, the merge gate requires
 `fulcrumaxe-ci / test` to be green. It reads that file from the base branch, so
-a pull request cannot remove the requirement, and a pull request that edits
-workflows is held for you.
+a pull request cannot remove the requirement. If the check does not report, the
+gate keeps waiting and names the likely causes: GitHub Actions disabled on the
+repo, no Actions minutes left, or the workflow file missing on the pull
+request's head.
+
+A pull request that edits anything under `.github/workflows/` is refused by the
+gate while the base has this file, because it could rewrite the job to pass.
+See below for how to change or remove the file.
 
 ## What it costs
 
@@ -51,19 +60,27 @@ expect and by about 1.5 for the pushes that follow review. Dependency caching
 
 ## Change the test command
 
-The file is yours. Edit the `run:` lines in `.github/workflows/fulcrumaxe-ci.yml`,
-change `timeout-minutes`, or add steps. Keep the job's `name:` as
-`fulcrumaxe-ci / test`, because the merge gate looks for that name. To change
-the command the merge gate runs as well, set `tests.command` (and optionally
-`tests.install`) in `.autonomous-team/config.json` as argument lists.
+The file is yours, and so is the change, but it is not a free edit. Edit the
+`run:` lines in `.github/workflows/fulcrumaxe-ci.yml`, change
+`timeout-minutes`, or add steps, and keep the job's `name:` as
+`fulcrumaxe-ci / test`, because the merge gate looks for that name. Because the
+gate refuses a pull request that edits workflows while the base has this file,
+merge that pull request with `--force-no-ci` and a logged reason
+(`bash scripts/merge-and-hook.sh --pr N --force-no-ci ...`), or merge it by
+hand on GitHub. To change the command the merge gate runs as well, set
+`tests.command` (and optionally `tests.install`) in
+`.autonomous-team/config.json` as argument lists.
 
 ## Turn it off
 
-Delete the file in a pull request you merge. The gate then falls back to
-whatever checks your repo has, or to its no-CI rule: set
-`{"ci": {"allow_no_ci": true}}` in `.autonomous-team/config.json` if you
-accept merging with no CI signal. Disabling the workflow in the Actions tab
-alone does not remove the requirement, so delete the file.
+Delete the file in a pull request, and merge that pull request with
+`--force-no-ci` and a logged reason, or by hand on GitHub. The pull request
+that deletes it is itself held by the gate, because the base still has the
+file. After it merges, the gate falls back to whatever checks your repo has,
+or to its no-CI rule: set `{"ci": {"allow_no_ci": true}}` in
+`.autonomous-team/config.json` if you accept merging with no CI signal.
+Disabling the workflow in the Actions tab alone does not remove the
+requirement, so delete the file.
 
 Deleting the file leaves the repo with no workflows, so a later engine update
 writes it again. To avoid that, replace it with a workflow of your own.

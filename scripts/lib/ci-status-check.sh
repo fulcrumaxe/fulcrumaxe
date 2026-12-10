@@ -232,13 +232,16 @@ _ci_protection_required_checks() {
 # step with customer-ci-workflow.py CHECK_NAME.
 CI_GENERATED_WORKFLOW=".github/workflows/fulcrumaxe-ci.yml"
 CI_GENERATED_CHECK="fulcrumaxe-ci / test"
+CI_GENERATED_HINT="the generated pipeline (${CI_GENERATED_CHECK}) has not reported for this head; likely causes: GitHub Actions is disabled on the repo, the repo is out of Actions minutes, or ${CI_GENERATED_WORKFLOW} is missing on the PR head"
 
 # rc 0 = the base branch has the generated workflow; rc 1 = it does not (404);
 # rc 2 = cannot tell (any other failure) -- the caller fails closed.
 _ci_base_has_generated_workflow() {
   local repo="$1" base="$2" out
   [ -n "$base" ] || return 1
-  out="$(gh api "repos/${repo}/contents/${CI_GENERATED_WORKFLOW}?ref=${base}" --jq .path 2>&1)" && return 0
+  local ref
+  ref="$(python3 -c 'import sys, urllib.parse; sys.stdout.write(urllib.parse.quote(sys.argv[1], safe=""))' "$base")" || return 2
+  out="$(gh api "repos/${repo}/contents/${CI_GENERATED_WORKFLOW}?ref=${ref}" --jq .path 2>&1)" && return 0
   case "$out" in
     *"HTTP 404"*|*"Not Found"*) return 1 ;;
   esac
@@ -255,7 +258,7 @@ _ci_require_generated() {
   CI_REQUIRED_SET+=("$CI_GENERATED_CHECK")
   if ! printf '%s\n' "$ran" | grep -qxF -- "$CI_GENERATED_CHECK"; then
     CI_REQUIRED_SOURCE="pending"
-    CI_STATUS_FAIL_REASON="the generated pipeline (${CI_GENERATED_CHECK}) has not reported for this head yet"
+    CI_STATUS_FAIL_REASON="$CI_GENERATED_HINT"
     return 1
   fi
   return 0
@@ -405,7 +408,12 @@ _ci_resolve_required() {
     # A PR that edits workflows could rewrite the generated job to pass.
     local gwf
     gwf="$(_ci_pr_workflow_edit "$pr" "$repo")" || {
-      CI_STATUS_FAIL_REASON="$gwf"
+      case "$gwf" in
+        *"edits CI workflows"*)
+          CI_STATUS_FAIL_REASON="base has the engine's generated CI workflow; a PR that edits workflows needs --force-no-ci" ;;
+        *)
+          CI_STATUS_FAIL_REASON="base has the engine's generated CI workflow, so workflow edits are checked: ${gwf}" ;;
+      esac
       return 1
     }
   fi
@@ -419,7 +427,7 @@ _ci_resolve_required() {
   if [ -z "$names" ] && [ "$gen" = 1 ]; then
     # Workflows exist (the generated one) but nothing has reported for this head.
     CI_REQUIRED_SOURCE="pending"
-    CI_STATUS_FAIL_REASON="the generated pipeline (${CI_GENERATED_CHECK}) has not reported for this head yet"
+    CI_STATUS_FAIL_REASON="$CI_GENERATED_HINT"
     return 4
   fi
   if [ -n "$names" ]; then
@@ -966,9 +974,20 @@ def _surviving_candidates(entries, name):
     candidates += [r for r, rank in ranked if rank is None]
     return candidates
 
+# The generated pipeline's job is skipped by its own `if:` on a title or body
+# edit. That run is newer but says nothing about the head, so it must not
+# replace an earlier real result for the same head (kept in step with
+# CI_GENERATED_CHECK above). A name whose only runs were skipped still reads as
+# "did not run".
+_GENERATED_CHECK = "fulcrumaxe-ci / test"
+
 missing, pending, failing, did_not_run = [], [], [], []
 for name in required:
     entries = by_name.get(name)
+    if entries and name == _GENERATED_CHECK:
+        real = [r for r in entries if _bucket(r) != "did_not_run"]
+        if real:
+            entries = real
     if not entries:
         missing.append(name)
         continue
@@ -1098,6 +1117,7 @@ check_ci_status() {
         sleep "$CI_POLL_INTERVAL"
         continue
       fi
+      [ "$wait_mode" = "--wait" ] && CI_STATUS_FAIL_REASON="CI wait timed out after ${CI_MAX_WAIT_SECONDS}s — ${CI_STATUS_FAIL_REASON}"
       return 1
     fi
     if [ "$CI_REQUIRED_SOURCE" = "none" ]; then

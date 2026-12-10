@@ -2,7 +2,6 @@
 """Write a GitHub Actions pipeline for a customer repo that has no CI.
 
     customer-ci-workflow.py ROOT [--write] [--timeout-minutes N]
-                            [--default-branch BRANCH]
 
 Prints the workflow to stdout, or with --write creates
 ROOT/.github/workflows/fulcrumaxe-ci.yml. Only the working tree is read.
@@ -30,7 +29,6 @@ import json
 import os
 import re
 import shlex
-import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -44,8 +42,11 @@ SETUP_NODE = "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2
 SETUP_PYTHON = "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0"
 SETUP_GO = "actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0"
 
-SAFE_REF = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")
-SAFE_VERSION = re.compile(r"^[A-Za-z0-9.*^~<>=| -]{1,40}$")
+SAFE_VERSION = re.compile(r"[A-Za-z0-9.*^~<>=| -]{1,40}")
+# The job runs on every base branch (a stacked PR targets another PR's
+# branch), but only does work when something changed: a retarget
+# (`edited` with changes.base) re-runs it, a title or body edit does not.
+JOB_IF = "github.event.action != 'edited' || github.event.changes.base != null"
 
 
 def _load_detector():
@@ -97,23 +98,23 @@ def workflows_present(root):
     return os.path.isdir(d) and bool(os.listdir(d))
 
 
-def default_branch(root):
-    for args in (["symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
-                 ["symbolic-ref", "--short", "HEAD"]):
-        p = subprocess.run(["git", "-C", root] + args, capture_output=True, text=True)
-        b = p.stdout.strip()
-        if p.returncode == 0 and b:
-            b = b[len("origin/"):] if b.startswith("origin/") else b
-            if SAFE_REF.match(b):
-                return b
-    return "main"
+def _safe(value):
+    """Refuse anything that is not printable ASCII before it reaches the YAML.
+
+    YAML treats more than \\n as a line break (U+0085, U+2028, U+2029), and a
+    line break inside a `run: |` block lets the text after it become new
+    workflow keys. Cc, Cf, Zl and Zp are all outside printable ASCII, so one
+    whitelist covers them; ${{ }} is refused too so no expression is injected.
+    """
+    if not isinstance(value, str) or not all(0x20 <= ord(c) <= 0x7e for c in value) \
+            or "${{" in value:
+        raise ValueError("refusing a value that is not plain printable ASCII "
+                         "(or contains ${{ }}): %r" % (value,))
+    return value
 
 
 def _cmd(argv):
-    for a in argv:
-        if re.search(r"[\x00-\x1f\x7f]|\$\{\{", a):
-            raise ValueError("a test/install argument has a control character or ${{ }}: %r" % a)
-    return shlex.join(argv)
+    return shlex.join(_safe(a) for a in argv)
 
 
 def _node_setup(src, install):
@@ -130,8 +131,9 @@ def _node_setup(src, install):
         pkg = src.json("package.json") or {}
         eng = pkg.get("engines")
         want = eng.get("node") if isinstance(eng, dict) else None
-        if isinstance(want, str) and SAFE_VERSION.match(want.strip()):
-            with_.append("node-version: '%s'" % want.strip().replace("'", ""))
+        if (isinstance(want, str) and SAFE_VERSION.fullmatch(want.strip())
+                and "'" not in want):
+            with_.append("node-version: '%s'" % _safe(want.strip()))
         else:
             with_.append("node-version: 'lts/*'")
     if lock and src.has(lock):
@@ -160,7 +162,7 @@ def _python_setup(src):
     return steps
 
 
-def build(src, timeout, branch):
+def build(src, timeout):
     """Returns (yaml_text, None) or (None, reason)."""
     det = _load_detector().detect(src)
     arm = det["arm"]
@@ -190,20 +192,25 @@ def build(src, timeout, branch):
     w("")
     w("on:")
     w("  pull_request:")
-    w("    branches: [%s]" % branch)
+    w("    types: [opened, synchronize, reopened, edited]")
     w("")
     w("permissions:")
     w("  contents: read")
     w("")
     w("concurrency:")
-    w("  group: fulcrumaxe-ci-${{ github.event.pull_request.number }}")
+    # A title/body edit starts a run whose job is skipped; it gets its own
+    # group so it can never cancel a real run that is still going.
+    w("  group: fulcrumaxe-ci-${{ github.event.pull_request.number }}-${{ "
+      "(github.event.action == 'edited' && github.event.changes.base == null) "
+      "&& 'noop' || 'run' }}")
     w("  cancel-in-progress: true")
     w("")
     w("jobs:")
     w("  test:")
     w("    name: %s" % CHECK_NAME)
+    w("    if: %s" % JOB_IF)
     w("    runs-on: ubuntu-latest")
-    w("    timeout-minutes: %d" % timeout)
+    w("    timeout-minutes: %d" % int(timeout))
     w("    steps:")
     w("      - uses: %s" % CHECKOUT)
     w("        with:")
@@ -228,7 +235,7 @@ def main(argv):
         print(__doc__, file=sys.stderr)
         return 2
     root, rest = args[0], args[1:]
-    write, timeout, branch = False, DEFAULT_TIMEOUT, None
+    write, timeout = False, DEFAULT_TIMEOUT
     try:
         i = 0
         while i < len(rest):
@@ -238,16 +245,11 @@ def main(argv):
             elif a == "--timeout-minutes":
                 i += 1
                 timeout = int(rest[i])
-            elif a == "--default-branch":
-                i += 1
-                branch = rest[i]
             else:
                 raise ValueError(a)
             i += 1
         if not 1 <= timeout <= 360:
             raise ValueError("timeout")
-        if branch is not None and not SAFE_REF.match(branch):
-            raise ValueError("branch")
     except (ValueError, IndexError):
         print(__doc__, file=sys.stderr)
         return 2
@@ -256,7 +258,7 @@ def main(argv):
               file=sys.stderr)
         return 4
     try:
-        text, why = build(TreeSource(root), timeout, branch or default_branch(root))
+        text, why = build(TreeSource(root), timeout)
     except ValueError as e:
         print("[customer-ci] %s" % e, file=sys.stderr)
         return 2

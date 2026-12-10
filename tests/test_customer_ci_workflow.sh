@@ -31,7 +31,10 @@ has "node: stable check name" "$OUT" "name: fulcrumaxe-ci / test"
 has "node: pull_request only" "$OUT" "  pull_request:"
 hasnt "node: no push trigger" "$OUT" "push:"
 hasnt "node: no pull_request_target" "$OUT" "pull_request_target"
-has "node: base branch filter" "$OUT" "branches: [main]"
+hasnt "node: no branch filter, so every base branch is covered" "$OUT" "branches:"
+has "node: pull_request types" "$OUT" "types: [opened, synchronize, reopened, edited]"
+has "node: job if: retarget runs, title edit does not" "$OUT" "if: github.event.action != 'edited' || github.event.changes.base != null"
+has "node: a no-op edit gets its own concurrency group" "$OUT" "&& 'noop' || 'run' }}"
 has "node: read-only token" "$OUT" "contents: read"
 has "node: concurrency cancels old runs" "$OUT" "cancel-in-progress: true"
 has "node: concurrency group" "$OUT" 'group: fulcrumaxe-ci-${{ github.event.pull_request.number }}'
@@ -44,27 +47,89 @@ has "node: same command as Gate 1" "$OUT" "npm test"
 hasnt "node: no secrets" "$OUT" "secrets."
 if printf '%s' "$OUT" | grep -E '^\s*(- )?uses:' | grep -vqE '@[0-9a-f]{40}( |$)'; then bad "node: every action pinned to a SHA"; else ok "node: every action pinned to a SHA"; fi
 if printf '%s' "$OUT" | python3 -c 'import sys,yaml; yaml.safe_load(sys.stdin)' 2>/dev/null || ! python3 -c 'import yaml' 2>/dev/null; then ok "node: parses as YAML"; else bad "node: parses as YAML"; fi
-OUT="$(python3 "$GEN" "$D" --timeout-minutes 25 --default-branch develop)"
+OUT="$(python3 "$GEN" "$D" --timeout-minutes 25)"
 has "node: timeout override" "$OUT" "timeout-minutes: 25"
-has "node: default branch override" "$OUT" "branches: [develop]"
-python3 "$GEN" "$D" --default-branch 'x]; evil: [' >/dev/null 2>&1; expect_eq "node: unsafe branch name refused" "$?" "2"
+python3 "$GEN" "$D" --default-branch main >/dev/null 2>&1; expect_eq "node: no default-branch option any more" "$?" "2"
 
-echo "=== default branch comes from the target repo ==="
-D="$(mk master)"; git init -q -b master "$D"
+echo "=== every base branch: the same YAML for default, non-default and stacked PRs ==="
+D="$(mk bases)"
 echo '{"scripts":{"test":"node t.js"}}' > "$D/package.json"
-has "master repo: branches [master]" "$(python3 "$GEN" "$D")" "branches: [master]"
-D="$(mk trunk)"; git init -q -b feature-x "$D"
-git -C "$D" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/trunk
-echo '{"scripts":{"test":"node t.js"}}' > "$D/package.json"
-has "origin/HEAD wins over the current branch" "$(python3 "$GEN" "$D")" "branches: [trunk]"
-D="$(mk nogit)"
-echo '{"scripts":{"test":"node t.js"}}' > "$D/package.json"
-has "not a git repo: main" "$(python3 "$GEN" "$D")" "branches: [main]"
-D="$(mk detached)"; git init -q -b main "$D"
-echo '{"scripts":{"test":"node t.js"}}' > "$D/package.json"
-git -C "$D" -c user.email=a@b -c user.name=n commit -q --allow-empty -m x
-git -C "$D" checkout -q --detach
-has "detached HEAD: main" "$(python3 "$GEN" "$D")" "branches: [main]"
+for B in master trunk; do
+  git init -q -b "$B" "$D/r$B" 2>/dev/null; cp "$D/package.json" "$D/r$B/"
+done
+A="$(python3 "$GEN" "$D/rmaster")"; B2="$(python3 "$GEN" "$D/rtrunk")"
+expect_eq "YAML does not depend on the repo's default branch" "$A" "$B2"
+hasnt "no branches filter at all (a PR into another PR's branch still runs)" "$A" "branches"
+# Mirror of the job's `if:` over the events GitHub delivers.
+python3 - "$A" <<'PY' && ok "if: opened/synchronize/reopened run; retarget runs; title/body edit does not" || bad "if: expression table"
+import sys
+text = sys.argv[1]
+expr = "github.event.action != 'edited' || github.event.changes.base != null"
+assert ("if: " + expr) in text
+def job_runs(action, changes):
+    return action != "edited" or changes.get("base") is not None
+cases = [("opened", {}, True), ("synchronize", {}, True), ("reopened", {}, True),
+         ("edited", {"base": {"ref": {"from": "main"}}}, True),   # retarget
+         ("edited", {"title": {"from": "x"}}, False),             # title-only
+         ("edited", {"body": {"from": "x"}}, False)]              # body-only
+for action, changes, want in cases:
+    assert job_runs(action, changes) == want, (action, changes)
+PY
+
+echo "=== nothing outside printable ASCII reaches the YAML ==="
+inject() {  # inject <name> <char-escape>
+  local d; d="$(mk "inj-$1")"
+  python3 - "$d" "$2" <<'PY'
+import json, os, sys
+d, ch = sys.argv[1], sys.argv[2].encode().decode("unicode_escape")
+os.makedirs(d + "/.autonomous-team", exist_ok=True)
+json.dump({"tests": {"command": ["npm", "test" + ch + "permissions: write-all"]}},
+          open(d + "/.autonomous-team/config.json", "w"))
+PY
+  OUT="$(python3 "$GEN" "$d" 2>"$WORK/err")"; RC=$?
+  expect_eq "$1: refused (exit 2)" "$RC" "2"
+  expect_eq "$1: nothing printed" "$OUT" ""
+  hasnt "$1: no permissions: write-all anywhere" "$OUT" "write-all"
+}
+inject "U+2028 line separator" ' '
+inject "U+2029 paragraph separator" ' '
+inject "U+0085 next line" '\u0085'
+inject "newline" '\n'
+inject "U+200B zero-width space (Cf)" '​'
+D="$(mk injinstall)"
+python3 - "$D" <<'PY'
+import json, os, sys
+d = sys.argv[1]
+os.makedirs(d + "/.autonomous-team", exist_ok=True)
+json.dump({"tests": {"command": ["npm", "test"], "install": ["npm", "ci permissions: write-all"]}},
+          open(d + "/.autonomous-team/config.json", "w"))
+PY
+python3 "$GEN" "$D" >/dev/null 2>&1; expect_eq "install argv with U+2028: refused" "$?" "2"
+D="$(mk injnode)"
+python3 - "$D" <<'PY'
+import json
+d = __import__("sys").argv[1]
+json.dump({"engines": {"node": ">=18 permissions: write-all"}, "scripts": {"test": "node t.js"}},
+          open(d + "/package.json", "w"))
+PY
+OUT="$(python3 "$GEN" "$D")"
+hasnt "engines.node with U+2028: not interpolated" "$OUT" "write-all"
+has "engines.node with U+2028: falls back to LTS" "$OUT" "node-version: 'lts/*'"
+D="$(mk injnodenl)"
+printf '{"engines":{"node":">=18\\n"},"scripts":{"test":"node t.js"}}' > "$D/package.json"
+has "engines.node trailing newline is stripped, not carried" "$(python3 "$GEN" "$D")" "node-version: '>=18'"
+D="$(mk injascii)"
+python3 - "$D" <<'PY'
+import json
+d = __import__("sys").argv[1]
+json.dump({"scripts": {"test": "node t.js"}, "engines": {"node": "${{ secrets.X }}"}}, open(d + "/package.json", "w"))
+PY
+hasnt "an expression in engines.node is not interpolated" "$(python3 "$GEN" "$D")" "secrets"
+if python3 -c 'import yaml' 2>/dev/null; then
+  D="$(mk yamlcheck)"; echo '{"scripts":{"test":"node t.js"}}' > "$D/package.json"
+  python3 "$GEN" "$D" | python3 -c 'import sys,yaml; d=yaml.safe_load(sys.stdin); assert list(d["permissions"])==["contents"] and d["permissions"]["contents"]=="read"' \
+    && ok "parsed YAML: only contents: read" || bad "parsed YAML: only contents: read"
+fi
 
 echo "=== node: .nvmrc, no lockfile, pnpm ==="
 D="$(mk nvmrc)"
