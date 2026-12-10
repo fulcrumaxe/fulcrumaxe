@@ -224,7 +224,8 @@ def test_no_tests_at_all_keeps_unrouted_and_says_so(repo):
 def test_no_base_sha_keeps_project_mode_off(repo):
     _stamp(repo)
     _node_project(repo, True)
-    p, m = _run(repo, ["src/a.js"], base=None)
+    # gh cannot answer: the runner's own base lookup fails closed
+    p, m = _run(repo, ["src/a.js"], base=None, extra_env=_failing_gh(repo))
     assert m["routing"] == [{"file": "src/a.js", "suite": None}]
     assert m["tests_run"] == []
     assert "project tests off" in p.stderr
@@ -434,3 +435,71 @@ def test_gh_has_no_stored_credential_in_the_project_command(repo):
     p, m = _run(repo, ["x.txt"], base=base, extra_env={"GH_CONFIG_DIR": "/nonexistent-real"})
     assert p.returncode == 0, p.stderr
     assert (repo / "cfg.txt").read_text().strip() == "0"
+
+
+def _failing_gh(root):
+    bindir = root.parent / "failbin"
+    bindir.mkdir(exist_ok=True)
+    gh = bindir / "gh"
+    gh.write_text("#!/usr/bin/env bash\nexit 1\n")
+    gh.chmod(0o755)
+    return {"PATH": f"{bindir}:{os.environ['PATH']}"}
+
+
+def _fake_gh(root, base_sha, base_ref="main", default_ref="main"):
+    bindir = root.parent / "fakebin"
+    bindir.mkdir(exist_ok=True)
+    gh = bindir / "gh"
+    gh.write_text(
+        "#!/usr/bin/env bash\n"
+        'a="$*"\n'
+        'case "$a" in\n'
+        '  *baseRefOid*) echo %s;;\n'
+        '  *baseRefName*) echo %s;;\n'
+        '  *defaultBranchRef*) echo %s;;\n'
+        '  *) exit 1;;\n'
+        "esac\n" % (base_sha, base_ref, default_ref))
+    gh.chmod(0o755)
+    return {"PATH": f"{bindir}:{os.environ['PATH']}"}
+
+
+@needs_node
+def test_bare_call_derives_base_and_routes_project_tests(repo):
+    _stamp(repo)
+    _node_project(repo, True)
+    base = _commit(repo)
+    (repo / "src" / "b.js").write_text("exports.two = () => 2;\n")
+    p, m = _run(repo, ["src/b.js"], base=None, extra_env=_fake_gh(repo, base))
+    assert p.returncode == 0, p.stderr + p.stdout
+    assert m["routing"] == [{"file": "src/b.js", "suite": "project-tests"}]
+    assert m["project_tests"]["arm"] == "node"
+
+
+def test_bare_call_fails_closed_when_base_lookup_fails(repo):
+    _stamp(repo)
+    (repo / "package.json").write_text('{"scripts":{"test":"echo hi"}}')
+    _commit(repo)
+    (repo / "x.js").write_text("1\n")
+    env = _fake_gh(repo, "")  # gh answers an empty base
+    p, m = _run(repo, ["x.js"], base=None, extra_env=env)
+    assert m["routing"] == [{"file": "x.js", "suite": None}] or m["routing"][0]["suite"] in (None, "")
+    assert m["tests_run"] == []
+
+
+def test_stacked_bare_call_reads_gate_from_default_branch_not_pr_base(repo):
+    _stamp(repo)
+    (repo / "package.json").write_text('{"scripts":{"test":"echo hi"}}')
+    base = _commit(repo)
+    (repo / "x.js").write_text("1\n")
+    # gh says the PR targets another branch; the default tip lookup answers `base`
+    bindir = repo.parent / "fakebin2"
+    bindir.mkdir()
+    gh = bindir / "gh"
+    gh.write_text("#!/usr/bin/env bash\ncase \"$*\" in\n"
+                  "  *baseRefOid*) echo %s;;\n  *baseRefName*) echo feature;;\n"
+                  "  *defaultBranchRef*) echo main;;\n  *commits/main*) echo %s;;\n"
+                  "  *) exit 1;;\nesac\n" % ("0" * 40, base))
+    gh.chmod(0o755)
+    p, m = _run(repo, ["x.js"], base=None,
+                extra_env={"PATH": f"{bindir}:{os.environ['PATH']}"})
+    assert m["routing"] == [{"file": "x.js", "suite": "project-tests"}]

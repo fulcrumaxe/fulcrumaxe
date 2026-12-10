@@ -347,7 +347,9 @@ print(json.dumps({
 ' "${AUTONOMOUS_TEAM_REPO:-}" "$STATE_DIR" "$SEED_CONFIG_PRESENT" "$SEED_PROJECT_PRESENT")"
 
 RUNNER_ARGS=("$PR_NUMBER" --manifest-out "$MANIFEST_PATH" --pr-head-sha "$PR_HEAD_SHA" --changed-files-from "$CHANGED_FILES_FROM")
-[ -z "${PR_BASE_SHA:-}" ] || RUNNER_ARGS+=(--pr-base-sha "$PR_BASE_SHA")
+# An unresolved base is passed on explicitly: the runner derives a base itself
+# when none is given, and must not undo a doubt raised here (stacked PR).
+if [ -n "${PR_BASE_SHA:-}" ]; then RUNNER_ARGS+=(--pr-base-sha "$PR_BASE_SHA"); else RUNNER_ARGS+=(--no-pr-base); fi
 
 # _gate1_strip_gh_from_path — prints a PATH with every directory containing
 # an executable named `gh` removed. Used only to exercise, for verification,
