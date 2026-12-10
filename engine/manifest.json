@@ -1,5 +1,5 @@
 {
-  "engine_version": "0.4.8",
+  "engine_version": "0.4.9",
   "files": {
     ".claude/agents/acceptance-tester.md": "57d30196ab04ad2342671f2f4d59dd0b2dc8858f186b358cdc2b54d5a5d63e1f",
     ".claude/agents/accessibility-reviewer.md": "148e5f6cf8dae9e3d337990aa056f433d8c88c03897f858a6cb20cb93df146fc",
