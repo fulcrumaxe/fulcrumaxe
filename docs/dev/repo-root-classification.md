@@ -12,10 +12,10 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1884 |
+| engine | 1891 |
 | project | 448 |
 | unclear | 1248 |
-| files | 672 |
+| files | 673 |
 
 | File | engine | project | unclear |
 |---|---|---|---|
@@ -440,6 +440,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_completion_block.py | 1 | 0 | 1 |
 | tests/test_cross_file_detector.py | 7 | 0 | 3 |
 | tests/test_cross_file_hook_integration.py | 3 | 2 | 0 |
+| tests/test_customer_ci_workflow.sh | 7 | 0 | 0 |
 | tests/test_dangling_doc_commands.sh | 4 | 0 | 0 |
 | tests/test_dashboard_lifecycle.sh | 3 | 0 | 0 |
 | tests/test_dashboard_server_no_llm.sh | 4 | 0 | 1 |

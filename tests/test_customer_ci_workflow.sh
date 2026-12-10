@@ -49,6 +49,23 @@ has "node: timeout override" "$OUT" "timeout-minutes: 25"
 has "node: default branch override" "$OUT" "branches: [develop]"
 python3 "$GEN" "$D" --default-branch 'x]; evil: [' >/dev/null 2>&1; expect_eq "node: unsafe branch name refused" "$?" "2"
 
+echo "=== default branch comes from the target repo ==="
+D="$(mk master)"; git init -q -b master "$D"
+echo '{"scripts":{"test":"node t.js"}}' > "$D/package.json"
+has "master repo: branches [master]" "$(python3 "$GEN" "$D")" "branches: [master]"
+D="$(mk trunk)"; git init -q -b feature-x "$D"
+git -C "$D" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/trunk
+echo '{"scripts":{"test":"node t.js"}}' > "$D/package.json"
+has "origin/HEAD wins over the current branch" "$(python3 "$GEN" "$D")" "branches: [trunk]"
+D="$(mk nogit)"
+echo '{"scripts":{"test":"node t.js"}}' > "$D/package.json"
+has "not a git repo: main" "$(python3 "$GEN" "$D")" "branches: [main]"
+D="$(mk detached)"; git init -q -b main "$D"
+echo '{"scripts":{"test":"node t.js"}}' > "$D/package.json"
+git -C "$D" -c user.email=a@b -c user.name=n commit -q --allow-empty -m x
+git -C "$D" checkout -q --detach
+has "detached HEAD: main" "$(python3 "$GEN" "$D")" "branches: [main]"
+
 echo "=== node: .nvmrc, no lockfile, pnpm ==="
 D="$(mk nvmrc)"
 echo '{"scripts":{"test":"node t.js"}}' > "$D/package.json"; echo "20" > "$D/.nvmrc"
