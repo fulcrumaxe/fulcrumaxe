@@ -78,7 +78,7 @@ def load(repo_root=None, now=None):
     if not isinstance(doc, dict) or doc.get("v") != 1:
         return None
     gh_id = doc.get("repo_gh_id")
-    if isinstance(gh_id, bool) or not isinstance(gh_id, int) or gh_id != bridge.get("repo_gh_id") or isinstance(bridge.get("repo_gh_id"), bool):
+    if isinstance(gh_id, bool) or not isinstance(gh_id, int) or gh_id != cd.bridge_repo_id(bridge):
         return None
     fetched, expires = _ts(doc.get("fetched_at")), _ts(doc.get("expires_at"))
     if fetched is None or expires is None or expires <= now or fetched > now + SKEW_S or not 0 < expires - fetched <= MAX_LIFE_S:
