@@ -80,6 +80,7 @@ cp "$GATE1_INVOKE_SRC" "$OP_DIR/scripts/gate1-invoke.sh"
 cp "$RUN_PR_TESTS_SRC" "$OP_DIR/scripts/run-pr-tests.sh"
 cp "$GATE1_RECEIPT_LIB_SRC" "$OP_DIR/scripts/lib/gate1-receipt.sh"
 cp "$REPO_RESOLVE_SRC" "$OP_DIR/scripts/lib/repo-resolve.sh"
+cp "$REPO_ROOT/scripts/lib/pr-base-derive.sh" "$OP_DIR/scripts/lib/pr-base-derive.sh"
 chmod +x "$OP_DIR/scripts/gate1-invoke.sh" "$OP_DIR/scripts/run-pr-tests.sh"
 
 # worktree-ground-check.sh is sourced by run-pr-tests.sh but not otherwise

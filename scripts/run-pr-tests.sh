@@ -105,7 +105,7 @@ _json_str() {
   printf '%s' "$1" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))'
 }
 
-# PR_NUMBER is the sole positional argument. Three optional flags (D#2566
+# PR_NUMBER is the sole positional argument. Optional flags (D#2566
 # PR-1) let a caller that already knows the answer skip this script's own
 # `gh` calls entirely — the caller-imposed design a contained uid needs,
 # since a contained uid holds no `gh` credential:
@@ -166,7 +166,7 @@ while [ $# -gt 0 ]; do
 done
 
 if [ -z "$PR_NUMBER" ]; then
-  echo "Usage: $0 PR_NUMBER [--pr-head-sha SHA] [--changed-files-from FILE] [--manifest-out PATH]" >&2
+  echo "Usage: $0 PR_NUMBER [--pr-head-sha SHA] [--changed-files-from FILE] [--manifest-out PATH] [--pr-base-sha SHA | --no-pr-base]" >&2
   exit 1
 fi
 
@@ -195,6 +195,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${RUN_PR_TESTS_TREE_ROOT:-$SCRIPT_DIR/..}" && pwd)"
 # shellcheck source=scripts/lib/repo-resolve.sh
 source "$SCRIPT_DIR/lib/repo-resolve.sh"
+# shellcheck source=scripts/lib/pr-base-derive.sh
+source "$SCRIPT_DIR/lib/pr-base-derive.sh"
 # shellcheck source=scripts/lib/worktree-ground-check.sh
 source "$SCRIPT_DIR/lib/worktree-ground-check.sh"
 # The PR file list is a code-plane read; an empty slug would silently answer
@@ -339,14 +341,7 @@ _PROJECT_BASE=""
 # which keeps project mode off (fail closed).
 if [ -z "$PR_BASE_SHA_ARG" ] && [ "$NO_PR_BASE" != true ] \
    && [ -f "$REPO_ROOT/.autonomous-team/engine-install.json" ]; then
-  PR_BASE_SHA_ARG="$(gh pr view "$PR_NUMBER" --repo "$REPO" --json baseRefOid --jq '.baseRefOid' 2>/dev/null || true)"
-  _BASE_REF="$(gh pr view "$PR_NUMBER" --repo "$REPO" --json baseRefName --jq '.baseRefName' 2>/dev/null || true)"
-  _DEFAULT_REF="$(gh repo view "$REPO" --json defaultBranchRef --jq '.defaultBranchRef.name' 2>/dev/null || true)"
-  if [ -z "$_BASE_REF" ] || [ -z "$_DEFAULT_REF" ]; then
-    PR_BASE_SHA_ARG=""
-  elif [ "$_BASE_REF" != "$_DEFAULT_REF" ]; then
-    PR_BASE_SHA_ARG="$(gh api "repos/$REPO/commits/$_DEFAULT_REF" --jq '.sha' 2>/dev/null || true)"
-  fi
+  PR_BASE_SHA_ARG="$(pr_base_derive "$PR_NUMBER" "$REPO")"
   [[ "$PR_BASE_SHA_ARG" =~ ^[0-9a-f]{40}$ ]] || PR_BASE_SHA_ARG=""
 fi
 if [ -n "$PR_BASE_SHA_ARG" ] && ! [[ "$PR_BASE_SHA_ARG" =~ ^[0-9a-f]{40}$ ]]; then

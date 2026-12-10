@@ -78,6 +78,7 @@ cp "$GATE1_INVOKE_SRC" "$OP_DIR/scripts/gate1-invoke.sh"
 chmod +x "$OP_DIR/scripts/gate1-invoke.sh"
 cp "$GATE1_RECEIPT_LIB_SRC" "$OP_DIR/scripts/lib/gate1-receipt.sh"
 cp "$REPO_RESOLVE_SRC" "$OP_DIR/scripts/lib/repo-resolve.sh"
+cp "$REPO_ROOT/scripts/lib/pr-base-derive.sh" "$OP_DIR/scripts/lib/pr-base-derive.sh"
 
 # Deterministic, no-network containment reporter — this suite is about
 # gate1-invoke.sh's own argument handling and process control, not about
@@ -188,6 +189,19 @@ if [ "$RC_BASE_BAD" -ne 0 ] && ! echo "$OUT_BASE_BAD" | grep -q OPERATOR_COPY_RA
 else
   fail "base-sha-must-be-40-hex" "rc=$RC_BASE_BAD out=$OUT_BASE_BAD"
 fi
+
+# No --pr-base-sha and a gh that answers nothing: the base is empty, so the
+# wrapper must hand the runner --no-pr-base (project mode off, fail closed).
+FAKE_GH_DIR="$(mktemp -d)"
+printf '%s\n' '#!/bin/sh' 'exit 1' > "$FAKE_GH_DIR/gh"
+chmod +x "$FAKE_GH_DIR/gh"
+OUT_NOBASE=$(PATH="$FAKE_GH_DIR:$PATH" bash "$OP_DIR/scripts/gate1-invoke.sh" --pr 999 --tree "$HEAD_DIR" "${GATE1_ARGS[@]}" 2>&1)
+if echo "$OUT_NOBASE" | grep -q "OPERATOR_ARGS.*--no-pr-base" && ! echo "$OUT_NOBASE" | grep -q "OPERATOR_ARGS.*--pr-base-sha"; then
+  pass "empty-base-passes-no-pr-base"
+else
+  fail "empty-base-passes-no-pr-base" "runner args: $OUT_NOBASE"
+fi
+rm -rf "$FAKE_GH_DIR"
 
 # ── item 4: exit code passes through exactly ───────────────────────────────
 

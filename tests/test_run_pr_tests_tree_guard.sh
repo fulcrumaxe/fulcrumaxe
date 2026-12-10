@@ -34,7 +34,7 @@ setup() {
   TEST_DIR=$(mktemp -d)
   mkdir -p "$TEST_DIR/scripts/lib" "$TEST_DIR/tests" "$TEST_DIR/bin"
   cp "$REPO_ROOT/scripts/run-pr-tests.sh" "$TEST_DIR/scripts/"
-  cp "$REPO_ROOT/scripts/lib/repo-resolve.sh" "$REPO_ROOT/scripts/lib/worktree-ground-check.sh" "$TEST_DIR/scripts/lib/"
+  cp "$REPO_ROOT/scripts/lib/repo-resolve.sh" "$REPO_ROOT/scripts/lib/worktree-ground-check.sh" "$REPO_ROOT/scripts/lib/pr-base-derive.sh" "$TEST_DIR/scripts/lib/"
 
   git init -q "$TEST_DIR"
   git -C "$TEST_DIR" config user.email "test@example.com"

@@ -202,6 +202,20 @@ else
   fail "item21-partial-rejected" "rc=$RC_21 out=$OUT_21"
 fi
 
+# A PR that edits its own test command: still `partial`, with its own reason.
+GATE_CHANGED_RECEIPT="$(printf '%s' "$PARTIAL_RECEIPT" | python3 -c "
+import json,sys
+r=json.load(sys.stdin)
+r['head_reported']['measured_tree']['project_gate_changed']=True
+print(json.dumps(r))")"
+OUT_GC=$(_run 20027 "Gate 1: PASS" "$GOOD_SHA" "$GATE_CHANGED_RECEIPT" "$LEDGER_EMPTY" 2>&1)
+RC_GC=$?
+if [ "$RC_GC" -ne 0 ] && echo "$OUT_GC" | grep -q "STATE:partial" && echo "$OUT_GC" | grep -q "changes its own project test command"; then
+  pass "gate-changed-own-reason"
+else
+  fail "gate-changed-own-reason" "rc=$RC_GC out=$OUT_GC"
+fi
+
 # ── item 14: declared N/A but routing names a real suite (the D#2571 shape) ──
 OUT_14=$(_run 20014 "Gate 1: N/A — the sync runs no test suite of its own" "$GOOD_SHA" "$GOOD_RECEIPT" "$LEDGER_EMPTY" 2>&1)
 RC_14=$?
