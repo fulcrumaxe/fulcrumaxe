@@ -261,6 +261,68 @@ for n in by:
 ' 2>/dev/null
 }
 
+# Ran-mode guard: does the PR touch .github/workflows/ — as a new path OR as
+# the path a rename moved a file out of? `gh pr view --json files` carries no
+# previous path, so this reads REST pulls/<n>/files (paginated), which has
+# `filename`, `previous_filename` and `status`. rc 0 = clean. rc 1 = edits
+# workflows, or cannot tell (message on stdout); fails closed on a rename with
+# no readable previous_filename and on a listing shorter than changed_files.
+_ci_pr_workflow_edit() {
+  local pr="$1" repo="$2" listing total
+  listing="$(gh api --paginate "repos/${repo}/pulls/${pr}/files?per_page=100" \
+    --jq '.[] | [.filename, (.previous_filename // ""), .status] | join("\u001f")' 2>/dev/null)" || {
+    echo "could not read the PR's file list; cannot tell whether it edits CI workflows on a repo without branch protection — failing closed"
+    return 1
+  }
+  total="$(gh pr view "$pr" --repo "$repo" --json changedFiles --jq .changedFiles 2>/dev/null)" || total=""
+  case "$total" in ''|*[!0-9]*)
+    echo "could not read the PR's changed-file count; cannot tell whether it edits CI workflows on a repo without branch protection — failing closed"
+    return 1 ;;
+  esac
+  local n=0 hit=0 bad=0 f prev st
+  while IFS=$'\037' read -r f prev st; do
+    [ -n "$f" ] || continue
+    n=$((n + 1))
+    case "$f" in .github/workflows/*) hit=1 ;; esac
+    case "$prev" in .github/workflows/*) hit=1 ;; esac
+    [ "$st" = "renamed" ] && [ -z "$prev" ] && bad=1
+  done <<< "$listing"
+  if [ "$hit" -eq 1 ]; then
+    echo "this PR edits CI workflows on a repo without branch protection; merge needs \`--force-no-ci\` with a logged reason, or add branch protection"
+    return 1
+  fi
+  if [ "$bad" -eq 1 ] || [ "$n" -lt "$total" ]; then
+    echo "the PR's file list is incomplete (${n} of ${total} files, or a rename without its previous path); cannot tell whether it edits CI workflows on a repo without branch protection — failing closed"
+    return 1
+  fi
+  return 0
+}
+
+# Echoes the number of github-actions workflow runs for <sha> that are not
+# completed. Paginated; rc 1 (message on stdout) when unreadable or when fewer
+# runs were listed than total_count.
+_ci_inflight_runs() {
+  local repo="$1" sha="$2" out total listed pending
+  out="$(gh api --paginate "repos/${repo}/actions/runs?head_sha=${sha}&per_page=100" \
+    --jq '"T\(.total_count)", (.workflow_runs[]? | "S\(.status)")' 2>/dev/null)" || out="__unreadable__"
+  if [ "$out" = "__unreadable__" ]; then
+    echo "could not read the workflow runs for this head and no required checks are configured — failing closed"
+    return 1
+  fi
+  total="$(printf '%s\n' "$out" | sed -n 's/^T//p' | sort -n | tail -1)"
+  listed="$(printf '%s\n' "$out" | grep -c '^S' || true)"
+  pending="$(printf '%s\n' "$out" | grep '^S' | grep -vc '^Scompleted$' || true)"
+  case "$total" in ''|*[!0-9]*)
+    echo "could not read the workflow run count for this head — failing closed"
+    return 1 ;;
+  esac
+  if [ "$listed" -lt "$total" ]; then
+    echo "workflow run list for this head is incomplete (${listed} of ${total}) — failing closed"
+    return 1
+  fi
+  printf '%s' "$pending"
+}
+
 # Sets CI_REQUIRED_SOURCE (engine|protection|ran|none|pending) and CI_REQUIRED_SET.
 # rc 0 = a set was resolved; rc 1 = fail (CI_STATUS_FAIL_REASON set);
 # rc 4 = nothing to evaluate yet (workflows exist, no check-runs yet — retry).
@@ -288,31 +350,21 @@ _ci_resolve_required() {
   if [ -n "$names" ]; then
   # "ran" mode from here: the set is whatever registered, so first make sure
   # that cannot be gamed by the PR or by a not-yet-registered check.
-  local wfc
-  wfc="$(gh pr view "$pr" --repo "$repo" --json files,changedFiles --jq \
-    'if (.files|length) != .changedFiles then "unknown" else ([.files[].path | select(startswith(".github/workflows/"))] | length | tostring) end' 2>/dev/null)" || wfc=""
-  case "$wfc" in
-    0) ;;
-    ''|unknown)
-      CI_STATUS_FAIL_REASON="could not read the PR's complete file list; cannot tell whether it edits CI workflows on a repo without branch protection — failing closed"
-      return 1 ;;
-    *)
-      CI_STATUS_FAIL_REASON="this PR edits CI workflows on a repo without branch protection; merge needs \`--force-no-ci\` with a logged reason, or add branch protection"
-      return 1 ;;
-  esac
+  local wfmsg
+  wfmsg="$(_ci_pr_workflow_edit "$pr" "$repo")" || {
+    CI_STATUS_FAIL_REASON="$wfmsg"
+    return 1
+  }
   local inflight
-  inflight="$(gh api "repos/${repo}/actions/runs?head_sha=${sha}&per_page=100" \
-    --jq '[.workflow_runs[]? | select(.status != "completed")] | length' 2>/dev/null)" || inflight=""
-  case "$inflight" in
-    0) ;;
-    ''|*[!0-9]*)
-      CI_STATUS_FAIL_REASON="could not read the workflow runs for this head and no required checks are configured — failing closed"
-      return 1 ;;
-    *)
-      CI_REQUIRED_SOURCE="pending"
-      CI_STATUS_FAIL_REASON="${inflight} workflow run(s) for this head have not completed (queued, in progress, waiting for approval or held by concurrency)"
-      return 4 ;;
-  esac
+  inflight="$(_ci_inflight_runs "$repo" "$sha")" || {
+    CI_STATUS_FAIL_REASON="$inflight"
+    return 1
+  }
+  if [ "$inflight" != "0" ]; then
+    CI_REQUIRED_SOURCE="pending"
+    CI_STATUS_FAIL_REASON="${inflight} workflow run(s) for this head have not completed (queued, in progress, waiting for approval or held by concurrency)"
+    return 4
+  fi
     CI_REQUIRED_SOURCE="ran"
     mapfile -t CI_REQUIRED_SET <<< "$names"
     return 0

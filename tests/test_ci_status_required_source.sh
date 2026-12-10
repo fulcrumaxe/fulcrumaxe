@@ -37,9 +37,15 @@ case "$args" in
   "pr view"*"headRefOid"*) echo "abc123"; exit 0 ;;
   "pr view"*"baseRefName"*) echo "main"; exit 0 ;;
   "pr view"*changedFiles*)
-    cat "$STUB/wf_files.txt" 2>/dev/null || echo 0; exit 0 ;;
+    cat "$STUB/changed_files.txt" 2>/dev/null || echo 1; exit 0 ;;
+  *"/pulls/"*"/files"*)
+    [ -f "$STUB/pr_files_fail" ] && exit 1
+    # Already in the post-jq shape: filename, previous_filename, status joined by US (0x1f)
+    cat "$STUB/pr_files.tsv" 2>/dev/null || printf 'src/a.py\037\037modified\n'; exit 0 ;;
   *"/actions/runs?head_sha="*)
-    cat "$STUB/runs_incomplete.txt" 2>/dev/null || echo 0; exit 0 ;;
+    [ -f "$STUB/runs_fail" ] && exit 1
+    # Already in the post-jq shape: T<total_count> then one S<status> per run
+    cat "$STUB/runs.txt" 2>/dev/null || printf 'T1\nScompleted\n'; exit 0 ;;
   *"/protection/required_status_checks"*)
     [ -f "$STUB/protection.txt" ] || exit 1
     cat "$STUB/protection.txt"; exit 0 ;;
@@ -146,41 +152,69 @@ echo "=== ran mode: not-yet-registered and in-flight work is pending ==="
 reset_stub
 # lint done green, 'test' (needs: lint) not registered yet, but its workflow run is still going.
 printf '[%s]' "$(gha lint success)" > "$STUB/check_runs.json"
-echo 1 > "$STUB/runs_incomplete.txt"
+printf 'T2\nScompleted\nSin_progress\n' > "$STUB/runs.txt"
 OUT="$(run acme/widgets)"
 expect_eq "race: unregistered job behind an unfinished run -> not a pass" "$(field "$OUT" RC)" "1"
 expect_eq "race: pending state" "$(field "$OUT" STATE)" "pending"
 expect_contains "race: reason names the unfinished run" "$(field "$OUT" REASON)" "have not completed"
+printf 'T1\nSqueued\n' > "$STUB/runs.txt"
 printf '[%s,%s]' "$(gha lint success)" '{"name":"test","status":"queued","conclusion":null,"app":{"slug":"github-actions"},"html_url":""}' > "$STUB/check_runs.json"
 OUT="$(run acme/widgets)"
 expect_eq "queued run -> pending" "$(field "$OUT" STATE)" "pending"
-echo 0 > "$STUB/runs_incomplete.txt"
+# paginated: earlier pages all completed, an in-progress run only on a later page
+printf 'T3\nScompleted\nScompleted\nSin_progress\n' > "$STUB/runs.txt"
 printf '[%s]' "$(gha lint success)" > "$STUB/check_runs.json"
 OUT="$(run acme/widgets)"
+expect_eq "in-progress run on a later page -> pending" "$(field "$OUT" STATE)" "pending"
+# listed fewer runs than total_count -> fail closed
+printf 'T250\nScompleted\nScompleted\n' > "$STUB/runs.txt"
+OUT="$(run acme/widgets)"
+expect_eq "run list shorter than total_count: fail closed" "$(field "$OUT" STATE)" "fail"
+expect_contains "run list shorter than total_count: says incomplete" "$(field "$OUT" REASON)" "incomplete"
+printf 'T2\nScompleted\nScompleted\n' > "$STUB/runs.txt"
+OUT="$(run acme/widgets)"
 expect_eq "all runs completed, lint green -> passes" "$(field "$OUT" RC)" "0"
-rm -f "$STUB/runs_incomplete.txt"
-# unreadable run list fails closed
-cat > "$WORK/bin/gh.bak" < "$WORK/bin/gh"
-sed -i 's|\*"/actions/runs?head_sha="\*)|*"/actions/runs?head_sha="*) exit 1 ;;\n  *"/zz-unused"*)|' "$WORK/bin/gh"
+touch "$STUB/runs_fail"
 OUT="$(run acme/widgets)"
 expect_eq "unreadable workflow runs: fail closed" "$(field "$OUT" STATE)" "fail"
-mv "$WORK/bin/gh.bak" "$WORK/bin/gh"; chmod +x "$WORK/bin/gh"
+rm -f "$STUB/runs_fail"
 
 echo "=== ran mode: a PR that edits workflows fails closed ==="
 reset_stub
 printf '[%s]' "$(gha lint success)" > "$STUB/check_runs.json"
-echo 1 > "$STUB/wf_files.txt"
+printf '.github/workflows/ci.yml\037\037modified\n' > "$STUB/pr_files.tsv"
 OUT="$(run acme/widgets)"
 expect_eq "workflow file changed: blocked" "$(field "$OUT" RC)" "1"
 expect_eq "workflow file changed: fail state" "$(field "$OUT" STATE)" "fail"
 expect_contains "workflow file changed: tells the boss how to proceed" "$(field "$OUT" REASON)" "--force-no-ci"
 expect_contains "workflow file changed: mentions branch protection" "$(field "$OUT" REASON)" "add branch protection"
-echo unknown > "$STUB/wf_files.txt"
+printf '.github/workflows/test.yml\037\037removed\n' > "$STUB/pr_files.tsv"
 OUT="$(run acme/widgets)"
-expect_eq "file list truncated/unreadable: fail closed" "$(field "$OUT" STATE)" "fail"
+expect_eq "workflow file deleted: blocked" "$(field "$OUT" STATE)" "fail"
+# rename OUT of .github/workflows/: only previous_filename shows it
+printf 'ci-off/test.yml\037.github/workflows/test.yml\037renamed\n' > "$STUB/pr_files.tsv"
+OUT="$(run acme/widgets)"
+expect_eq "workflow renamed out of .github/workflows/: blocked" "$(field "$OUT" STATE)" "fail"
+expect_contains "workflow renamed out: names the workflow rule" "$(field "$OUT" REASON)" "edits CI workflows"
+# rename with an unreadable previous path
+printf 'ci-off/test.yml\037\037renamed\n' > "$STUB/pr_files.tsv"
+OUT="$(run acme/widgets)"
+expect_eq "rename with no previous_filename: fail closed" "$(field "$OUT" STATE)" "fail"
+# listing shorter than changed_files (REST cap / truncation)
+printf 'src/a.py\037\037modified\n' > "$STUB/pr_files.tsv"
+echo 3000 > "$STUB/changed_files.txt"
+OUT="$(run acme/widgets)"
+expect_eq "file list shorter than changed_files: fail closed" "$(field "$OUT" STATE)" "fail"
+echo 1 > "$STUB/changed_files.txt"
+touch "$STUB/pr_files_fail"
+OUT="$(run acme/widgets)"
+expect_eq "file list unreadable: fail closed" "$(field "$OUT" STATE)" "fail"
+rm -f "$STUB/pr_files_fail"
+OUT="$(run acme/widgets)"
+expect_eq "ordinary PR passes the guard" "$(field "$OUT" RC)" "0"
 printf 'build\n' > "$STUB/protection.txt"
 printf '[%s]' "$(gha build success)" > "$STUB/check_runs.json"
-echo 1 > "$STUB/wf_files.txt"
+printf '.github/workflows/ci.yml\037\037modified\n' > "$STUB/pr_files.tsv"
 OUT="$(run acme/widgets)"
 expect_eq "with branch protection a workflow edit does not trip the ran-mode guard" "$(field "$OUT" RC)" "0"
 

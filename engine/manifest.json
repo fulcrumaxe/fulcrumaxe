@@ -193,7 +193,7 @@
     "scripts/lib/auto-pull-stash-recover.sh": "f6d07dbe03116faa8cf133af81252817dd9eb38fd32d3645dccd937b6a1971ee",
     "scripts/lib/auto-pull-step.sh": "ef813f0dda6995776f370cd94f96287e56b0eff39eb85f16e6a947e9adde2d95",
     "scripts/lib/branch-name-guard.sh": "0709433b1f2d8f46c2b97174087b85e40cb665821bd3fd3f4a9d6babd35fb56e",
-    "scripts/lib/ci-status-check.sh": "1102e6568a3002400543291cb88359ed4d4a7e57f217453416d6754f4b0fe442",
+    "scripts/lib/ci-status-check.sh": "e78a166cf2369dc69c193d336905ba368e131435ce4829c00048f886ca81d20e",
     "scripts/lib/cloud-merge-gate.sh": "daae68136772f7ed8deec157c5b268e936deb926f2a794d5bc046a28c25ab3d0",
     "scripts/lib/cloud-spawn-gate.sh": "28d33319c395f961748e0693ea0ba79f13c6f4f3cb3983fb1198385380fcedc2",
     "scripts/lib/code-plane-pr.sh": "4832605fdf21f511c5a8dc1fff4297b798f170350fb23120866c52c7df81f8aa",
