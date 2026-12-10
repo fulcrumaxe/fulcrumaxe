@@ -238,8 +238,10 @@ sys.exit(0 if v is True else 1)
 ' "$cfg" 2>/dev/null
 }
 
-# Names of github-actions check-runs on the head, minus names whose every run
-# was skipped. Reads the check-runs JSON on stdin.
+# Names of github-actions check-runs on the head. A job whose runs all
+# concluded `skipped` stays in the set, so the evaluator reports it as "did not
+# run" (SEC-2, D#1987) instead of passing on the jobs that are left.
+# Reads the check-runs JSON on stdin.
 _ci_ran_check_names() {
   python3 -c '
 import json, sys
@@ -254,9 +256,7 @@ by = {}
 for r in runs:
     if isinstance(r, dict) and (r.get("app") or {}).get("slug") == "github-actions" and r.get("name"):
         by.setdefault(r["name"], []).append(r)
-for n, rs in by.items():
-    if all(r.get("status") == "completed" and r.get("conclusion") == "skipped" for r in rs):
-        continue
+for n in by:
     print(n)
 ' 2>/dev/null
 }
@@ -265,8 +265,9 @@ for n, rs in by.items():
 # rc 0 = a set was resolved; rc 1 = fail (CI_STATUS_FAIL_REASON set);
 # rc 4 = nothing to evaluate yet (workflows exist, no check-runs yet — retry).
 _ci_resolve_required() {
-  local pr="$1" repo="$2" raw="$3"
+  local pr="$1" repo="$2" raw="$3" sha="${4:-}"
   CI_REQUIRED_SET=()
+  CI_STATUS_FAIL_REASON=""
   # Test seam: a mocked check-run list (CI_STATUS_OVERRIDE_<pr>, test mode only)
   # models the engine's own CI, so suites that drive the gate with fixture
   # runs under arbitrary slugs keep getting the engine's required set.
@@ -285,13 +286,36 @@ _ci_resolve_required() {
   fi
   names="$(printf '%s' "$raw" | _ci_ran_check_names)"
   if [ -n "$names" ]; then
+  # "ran" mode from here: the set is whatever registered, so first make sure
+  # that cannot be gamed by the PR or by a not-yet-registered check.
+  local wfc
+  wfc="$(gh pr view "$pr" --repo "$repo" --json files,changedFiles --jq \
+    'if (.files|length) != .changedFiles then "unknown" else ([.files[].path | select(startswith(".github/workflows/"))] | length | tostring) end' 2>/dev/null)" || wfc=""
+  case "$wfc" in
+    0) ;;
+    ''|unknown)
+      CI_STATUS_FAIL_REASON="could not read the PR's complete file list; cannot tell whether it edits CI workflows on a repo without branch protection — failing closed"
+      return 1 ;;
+    *)
+      CI_STATUS_FAIL_REASON="this PR edits CI workflows on a repo without branch protection; merge needs \`--force-no-ci\` with a logged reason, or add branch protection"
+      return 1 ;;
+  esac
+  local inflight
+  inflight="$(gh api "repos/${repo}/actions/runs?head_sha=${sha}&per_page=100" \
+    --jq '[.workflow_runs[]? | select(.status != "completed")] | length' 2>/dev/null)" || inflight=""
+  case "$inflight" in
+    0) ;;
+    ''|*[!0-9]*)
+      CI_STATUS_FAIL_REASON="could not read the workflow runs for this head and no required checks are configured — failing closed"
+      return 1 ;;
+    *)
+      CI_REQUIRED_SOURCE="pending"
+      CI_STATUS_FAIL_REASON="${inflight} workflow run(s) for this head have not completed (queued, in progress, waiting for approval or held by concurrency)"
+      return 4 ;;
+  esac
     CI_REQUIRED_SOURCE="ran"
     mapfile -t CI_REQUIRED_SET <<< "$names"
     return 0
-  fi
-  if printf '%s' "$raw" | grep -q '"github-actions"'; then
-    CI_STATUS_FAIL_REASON="every check-run on this head was skipped and the repo has no required checks — nothing was verified"
-    return 1
   fi
   local wf
   wf="$(gh api "repos/${repo}/actions/workflows" --jq '[.workflows[]? | select(.state=="active")] | length' 2>/dev/null)" || wf=""
@@ -928,13 +952,13 @@ check_ci_status() {
     fi
 
     local rrc=0
-    _ci_resolve_required "$pr" "$repo" "$raw" || rrc=$?
+    _ci_resolve_required "$pr" "$repo" "$raw" "$sha" || rrc=$?
     if [ "$rrc" -eq 1 ]; then
       CI_STATUS_STATE="fail"
       return 1
     elif [ "$rrc" -eq 4 ]; then
       CI_STATUS_STATE="pending"
-      CI_STATUS_FAIL_REASON="repo has active workflows but no check-runs are registered yet for this head"
+      [ -n "$CI_STATUS_FAIL_REASON" ] || CI_STATUS_FAIL_REASON="repo has active workflows but no check-runs are registered yet for this head"
       if [ "$wait_mode" = "--wait" ] && [ "$i" -lt "$max_iters" ]; then
         sleep "$CI_POLL_INTERVAL"
         continue

@@ -36,6 +36,10 @@ case "$args" in
   *"actions/variables/CI_DISABLED"*) echo "HTTP/2.0 404 Not Found"; exit 1 ;;
   "pr view"*"headRefOid"*) echo "abc123"; exit 0 ;;
   "pr view"*"baseRefName"*) echo "main"; exit 0 ;;
+  "pr view"*changedFiles*)
+    cat "$STUB/wf_files.txt" 2>/dev/null || echo 0; exit 0 ;;
+  *"/actions/runs?head_sha="*)
+    cat "$STUB/runs_incomplete.txt" 2>/dev/null || echo 0; exit 0 ;;
   *"/protection/required_status_checks"*)
     [ -f "$STUB/protection.txt" ] || exit 1
     cat "$STUB/protection.txt"; exit 0 ;;
@@ -122,15 +126,63 @@ expect_eq "ruleset: green passes" "$(field "$OUT" RC)" "0"
 
 echo "=== customer repo, no protection, checks ran ==="
 reset_stub
-printf '[%s,%s,%s]' "$(gha test success)" "$(gha docs skipped)" "$(gha lint success)" > "$STUB/check_runs.json"
+printf '[%s,%s]' "$(gha test success)" "$(gha lint success)" > "$STUB/check_runs.json"
 OUT="$(run acme/widgets)"
 expect_eq "ran: source" "$(field "$OUT" SOURCE)" "ran"
-expect_eq "ran: skipped-only job is not required" "$(field "$OUT" SET | tr ',' '\n' | sort | tr '\n' ',')" "lint,test,"
+expect_eq "ran: required set = checks that ran" "$(field "$OUT" SET | tr ',' '\n' | sort | tr '\n' ',')" "lint,test,"
 expect_eq "ran: all green passes, engine names not demanded" "$(field "$OUT" RC)" "0"
+# Skipped job is NOT dropped from the set (SEC-2): lint green, test skipped.
+printf '[%s,%s]' "$(gha lint success)" "$(gha test skipped)" > "$STUB/check_runs.json"
+OUT="$(run acme/widgets)"
+expect_eq "ran: skipped job is not passing" "$(field "$OUT" RC)" "1"
+expect_eq "ran: skipped job -> skipped state" "$(field "$OUT" STATE)" "skipped"
+expect_contains "ran: skipped job named" "$(field "$OUT" REASON)" "test"
 printf '[%s,%s]' "$(gha test success)" "$(gha lint failure)" > "$STUB/check_runs.json"
 OUT="$(run acme/widgets)"
 expect_eq "ran: a red check blocks" "$(field "$OUT" RC)" "1"
 expect_contains "ran: names the red check" "$(field "$OUT" REASON)" "lint"
+
+echo "=== ran mode: not-yet-registered and in-flight work is pending ==="
+reset_stub
+# lint done green, 'test' (needs: lint) not registered yet, but its workflow run is still going.
+printf '[%s]' "$(gha lint success)" > "$STUB/check_runs.json"
+echo 1 > "$STUB/runs_incomplete.txt"
+OUT="$(run acme/widgets)"
+expect_eq "race: unregistered job behind an unfinished run -> not a pass" "$(field "$OUT" RC)" "1"
+expect_eq "race: pending state" "$(field "$OUT" STATE)" "pending"
+expect_contains "race: reason names the unfinished run" "$(field "$OUT" REASON)" "have not completed"
+printf '[%s,%s]' "$(gha lint success)" '{"name":"test","status":"queued","conclusion":null,"app":{"slug":"github-actions"},"html_url":""}' > "$STUB/check_runs.json"
+OUT="$(run acme/widgets)"
+expect_eq "queued run -> pending" "$(field "$OUT" STATE)" "pending"
+echo 0 > "$STUB/runs_incomplete.txt"
+printf '[%s]' "$(gha lint success)" > "$STUB/check_runs.json"
+OUT="$(run acme/widgets)"
+expect_eq "all runs completed, lint green -> passes" "$(field "$OUT" RC)" "0"
+rm -f "$STUB/runs_incomplete.txt"
+# unreadable run list fails closed
+cat > "$WORK/bin/gh.bak" < "$WORK/bin/gh"
+sed -i 's|\*"/actions/runs?head_sha="\*)|*"/actions/runs?head_sha="*) exit 1 ;;\n  *"/zz-unused"*)|' "$WORK/bin/gh"
+OUT="$(run acme/widgets)"
+expect_eq "unreadable workflow runs: fail closed" "$(field "$OUT" STATE)" "fail"
+mv "$WORK/bin/gh.bak" "$WORK/bin/gh"; chmod +x "$WORK/bin/gh"
+
+echo "=== ran mode: a PR that edits workflows fails closed ==="
+reset_stub
+printf '[%s]' "$(gha lint success)" > "$STUB/check_runs.json"
+echo 1 > "$STUB/wf_files.txt"
+OUT="$(run acme/widgets)"
+expect_eq "workflow file changed: blocked" "$(field "$OUT" RC)" "1"
+expect_eq "workflow file changed: fail state" "$(field "$OUT" STATE)" "fail"
+expect_contains "workflow file changed: tells the boss how to proceed" "$(field "$OUT" REASON)" "--force-no-ci"
+expect_contains "workflow file changed: mentions branch protection" "$(field "$OUT" REASON)" "add branch protection"
+echo unknown > "$STUB/wf_files.txt"
+OUT="$(run acme/widgets)"
+expect_eq "file list truncated/unreadable: fail closed" "$(field "$OUT" STATE)" "fail"
+printf 'build\n' > "$STUB/protection.txt"
+printf '[%s]' "$(gha build success)" > "$STUB/check_runs.json"
+echo 1 > "$STUB/wf_files.txt"
+OUT="$(run acme/widgets)"
+expect_eq "with branch protection a workflow edit does not trip the ran-mode guard" "$(field "$OUT" RC)" "0"
 
 echo "=== customer repo with no workflows ==="
 reset_stub
