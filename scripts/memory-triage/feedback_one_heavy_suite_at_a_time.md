@@ -1,6 +1,6 @@
 ---
 name: feedback_one_heavy_suite_at_a_time
-description: "Run one heavy test suite at a time per shared machine"
+description: "Limit heavy test suites on a shared machine"
 type: feedback
 tier: transferable
 ---

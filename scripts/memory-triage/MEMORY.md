@@ -29,7 +29,7 @@
 - [Read the CI log before acting on a CI result](feedback_read_ci_log_before_acting.md) — Read the CI log before acting on a CI result: the error lines, and which step is running and for how long
 - [Keep a work-in-progress limit on open PRs](feedback_wip_limit_open_prs.md) — Keep a work-in-progress limit on open PRs, and size the number of builders to review and merge capacity, not to budget
 - [Never kill or wait by command-line pattern](feedback_no_pattern_kills.md) — Never use pgrep, pkill or grep-then-kill with a pattern that also appears in your own command line
-- [Run one heavy test suite at a time per shared machine](feedback_one_heavy_suite_at_a_time.md) — Run at most about two full test suites at once on a shared machine, under one shared lock
+- [Limit heavy test suites on a shared machine](feedback_one_heavy_suite_at_a_time.md) — Run at most about two full test suites at once on a shared machine, under one shared lock
 - [Sub-agents work without checkout, switch or reset](feedback_subagents_no_checkout.md) — Sub-agents work under the engine sandbox: no checkout, switch or reset
 - [A gate result file existing is not a pass](feedback_gate_pass_needs_every_exit_code.md) — A gate result file existing is not a pass: check every recorded exit code
 - [Write briefs with quoted heredocs](feedback_briefs_quoted_heredocs.md) — Write brief and prompt files with a quoted heredoc (<<'EOF') or a file-write tool
