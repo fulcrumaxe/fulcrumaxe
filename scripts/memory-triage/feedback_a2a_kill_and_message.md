@@ -17,6 +17,7 @@ When in-flight agents are stuck (preflight contention, lock waits, runaway loops
 - User explicitly said 2026-05-14: *"none of that sounds good i would say we let the system play out naturally this is why a2a message would benfit we could kill and send message"* — i.e. the **A2A (agent-to-agent) message channel** is the missing piece.
 
 **How to apply:**
+- Prefer pid-based kills: a pattern kill (`pkill -f`, grep then kill) from a shell whose own command line contains the pattern kills that shell (see `feedback_no_pattern_kills.md`).
 - Don't escalate to mass pkill without an A2A broker telling the killed agent's parent: "agent X killed because Y, please re-spawn with override Z or fail-up."
 - Until A2A messaging exists, log kills explicitly to `.autonomous-team/audit.jsonl` with `event_type=kill_reason` and `reason` so post-hoc analysis sees the cause.
 - File a Discussion any time you'd benefit from kill-and-message — that's a feature request for the missing channel.

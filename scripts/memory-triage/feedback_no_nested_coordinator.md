@@ -17,5 +17,5 @@ Don't use a nested coordinator role from Team Lead. Orchestrate `executor` → `
 **How to apply:**
 - After PM writes SPEC_READY, spawn `executor` (isolation: worktree) directly from Team Lead.
 - When executor returns `verdict: done` with a PR, spawn `code-reviewer` and (if security-sensitive: hooks/, scripts/lib/, .claude/agents/, SQL, auth, secrets) `security-reviewer` in parallel.
-- Loop auto-merge handles the three-label gate.
+- Loop auto-merge handles the label gate, but only because each label comes from the role that earned it, for the exact head it checked (code-review-passed from code-reviewer, the security label from security-reviewer, the acceptance label from acceptance-tester). The merge wrapper refuses a PR whose label did not come from that role. A relabel or recheck only refreshes labels already present and never adds a missing one; any new code, even one line, needs a delta review before the pass labels return.
 - The few cases that genuinely need coordination (multi-PR sequencing, parallel executor work on disjoint files) — do that orchestration in the Team Lead session, not via a nested coordinator.

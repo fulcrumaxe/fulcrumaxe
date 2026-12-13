@@ -614,6 +614,18 @@ under "Not run for real".
 
 ---
 
+## Operating lessons
+
+Distilled from teams that ran this loop for months. Each one cost hours at least once.
+
+- **Survey before designing.** Before a panel designs anything new, the first research seat surveys the existing code, and any upstream it builds on, at current main (fetched fresh, not from a local copy that may be stale) with file:line references. The Spec says "reuse or adapt; say why if not". Treat any "X lacks Y" finding as suspect until checked against current main.
+- **Specs carry a cost section:** fixed monthly cost at zero customers, variable cost per user at idle, light and heavy use, totals at 1, 100, 1k and 10k users, the packaging option, and the margin per user. Flag any fixed cost incurred before revenue; prefer designs with no fixed cost on day 0. Exclusions made for budget reasons are the owner's call.
+- **Build it right the first time:** specify an undo path for every user action, every UI state, deploy-time checks of required settings, tests against built output, server-side limits on every route that calls an outside service or starts compute, and fixture servers that reject what the real API rejects.
+- **New execution paths:** list every UI surface the existing path feeds (activity log, live view, cost, stage changes, links) and require parity, or record an explicit deferral the owner has seen. Check that features already built are actually wired into live runs. When prototype or hotfix work is made permanent, brief and review against the list of behaviours already verified live.
+- **Corrections to a frozen Spec** are relayed to every in-flight task and open PR they name, not just the one flagged urgent. List every task id and record where each correction was relayed.
+- **Name dependencies in the Spec** (routes, storage, UI) so a builder does not run for hours before stopping on a gap. A Spec for a feature with several PRs lists every PR, and the outcome the user can see.
+- **Scratch files** get a unique prefix or subfolder; re-read a file right before posting it and read it back from the destination afterwards.
+
 ## Behavioral Guidelines
 
 - ✅ Always run wake-up protocol on activation

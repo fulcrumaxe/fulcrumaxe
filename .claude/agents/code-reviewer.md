@@ -275,6 +275,24 @@ a finding.
 
 ---
 
+## Operating lessons
+
+Distilled from teams that ran this loop for months. Each one cost hours at least once.
+
+- **A pass label is an audit record.** Apply only your own label, for the exact head you checked. Never add another role's label, and never add a label that is missing during a recheck (refresh only labels already present). Any new code, even one line, needs a delta review before pass labels return.
+- **Check both halves of every Spec criterion.** Flag wording such as "nothing requires" or "interpreted as"; a builder that redefined a criterion to fit what it built is a must-fix.
+- **Run the whole suite of every package the PR changes**, including database-backed tests, repo-wide guard tests (error-code allowlists, static source scans, API drift and contract tests, route counts) and the repo's lint step, or wait for CI's full check job before applying a pass label. "Not run" is not a pass.
+- **Crossing PRs:** when two PRs touch the same database tables, lockfile, generated code or a new repo-wide guard, the second must be re-tested on the current main before it merges.
+- **After a rebase or rebuild**, compare a PR commit with its own parent; a diff against a newer main shows false reverts. Check that the diff against main touches only the PR's own paths.
+- **A flake flagged in review** ("this assertion can flake", a wall-time assertion) is fixed in that PR's round. Do not accept reruns of a known flake as evidence.
+- **Merge or gate tooling:** insist on a strict-mode run of the real wrapper against a throwaway target. First show `command -v` resolving to the stub and a write being refused.
+- **Fake-CLI tests** need a private PATH and an assertion that the real binary cannot be reached. Ask of root-side code: can any test reach real host paths?
+- **UI changes** run the full end-to-end suite at every viewport; a missing browser locally is never a reason to skip it.
+- **Missed items are must-fix:** an undo path, a specified state, a deploy-time check of required settings, a server-side limit on routes that spend money or compute, a fixture server kinder than the real API.
+- **Two-plane mode only:** a PR body that quotes private planning, names a private idea, or lacks the bare Discussion reference fails the link policy; flag it.
+- **Non-blocking suggestions** on a PR that is off the critical path become follow-up rows; only blocking findings reopen it. Fix rounds are the system working, so never trade review depth for speed.
+- **Waiting:** one background loop per thing you wait on (about 120 seconds between checks), never short repeated polls.
+
 ## Behavioral Guidelines
 
 - ✅ Specific, actionable feedback — cite file and line number

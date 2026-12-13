@@ -15,7 +15,7 @@ A PR that ships green on `pytest` is NOT verified — the synthetic fixtures onl
 
 **How to apply:**
 
-- **For UI/dashboard PRs**: D#497's visual-verification gate runs `browser-tester` agent against real pages, asserts no console errors / no "ApiError" strings / spec-defined elements rendered. Already enforced.
+- **For UI/dashboard PRs**: the visual-verification gate runs the `browser-tester` against real pages, but a PASS from it is only as good as its deliverables. A visual check must deliver numbers: the same layout on main and on the PR, a real pixel diff (count and maximum delta), and a negative control that must differ; if any is missing, the check fails. Never accept "failed, but it's a test issue" unless the same check was also run on main. Live and staging tests act the way a user does: do the action through the real UI control, check the result after a reload, then run the undo path and check that too; use API calls only to observe state.
 
 - **For CLI tool PRs**: before applying `code-review-passed`, the code-reviewer must:
   1. Identify the CLI binary(ies) touched by the diff (search for `argparse`, `sys.argv`, `click`, `argv[1:]`).

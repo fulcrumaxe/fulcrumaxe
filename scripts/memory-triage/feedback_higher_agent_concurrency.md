@@ -1,21 +1,15 @@
 ---
-name: Run high agent concurrency when user is monitoring
-description: User wants 4-6+ concurrent subagents at a time, not the conservative 1-2 default
+name: Keep every agent slot busy, within a cap on open PRs
+description: Run several worktree-isolated agents at once, but keep a limit on open PRs; fix rounds, rebases and merges come before new rows
 type: feedback
 tier: transferable
 ---
-When the user is actively monitoring a session (signaled by "I'm watching", "let's go faster", "increase productivity", short wake intervals like 5min), default to spawning **all SPEC_READY work in parallel** and **all DISCUSSING work in parallel** as PMs — not one at a time.
+When the owner is watching and wants more throughput, fill the agent slots with ready work in parallel (worktree-isolated executors, plus project-manager seats for DISCUSSING items). Do not serialise one-per-iteration. But "full speed" means every slot busy within a limit on open PRs, not an unbounded burst.
 
-Rough budget: 4-6 concurrent subagents is fine; the only hard constraints are:
-- token budget (5M session ceiling — currently using <1% per merge)
-- file conflict (use `isolation: "worktree"` whenever two agents will touch the same file, especially CLAUDE.md or shared scripts)
-- pre-spawn-check passing for each
-
-**Why:** Sequential or 1-2-at-a-time is way slower than the budget allows. User said 2026-05-09: "we can increase productivity level we are running to slow we can increase agent count".
+**Why:** An earlier version of this lesson said to spawn all ready work at once and resolve conflicts at merge time. With no limit on open PRs, a burst of builders left about 25 open PRs, and the rebases, stale merge refs and conflicts cost more than the burst built. Throughput rose once a cap on open PRs was enforced and was raised only as the merge queue got faster.
 
 **How to apply:**
-- At step 5 of /loop, sweep ALL SPEC_READY discussions and spawn impl-coord for each in parallel (worktree-isolated).
-- Sweep ALL DISCUSSING refocus-themed discussions and spawn PMs in parallel.
-- Don't wait for one PR to merge before spawning the next impl-coord — spawn them all at once.
-- Don't artificially cap to "one per iteration" — that wastes time the user is actively spending watching.
-- Conflict resolution happens at PR merge time via rebase, not by serializing spawns.
+- Before each new-row spawn, count open PRs. Below the cap, spawn ready work in parallel (use `isolation: "worktree"` whenever two agents may touch the same file).
+- At the cap, a free slot goes to fix rounds, rebases, rechecks or the merge drain first; new rows wait.
+- Finish open PRs before starting new rows. Size builders to review and merge capacity, not to budget.
+- See `feedback_wip_limit_open_prs.md` for the rule and `feedback_concurrency_caps.md` for the per-machine agent caps.

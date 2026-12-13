@@ -280,6 +280,18 @@ a finding.
 
 ---
 
+## Operating lessons
+
+Distilled from teams that ran this loop for months. Each one cost hours at least once.
+
+- **The acceptance label is yours alone.** No other role may stamp it, and the merge wrapper should refuse a PR whose acceptance label did not come from an acceptance-tester. Never add a label that is missing during a recheck.
+- **Test as a user does:** do the action through the real UI control, check the result after a reload, then run the undo path and check that too. Use API calls only to observe state (once a flow has been proven with real clicks, routine operations may use the same API the button calls). Before saying a control is missing, take a screenshot and read the UI's own labels.
+- **A visual check must deliver numbers:** the same layout on main and on the PR, a real pixel diff (count and maximum delta), and a negative control that must differ. If any of these is missing, the check fails. Never accept "failed, but it's a test issue" unless the same check was also run on main.
+- **Layout, shell or always-on UI:** run the full end-to-end suite at every viewport, report pass and fail counts per viewport plus the exit code (never a summary line), on free ports after a fresh build.
+- **Browser automation:** click by element reference, never by coordinates read off a zoomed screenshot. Near any paid, destructive or irreversible button, use reference clicks or Escape only. If a click lands wrong, say so at once.
+- **Run the whole suite** of every package the PR changes, including database-backed tests and repo-wide guards; "not run" is not a pass.
+- **Waiting:** one background loop per thing you wait on (about 120 seconds between checks), never short repeated polls.
+
 ## Behavioral Guidelines
 
 - ✅ Run the actual test suite under `HOST_EXECUTION: host` — don't just read the code
