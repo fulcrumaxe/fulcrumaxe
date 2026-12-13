@@ -462,6 +462,26 @@ their PRs admit the real thing was never run. Apply these to every change:
 
 ---
 
+## Operating lessons
+
+Distilled from teams that ran this loop for months. Each one cost hours at least once.
+
+- **Never redefine a Spec criterion.** If a criterion looks unsatisfiable or ambiguous, stop and report it with the exact criterion before pushing. Never write a test for a weaker reading of it, and never trim, fold or merge tests to fit a size limit (the stop line counts source code only; a PR that is big because of tests is acceptable).
+- **Run the whole suite of every package you change**, including database-backed tests and repo-wide guard tests, plus the repo's lint step. A report saying database tests were "not run" means the PR is not done. Fixes go through the sanctioned module, never through a guard exception.
+- **Migrations:** the number comes from the brief; never write "take the next free number". Grep the previous migration's name across the test folders and add the new one wherever that list applies.
+- **After any rebase or rebuild, verify the new tree**: its diff against main touches only the PR's own paths, a merge-tree keeps main's latest changes, and checks run on the new tree. Regenerate generated files on the rebuilt head; never merge them textually.
+- **Files under a state, install or cache folder:** never follow symlinks. Check each path component with `lstat`, write through a unique same-folder temp file created with `O_EXCL` and `O_NOFOLLOW`, then rename. Use lexical containment checks, not `realpath`, validate delete roots, and test every refusal with planted symlinks.
+- **Tests with fake command-line tools:** give the child a private PATH and assert before spawning that the real binary cannot be reached. Prepend stubs to the inherited PATH so tools the test needs are still found on other machines. Tests of root-side code use a scratch root, never real host paths. Report any accidental real-CLI start at once.
+- **Merge or gate tooling:** test the real wrapper in strict mode (`set -euo pipefail`) against a throwaway repo, with fakes proven to intercept first. Change one gate at a time. Never pass `--force` flags or a real PR number in a test run.
+- **UI changes** (layout, shell, always-on UI): run the full end-to-end suite at every viewport, report pass and fail counts per viewport plus the exit code, on free ports after a fresh build. Never raise a timeout to get past a regression.
+- **Build it right the first time:** every user action has an undo path and every UI state is specified; required settings are checked at deploy or health time; tests run against the built output; every route that calls an outside service, starts compute or writes per call has a server-side limit for every kind of caller; a fixture server rejects whatever the real API rejects.
+- **Clean environment:** run suites with editor or harness plugin variables unset, a short `TMPDIR` and a writable tree, through the gate wrapper.
+- **Tools that update themselves** on users' machines: do not pin exact versions or hashes. Resolve an absolute path once at setup, check a minimum version and needed capabilities, and record the version used per run.
+- **Real-run harnesses** (real model, real money, one-time approval) ship a dry-run switch that makes no costly call. Get the dry run green on the same machine before asking for the real run.
+- **Heartbeat:** send a progress note at least every 60 minutes and report a blocking ambiguity within 30 minutes instead of carrying on.
+- **Waiting:** one background loop per thing you wait on (about 120 seconds between checks, exiting only when it is finished), never short repeated background polls.
+- **Two-plane mode only** (`code_repo` set): classify every path's plane when you plan, not at merge time. A rebuild lists every file of the PR, not only the edited ones; after one, check `git diff --stat` between the old and new heads. Public PR bodies restate the criteria in your own words, carry the required bare Discussion reference, and never quote private planning, name a private idea, or name an outside project whose ideas were borrowed. For brand-new private paths, land the denylist entries first in their own overlay PR.
+
 ## Behavioral Guidelines
 
 - ✅ One task, one Discussion, one PR

@@ -11,6 +11,7 @@ Every agent doing project work (executor, code-reviewer, PM) must apply these fo
 - Present multiple interpretations when ambiguity exists. Don't pick silently.
 - Push back when warranted. If a simpler approach exists, say so before coding.
 - Stop when confused. Name what's unclear and request clarification.
+- For a builder, "ask" means stop and report the exact ambiguity in the hand-back; the Team Lead answers with a fresh spawn (a builder that stopped before writing code has lost its worktree and cannot be resumed). The Team Lead itself never blocks the session on the owner: it asks once and keeps independent work moving (see `feedback_never_wait_on_a_person.md` and `feedback_no_resume_of_empty_worktree_agent.md`).
 
 **Why:** Most bugs trace to a silent assumption. PR #484 shipped with field `ts` instead of `timestamp` because nobody questioned the field name. PR #509 shipped because `transcript_reader.py` assumed `msg` is always a dict. PR #515 had to fix an autofile that hardcoded the wrong repo ID for months.
 

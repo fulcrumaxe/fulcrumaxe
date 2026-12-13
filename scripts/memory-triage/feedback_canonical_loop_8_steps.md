@@ -13,26 +13,26 @@ In one incident the user invoked `/loop` with a 6-feature directive. I treated e
 ```
 0.   Parse [Loop pre-flight: ...] header if present (otherwise skip)
 0.5. Init metrics counters (T_START, ACTIONS, AGENTS_SPAWNED, PRS_MERGED)
-0.6. python3 fx_engine/budget.py status > /dev/null || python3 fx_engine/budget.py init
+0.6. python3 fx_engine/budget.py status > /dev/null || python3 fx_engine/budget.py init   # the figure is a local estimate: do not pause on it alone; the owner's reading and call decide a stop, and the counter is re-initialised at each weekly reset
 1.   gh repo view --json nameWithOwner
 2.   Ensure team-log issue exists (label: team-log)
 3.   Scan GitHub Discussions via GraphQL — route new ones to project-manager
 4.   gh pr list --state open --json number,title,labels — find PRs needing review or merge
 5.   ACT ON WORK:
        For each PR missing review labels:
-         bash scripts/pre-spawn-check.sh --role code-reviewer --discussion <N>
+         bash scripts/spawn-agent.sh ...   # runs pre-spawn-check.sh; never hand-run the pre-check for a real spawn
          Agent(subagent_type="code-reviewer", prompt=...)
          Wait for AGENT_OUTPUT envelope; parse verdict
          bash scripts/post-agent-hook.sh --role code-reviewer --verdict <V> --pr <N> ...
        For each SPEC_READY Discussion:
-         bash scripts/pre-spawn-check.sh --role executor --discussion <N>
+         bash scripts/spawn-agent.sh ...   # same: spawn only through the wrapper
          python3 fx_engine/workflow_runner.py resolve implement-discussion --input ...
          Agent(subagent_type="executor", isolation="worktree", ...)
        For each DISCUSSING Discussion with no spec:
          Agent(subagent_type="project-manager", ...)
-6.   AUTO-MERGE: for each PR with required gate labels (code-review-passed; +security-review-passed if triggered):
-       gh pr merge $PR --squash --delete-branch
-       bash scripts/post-merge-hook.sh --pr $PR --discussion $DISC
+6.   AUTO-MERGE: for each PR with required gate labels (code-review-passed; +security-review-passed if triggered; +the acceptance label from the acceptance-tester):
+       bash scripts/merge-and-hook.sh --pr $PR [--discussion $DISC]   # never `gh pr merge` directly; the wrapper squash-merges and runs the post-merge bookkeeping
+       Each gate label is applied only by the role that earned it, for the exact head it checked; the wrapper, not memory, refuses a PR whose label did not come from that role.
 7.   Heartbeat to project-manager if running (skip if none)
 7.5. SUBSYSTEM SWEEP — run ALL of these every iteration, log warnings on failures:
        python3 fx_engine/budget.py status

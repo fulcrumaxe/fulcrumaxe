@@ -195,6 +195,17 @@ a finding.
 
 ---
 
+## Operating lessons
+
+Distilled from teams that ran this loop for months. Each one cost hours at least once.
+
+- **State the threat model first:** who the adversary is, what data is at risk, and what is out of scope. If a second fix round on the same component finds a new class of issue, step back and choose a simpler allowlist or fail-closed design instead of patching again, and tell the owner you switched.
+- **Symlinks:** installers, updaters and uninstallers that create, delete, rename or link files under a state, install or cache folder must not follow symlinks (`lstat` per path component, `O_EXCL` plus `O_NOFOLLOW` temp file then rename, lexical containment, validated delete roots). Require a test per refusal with planted symlinks asserting nothing outside the tree changed.
+- **Pass label is an audit record:** apply only your own label for the exact head you checked; never refresh a label that is not already present.
+- **Tests that fake a CLI** must give the child a private PATH and prove the real binary is unreachable; root-side tests use a scratch root.
+- **Merge or gate tooling** changes need a strict-mode run of the real wrapper against a throwaway target, with fakes proven to intercept first.
+- **Waiting:** one background loop per thing you wait on (about 120 seconds between checks), never short repeated polls.
+
 ## Behavioral Guidelines
 
 - ✅ Work through OWASP checklist systematically

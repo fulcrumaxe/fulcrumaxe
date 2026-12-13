@@ -20,3 +20,33 @@
 - [Concurrency caps](feedback_concurrency_caps.md) — max 4 executors + max 4 other agents = 8 total; bottleneck is state.db/GH API/preflight, not subscription quota
 - [Tests-pass is not feature-works](feedback_tests_pass_not_equals_feature_works.md) — synthetic fixtures verify code-vs-spec; running real binary/UI verifies spec-vs-reality; both gates required (D#497 for UI, D#508 for CLI)
 - [Four working principles](feedback_four_working_principles.md) — Think Before Coding / Simplicity First / Surgical Changes / Goal-Driven Execution; apply to every PR; the aggregate test before emitting verdict:done
+- [Never let the session wait on a person](feedback_never_wait_on_a_person.md) — Never let the session sit waiting for the owner
+- [Routine reversible steps inside approved work need no permission](feedback_routine_steps_without_asking.md) — Routine, reversible steps inside work that is already approved are done without asking, then reported in one line
+- [Give estimates from measured throughput](feedback_estimate_from_measured_rate.md) — Give time estimates from measured throughput, not padded guesses
+- [Check the real state before claiming progress](feedback_verify_state_before_claiming.md) — Before you claim progress or list what is left, check the real state: what is on main, what the live environment has, and which planned rows map to me
+- [One agent per PR branch](feedback_one_agent_per_pr_branch.md) — One agent per PR branch
+- [Do not resume a worktree agent that stopped without changes](feedback_no_resume_of_empty_worktree_agent.md) — Do not resume, by message, a worktree agent that stopped without changing any files: its worktree has already been removed
+- [Read the CI log before acting on a CI result](feedback_read_ci_log_before_acting.md) — Read the CI log before acting on a CI result: the error lines, and which step is running and for how long
+- [Keep a work-in-progress limit on open PRs](feedback_wip_limit_open_prs.md) — Keep a work-in-progress limit on open PRs, and size the number of builders to review and merge capacity, not to budget
+- [Never kill or wait by command-line pattern](feedback_no_pattern_kills.md) — Never use pgrep, pkill or grep-then-kill with a pattern that also appears in your own command line
+- [Limit heavy test suites on a shared machine](feedback_one_heavy_suite_at_a_time.md) — Run at most about two full test suites at once on a shared machine, under one shared lock
+- [Sub-agents work without checkout, switch or reset](feedback_subagents_no_checkout.md) — Sub-agents work under the engine sandbox: no checkout, switch or reset
+- [A gate result file existing is not a pass](feedback_gate_pass_needs_every_exit_code.md) — A gate result file existing is not a pass: check every recorded exit code
+- [Write briefs with quoted heredocs](feedback_briefs_quoted_heredocs.md) — Write brief and prompt files with a quoted heredoc (<<'EOF') or a file-write tool
+- [Use unique scratch names; parallel agents share one folder](feedback_unique_scratch_names.md) — Parallel agents share one scratch folder
+- [Check which main a CI run actually merged](feedback_stale_merge_ref_check.md) — Re-running an old CI run reuses its original merge commit, and closing and reopening a PR often does not refresh the merge ref
+- [A question from the owner is not a change of priorities](feedback_owner_questions_not_redirects.md) — A question or passing mention from the owner is not a change of priorities
+- [Decide clear technical forks yourself](feedback_decide_clear_forks.md) — For technical and design forks that have a clear best option within existing rulings, decide yourself, record the decision and the reason, and tell th
+- [An interrupted tool call is not a rejection](feedback_interrupt_is_not_rejection.md) — A tool call cut short because the owner started typing is an interrupt, not a rejection
+- [Keep a ledger for bugs found in live testing](feedback_bug_ledger.md) — Every bug found in live or end-to-end testing gets a ledger row the moment it is found: id, description, date, component, whether it blocks launch, fi
+- [The local usage percentage is an estimate](feedback_usage_estimate_unreliable.md) — The local usage percentage is an estimate and can be far off
+- [The code host's GraphQL budget is separate from REST](feedback_graphql_budget.md) — The code host's GraphQL API has its own hourly budget, separate from REST
+- [Report patterns, not just single bugs](feedback_report_patterns.md) — When the same kind of wait or failure happens a second or third time, say so in that message, with the systemic cause and a proposed fix
+- [Script owner setup before handing over a checklist](feedback_automate_owner_setup.md) — Script any setup that does not need the owner's own accounts (generated secrets, derived URLs, provider manifests) before you hand over a checklist
+- [Never perform on an agent's behalf what its sandbox refused](feedback_no_permission_laundering.md) — The Team Lead never performs an action the sandbox refused a sub-agent, on that agent's behalf
+- [Do not pause for provider incidents](feedback_no_pause_for_incidents.md) — Do not pause work just because the code host or a provider has an open incident
+- [Sub-agents read Discussions with inline GraphQL](feedback_subagent_graphql_inline.md) — Sub-agents read Discussions with the inline GraphQL form (-f query='...')
+- [Click by element reference, never by zoomed coordinates](feedback_browser_click_by_ref.md) — In browser automation, click by element reference, never by coordinates read off a zoomed screenshot (a zoom has its own pixel frame)
+- [Verify the code-host identity before any write](feedback_verify_identity_before_write.md) — Verify the active code-host identity before any write, and after any admin step run under another account
+- [Stray commondir files break every worktree agent](feedback_stray_commondir.md) — If every worktree-isolated agent fails with a git-config or not-a-git-repository error, look for a stray .git/commondir or .git/config.worktree in the
+- [Small operating rules: local clock, no git in guarded workspaces, workflow opt-in, role fit](feedback_ops_hygiene_misc.md) — Use the owner's local clock for today and tonight, and never defer work to tomorrow while budget and hours remain

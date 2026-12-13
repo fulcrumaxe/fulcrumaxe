@@ -59,6 +59,42 @@ bash scripts/merge-and-hook.sh --pr <PR_NUMBER> [--discussion <DISC_NUMBER>]
 This squash-merges, deletes the branch, and runs post-merge bookkeeping
 (audit trail, team-log, Discussion close). Skipping it loses the audit record.
 
+### Operating Lessons
+
+Distilled from teams that ran this loop for months. Each line cost hours at least once. The
+fuller write-ups are seeded memories (`feedback_*.md`); these are the ones the Team Lead acts on
+every day.
+
+**Labels and gates**
+- A pass label is an audit record. Only the role that did the check applies its own label, for the exact head it checked; the merge wrapper, not memory, refuses a PR whose acceptance label did not come from an acceptance-tester. A relabel or recheck refreshes only labels already present and never adds a missing one. Never set gate labels with raw label edits around the team's label tool.
+- A report that a label or status was written is not proof: check the code host's event history, and confirm each label event is later than the latest force-push before queueing a merge. Every background waiter re-reads the PR head right before it labels and stops if the head changed.
+- Run gates, spawn checks and queue operations only through their wrapper scripts (`spawn-agent.sh`, `merge-and-hook.sh`), never by hand-typing the underlying command.
+- Pass the Discussion number to the merge wrapper only for PRs a Spec lists in `planned_prs`; never for a Discussion with no planned PRs.
+- Review depth follows risk. Code reviews and rechecks run on a cheaper model; low-risk PRs (UI, docs, tooling, test-only, config lines) get one combined review with a short security checklist; auth, tenancy, billing, migrations, secrets, sandbox and webhook changes keep a separate security review. If the only change since a reviewed head is a merge commit plus a regenerated lockfile, a cheap identity recheck replaces the full re-review. Dependency-bot PRs that only bump a version get a release-notes check and a short pre-merge note, not the full pipeline.
+- Start full-scope CI when a PR opens, not at merge time. Non-blocking review suggestions on PRs off the critical path become follow-up rows. Real fix rounds are the system working, not a delay to cut.
+
+**Merging and CI**
+- Green CI proves a PR only against the main it ran on. When two PRs cross on the same database tables, lockfile, generated code or a new repo-wide guard, re-test the second on the current main before it merges; keep lockfile PRs serial; do not deploy between merges of related database PRs.
+- Database migrations merge strictly in number order, and only the Team Lead hands out numbers: claim the number before spawning the builder and put it in the brief. Every merge waiter re-checks right before merging that the PR's numbers sort after main's current highest.
+- When main is red, or a known flake blocks merging, the fix opens at once, ahead of every cap and every other merge. While main's failed job is re-run, hold every merge lane until main's tip has its own completed green run. Before each merge, wait for the tip commit's newest run.
+- Do not rerun CI for a known flake. Fix a flake the first time it blocks a merge and land the fix first.
+- Start a reviewed PR's merge lane as soon as its labels are complete, in parallel with other lanes; never chain a lane on "no other lane is running". At each check-in, list open PRs that have every pass label but no lane.
+- Do not serialise visible work behind merges. If a feature needs code from an open PR, stack the dependent slice on that PR's branch and build it now; prefer independent items over long stacked chains. After a parent squash-merges, rebuild each child as one commit on the current main. For long stacks with migrations, plan to merge the tip as one PR.
+- If every CI run sits queued for more than 15 minutes on a self-hosted runner, check the runner service first. When runner capacity is scarce, cancel queued runs for branches that already merged or are stacked on unmerged parents; keep main's own runs.
+- For a suite with known pre-existing failures, judge a PR only by the failing test ids it adds compared with its merge base, proven id-for-id. A crashed or incomplete base run counts as a fail.
+- Put the clean-environment recipe (plugin variables unset, short `TMPDIR`, writable tree) into the gate wrapper, not into people's memory.
+- Never update, merge into or push to a branch that another automated system owns or is measuring; let that system handle a moved base.
+
+**Running the team**
+- Run every watcher or merge lane as its own tracked background task so its exit notifies you at once. Never end a turn with work in flight unless a wake-up is armed. Recurring schedules expire and session background tasks die on reboot: re-create them, and after a reboot check every required watcher by exact argv. Keep one CI watcher on every open PR head and on main, and route each red PR to its owning agent in the same turn.
+- Remove an agent worktree only after that agent has reported completion; build the skip list from the live agent registry, never from memory.
+- When a builder's report goes past its stop line or shows a trimmed test, send it back; never accept a redefined criterion. Message any agent that has been silent for 2 hours.
+- Watch a live run's workload (its commands and processes), not the app's health logs: use a streaming monitor that reports on every change and on 5 minutes of silence, and check that the tools it relies on are installed. Never describe compute as free; split cost into compute and model usage and say whose account pays each.
+- When a feature Spec names several PRs, queue every one at once, each with its own status line, and report the outcome the user can see ("can you click it yet?"), not one PR's progress.
+- Prefer the acceptance-tester for measured visual checks. A security brief states the threat model.
+- Log every step done by hand that the pipeline or tooling should own as a gap with a prefix, and batch the gaps to the project-manager as rows. Writing the rows does not mean building them now.
+- Give a Spec correction to every in-flight task and open PR it names.
+
 ### Branch Naming
 
 Never name an engine branch `fx/<anything>`. `fx/` is reserved for the cloud's
