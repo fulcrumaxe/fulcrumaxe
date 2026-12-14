@@ -95,6 +95,12 @@ GATE1_RECEIPT_CHECK_REASON=""
 GATE1_RECEIPT_CHECK_STATE=""
 
 _g1rc_state_dir() {
+  # Same source of truth as gate1-invoke.sh's writer: project.json's state_dir.
+  if [[ -z "${GATE1_RECEIPT_STATE_DIR:-}" && -z "${AUTONOMOUS_TEAM_STATE_DIR:-}" \
+        && -f "$(dirname "${BASH_SOURCE[0]}")/state-dir.sh" ]]; then
+    # shellcheck source=scripts/lib/state-dir.sh
+    source "$(dirname "${BASH_SOURCE[0]}")/state-dir.sh" 2>/dev/null || true
+  fi
   printf '%s' "${GATE1_RECEIPT_STATE_DIR:-${AUTONOMOUS_TEAM_STATE_DIR:-$HOME/.autonomous-forever-state}}"
 }
 

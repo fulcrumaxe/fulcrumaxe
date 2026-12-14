@@ -6,9 +6,11 @@
 #   REPO="$(_resolve_repo)"
 #
 # Resolution order (matches ts-backend/src/config/repo.ts's resolveRepo()):
-#   1. .autonomous-team/config.json "repo" field
-#   2. AUTONOMOUS_TEAM_REPO environment variable
-#   3. Fail loudly (prints an error to stderr, returns 1, no stdout).
+#   1. .autonomous-team/config.json "repo" field (of the PROJECT root: the
+#      engine's grandparent on a layout 2 install, see _repo_project_root)
+#   2. .autonomous-team/project.json "repo" field (same root)
+#   3. AUTONOMOUS_TEAM_REPO environment variable
+#   4. Fail loudly (prints an error to stderr, returns 1, no stdout).
 #
 # There is deliberately no hard-coded slug fallback in step 3: .autonomous-team/
 # never ships in the open-source export, so a forked adopter with neither
@@ -33,20 +35,51 @@ _repo_trim() {
   printf '%s' "$v"
 }
 
-_resolve_repo() {
-  local repo_root cj
-  repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-  cj="$repo_root/.autonomous-team/config.json"
-  if [[ -f "$cj" ]]; then
-    local r
-    r=$(python3 -c "import json,sys; print(json.load(open('$cj')).get('repo',''))" 2>/dev/null || true)
-    if [[ -n "$(_repo_trim "$r")" ]]; then echo "$r"; return; fi
+# _repo_project_root -- the directory whose .autonomous-team/ holds this
+# project's config.json and project.json. Derived from this file's own
+# location, never the cwd (same rule as fx_engine/_repo.py):
+#   layout 1  the engine tree is the project: <ROOT>/scripts/lib -> <ROOT>.
+#   layout 2  the engine lives in <project>/.fulcrumaxe/engine, so the project
+#             is the engine dir's grandparent. The engine tree there has no
+#             config.json or project.json of its own (live bug 117: the lookup
+#             read <project>/.fulcrumaxe/engine/.autonomous-team/config.json,
+#             which does not exist, and the slug never resolved).
+_repo_project_root() {
+  local engine
+  engine="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+  if [[ "$(basename "$engine")" == "engine" && "$(basename "$(dirname "$engine")")" == ".fulcrumaxe" ]]; then
+    (cd "$engine/../.." && pwd)
+  else
+    printf '%s\n' "$engine"
   fi
+}
+
+# _repo_json_field FILE KEY -- a string field of a JSON file; prints nothing and
+# returns 0 when the file, the key or the value is missing or unreadable.
+_repo_json_field() {
+  [[ -f "$1" ]] || return 0
+  python3 -c 'import json,sys
+try:
+    v = json.load(open(sys.argv[1])).get(sys.argv[2], "")
+except Exception:
+    v = ""
+print(v if isinstance(v, str) else "")' "$1" "$2" 2>/dev/null || true
+}
+
+_resolve_repo() {
+  local root r
+  root="$(_repo_project_root)"
+  # 1. the project's own config.json, 2. its project.json (a cloud install keeps
+  # the slug only there), 3. the environment.
+  r="$(_repo_json_field "$root/.autonomous-team/config.json" repo)"
+  if [[ -n "$(_repo_trim "$r")" ]]; then echo "$r"; return; fi
+  r="$(_repo_json_field "$root/.autonomous-team/project.json" repo)"
+  if [[ -n "$(_repo_trim "$r")" ]]; then echo "$r"; return; fi
   if [[ -n "$(_repo_trim "${AUTONOMOUS_TEAM_REPO:-}")" ]]; then
     echo "$AUTONOMOUS_TEAM_REPO"
     return
   fi
-  echo "error: could not resolve repo slug — set AUTONOMOUS_TEAM_REPO or add a \"repo\" field to .autonomous-team/config.json" >&2
+  echo "error: could not resolve repo slug — set AUTONOMOUS_TEAM_REPO or add a \"repo\" field to .autonomous-team/config.json or .autonomous-team/project.json" >&2
   return 1
 }
 
@@ -94,16 +127,7 @@ _resolve_repo() {
 # returns 0 when the file, the key, or the value is missing — absent is the
 # normal case here, so it is never an error.
 _repo_config_field() {
-  local key="$1" repo_root cj
-  repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-  cj="$repo_root/.autonomous-team/config.json"
-  [[ -f "$cj" ]] || return 0
-  python3 -c 'import json,sys
-try:
-    v = json.load(open(sys.argv[1])).get(sys.argv[2], "")
-except Exception:
-    v = ""
-print(v if isinstance(v, str) else "")' "$cj" "$key" 2>/dev/null || true
+  _repo_json_field "$(_repo_project_root)/.autonomous-team/config.json" "$1"
 }
 
 # The repo that holds commits, PRs and CI. Identical to _resolve_repo unless

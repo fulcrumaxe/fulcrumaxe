@@ -327,6 +327,11 @@ SEED_CONFIG_PRESENT=false
 [ -f "$TREE_ROOT/.autonomous-team/config.json" ] && SEED_CONFIG_PRESENT=true
 SEED_PROJECT_PRESENT=false
 [ -f "$TREE_ROOT/.autonomous-team/project.json" ] && SEED_PROJECT_PRESENT=true
+# The project's own state_dir (project.json), exactly where merge-and-hook.sh
+# reads the receipt back from; on a layout 2 install the default below would
+# otherwise split writer and reader (live bug 117).
+# shellcheck source=scripts/lib/state-dir.sh
+[[ -f "$SCRIPT_DIR/lib/state-dir.sh" ]] && { source "$SCRIPT_DIR/lib/state-dir.sh" || exit 1; }
 STATE_DIR="${AUTONOMOUS_TEAM_STATE_DIR:-$HOME/.autonomous-forever-state}"
 ENV_JSON="$(python3 -c '
 import json, sys
