@@ -25,6 +25,10 @@ fail() { echo "  FAIL: $1"; FAIL=$((FAIL + 1)); }
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/fx-layout2-XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
+# Isolate HOME: the default state dir is $HOME-relative, so a regression must
+# land inside the fixture, never in the operator's real home.
+export HOME="$WORK/home"
+mkdir -p "$HOME"
 
 SLUG="fixture-owner/layout-proj"
 HEAD_TREE="$WORK/pr-head-tree"; mkdir -p "$HEAD_TREE"
@@ -181,8 +185,86 @@ run_flow() {
   fi
 }
 
+# A relative state_dir is refused by state-dir.sh. The writer, the merge
+# wrapper and the standalone reader must all refuse (no receipt, no merge),
+# never fall back to a default dir.
+run_relative_state_dir() {
+  local p engine out rc=0
+  p="$(build_project 2)"; engine="$p/.fulcrumaxe/engine"
+  printf '{"repo":"%s","state_dir":"relative/state"}' "$SLUG" > "$p/.autonomous-team/project.json"
+  echo "Relative state_dir refusal (layout 2)"
+  : > "$CALL_LOG"
+  out="$(cd "$p" && env -u AUTONOMOUS_TEAM_REPO -u AUTONOMOUS_TEAM_STATE_DIR -u FX_PROJECT_ROOT -u FX_LAYOUT \
+    PATH="$BIN:$PATH" STUB_CALL_LOG="$CALL_LOG" STUB_SHA="$SHA" \
+    bash "$engine/scripts/gate1-invoke.sh" --pr 77 --tree "$HEAD_TREE" --pr-head-sha "$SHA" 2>&1)" || rc=$?
+  [[ "$rc" -ne 0 ]] && pass "gate1-invoke refuses a relative state_dir" || fail "gate1-invoke rc=0 with relative state_dir"
+  if [[ -z "$(find "$p" "$HOME" -name '77-*.json' 2>/dev/null)" ]]; then
+    pass "gate1-invoke wrote no receipt anywhere"
+  else
+    fail "a receipt was written despite the refusal"
+  fi
+  : > "$CALL_LOG"; rc=0
+  out="$(cd "$p" && env -u AUTONOMOUS_TEAM_REPO -u AUTONOMOUS_TEAM_STATE_DIR -u FX_PROJECT_ROOT -u FX_LAYOUT \
+    PATH="$BIN:$PATH" STUB_CALL_LOG="$CALL_LOG" STUB_SHA="$SHA" \
+    AUTONOMOUS_TEAM_LOG_FILE="$WORK/team.log" MERGE_AND_HOOK_LOG_DIR="$WORK" \
+    CI_STATUS_TEST_MODE=1 CI_KILL_SWITCH_OVERRIDE=HTTP_404 CI_ENGINE_REPOS_EXTRA="$SLUG" \
+    CI_STATUS_TEST_AUDIT_FILE="$WORK/audit.jsonl" CI_MERGE_PROBE_ATTEMPTS=1 CI_MERGE_PROBE_INTERVAL=0 \
+    PR_DEPENDENTS_TEST_MODE=1 PR_DEP_HEADREF_77=add-thing PR_DEP_OPEN_LIST_JSON='[]' \
+    PR_PLANE_RESOLVE_OVERRIDE_NAME=discussion PR_PLANE_RESOLVE_OVERRIDE_REPO="$SLUG" \
+    bash "$engine/scripts/merge-and-hook.sh" --pr 77 2>&1)" || rc=$?
+  if [[ "$rc" -ne 0 ]] && ! grep -q 'pr merge' "$CALL_LOG"; then
+    pass "merge-and-hook refuses a relative state_dir and does not merge"
+  else
+    fail "merge-and-hook rc=$rc with relative state_dir"
+  fi
+  out="$(cd "$p" && env -u AUTONOMOUS_TEAM_REPO -u AUTONOMOUS_TEAM_STATE_DIR -u GATE1_RECEIPT_STATE_DIR \
+    GATE1_RECEIPT_HEAD_SHA_77="$SHA" GATE1_RECEIPT_PR_BODY_77='Gate 1: PASS' \
+    bash -c "source '$engine/scripts/lib/gate1-receipt-check.sh'; gate1_receipt_check 77 '$SLUG'; echo \"rc=\$? reason=\$GATE1_RECEIPT_CHECK_REASON\"" 2>&1)" || true
+  if grep -q 'rc=1' <<<"$out" && grep -q 'state-dir.sh refused' <<<"$out"; then
+    pass "standalone reader fails closed when state-dir.sh refuses"
+  else
+    fail "reader did not fail closed: $out"
+  fi
+}
+
+# The reader's own state-dir.sh source must matter. A receipt-shaped file sits
+# under the project's state_dir; the reader run alone (nothing pre-exported by
+# merge-and-hook) finds it, and the same reader with its source removed does not.
+read_with() {
+  local p="$1" lib="$2"
+  (cd "$p" && env -u AUTONOMOUS_TEAM_REPO -u AUTONOMOUS_TEAM_STATE_DIR -u GATE1_RECEIPT_STATE_DIR \
+    GATE1_RECEIPT_HEAD_SHA_77="$SHA" GATE1_RECEIPT_PR_BODY_77='Gate 1: PASS' \
+    bash -c "source '$lib'; gate1_receipt_check 77 '$SLUG'; echo \"reason=\$GATE1_RECEIPT_CHECK_REASON\"" 2>&1)
+}
+run_reader_alone() {
+  local p engine out receipt mut
+  p="$(build_project 2)"; engine="$p/.fulcrumaxe/engine"
+  echo "Reader sources state-dir.sh itself (layout 2)"
+  receipt="$p/state/gate1-receipts/${SLUG//\//__}/77-$SHA.json"
+  mkdir -p "$(dirname "$receipt")"
+  echo '{"not":"a real receipt"}' > "$receipt"
+  out="$(read_with "$p" "$engine/scripts/lib/gate1-receipt-check.sh")"
+  if grep -q 'receipt absent' <<<"$out"; then fail "reader did not find the receipt under project state_dir: $out"
+  else pass "reader finds the receipt under the project's state_dir with nothing pre-exported"; fi
+  mut="$engine/scripts/lib/gate1-receipt-check-mut.sh"
+  sed 's#source .*state-dir.sh" || return 1#:#' "$engine/scripts/lib/gate1-receipt-check.sh" > "$mut"
+  if cmp -s "$mut" "$engine/scripts/lib/gate1-receipt-check.sh"; then
+    fail "mutation did not change the reader (test is stale)"
+  else
+    out="$(read_with "$p" "$mut")"
+    if grep -q 'receipt absent' <<<"$out"; then
+      pass "reader without its state-dir.sh source misses the receipt (test is sensitive to it)"
+    else
+      fail "removing the reader's source went unnoticed: $out"
+    fi
+  fi
+  rm -f "$mut"
+}
+
 run_flow 2
 run_flow 1
+run_relative_state_dir
+run_reader_alone
 
 echo ""
 echo "Results: $PASS passed, $FAIL failed"

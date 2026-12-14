@@ -331,7 +331,7 @@ SEED_PROJECT_PRESENT=false
 # reads the receipt back from; on a layout 2 install the default below would
 # otherwise split writer and reader (live bug 117).
 # shellcheck source=scripts/lib/state-dir.sh
-[[ -f "$SCRIPT_DIR/lib/state-dir.sh" ]] && { source "$SCRIPT_DIR/lib/state-dir.sh" || exit 1; }
+source "$SCRIPT_DIR/lib/state-dir.sh" || exit 1
 STATE_DIR="${AUTONOMOUS_TEAM_STATE_DIR:-$HOME/.autonomous-forever-state}"
 ENV_JSON="$(python3 -c '
 import json, sys

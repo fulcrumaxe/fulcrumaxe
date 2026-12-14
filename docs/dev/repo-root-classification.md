@@ -12,10 +12,10 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1903 |
+| engine | 1910 |
 | project | 449 |
-| unclear | 1250 |
-| files | 674 |
+| unclear | 1251 |
+| files | 675 |
 
 | File | engine | project | unclear |
 |---|---|---|---|
@@ -462,9 +462,9 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_export_memory_tier_prune.sh | 2 | 0 | 0 |
 | tests/test_fix_rounds_metric.py | 1 | 0 | 1 |
 | tests/test_fixture_cleanup.sh | 2 | 0 | 0 |
-| tests/test_gate1_invoke.sh | 5 | 0 | 0 |
-| tests/test_gate1_receipt.sh | 7 | 0 | 0 |
-| tests/test_gate1_receipt_channel.sh | 10 | 0 | 0 |
+| tests/test_gate1_invoke.sh | 6 | 0 | 0 |
+| tests/test_gate1_receipt.sh | 8 | 0 | 0 |
+| tests/test_gate1_receipt_channel.sh | 11 | 0 | 0 |
 | tests/test_gate1_receipt_check.sh | 2 | 0 | 0 |
 | tests/test_gate1_verify_containment.sh | 2 | 0 | 0 |
 | tests/test_gate_label_drift.py | 6 | 2 | 0 |
@@ -487,6 +487,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_install_sandbox_hook.sh | 2 | 0 | 0 |
 | tests/test_interactive_metrics.sh | 6 | 0 | 0 |
 | tests/test_kpi_api.py | 1 | 1 | 0 |
+| tests/test_layout2_gate1_merge.sh | 4 | 0 | 1 |
 | tests/test_loop_bootstrap.sh | 25 | 2 | 25 |
 | tests/test_loop_bootstrap_extended.sh | 35 | 3 | 5 |
 | tests/test_loop_health_watchdog.py | 2 | 1 | 0 |

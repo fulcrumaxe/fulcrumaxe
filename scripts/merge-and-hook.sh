@@ -99,7 +99,7 @@ PROJECT_ROOT="$(fx_project_root)" || exit 1
 # Export AUTONOMOUS_TEAM_STATE_DIR from the project's project.json so the audit
 # row and the Gate 1 receipt lookup use the dir gate1-invoke.sh wrote to.
 # shellcheck source=scripts/lib/state-dir.sh
-[[ -f "$SCRIPT_DIR/lib/state-dir.sh" ]] && { source "$SCRIPT_DIR/lib/state-dir.sh" || exit 1; }
+source "$SCRIPT_DIR/lib/state-dir.sh" || exit 1
 # Authorisation inputs (the cloud operate switch) come from the trusted main checkout,
 # never from the cwd or a PR checkout.
 TRUSTED_ROOT="$(fx_trusted_main_root)" || exit 1

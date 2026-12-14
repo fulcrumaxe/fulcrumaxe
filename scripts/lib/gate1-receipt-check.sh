@@ -96,10 +96,10 @@ GATE1_RECEIPT_CHECK_STATE=""
 
 _g1rc_state_dir() {
   # Same source of truth as gate1-invoke.sh's writer: project.json's state_dir.
-  if [[ -z "${GATE1_RECEIPT_STATE_DIR:-}" && -z "${AUTONOMOUS_TEAM_STATE_DIR:-}" \
-        && -f "$(dirname "${BASH_SOURCE[0]}")/state-dir.sh" ]]; then
+  # Fail closed: a missing or refusing state-dir.sh must not fall back to the default dir.
+  if [[ -z "${GATE1_RECEIPT_STATE_DIR:-}" && -z "${AUTONOMOUS_TEAM_STATE_DIR:-}" ]]; then
     # shellcheck source=scripts/lib/state-dir.sh
-    source "$(dirname "${BASH_SOURCE[0]}")/state-dir.sh" 2>/dev/null || true
+    source "$(dirname "${BASH_SOURCE[0]}")/state-dir.sh" || return 1
   fi
   printf '%s' "${GATE1_RECEIPT_STATE_DIR:-${AUTONOMOUS_TEAM_STATE_DIR:-$HOME/.autonomous-forever-state}}"
 }
@@ -416,7 +416,11 @@ gate1_receipt_check() {
       return 1
     fi
     local state_dir receipt_path
-    state_dir="$(_g1rc_state_dir)"
+    if ! state_dir="$(_g1rc_state_dir)"; then
+      GATE1_RECEIPT_CHECK_STATE="absent"
+      GATE1_RECEIPT_CHECK_REASON="state-dir.sh refused to resolve the project's state_dir for PR #$pr -- refusing to read a receipt from a default dir"
+      return 1
+    fi
     receipt_path="$(gate1_receipt_path "$state_dir" "$repo" "$pr" "$head_sha" 2>/dev/null || true)"
     if [ -n "$receipt_path" ] && [ -f "$receipt_path" ]; then
       receipt_json="$(cat "$receipt_path")"

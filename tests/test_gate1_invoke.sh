@@ -79,6 +79,7 @@ chmod +x "$OP_DIR/scripts/gate1-invoke.sh"
 cp "$GATE1_RECEIPT_LIB_SRC" "$OP_DIR/scripts/lib/gate1-receipt.sh"
 cp "$REPO_RESOLVE_SRC" "$OP_DIR/scripts/lib/repo-resolve.sh"
 cp "$REPO_ROOT/scripts/lib/pr-base-derive.sh" "$OP_DIR/scripts/lib/pr-base-derive.sh"
+cp "$REPO_ROOT/scripts/lib/state-dir.sh" "$REPO_ROOT/scripts/lib/project-root.sh" "$REPO_ROOT/scripts/lib/fx-paths.sh" "$OP_DIR/scripts/lib/"
 
 # Deterministic, no-network containment reporter — this suite is about
 # gate1-invoke.sh's own argument handling and process control, not about
