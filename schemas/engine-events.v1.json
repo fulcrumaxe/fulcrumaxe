@@ -902,6 +902,13 @@
         },
         "pr": {
           "$ref": "#/$defs/posint"
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300,
+          "pattern": "^[^\\n\\r\\u2028\\u2029]+$",
+          "description": "One-line, secret-redacted summary of what the ask is about; at most 300 characters, no line breaks. Omitted when empty."
         }
       }
     },

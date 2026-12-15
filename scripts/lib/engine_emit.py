@@ -78,6 +78,8 @@ def _check(v, s, defs):
     elif t == "string":
         if not isinstance(v, str) or (("pattern" in s) and not re.fullmatch(s["pattern"], v)):
             return "does not match the allowed form"
+        if len(v) > s.get("maxLength", len(v)) or len(v) < s.get("minLength", 0):
+            return "wrong length"
     elif t == "boolean" and not isinstance(v, bool):
         return "not a boolean"
     return None
