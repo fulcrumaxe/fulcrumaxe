@@ -12,12 +12,14 @@ import os
 import re
 import subprocess
 import sys
+import unicodedata
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
 import engine_emit  # noqa: E402
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from fx_engine.redaction import redact  # noqa: E402
+import runner_redact  # noqa: E402
 
 CURSOR = "engine-team-log-cursor.json"
 FIRST_RUN_MAX = 100
@@ -37,22 +39,45 @@ ASK_KINDS = [("credential", r"credential|token|auth|secret"), ("budget", r"budge
 
 SUMMARY_MAX = 300
 # Beyond fx_engine.redaction (which wants 36+ char tokens): shorter prefixed tokens, URL credentials, x-access-token.
+# Beyond the runner's shapes: shorter prefixed tokens, URL credentials, x-access-token, AWS secrets. They use the runner's marker.
 EXTRA_SECRETS = [re.compile(p, re.I) for p in (
     r"(?:github_pat|gh[pousr])_[A-Za-z0-9_]{10,}", r"x-access-token\s*:\s*\S+", r"(?<=://)[^\s/@]+@",
     r"sk-ant-[A-Za-z0-9_-]{8,}", r"\b(?:AKIA|ASIA)[0-9A-Z]{12,}", r"(?:aws_secret_access_key|secret_access_key)\s*[=:]\s*\S+")]
 CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
 
 
-def summarize(text):
-    """One safe line from free text: whitespace collapsed, secrets redacted, then cut. None when empty."""
-    t = " ".join(CONTROL.sub(" ", text).split())
-    t = redact(t)
+def _clean_chars(text):
+    """Control and line-separator characters become spaces; format characters (bidi marks, zero-width, BOM, soft
+    hyphen: category Cf) are removed, so they cannot reorder what a reader sees or split a token from the
+    redaction; a lone surrogate (category Cs) becomes U+FFFD."""
+    out = []
+    for ch in CONTROL.sub(" ", text):
+        cat = unicodedata.category(ch)
+        out.append("" if cat == "Cf" else "\ufffd" if cat == "Cs" else ch)
+    return "".join(out)
+
+
+def _redact(t):
+    t = redact(t).replace("[REDACTED]", runner_redact.MARKER)
     for rx in EXTRA_SECRETS:
-        t = rx.sub("[REDACTED]", t)
-    t = t[:SUMMARY_MAX]
-    while len(t.encode("utf-16-le")) > 2 * SUMMARY_MAX:  # a JS length check must agree
-        t = t[:-1]
-    return t.strip() or None
+        t = rx.sub(runner_redact.MARKER, t)
+    return runner_redact.redact(t)
+
+
+def summarize(text):
+    """One safe line from free text: characters cleaned, whitespace collapsed, secrets redacted, then cut, then redacted
+    again so the result is a fixed point of the runner's redaction (the runner drops an event it would change)."""
+    t = _redact(" ".join(_clean_chars(text).split()))
+    for _ in range(4):
+        t = t[:SUMMARY_MAX]
+        while len(t.encode("utf-16-le")) > 2 * SUMMARY_MAX:  # a JS length check must agree
+            t = t[:-1]
+        t = t.strip()
+        again = runner_redact.redact(t)
+        if again == t:
+            return t or None
+        t = again
+    return None  # would not settle: send nothing rather than something the runner drops
 
 
 def ask_summary(body):

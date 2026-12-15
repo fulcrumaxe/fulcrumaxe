@@ -9,12 +9,14 @@ CLI: engine_emit.py <kind> [--field value ...]   exit 0 written, 2 refused, 1 I/
 """
 import datetime
 import fcntl
+import functools
 import glob
 import json
 import os
 import re
 import sys
 import tempfile
+import unicodedata
 import uuid
 
 EVENTS = "engine-events.jsonl"
@@ -39,6 +41,23 @@ def state_dir():
 def load_schema():
     with open(SCHEMA_PATH) as f:
         return json.load(f)
+
+
+@functools.lru_cache(maxsize=1)
+def _cf_class():
+    """The Unicode format characters (category Cf) as a regex class body: Python's re has no \\p{Cf}."""
+    cps = [c for c in range(0x110000) if unicodedata.category(chr(c)) == "Cf"]
+    runs, start = [], 0
+    for i, c in enumerate(cps):
+        if i + 1 == len(cps) or cps[i + 1] != c + 1:
+            runs.append((cps[start], c))
+            start = i + 1
+    return "".join("\\U%08x" % a if a == b else "\\U%08x-\\U%08x" % (a, b) for a, b in runs)
+
+
+def py_pattern(pattern):
+    """A schema pattern (ECMAScript flavour) in Python's re flavour: only \\p{Cf} needs translating."""
+    return pattern.replace("\\p{Cf}", _cf_class())
 
 
 def _check(v, s, defs):
@@ -76,7 +95,7 @@ def _check(v, s, defs):
         if v < s.get("minimum", v) or v > s.get("maximum", v):
             return "out of range"
     elif t == "string":
-        if not isinstance(v, str) or (("pattern" in s) and not re.fullmatch(s["pattern"], v)):
+        if not isinstance(v, str) or (("pattern" in s) and not re.fullmatch(py_pattern(s["pattern"]), v)):
             return "does not match the allowed form"
         if len(v) > s.get("maxLength", len(v)) or len(v) < s.get("minLength", 0):
             return "wrong length"

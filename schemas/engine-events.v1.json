@@ -74,6 +74,11 @@
     }
   ],
   "$defs": {
+    "ask_summary": {
+      "description": "The engine's own one-line words about an ask, already redacted: 1 to 300 characters, no control, line-break or format character.",
+      "type": "string",
+      "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\p{Cf}]{1,300}$"
+    },
     "safeint": {
       "type": "integer",
       "minimum": 0,
@@ -904,11 +909,7 @@
           "$ref": "#/$defs/posint"
         },
         "summary": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 300,
-          "pattern": "^[^\\n\\r\\u2028\\u2029]+$",
-          "description": "One-line, secret-redacted summary of what the ask is about; at most 300 characters, no line breaks. Omitted when empty."
+          "$ref": "#/$defs/ask_summary"
         }
       }
     },
