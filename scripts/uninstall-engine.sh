@@ -424,9 +424,10 @@ if settings_n:
 elif settings_note:
     print(f"  kept (merged file): {settings_note}")
 print("not touched: .mcp.json, .autonomous-team/ (state, config, backups)")
-backups = sorted(d for d in (os.listdir(os.path.join(root, ".autonomous-team/adopted-originals"))
-                             if os.path.isdir(os.path.join(root, ".autonomous-team/adopted-originals")) else [])
-                 if re.fullmatch(r"[0-9A-Za-z._-]+", d))
+saved = os.path.join(root, ".autonomous-team/adopted-originals")
+# One folder per run; the .gitignore beside them is not a run.
+backups = sorted(d for d in (os.listdir(saved) if os.path.isdir(saved) else [])
+                 if re.fullmatch(r"[0-9A-Za-z._-]+", d) and os.path.isdir(os.path.join(saved, d)))
 if backups:
     print("files the install replaced were saved before it did; to put a run's originals back:")
     for d in backups:

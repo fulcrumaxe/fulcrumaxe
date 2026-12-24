@@ -77,6 +77,28 @@ class TestNoRbacSection:
         assert mgr.check("tok", "GET", "/health")
 
 
+class TestUnreadableRulesRefuse:
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "{",
+            "[]",
+            '{"rbac": "on"}',
+            '{"rbac": {"keys": []}}',
+            '{"rbac": {"roles": {"viewer": {"allow": "*"}}}}',
+            '{"rbac": {"keys": {"abc": 1}}}',
+        ],
+    )
+    def test_every_token_is_refused(self, tmp_path: Path, text: str) -> None:
+        path = tmp_path / "config.json"
+        path.write_text(text)
+        mgr = RBACManager(path)
+        assert mgr.enabled
+        # Not None: the routes let a token without a role through.
+        assert mgr.get_role_for_token("tok") is not None
+        assert not mgr.check("tok", "GET", "/health")
+
+
 # ---------------------------------------------------------------------------
 # Tests: admin role
 # ---------------------------------------------------------------------------

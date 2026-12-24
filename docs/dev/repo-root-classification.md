@@ -14,7 +14,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 |---|---|
 | engine | 1941 |
 | project | 431 |
-| unclear | 1271 |
+| unclear | 1275 |
 | files | 684 |
 
 | File | engine | project | unclear |
@@ -370,7 +370,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/tui-local.sh | 1 | 1 | 0 |
 | scripts/tui-tester/pilot-sweep.py | 1 | 0 | 2 |
 | scripts/tui-tester/tmux-sweep.sh | 2 | 0 | 1 |
-| scripts/update-apply.sh | 4 | 5 | 10 |
+| scripts/update-apply.sh | 4 | 5 | 14 |
 | scripts/update-check.sh | 3 | 2 | 0 |
 | scripts/visual-verify.sh | 1 | 1 | 0 |
 | scripts/wiki-linkcheck.sh | 1 | 1 | 0 |

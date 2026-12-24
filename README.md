@@ -177,6 +177,10 @@ git clone https://github.com/fulcrumaxe/fulcrumaxe.git /tmp/fulcrumaxe-engine
 bash "/tmp/fulcrumaxe-engine/loop-bootstrap/bootstrap.sh" --repo <owner>/<name> /path/to/your-project
 ```
 
+Commit what the re-run changed before your next start-the-day: it stops on uncommitted changes to the engine's scripts and agent files.
+
+An install from before state folders recorded their owner needs one step, once: the re-run stops and prints a command that records the owner. A person runs it, in the project that really owns the records and never in a copy.
+
 It's safe to re-run — nothing here deletes or asks you to confirm anything — but what "safe" means differs by file, and the difference matters:
 
 | What | On re-run |
@@ -270,6 +274,8 @@ Two files control project behavior, both under `.autonomous-team/` in the target
 
 - **`project.json`** — created and merged (never overwritten) by `coldstart.sh`: state dir, ports, language, branch/commit patterns.
 - **`config.json`** — the feature gates (`gates.auto_merge`, `gates.security_review`, `gates.allow_claude_spawn`, and others). **`coldstart.sh` does not create this file.** If it's missing, the dashboard's backend refuses to start until you add it — see the second [Troubleshooting](#troubleshooting) entry.
+
+An `rbac` section in `config.json` limits what each API token may call. The server reads the rules when it first needs them, so restart it after changing them. Rules that cannot be read refuse every token until the file is repaired; a repair counts without a restart.
 
 Separately, an **autonomy dial system** governs how much the team is allowed to do unattended — agent spawning, merges, writes to external systems like GitHub, docs, memory, archiving — independent of the two files above. Run `python3 fx_engine/dial_registry.py list` to see every class and its current level.
 

@@ -23,6 +23,7 @@ from __future__ import annotations
 import fnmatch
 import hashlib
 import json
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -68,6 +69,33 @@ _BUILT_IN_ROLES: dict[str, dict[str, Any]] = {
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+
+_UNREADABLE_ROLE = "(unreadable)"
+
+
+def _rbac_problem(rbac: Any) -> str | None:
+    """What is wrong with the section, naming the key, or None. Mirrors rbacProblem() in rbac.ts.
+
+    "roles" and "keys" may be left out, not garbled.
+    """
+    if not isinstance(rbac, dict):
+        return "rbac is not an object"
+    roles = {} if rbac.get("roles") is None else rbac["roles"]
+    keys = {} if rbac.get("keys") is None else rbac["keys"]
+    if not isinstance(roles, dict):
+        return "rbac.roles is not an object"
+    if not isinstance(keys, dict):
+        return "rbac.keys is not an object"
+    if not all(isinstance(role, str) for role in keys.values()):
+        return "rbac.keys has a value that is not a role name"
+    for name, role_def in roles.items():
+        if not isinstance(role_def, dict):
+            return f"rbac.roles.{name} is not an object"
+        allow = [] if role_def.get("allow") is None else role_def["allow"]
+        if not isinstance(allow, list) or not all(isinstance(rule, str) for rule in allow):
+            return f"rbac.roles.{name}.allow is not a list of rules"
+    return None
 
 
 def _sha256(token: str) -> str:
@@ -116,6 +144,7 @@ class RBACManager:
         self._roles: dict[str, dict[str, Any]] = {}
         self._token_hashes: dict[str, str] = {}   # hash → role name
         self._enabled: bool = False
+        self._unreadable: bool = False
         self._load()
 
     # ------------------------------------------------------------------
@@ -125,25 +154,45 @@ class RBACManager:
     def _load(self) -> None:
         """Parse config.json and populate internal tables."""
         try:
-            raw = json.loads(self._config_path.read_text())
-        except (OSError, json.JSONDecodeError):
+            raw = json.loads(self._config_path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return   # no config file at all → allow-all mode
+        except (OSError, ValueError, RecursionError):
+            self._refuse_all("cannot be read as JSON")
+            return
+        if not isinstance(raw, dict):
+            self._refuse_all("does not hold a JSON object")
             return
 
         rbac = raw.get("rbac")
         if not rbac:
             return   # no rbac section → backward-compatible allow-all mode
+        problem = _rbac_problem(rbac)
+        if problem:
+            self._refuse_all(f'has an "rbac" section of the wrong shape ({problem})')
+            return
 
         self._enabled = True
+        print(f"rbac: role rules read from {self._config_path}. Restart after changing them.", file=sys.stderr)
 
         # Merge built-in roles with any overrides from config.
         merged_roles: dict[str, dict[str, Any]] = dict(_BUILT_IN_ROLES)
-        for role_name, role_def in rbac.get("roles", {}).items():
+        for role_name, role_def in (rbac.get("roles") or {}).items():
             merged_roles[role_name] = role_def
         self._roles = merged_roles
 
         # Index token hashes.
-        for token_hash, role_name in rbac.get("keys", {}).items():
+        for token_hash, role_name in (rbac.get("keys") or {}).items():
             self._token_hashes[token_hash] = role_name
+
+    def _refuse_all(self, why: str) -> None:
+        """Rules that cannot be read deny every token; they never allow."""
+        self._enabled = True
+        self._unreadable = True
+        print(
+            f"rbac: {self._config_path} {why}. Every request with a token is refused until it is repaired.",
+            file=sys.stderr,
+        )
 
     # ------------------------------------------------------------------
     # Public API
@@ -158,6 +207,9 @@ class RBACManager:
         """Return the role name for *token*, or None if unknown."""
         if not self._enabled:
             return None
+        if self._unreadable:
+            # A role no table holds, so callers go on to check() and are refused.
+            return _UNREADABLE_ROLE
         h = _sha256(token)
         return self._token_hashes.get(h)
 
@@ -186,7 +238,7 @@ class RBACManager:
         if role is None:
             return False
 
-        for rule in role.get("allow", []):
+        for rule in role.get("allow") or []:
             if _match_rule(rule, method, path):
                 return True
         return False
@@ -205,5 +257,9 @@ class LazyRBACManager:
 
     def __getattr__(self, name: str):
         if self._manager is None:
-            self._manager = RBACManager(self._path_fn())
+            manager = RBACManager(self._path_fn())
+            if manager._unreadable:
+                # Not kept: the next request reads the file again, so a repair counts at once.
+                return getattr(manager, name)
+            self._manager = manager
         return getattr(self._manager, name)
