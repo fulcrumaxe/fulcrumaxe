@@ -160,6 +160,36 @@ describe("fail closed", () => {
   });
 });
 
+describe("recorded Gate 1 tests", () => {
+  // A receipt for this PR and head, where gate1-invoke.sh puts it, saying a test failed.
+  function failedReceipt(): void {
+    // The code repo the module resolved, read off a merge that goes through.
+    expect(mergeGated(77, 842)).toBe(0);
+    const repo = merges()[0]!.match(/--repo (\S+)/)![1]!;
+    rmSync(process.env["STUB_LOG"]!);
+    const receipt = JSON.stringify({
+      head_reported: { routing: [], tests_run: [{ command: "npm test", exit_code: 1 }], partial: false },
+    });
+    const script = 'source "$1" && p="$(gate1_receipt_path "$2" "$3" 77 "$4")" && mkdir -p "${p%/*}" && printf "%s" "$5" > "$p"';
+    const r = Bun.spawnSync(["bash", "-c", script, "_", join(ENGINE, "scripts", "lib", "gate1-receipt.sh"),
+      process.env["AUTONOMOUS_TEAM_STATE_DIR"]!, repo, SHA, receipt]);
+    expect(r.exitCode).toBe(0);
+  }
+
+  it("a failed test refuses with its own exit code and no merge", () => {
+    failedReceipt();
+    expect(mergeGated(77, 842)).toBe(6);
+    expect(merges()).toEqual([]);
+  });
+
+  it("a cloud refusal keeps its own exit code", () => {
+    failedReceipt();
+    process.env["HOOK_RC"] = "4";
+    expect(mergeGated(77, 842)).toBe(4);
+    expect(merges()).toEqual([]);
+  });
+});
+
 describe("real hook", () => {
   beforeEach(installRealHook);
 

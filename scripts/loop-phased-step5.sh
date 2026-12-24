@@ -1763,9 +1763,7 @@ print('true' if entries and entries[0].get('needs_security_review', False) else 
           TESTS_FAILED_REASON="$GATE1_RECEIPT_CHECK_REASON"
         fi
 
-        if [ -n "$TESTS_FAILED_REASON" ]; then
-          _log "D#$DISC_NUM PR#$PR_NUM: merging blocked — $TESTS_FAILED_REASON"
-        elif [ "$CODE_REVIEW_PASSED" = "false" ]; then
+        if [ "$CODE_REVIEW_PASSED" = "false" ]; then
           _log "D#$DISC_NUM PR#$PR_NUM: merging blocked — ${MISSING_REQUIRED_LABEL:-code-review-passed} label missing"
         elif [ "$SECURITY_PASSED" = "false" ]; then
           # Name the real cause when the trigger told us one. An unresolvable
@@ -1886,6 +1884,10 @@ ${_ci_gate_detail}"
           if [ "$_CLOUD_GATE_RC" -ne 0 ]; then
             _log "D#$DISC_NUM PR#$PR_NUM: cloud decide refused the merge (exit $_CLOUD_GATE_RC: 3 ask, 4 halted, 5 unusable) — pr_state stays merging; next iteration asks again"
             MERGE_RC=$_CLOUD_GATE_RC
+          elif [ -n "$TESTS_FAILED_REASON" ]; then
+            # Asked after the cloud, so a halt or a refusal keeps its own code.
+            _log "D#$DISC_NUM PR#$PR_NUM: merging blocked — $TESTS_FAILED_REASON"
+            MERGE_RC=6
           else
             _gh_merge "$PR_NUM" "${_MERGE_ARGS[@]}" || MERGE_RC=$?
           fi
@@ -1928,8 +1930,8 @@ ${_ci_gate_detail}"
             # failure — distinguish it the same way the manual path's
             # ci_merge_sha_pinned already classifies "head-moved", so this
             # isn't reported next to a rate-limit guess.
-            if [ "$_CLOUD_GATE_RC" -ne 0 ]; then
-              : # refused by the cloud gate above (already logged)
+            if [ "$_CLOUD_GATE_RC" -ne 0 ] || [ -n "$TESTS_FAILED_REASON" ]; then
+              : # refused by the cloud gate or the recorded tests above (already logged)
             elif [ -n "$_GATE_SHA" ] && printf '%s' "${_GH_MERGE_OUT:-}" | grep -qiE 'head branch was modified|does not match|match-head-commit'; then
               _log "D#$DISC_NUM PR#$PR_NUM: merge refused — head branch moved since the CI gate read SHA $_GATE_SHA (expected outcome of the SHA pin; next iteration retries)"
             else

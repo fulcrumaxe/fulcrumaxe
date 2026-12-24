@@ -522,8 +522,10 @@ export function cloudMergeGate(pr: number, sha: string, discNum?: number): numbe
  * that cannot be checked. Same check as the bash step5, through the same helper.
  */
 function _gate1TestsOk(prNum: number): boolean {
-  // The engine's own copy: a missing file exits 2 below, which refuses.
-  const helper = join(REPO_ROOT, "scripts", "lib", "gate1-receipt-check.sh");
+  // The engine's own copy, found from this file (REPO_ROOT points one folder above
+  // the repository when AF_REPO_ROOT is unset). A missing file exits 2, which refuses.
+  const here = dirname(new URL(import.meta.url).pathname);
+  const helper = join(here, "..", "..", "..", "scripts", "lib", "gate1-receipt-check.sh");
   const r = spawnSync(
     "bash",
     [
@@ -543,14 +545,11 @@ function _gate1TestsOk(prNum: number): boolean {
  * The merging phase's merge: cloud gate first, then gh pr merge. With operate on, the
  * decision is made on the live head and the merge is pinned to that same head
  * (--match-head-commit), as the bash step5 does. Returns the merge exit code, or the
- * gate's (3/4/5) when the cloud refused, in which case gh is never run.
+ * gate's (3/4/5) when the cloud refused, or 6 when the recorded Gate 1 tests did not
+ * pass; in both cases gh pr merge is never run.
  */
 export function mergeGated(prNum: number, discNum: number): number {
   const args = [String(prNum), "--squash", "--delete-branch", "--repo", _CODE_REPO];
-  if (!_gate1TestsOk(prNum)) {
-    _log(`D#${discNum} PR#${prNum}: Gate 1 tests did not pass — not merging`);
-    return 1;
-  }
   let sha = "";
   if (cloudOperateOn()) {
     sha = _prHeadSha(prNum);
@@ -560,6 +559,11 @@ export function mergeGated(prNum: number, discNum: number): number {
   if (gateRc !== 0) {
     _log(`D#${discNum} PR#${prNum}: cloud decide refused the merge (exit ${gateRc}: 3 ask, 4 halted, 5 unusable) — stays in merging; next iteration asks again`);
     return gateRc;
+  }
+  // Asked after the cloud, so a halt or a refusal keeps its own exit code.
+  if (!_gate1TestsOk(prNum)) {
+    _log(`D#${discNum} PR#${prNum}: Gate 1 tests did not pass — not merging (exit 6)`);
+    return 6;
   }
   return _ghMerge(args);
 }
