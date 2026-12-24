@@ -101,13 +101,13 @@ source "$SCRIPT_DIR/lib/identity-resolve.sh"
 # has no boss_github_username key yet) is tolerated here, not refused: the
 # interview (step 7) is what populates this field, on a first --path run it
 # has not happened yet, and coldstart.sh is documented as safe to re-run at
-# any point. This becomes load-bearing in run_seed() below, which only runs
-# on --resume/--phase seed -- by then the interview (and a generate.py run)
-# should already have produced a real config.json.
+# any point. The first run therefore passes "allow-unset": a value not given
+# yet is left for the interview, a wrong one is still refused. run_seed()
+# below, which only runs on --resume/--phase seed, requires it.
 # ---------------------------------------------------------------------------
 
 _coldstart_assert_boss_login() {
-  local repo_path="$1" cj login
+  local repo_path="$1" unset_ok="${2:-}" cj login
   cj="$repo_path/.autonomous-team/config.json"
   [[ -f "$cj" ]] || return 0
 
@@ -119,6 +119,10 @@ except Exception:
     print('')
 " 2>/dev/null)"
 
+  if [[ -z "$login" && "$unset_ok" == "allow-unset" ]]; then
+    echo "[=] boss_github_username is not set yet -- the interview below asks for it"
+    return 0
+  fi
   if [[ -z "$login" ]]; then
     echo "ERROR (D#2558 guard): boss_github_username is missing or empty in" >&2
     echo "         '.autonomous-team/config.json' -- the coldstart interview's identity" >&2
@@ -537,7 +541,7 @@ fi
 echo ""
 
 echo "=== coldstart.sh: identity guard (D#2558) ==="
-_coldstart_assert_boss_login "$REPO_PATH" || exit 1
+_coldstart_assert_boss_login "$REPO_PATH" allow-unset || exit 1
 echo ""
 
 # ---------------------------------------------------------------------------

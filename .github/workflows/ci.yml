@@ -619,6 +619,9 @@ jobs:
       - name: Walk a first day with the installed scripts, layout 1 and layout 2
         run: bash tests/test_day_walk.sh
 
+      - name: An owner login that is not set yet trusts nobody extra
+        run: bash tests/test_unset_owner_trust.sh
+
   # Runs the always-on preflight gates in CI itself (D#2271/D#2289 PR-b).
   # Before this job existed, no CI job invoked preflight at all — an
   # executor's local `preflight-fast.sh` run was the only place these gates

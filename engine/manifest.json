@@ -100,7 +100,7 @@
     "scripts/coldstart-project.sh": "fe45ffc2f2149b7012d9dfd7139e3978caacc74c2d9d00444a44b43155e097f7",
     "scripts/coldstart-tutorial/tutor.sh": "397745aba3318e5fdbea81d28b159628fcc6225204e60c1c96a3e02c582b46a8",
     "scripts/coldstart-unified.sh": "4713fa777cdc879554068a94cbc160771f53ce82fc6e05822848f4b64260cc33",
-    "scripts/coldstart.sh": "52aee4b06dae87791d9a900d8101d8288c638c67023b5199a5e64241f1648b33",
+    "scripts/coldstart.sh": "12792d228fac7516c3f5dcaf73ebe4101546b2185c2a509cabd3ef0d8b72e056",
     "scripts/compute-pr-defect-density.sh": "a148e6afde46733dc0d3244102ee6fa684acdc3bf009c703d2ff905378505abf",
     "scripts/count-claim-scan-git-calls.sh": "ac23ec5d12eed8f9d340fb9748da56bf609d9c3c37f46fa67f14dbbeabe9a169",
     "scripts/cron/backfill-agent-runs.sh": "3391e04f3733b7b3180c6b138f9e4320af0708969c123351dee35e3f987d19d4",
