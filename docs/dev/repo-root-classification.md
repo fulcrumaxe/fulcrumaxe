@@ -12,7 +12,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1938 |
+| engine | 1939 |
 | project | 431 |
 | unclear | 1261 |
 | files | 680 |
@@ -674,7 +674,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_subshell_mutation_guard.sh | 2 | 0 | 2 |
 | tests/test_sweep_hook_events.sh | 2 | 0 | 0 |
 | tests/test_sweep_label_lane.sh | 3 | 0 | 2 |
-| tests/test_sweep_stale_worktrees.sh | 8 | 0 | 0 |
+| tests/test_sweep_stale_worktrees.sh | 9 | 0 | 0 |
 | tests/test_sweep_stuck_prs.sh | 9 | 0 | 1 |
 | tests/test_sync_wiki_guards.sh | 2 | 0 | 0 |
 | tests/test_team_lead_stats_rpc.py | 2 | 0 | 0 |
