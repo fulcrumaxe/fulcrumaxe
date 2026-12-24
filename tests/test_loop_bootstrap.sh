@@ -2224,7 +2224,10 @@ else
   fail "uninstall: preview rc=$PF_RC or it changed the tree"
 fi
 ud_un "$D" --apply
-if [[ "$PF_RC" -eq 0 && "$(ud_hash "$D")" == "$(ud_hash "$UD_PRE")" && -z "$(ud_left "$D" | sed 's#scripts/build.sh##; s/ //g')" ]] \
+# The copy of the settings made before the rewrite is the one file that is new.
+UD_COPIES="$(find "$D/.claude" -name 'settings.json.before-uninstall-*' | wc -l)"
+find "$D/.claude" -name 'settings.json.before-uninstall-*' -exec cmp -s {} "$UD_BASE/.claude/settings.json" \; -delete
+if [[ "$PF_RC" -eq 0 && "$UD_COPIES" -eq 1 && "$(ud_hash "$D")" == "$(ud_hash "$UD_PRE")" && -z "$(ud_left "$D" | sed 's#scripts/build.sh##; s/ //g')" ]] \
    && [[ -z "$(find "$D" -name '.fx-*.tmp' -o -name '.engine-files.*' | head -1)" ]]; then
   pass "uninstall: install then uninstall leaves every file of the repo byte-identical (CLAUDE.md, .gitignore, settings.json, requirements.txt included)"
 else
@@ -2266,7 +2269,7 @@ python3 - "$D" <<'UD_SET_PY'
 import json, sys
 p = sys.argv[1] + "/.claude/settings.json"
 d = json.load(open(p))
-# the engine's command under a matcher the install never uses is somebody else's entry
+# the engine's command under a matcher the install never uses still runs a file that is going
 d["hooks"]["PreToolUse"].append({"matcher": "Glob", "hooks": [{"type": "command", "command": 'python3 "$CLAUDE_PROJECT_DIR/hooks/sandbox.py"'}]})
 json.dump(d, open(p, "w"), indent=4)
 open(p, "a").write("\n")
@@ -2279,12 +2282,12 @@ import json, sys
 d = json.load(open(sys.argv[1] + "/.claude/settings.json"))
 pre = d["hooks"]["PreToolUse"]
 cmds = [(e["matcher"], h["command"]) for e in pre for h in e["hooks"]]
-ok = ("Bash", "./my-hook.sh") in cmds and any(m == "Glob" for m, c in cmds) and not any(m in ("Bash", "Edit", "Write") and "sandbox.py" in c for m, c in cmds)
+ok = ("Bash", "./my-hook.sh") in cmds and not any("sandbox.py" in c for m, c in cmds)
 ok = ok and "SubagentStop" not in d["hooks"] and d["permissions"] == {"allow": ["Bash(ls)"]}
 sys.exit(0 if ok else 1)
 UD_CHK_PY
 then
-  pass "uninstall: a doubled/missing marker keeps CLAUDE.md; settings lose only the engine's exact entries (user hook, user permissions, a Glob entry stay)"
+  pass "uninstall: a doubled/missing marker keeps CLAUDE.md; settings lose every hook on a removed file (user hook and permissions stay)"
 else
   fail "uninstall: marker/settings case rc=$PF_RC"
 fi
@@ -2323,23 +2326,26 @@ else
 fi
 
 # 7. Planted links: nothing outside the repo is read into a write, written or deleted.
-ud_link_case() { # <label> <setup-fn-body: shell run with D and OUT set>
-  local label="$1" body="$2" OUT="$RUN_TMP/ud-out" D="$RUN_TMP/ud-link"
+ud_link_case() { # <label> <setup-fn-body: shell run with D and OUT set> [<exit>]
+  local label="$1" body="$2" want="${3:-0}" OUT="$RUN_TMP/ud-out" D="$RUN_TMP/ud-link"
   rm -rf "$OUT"; mkdir -p "$OUT"; ud_installed "$D"
   eval "$body"
   local oh; oh="$(cd "$OUT" && find . -type f -print0 | sort -z | xargs -0 -r sha256sum | sha256sum)"
   ud_un "$D" --apply
   local rc="$PF_RC" nh; nh="$(cd "$OUT" && find . -type f -print0 | sort -z | xargs -0 -r sha256sum | sha256sum)"
-  if [[ "$rc" -eq 0 && "$nh" == "$oh" ]] && grep -q "kept" "$RUN_TMP/ud-un.out"; then
-    pass "uninstall link: $label -> kept, the file behind the link untouched"
+  # A linked settings file that runs engine files stops the run (exit 20) before anything goes.
+  local said=kept; [[ "$want" -eq 0 ]] || said="blocked: "
+  if [[ "$rc" -eq "$want" && "$nh" == "$oh" ]] && grep -q "$said" "$RUN_TMP/ud-un.out" \
+     && { [[ "$want" -eq 0 ]] || [[ -f "$D/fx_engine/server.py" ]]; }; then
+    pass "uninstall link: $label -> the file behind the link untouched (exit $want)"
   else
     fail "uninstall link: $label rc=$rc or the outside file changed"
   fi
 }
 ud_link_case "CLAUDE.md is a link" 'cp "$D/CLAUDE.md" "$OUT/target"; rm "$D/CLAUDE.md"; ln -s "$OUT/target" "$D/CLAUDE.md"'
 ud_link_case ".gitignore is a link" 'cp "$D/.gitignore" "$OUT/target"; rm "$D/.gitignore"; ln -s "$OUT/target" "$D/.gitignore"'
-ud_link_case ".claude/settings.json is a link" 'cp "$D/.claude/settings.json" "$OUT/target"; rm "$D/.claude/settings.json"; ln -s "$OUT/target" "$D/.claude/settings.json"'
-ud_link_case ".claude is a link to a copy" 'cp -a "$D/.claude/." "$OUT/"; rm -rf "$D/.claude"; ln -s "$OUT" "$D/.claude"'
+ud_link_case ".claude/settings.json is a link" 'cp "$D/.claude/settings.json" "$OUT/target"; rm "$D/.claude/settings.json"; ln -s "$OUT/target" "$D/.claude/settings.json"' 20
+ud_link_case ".claude is a link to a copy" 'cp -a "$D/.claude/." "$OUT/"; rm -rf "$D/.claude"; ln -s "$OUT" "$D/.claude"' 20
 ud_link_case "scripts is a link to a copy" 'cp -a "$D/scripts/." "$OUT/"; rm -rf "$D/scripts"; ln -s "$OUT" "$D/scripts"'
 ud_link_case "an owned file is a link to a copy" 'cp "$D/fx_engine/db.py" "$OUT/target"; rm "$D/fx_engine/db.py"; ln -s "$OUT/target" "$D/fx_engine/db.py"'
 ud_link_case "the requirements sidecar is a link" 'cp "$D/requirements-fulcrumaxe.txt" "$OUT/target"; rm "$D/requirements-fulcrumaxe.txt"; ln -s "$OUT/target" "$D/requirements-fulcrumaxe.txt"'
@@ -2361,7 +2367,7 @@ D="$RUN_TMP/ud-env"; ud_installed "$D"; rm -rf "$RUN_TMP/ud-env-out"; mkdir -p "
 cp -a "$D/.claude/." "$RUN_TMP/ud-env-out/"; rm -rf "$D/.claude"; ln -s "$RUN_TMP/ud-env-out" "$D/.claude"
 ENV_BEFORE="$(pf_tree_hash "$RUN_TMP/ud-env-out")"
 PF_RC=0; FX_TARGET_ROOT="$RUN_TMP/ud-env-out" bash "$UNINSTALL" --engine-root "$REPO_ROOT" --repo-root "$D" --apply > "$RUN_TMP/ud-un.out" 2>&1 || PF_RC=$?
-if [[ "$PF_RC" -eq 0 && "$(pf_tree_hash "$RUN_TMP/ud-env-out")" == "$ENV_BEFORE" ]]; then
+if [[ "$PF_RC" -eq 20 && "$(pf_tree_hash "$RUN_TMP/ud-env-out")" == "$ENV_BEFORE" ]]; then
   pass "uninstall: FX_TARGET_ROOT pointed past a linked .claude does not make the settings write go through"
 else
   fail "uninstall: FX_TARGET_ROOT changed what the linked .claude check does (rc=$PF_RC)"
@@ -2491,9 +2497,9 @@ if old not in t:
 open(dst, "w").write(t.replace(old, new.replace("@@", "\n"), 1))
 UD_COPY_PY
 }
-UD_AT='    if not delete_verified(rel, by_path[rel]["sha256"]):'
+UD_AT='        if not delete_verified(rel, by_path[rel]["sha256"]):'
 D="$RUN_TMP/ud-late-edit"; ud_installed "$D"
-ud_copy_uninstall "$UD_AT" '    if rel == "fx_engine/db.py": open(os.path.join(root, rel), "ab").write(b"late edit\n")@@'"$UD_AT"
+ud_copy_uninstall "$UD_AT" '        if rel == "fx_engine/db.py": open(os.path.join(root, rel), "ab").write(b"late edit\n")@@'"$UD_AT"
 PF_RC=0; bash "$UD_COPY" --engine-root "$REPO_ROOT" --repo-root "$D" --apply > "$RUN_TMP/ud-un.out" 2>&1 || PF_RC=$?
 if [[ "$PF_RC" -eq 0 && "$(tail -c 10 "$D/fx_engine/db.py")" == "late edit"* ]] && grep -q "late edit" "$D/fx_engine/db.py" \
    && grep -q "kept (changed while running): fx_engine/db.py" "$RUN_TMP/ud-un.out" && [[ ! -e "$D/fx_engine/server.py" ]]; then
@@ -2502,7 +2508,7 @@ else
   fail "uninstall: late edit rc=$PF_RC, or the edited file was removed"
 fi
 D="$RUN_TMP/ud-late-swap"; ud_installed "$D"; printf 'outside\n' > "$RUN_TMP/ud-late-outside"
-ud_copy_uninstall "$UD_AT" '    if rel == "fx_engine/db.py": os.unlink(os.path.join(root, rel)); os.symlink("'"$RUN_TMP"'/ud-late-outside", os.path.join(root, rel))@@'"$UD_AT"
+ud_copy_uninstall "$UD_AT" '        if rel == "fx_engine/db.py": os.unlink(os.path.join(root, rel)); os.symlink("'"$RUN_TMP"'/ud-late-outside", os.path.join(root, rel))@@'"$UD_AT"
 PF_RC=0; bash "$UD_COPY" --engine-root "$REPO_ROOT" --repo-root "$D" --apply > "$RUN_TMP/ud-un.out" 2>&1 || PF_RC=$?
 if [[ "$PF_RC" -eq 0 && -L "$D/fx_engine/db.py" && "$(cat "$RUN_TMP/ud-late-outside")" == outside ]] && grep -q "kept (changed while running): fx_engine/db.py" "$RUN_TMP/ud-un.out"; then
   pass "uninstall: a file swapped for a link after classification is neither followed nor removed"
