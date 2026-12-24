@@ -14,6 +14,8 @@
 # `<layout> <step> <reason>`. A listed step must fail and an unlisted one must
 # pass, so the list only shrinks and the two layouts are compared step by step.
 set -uo pipefail
+# Nothing from the caller's environment may point a step outside the scratch folder.
+unset ${!AUTONOMOUS_@} ${!FX_@} ${!XDG_@} ${!COLDSTART_@} CLAUDE_CONFIG_DIR
 export FX_SKIP_MEMORY_SEED=1 BOOTSTRAP_SKIP_TEAMLOG=1 PYTHONDONTWRITEBYTECODE=1
 
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
@@ -21,9 +23,9 @@ KNOWN="$SRC/tests/day_walk.known"
 LAYOUTS=("$@"); [ $# -eq 0 ] && LAYOUTS=(1 2)
 WORK="$(readlink -f "$(mktemp -d)")"
 trap 'rm -rf "$WORK"' EXIT
-mkdir -p "$WORK/bin" "$WORK/tmp"
-unset LOOP_BOOTSTRAP_LAYOUT FX_LAYOUT FX_PROJECT_ROOT FX_ENGINE_DIR CLAUDE_PROJECT_DIR \
-  AUTONOMOUS_TEAM_REPO AUTONOMOUS_TEAM_REPO_ROOT AUTONOMOUS_TEAM_STATE_DIR GH_TOKEN GITHUB_TOKEN
+mkdir -p "$WORK/bin" "$WORK/tmp" "$WORK/home"
+export HOME="$WORK/home"
+unset LOOP_BOOTSTRAP_LAYOUT CLAUDE_PROJECT_DIR GH_TOKEN GITHUB_TOKEN
 export TMPDIR="$WORK/tmp" GH_CONFIG_DIR="$WORK/ghcfg" PATH="$WORK/bin:$PATH" STUB_LOG="$WORK"
 export GIT_AUTHOR_NAME=ci GIT_AUTHOR_EMAIL=ci@example.invalid GIT_COMMITTER_NAME=ci GIT_COMMITTER_EMAIL=ci@example.invalid
 
@@ -99,7 +101,7 @@ step() {
 engine_files() { (cd "$E" && find . \( -name __pycache__ -o -name .venv -o -name .git \) -prune -o -type f -print | LC_ALL=C sort); }
 engine_untouched() { diff <(cat "$WORK/engine.before") <(engine_files); }
 
-coldstart() { bash "$E/scripts/coldstart.sh" --path "$P" --name widget --mode existing; }
+coldstart() { COLDSTART_STATE_ROOT="$HOME" bash "$E/scripts/coldstart.sh" --path "$P" --name widget --mode existing; }
 set_owner() {
   python3 - "$P/.autonomous-team/config.json" <<'PY'
 import json, sys
