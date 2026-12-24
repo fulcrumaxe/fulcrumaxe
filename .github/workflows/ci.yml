@@ -593,7 +593,7 @@ jobs:
     name: install-layouts (both layouts)
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     if: vars.CI_DISABLED != 'true'
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -612,6 +612,9 @@ jobs:
 
       - name: Install into a scratch repo, layout 1 and layout 2
         run: bash tests/test_install_both_layouts.sh
+
+      - name: Walk a first day with the installed scripts, layout 1 and layout 2
+        run: bash tests/test_day_walk.sh
 
   # Runs the always-on preflight gates in CI itself (D#2271/D#2289 PR-b).
   # Before this job existed, no CI job invoked preflight at all — an
