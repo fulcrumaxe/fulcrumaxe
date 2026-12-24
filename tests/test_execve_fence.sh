@@ -45,6 +45,12 @@ fi
 PASS=0
 FAIL=0
 
+# Without its library the fence cannot start, so nothing here would be tested.
+if ! python3 -c 'import pyseccomp' >/dev/null 2>&1; then
+  echo "NOT RUN: pyseccomp is not installed (pip install pyseccomp). Nothing was tested."
+  exit 77
+fi
+
 # All fake binaries/dirs for this suite live under one mktemp'd dir rather
 # than fixed /tmp/test_fence_*_$$ names — $$ is stable for the life of one
 # run, but the literal prefix a lint sees is still shared across every
@@ -53,7 +59,9 @@ RUN_TMP="$(mktemp -d /tmp/test_execve_fence.XXXXXX)"
 
 # ── Fake 'claude' binary for testing (avoids touching the real one) ──────────
 FAKE_CLAUDE="$RUN_TMP/test_fence_claude"
-cp /bin/echo "$FAKE_CLAUDE"
+# A copy of bash: a standalone binary everywhere (there is no /bin/echo on every
+# system, and a multi-call coreutils echo cannot be renamed).
+cp "$(type -P bash)" "$FAKE_CLAUDE"
 chmod +x "$FAKE_CLAUDE"
 
 # Symlink named 'claude' in /tmp for bypass-case testing
@@ -80,11 +88,13 @@ assert_blocked() {
   shift
   FENCE_RC=0
   fence_run "$@"
-  if [[ "$FENCE_RC" -ne 0 ]]; then
+  # A fence that could not start also exits non-zero; that blocks nothing by
+  # name and proves nothing about this case.
+  if [[ "$FENCE_RC" -ne 0 && "$FENCE_OUT" != *"claude_execve_fence: FATAL"* ]]; then
     echo "PASS: $name"
     PASS=$((PASS + 1))
   else
-    echo "FAIL: $name — expected non-zero exit (EPERM block), got rc=0, out=${FENCE_OUT:0:80}"
+    echo "FAIL: $name — expected an EPERM block from a running fence, got rc=$FENCE_RC, out=${FENCE_OUT:0:80}"
     FAIL=$((FAIL + 1))
   fi
 }
@@ -159,11 +169,11 @@ assert_blocked "bypass-8: nohup claude" \
 # Testing with a direct absolute path to the non-symlink fake binary (basename ≠ claude)
 # — this should NOT be blocked (fence only blocks 'claude' basename or real claude inode).
 NONCLAUD="$RUN_TMP/test_fence_notclaud"
-cp /bin/echo "$NONCLAUD"
+cp "$(type -P bash)" "$NONCLAUD"
 chmod +x "$NONCLAUD"
 # This should be ALLOWED: basename is not 'claude' and path != real claude realpath
 FENCE_RC=0
-fence_run "$NONCLAUD" hello
+fence_run "$NONCLAUD" -c 'echo hello'
 if [[ "$FENCE_RC" -eq 0 ]]; then
   echo "PASS: bypass-9: non-claude binary (different basename) allowed"
   PASS=$((PASS + 1))

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -54,8 +55,16 @@ class TestResolvedTarget:
 
         assert proc.returncode == 0
         assert f"--repo {REPO}" in proc.stderr
-        # And that value is this repo's post-rename slug, not the old one.
-        assert REPO == "autonomous-agent-7/fulcrumaxe"
+        # And that value is this checkout's own repo. With no project.json and no
+        # override, that is what origin points at -- whichever repo or fork it is.
+        if not (_REPO_ROOT / ".autonomous-team" / "project.json").exists() \
+                and "AUTONOMOUS_TEAM_REPO" not in os.environ:
+            url = subprocess.run(
+                ["git", "-C", str(_REPO_ROOT), "config", "--get", "remote.origin.url"],
+                capture_output=True, text=True, check=True,
+            ).stdout.strip()
+            slug = "/".join(re.split(r"[:/]", url.rstrip("/").removesuffix(".git"))[-2:])
+            assert REPO.lower() == slug.lower()
 
     def test_warning_follows_an_env_override(self, tmp_path):
         """Proves the slug is resolved, not baked in.

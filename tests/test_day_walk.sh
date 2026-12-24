@@ -168,10 +168,13 @@ coldstart_wiring() { set_owner && run coldstart && said 'boss_github_username is
 # The project's settings must carry the sandbox hook for every tool it guards.
 guard_registered() {
   hook_files_exist || return 1
-  python3 - "$P/.claude/settings.json" <<'PY'
+  python3 - "$P/.claude/settings.json" "$L" <<'PY'
 import json, sys
+# The whole command: a hook that only prints the path guards nothing.
+script = "$CLAUDE_PROJECT_DIR/%shooks/sandbox.py" % (".fulcrumaxe/engine/" if sys.argv[2] == "2" else "")
+forms = ("python3 " + script, 'python3 "%s"' % script)
 have = {e.get("matcher") for e in json.load(open(sys.argv[1]))["hooks"]["PreToolUse"]
-        for h in e.get("hooks", []) if "hooks/sandbox.py" in h.get("command", "")}
+        for h in e.get("hooks", []) if h.get("command") in forms}
 missing = {"Bash", "Edit", "Write", "Agent", "EnterWorktree"} - have
 sys.exit("sandbox hook missing for: " + ", ".join(sorted(missing)) if missing else 0)
 PY

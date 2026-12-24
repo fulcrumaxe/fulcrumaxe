@@ -2,8 +2,6 @@
 # <layout> <step> <reason> :: <text the failure prints>
 1 coldstart-fresh coldstart asks for the owner login before the interview that collects it :: boss_github_username is missing or empty
 2 coldstart-fresh coldstart asks for the owner login before the interview that collects it :: boss_github_username is missing or empty
-2 coldstart-engine-untouched the sandbox hook's block log lands in the engine folder :: > ./.autonomous-team/hook-events/blocks-
-2 start-the-day the hooks record into the engine folder during the run :: > ./.autonomous-team/hook-events/
 1 preflight preflight-full runs the engine repository's own checks, which fail on a fresh install :: FAIL: dangling allowlist entry
 2 preflight preflight-full runs the engine repository's own checks, which fail on a fresh install :: FAIL: dangling allowlist entry
 2 merge-engine-untouched the post-merge hook writes its state into the engine folder :: > ./.autonomous-team/registry.json
