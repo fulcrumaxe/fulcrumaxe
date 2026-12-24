@@ -12,9 +12,9 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1931 |
+| engine | 1932 |
 | project | 440 |
-| unclear | 1259 |
+| unclear | 1261 |
 | files | 679 |
 
 | File | engine | project | unclear |
@@ -277,7 +277,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/lib/discussion-merge-count.sh | 2 | 0 | 0 |
 | scripts/lib/engine_emit.py | 0 | 0 | 1 |
 | scripts/lib/external_intake_gate.py | 2 | 1 | 4 |
-| scripts/lib/gh-token.sh | 2 | 0 | 1 |
+| scripts/lib/gh-token.sh | 4 | 0 | 1 |
 | scripts/lib/instruction_paths.py | 1 | 0 | 2 |
 | scripts/lib/intake_baseline.py | 1 | 1 | 2 |
 | scripts/lib/muse-spawn-prompt.sh | 2 | 0 | 2 |
@@ -295,7 +295,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/lib/route_discussion_wiring.py | 1 | 0 | 2 |
 | scripts/lib/self-observe-gate.sh | 7 | 2 | 4 |
 | scripts/lib/spec-ready-gate.sh | 2 | 1 | 0 |
-| scripts/lib/state-dir.sh | 2 | 1 | 1 |
+| scripts/lib/state-dir.sh | 1 | 1 | 3 |
 | scripts/lib/telemetry.sh | 3 | 0 | 0 |
 | scripts/lib/trust_id_resolver.py | 1 | 1 | 3 |
 | scripts/lib/worktree-claims.sh | 4 | 1 | 0 |

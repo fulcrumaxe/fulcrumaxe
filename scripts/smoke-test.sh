@@ -94,17 +94,26 @@ echo ""
 echo "[3/5] API server /health"
 
 SMOKE_PORT=18099
-# Kill any stale process on the port
-fuser -k "${SMOKE_PORT}/tcp" 2>/dev/null || true
+# Whatever already listens there is not ours (another project's smoke test, say):
+# only the server started here is ever stopped.
+API_PID=""
+if python3 -c 'import socket,sys; sys.exit(0 if socket.socket().connect_ex(("127.0.0.1", int(sys.argv[1]))) == 0 else 1)' "$SMOKE_PORT"; then
+  _fail "api.py startup" "port ${SMOKE_PORT} is taken by another program; stop it yourself and run again"
+else
+  python3 fx_engine/api.py --port "$SMOKE_PORT" &
+  API_PID=$!
+  # Stop it however this script ends: left running it holds the port for every project.
+  trap '[[ -z "$API_PID" ]] || kill "$API_PID" 2>/dev/null || true' EXIT
+  sleep 2
+fi
 
-python3 fx_engine/api.py --port "$SMOKE_PORT" &
-API_PID=$!
-sleep 2
-
-if kill -0 "$API_PID" 2>/dev/null; then
-  HEALTH=$(curl -s --max-time 3 "http://localhost:${SMOKE_PORT}/health" 2>&1)
-  kill "$API_PID" 2>/dev/null
+if [[ -z "$API_PID" ]]; then
+  :
+elif kill -0 "$API_PID" 2>/dev/null; then
+  HEALTH=$(curl -s --max-time 3 "http://localhost:${SMOKE_PORT}/health" 2>&1) || true
+  kill "$API_PID" 2>/dev/null || true
   wait "$API_PID" 2>/dev/null || true
+  API_PID=""
 
   if echo "$HEALTH" | python3 -c "import sys,json; d=json.load(sys.stdin); sys.exit(0 if d.get('ok') else 1)" 2>/dev/null; then
     _pass "api.py GET /health → 200 ok"

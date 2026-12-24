@@ -20,8 +20,15 @@ from pathlib import Path
 # Constants
 # ---------------------------------------------------------------------------
 
-TEAMS_DIR = Path(os.environ.get("CLAUDE_TEAMS_DIR", Path.home() / ".claude" / "teams"))
-TASKS_DIR = Path(os.environ.get("CLAUDE_TASKS_DIR", Path.home() / ".claude" / "tasks"))
+try:
+    from fx_engine import state_dir_config
+except ImportError:  # loaded with fx_engine/ itself on the path
+    import state_dir_config  # type: ignore[no-redef]
+
+# A project install keeps these records with its other state: the folders in the
+# home directory, and the team name in them, would be shared by every project.
+TEAMS_DIR = Path(os.environ.get("CLAUDE_TEAMS_DIR") or state_dir_config.inside(Path.home() / ".claude" / "teams", "teams"))
+TASKS_DIR = Path(os.environ.get("CLAUDE_TASKS_DIR") or state_dir_config.inside(Path.home() / ".claude" / "tasks", "tasks"))
 DEFAULT_TEAM = "autonomous-forever"
 
 

@@ -35,8 +35,11 @@ No other role may spawn subagents.
 
 **Start every agent through `scripts/spawn-agent.sh`**, then pass the prompt it prints to
 `Agent()`. That step applies the cap on agents at once and the free-memory check, both set in
-`fleet/config.json` in the state folder (`fleet_cap`, default 8; `min_free_memory_mb`, default
-2048). An `Agent()` call made without it is neither counted nor checked.
+the fleet `config.json` (`fleet_cap`, default 8; `min_free_memory_mb`, default 2048). With the
+engine in `.fulcrumaxe/` that file is `fleet/config.json` in the project's state folder; with the
+engine at the project root it is `~/.autonomous-fleet-state/config.json`.
+`AUTONOMOUS_FLEET_STATE_DIR` names another folder. An `Agent()` call made without that step is
+neither counted nor checked.
 
 ### HARD STOPS
 

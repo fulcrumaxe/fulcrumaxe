@@ -174,7 +174,7 @@ resolve_merged_count() {
   discussion_merge_count "$1" "$PR" "$_PR_REPO"
 }
 # shellcheck source=scripts/lib/state-dir.sh
-source "$SCRIPT_DIR/lib/state-dir.sh" || true
+[[ ! -f "$SCRIPT_DIR/lib/state-dir.sh" ]] || source "$SCRIPT_DIR/lib/state-dir.sh" || exit 1
 # The auto_pull step, and the untracked-collision recovery it calls, both live
 # under lib/ so tests can drive them against a fixture repo — auto-pull-step.sh
 # sources auto-pull-recover.sh itself.

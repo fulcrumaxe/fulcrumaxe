@@ -34,7 +34,7 @@ PROJECT_ROOT="$(fx_project_root)" || exit 1
 TRUSTED_ROOT="$(fx_trusted_main_root)" || exit 1   # authorisation inputs: never the cwd or a PR checkout
 MAIN_ROOT="$(fx_main_root)" || exit 1   # state shared by every worktree
 # shellcheck source=scripts/lib/state-dir.sh
-source "$SCRIPT_DIR/lib/state-dir.sh" || true
+[[ ! -f "$SCRIPT_DIR/lib/state-dir.sh" ]] || source "$SCRIPT_DIR/lib/state-dir.sh" || exit 1
 
 ROLE=""
 DISCUSSION=""
@@ -267,6 +267,23 @@ except Exception:
       "[$(date +%H:%M)] pre-spawn-check: refused spawn of $ROLE, main checkout on '$PARENT_BRANCH' ($_MC_REASON); nothing discarded" \
       2>/dev/null || true
     exit 1
+  fi
+fi
+
+# ── Enough memory to start another agent ─────────────────────────────────────
+# Before the spawn_attempt record below: a refused start must not count as one, or the project
+# manager is refused again for the next two minutes. Also before the cloud decide gate and any
+# slot. Exit 3 is the refusal; anything else is the check failing, which is said and does not stop
+# the spawn. Skipped where no agent is started (--dry-run, --no-register).
+if [[ "$DRY_RUN" != "1" && "${NO_REGISTER:-}" != "1" ]]; then
+  _MEM_RC=0
+  PYTHONPATH="$REPO_ROOT" python3 -m fx_engine.fleet.memory || _MEM_RC=$?
+  if [[ "$_MEM_RC" == "3" ]]; then
+    emit_spawn_block "low_memory" "not enough available memory" '{}'
+    _engine_spawn_blocked other
+    exit 1
+  elif [[ "$_MEM_RC" != "0" ]]; then
+    echo "NOTE: the free-memory check failed (exit $_MEM_RC); starting without it." >&2
   fi
 fi
 
@@ -803,20 +820,6 @@ if [[ -n "$DISCUSSION" && "$DRY_RUN" != "1" ]]; then
         ;;
     esac
     echo "ERROR: external-intake gate blocked spawn of $ROLE for Discussion #$DISCUSSION — ${_INTAKE_MSG}" >&2
-    _engine_spawn_blocked other
-    exit 1
-  fi
-fi
-
-# ── 2b-2. Enough memory to start another agent ────────────────────────────────
-# Before the cloud decide gate (no receipt for a spawn that cannot happen) and before any slot is
-# registered. Exit 3 is the refusal; anything else (the check itself failing) lets the spawn go on.
-# Skipped where no agent is started (--dry-run, --no-register).
-if [[ "$DRY_RUN" != "1" && "${NO_REGISTER:-}" != "1" ]]; then
-  _MEM_RC=0
-  PYTHONPATH="$REPO_ROOT" python3 -m fx_engine.fleet.memory || _MEM_RC=$?
-  if [[ "$_MEM_RC" == "3" ]]; then
-    emit_spawn_block "low_memory" "not enough available memory" '{}'
     _engine_spawn_blocked other
     exit 1
   fi

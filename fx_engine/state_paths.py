@@ -95,6 +95,11 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+try:
+    from fx_engine import state_dir_config
+except ImportError:  # run with fx_engine/ itself on sys.path
+    import state_dir_config  # type: ignore[no-redef]
+
 logger = logging.getLogger(__name__)
 
 
@@ -178,9 +183,12 @@ def _state_dir(var_name: str = "STATE_DIR") -> Path:
                 "the process was launched from. Set it to an absolute path "
                 "(e.g. $(mktemp -d), or ~/.autonomous-forever-state)."
             )
-        return path
+        return state_dir_config.verified(path)  # the override may name another project's too
+    legacy = Path.home() / ".autonomous-forever-state"
+    if state_dir_config.installed_in_project():
+        return state_dir_config.require(legacy)  # the project's folder, or stop
     _guard(var_name)
-    return Path.home() / ".autonomous-forever-state"
+    return legacy
 
 
 def _stats_db() -> Path:

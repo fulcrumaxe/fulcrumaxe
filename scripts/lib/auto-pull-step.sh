@@ -50,6 +50,7 @@ _APS_SCRIPT_DIR="$(cd "${_APS_LIB_DIR}/.." && pwd)"
 # halves too, so a caller (or a test) does not have to know the dependency
 # graph.
 # shellcheck source=scripts/lib/auto-pull-recover.sh
+source "${_APS_LIB_DIR}/state-dir-project.sh" || return 1
 source "${_APS_LIB_DIR}/auto-pull-recover.sh"
 # shellcheck source=scripts/lib/auto-pull-stash-recover.sh
 source "${_APS_LIB_DIR}/auto-pull-stash-recover.sh"

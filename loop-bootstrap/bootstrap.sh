@@ -1087,6 +1087,10 @@ preflight_scan
 if _pf_is_update; then
   PF_IS_UPDATE=true
 fi
+# An install that still counted its agents in the home folder: the new count starts empty.
+if [[ -f "$TARGET/.fulcrumaxe/engine/scripts/pre-spawn-check.sh" && ! -f "$TARGET/.fulcrumaxe/engine/fx_engine/state_owner.py" ]]; then
+  echo "NOTE: agents started before this update are no longer counted against the cap on agents at once, which is now counted per project. Let running agents finish before starting more."
+fi
 # One entry per path (a hand-placed script and the rsync tree can name the same one).
 if [[ "${#PF_CLASHES[@]}" -gt 0 ]]; then
   mapfile -t PF_CLASHES < <(printf '%s\n' "${PF_CLASHES[@]}" | LC_ALL=C sort -u)
@@ -2517,6 +2521,25 @@ if [[ "$DRY_RUN" != "true" ]]; then
   SMOKE_ENV=()
   # Layout 2: say where the project and the engine are, since the stage is no git repo.
   [[ "$LAYOUT" == "2" ]] && SMOKE_ENV=(FX_PROJECT_ROOT="$TARGET" FX_LAYOUT=2 FX_ENGINE_DIR="$TARGET/$ENGINE_REL")
+  # An update's project.json names the project's real state folder. The check must not
+  # touch it (and the stage is not its owner), so for the check it names a scratch one.
+  SMOKE_PJ="$TARGET/.autonomous-team/project.json"
+  SMOKE_STATE="${FX_STAGE_BASE:-}/state"
+  if [[ "$LAYOUT" == "2" && -n "$FX_STAGE_BASE" && -f "$SMOKE_PJ" && ! -L "$SMOKE_PJ" ]]; then
+    cp -p "$SMOKE_PJ" "$FX_STAGE_BASE/project.json.saved"
+    python3 -c '
+import json, sys
+path, state = sys.argv[1:]
+try:
+    doc = json.load(open(path))
+    if "state_dir" in doc:
+        doc["state_dir"] = state
+        json.dump(doc, open(path, "w"))
+except (OSError, ValueError, TypeError):
+    pass
+' "$SMOKE_PJ" "$SMOKE_STATE"
+  fi
+  [[ "$LAYOUT" == "2" && -n "$FX_STAGE_BASE" ]] && SMOKE_ENV+=(AUTONOMOUS_TEAM_STATE_DIR="$SMOKE_STATE")
   if IMPORT_ERR=$(cd "$(fx_eng)" && env ${SMOKE_ENV[@]+"${SMOKE_ENV[@]}"} PYTHONDONTWRITEBYTECODE=1 python3 -c "import fx_engine.server" 2>&1 >/dev/null); then
     echo "OK: fx_engine.server imports cleanly in the installed target."
   else
@@ -2525,6 +2548,7 @@ if [[ "$DRY_RUN" != "true" ]]; then
     echo "Bootstrap did NOT complete successfully." >&2
     exit 1
   fi
+  [[ ! -f "${FX_STAGE_BASE:-/nonexistent}/project.json.saved" ]] || cp -p "$FX_STAGE_BASE/project.json.saved" "$SMOKE_PJ"
 fi
 
 # Commit: the smoke test passed on the stage, so move the changed files into
@@ -2679,4 +2703,9 @@ for BOOTSTRAP_DEP_DIR in dashboard ts-backend tui; do
 done
 echo "  claude"
 echo "  # Then in Claude Code: /${LAYOUT_CMD_PREFIX}start-the-day"
+# An update of a project that was set up before state folders had an owner: say now what
+# the next start would stop on, with the command.
+if [[ "$LAYOUT" == "2" && "$DRY_RUN" != "true" && -f "$TARGET/$ENGINE_REL/fx_engine/state_owner.py" ]]; then
+  env -u AUTONOMOUS_TEAM_STATE_DIR PYTHONDONTWRITEBYTECODE=1 python3 "$TARGET/$ENGINE_REL/fx_engine/state_owner.py" advise || true
+fi
 # SubagentStop hook is now auto-registered in $TARGET/.claude/settings.json by step 9.

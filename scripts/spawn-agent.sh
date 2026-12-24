@@ -86,7 +86,7 @@ source "$SCRIPT_DIR/lib/gh-token.sh" || true
 # ── AUTONOMOUS_TEAM_STATE_DIR: read from project.json so telemetry lands in ──
 # the correct database for forked projects (Bug 4a — forked-project handoff).
 # shellcheck source=scripts/lib/state-dir.sh
-source "$SCRIPT_DIR/lib/state-dir.sh" || true
+[[ ! -f "$SCRIPT_DIR/lib/state-dir.sh" ]] || source "$SCRIPT_DIR/lib/state-dir.sh" || exit 1
 
 ROLE=""
 DISCUSSION=""

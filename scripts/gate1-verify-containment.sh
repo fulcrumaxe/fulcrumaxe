@@ -113,6 +113,7 @@ _resolve_checkout_root() {
   (cd "$SCRIPT_DIR" && cd "$(dirname "$common_dir")" && pwd) 2>/dev/null
 }
 
+[ -n "${GATE1_VERIFY_STATE_DIR:-}" ] || source "$SCRIPT_DIR/lib/state-dir-project.sh" || exit 1
 STATE_DIR="${GATE1_VERIFY_STATE_DIR:-${AUTONOMOUS_TEAM_STATE_DIR:-$HOME/.autonomous-forever-state}}"
 if [ -n "${GATE1_VERIFY_CHECKOUT_DIR:-}" ]; then
   CHECKOUT_DIR="$GATE1_VERIFY_CHECKOUT_DIR"
