@@ -242,7 +242,7 @@ if [[ -z "$TARGET_REPO" ]]; then
 fi
 
 # Validate --repo format
-if [[ ! "$TARGET_REPO" =~ ^[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+$ ]]; then
+if ! (LC_ALL=C; [[ "$TARGET_REPO" =~ ^[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+$ ]]); then
   echo "ERROR: --repo must be OWNER/NAME (e.g. acme/my-app), got: $TARGET_REPO" >&2
   exit 1
 fi
@@ -295,7 +295,7 @@ fi
 # written; a mismatch (or a detached HEAD) leaves $TARGET untouched. Without
 # the flag nothing here runs.
 if [[ -n "$TARGET_BRANCH" ]]; then
-  if [[ ! "$TARGET_BRANCH" =~ ^[A-Za-z0-9._][A-Za-z0-9._/-]*$ ]]; then
+  if ! (LC_ALL=C; [[ "$TARGET_BRANCH" =~ ^[A-Za-z0-9._][A-Za-z0-9._/-]*$ ]]); then
     echo "ERROR: --branch is not a valid branch name: $TARGET_BRANCH" >&2
     exit 1
   fi

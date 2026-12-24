@@ -122,5 +122,24 @@ check("only the answer without a tab is stored", identity.get("project_name") ==
 check("each tabbed answer was refused", out.count("another control character") == 2,
       str(out.count("another control character")))
 
+print("letters outside ASCII are no GitHub login, in a UTF-8 locale too")
+have = subprocess.run(["locale", "-a"], capture_output=True, text=True).stdout.split()
+utf8 = next((n for n in have if n.lower().replace("-", "") == "en_us.utf8"), None)
+if utf8 is None:
+    print("  SKIP: this machine has no en_US.utf8 locale")
+else:
+    saved = {k: os.environ.get(k) for k in ("LANG", "LC_ALL")}
+    os.environ.update(LANG=utf8, LC_ALL=utf8)
+    wide = "\uff4f\uff43\uff54\uff4f"
+    rc, out, topics, left = interview(
+        lambda qid: ["j\u00fcrgen", "\u00e9", "stra\u00df", wide, "octo-person"]
+        if qid == "boss_github_username" else [""])
+    for k, v in saved.items():
+        os.environ.pop(k) if v is None else os.environ.__setitem__(k, v)
+    check("each one was refused", out.count("That is not a GitHub login") == 4,
+          str(out.count("That is not a GitHub login")))
+    check("the ASCII login is stored", topics.get("identity", {}).get("boss_github_username") == "octo-person",
+          repr(topics.get("identity", {}).get("boss_github_username")))
+
 print("FAILED: %d" % len(FAILED) if FAILED else "all passed")
 sys.exit(1 if FAILED else 0)
