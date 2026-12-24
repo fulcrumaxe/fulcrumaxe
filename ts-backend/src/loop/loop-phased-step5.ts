@@ -457,9 +457,16 @@ function _writeMergeAudit(pr: number, passedNackCheck: boolean): void {
 // ---------------------------------------------------------------------------
 
 function _ghMerge(prArgs: string[]): number {
-  if (process.env["GH_MERGE"] === "echo") {
-    process.stdout.write(`GH_MERGE_ARGS: ${prArgs.join(" ")}\n`);
-    return 0;
+  // A test run never merges for real, and outside one a left-over GH_MERGE=echo
+  // does not fake a merge (the shell loop refuses the same way).
+  const env = process.env;
+  if (_testMode() || env["STEP5_TEST_MODE"] === "1" || env["CI_STATUS_TEST_MODE"] === "1") {
+    if (env["GH_MERGE"] === "echo") {
+      process.stdout.write(`GH_MERGE_ARGS: ${prArgs.join(" ")}\n`);
+      return 0;
+    }
+    process.stderr.write("loop-phased-step5: test mode, refusing real merge\n");
+    return 1;
   }
   const r = spawnSync("gh", ["pr", "merge", ...prArgs], {
     timeout: 60_000,

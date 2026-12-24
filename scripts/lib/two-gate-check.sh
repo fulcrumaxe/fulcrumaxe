@@ -43,7 +43,7 @@ check_two_gate_markers() {
   # Fetch PR body — test-mode override or real gh call.
   local body
   local mock_var="TWO_GATE_PR_BODY_${pr}"
-  if [ -n "${!mock_var:-}" ]; then
+  if [ -n "${!mock_var:-}" ] && { [ "${MERGE_GATE_TEST_MODE:-}" = "1" ] || [ "${STEP5_TEST_MODE:-}" = "1" ]; }; then
     # Decode literal \n sequences used in test env vars.
     body=$(printf '%b' "${!mock_var}")
   else

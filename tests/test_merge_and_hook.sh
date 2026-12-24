@@ -94,6 +94,7 @@ setup_stubs() {
   # Stub gh — args-aware so the HG-7 discussion-resolution path gets sane data.
   cat > "$tmpdir/bin/gh" <<'GHEOF'
 #!/usr/bin/env bash
+# fx-test-gh
 ARGS="$*"
 
 # Optional call log. The wrapper redirects some `gh pr view` stderr to
@@ -436,6 +437,7 @@ print(json.dumps({
     MERGE_AND_HOOK_LOG_DIR="$tmpdir/logs" \
     CI_STATUS_TEST_MODE=1 \
     MERGE_GATE_TEST_MODE="${MERGE_GATE_TEST_MODE-1}" \
+    FX_TEST_GH="${FX_TEST_GH-$tmpdir/bin/gh}" \
     CI_KILL_SWITCH_OVERRIDE="${CI_KILL_SWITCH_OVERRIDE:-HTTP_404}" \
     CI_STATUS_TEST_AUDIT_FILE="$tmpdir/state/audit.jsonl" \
     CI_MERGE_PROBE_ATTEMPTS="${CI_MERGE_PROBE_ATTEMPTS:-1}" \
@@ -625,14 +627,51 @@ rm -rf "$T_TG6"
 echo "Test TG-7: GATE1_RECEIPT_* set, not test mode, no receipt — merge refused"
 T_TG7=$(mktemp -d)
 setup_stubs "$T_TG7" 0
-export TWO_GATE_PR_BODY_999="## Verification\nGate 1: PASS\nGate 2: PASS"
-OUT_TG7=$(STUB_HEAD_SHA="deadbeefdeadbeefdeadbeefdeadbeefdeadbeef" MERGE_GATE_TEST_MODE="" run_script "$T_TG7" --pr 999 2>&1)
+# Outside test mode the PR body comes from gh, so the markers are put there.
+TG7_BODY=$'Closes D#4200\n## Verification\nGate 1: PASS\nGate 2: PASS'
+OUT_TG7=$(STUB_PR_BODY="$TG7_BODY" STUB_HEAD_SHA="deadbeefdeadbeefdeadbeefdeadbeefdeadbeef" MERGE_GATE_TEST_MODE="" run_script "$T_TG7" --pr 999 2>&1)
 RC_TG7=$?
 assert_exit "TG-7: exits 1" 1 "$RC_TG7"
 assert_contains "TG-7: reason names the absent receipt" "receipt absent" "$OUT_TG7"
 assert_not_contains "TG-7: gh pr merge NOT called" "GH_ARGS:" "$OUT_TG7"
-unset TWO_GATE_PR_BODY_999
 rm -rf "$T_TG7"
+
+# ── TG-8: a PR body handed in through TWO_GATE_PR_BODY_*, outside test mode ──
+echo "Test TG-8: TWO_GATE_PR_BODY_* set, not test mode — the real body is read"
+T_TG8=$(mktemp -d)
+setup_stubs "$T_TG8" 0
+export TWO_GATE_PR_BODY_999="## Verification\nGate 1: PASS\nGate 2: PASS"
+OUT_TG8=$(STUB_HEAD_SHA="deadbeefdeadbeefdeadbeefdeadbeefdeadbeef" MERGE_GATE_TEST_MODE="" run_script "$T_TG8" --pr 999 2>&1)
+RC_TG8=$?
+assert_exit "TG-8: exits 1" 1 "$RC_TG8"
+assert_contains "TG-8: the Two-Gate check fails" "Two-Gate check FAILED" "$OUT_TG8"
+assert_not_contains "TG-8: gh pr merge NOT called" "GH_ARGS: pr merge" "$OUT_TG8"
+unset TWO_GATE_PR_BODY_999
+rm -rf "$T_TG8"
+
+# ── TG-9: test mode without a named gh stand-in merges nothing ───────────────
+echo "Test TG-9: test mode, gh stand-in not named — refused before any gh call"
+for TG9_CASE in unnamed wrong-path unmarked; do
+  T_TG9=$(mktemp -d)
+  setup_stubs "$T_TG9" 0
+  export TWO_GATE_PR_BODY_999="## Verification\nGate 1: PASS\nGate 2: PASS"
+  case "$TG9_CASE" in
+    unnamed) TG9_GH="" ;;
+    wrong-path) TG9_GH="$T_TG9/bin/python3" ;;
+    unmarked) sed -i '/fx-test-gh/d' "$T_TG9/bin/gh"; TG9_GH="$T_TG9/bin/gh" ;;
+  esac
+  OUT_TG9=$(STUB_CALL_LOG="$T_TG9/gh-calls.log" FX_TEST_GH="$TG9_GH" run_script "$T_TG9" --pr 999 2>&1)
+  RC_TG9=$?
+  assert_exit "TG-9 $TG9_CASE: exits 1" 1 "$RC_TG9"
+  assert_contains "TG-9 $TG9_CASE: says why" "not a named test stand-in" "$OUT_TG9"
+  if [[ ! -s "$T_TG9/gh-calls.log" ]]; then
+    pass "TG-9 $TG9_CASE: gh never called"
+  else
+    fail "TG-9 $TG9_CASE: gh was called"
+  fi
+  unset TWO_GATE_PR_BODY_999
+  rm -rf "$T_TG9"
+done
 
 # ── Test HG7-1: no --discussion flag, but PR body has a resolvable Closes D#N,
 #    Discussion is provenance:external, security-review-passed ABSENT — merge

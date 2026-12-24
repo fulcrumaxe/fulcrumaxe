@@ -93,12 +93,28 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-# GATE1_RECEIPT_* stand in for the recorded test results, the head they belong
-# to and the folder they lie in. A merge does not read them from the environment
-# unless a test says it is one (the loop's merge paths have the same rule).
-if [[ "${MERGE_GATE_TEST_MODE:-}" != "1" ]]; then
-  for _g1rc_var in $(compgen -v GATE1_RECEIPT_); do unset "$_g1rc_var"; done
-  unset _g1rc_var
+# Test mode is MERGE_GATE_TEST_MODE=1, an ordinary environment variable. It only
+# runs against a `gh` stand-in: FX_TEST_GH names it, it is the `gh` found on PATH
+# (so every script and program called from here gets it too), and it says
+# "fx-test-gh" in its first lines. Without that nothing is merged. This stops a
+# left-over variable or a half set-up test; someone with a shell can always call
+# gh directly.
+if [[ "${MERGE_GATE_TEST_MODE:-}" == "1" ]]; then
+  _fx_gh="$(command -v gh 2>/dev/null || true)"
+  if [[ "$_fx_gh" != /* || -z "${FX_TEST_GH:-}" || ! "$_fx_gh" -ef "$FX_TEST_GH" ]] ||
+     ! head -n 5 "$FX_TEST_GH" 2>/dev/null | grep -q 'fx-test-gh'; then
+    echo "[merge-and-hook] ERROR: MERGE_GATE_TEST_MODE=1, but the gh that would run is not a named test stand-in (FX_TEST_GH). Refusing to merge. Unset MERGE_GATE_TEST_MODE for a real merge." >&2
+    exit 1
+  fi
+  unset _fx_gh
+else
+  # Each of these can stand in for real evidence: the test results, the PR body,
+  # labels' provenance, the CI result, the head, the dependents, the plane and
+  # the merge call itself. Outside test mode none is read from the environment.
+  for _fx_var in $(compgen -v | grep -E '^(GATE1_RECEIPT_|TWO_GATE_PR_BODY_|CI_STATUS_|CI_PR_FILES_|CI_PROVENANCE_BLOCKED_|CI_KILL_SWITCH_|CI_MERGE_MODE$|CI_ENGINE_REPOS_EXTRA$|PR_DEP_|PR_DEPENDENTS_|PR_PLANE_|STEP5_TEST_MODE$)'); do
+    unset "$_fx_var"
+  done
+  unset _fx_var
 fi
 # shellcheck disable=SC1091  # scripts/lib/project-root.sh
 source "$SCRIPT_DIR/lib/project-root.sh" || exit 1

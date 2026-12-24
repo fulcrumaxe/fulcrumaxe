@@ -73,6 +73,19 @@ describe("mergeGated needs a test result for the head", () => {
     expect(merges()[0]).toContain(`--match-head-commit ${HEAD}`);
   }, 60_000);
 
+  it("never merges for real in a test run, whichever switch says so", () => {
+    writeReceipt(state, "acme/widget", 77, HEAD);
+    for (const flag of [{ STEP5_TEST_MODE: "1" }, { CI_STATUS_TEST_MODE: "1" }] as Record<string, string>[]) {
+      const before = env;
+      env = { ...before, ...flag };
+      const out = mergeStep();
+      expect(out).toContain("refusing real merge");
+      expect(out).toContain("rc=1");
+      env = before;
+    }
+    expect(merges()).toEqual([]);
+  }, 60_000);
+
   it("takes no result from the environment, test mode or not", () => {
     writeReceipt(state, "acme/widget", 77, HEAD);
     const file = join(state, "gate1-receipts", "acme__widget", `77-${HEAD}.json`);

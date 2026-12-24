@@ -56,6 +56,7 @@ chmod +x "$SANDBOX/scripts/post-merge-hook.sh"
 CALL_LOG="$WORK/gh-calls.log"
 cat > "$SANDBOX/bin/gh" <<'EOF'
 #!/usr/bin/env bash
+# fx-test-gh
 ARGS="$*"
 if [[ "${1:-}" == "--fxs2own-stub-identity" ]]; then
   echo "fxs2own-gh-stub"
@@ -155,7 +156,7 @@ run_case() {
     AUTONOMOUS_TEAM_LOG_FILE="$SANDBOX/logs/team.log" \
     AUTONOMOUS_TEAM_STATE_DIR="$SANDBOX/state" \
     MERGE_AND_HOOK_LOG_DIR="$SANDBOX/logs" \
-    CI_STATUS_TEST_MODE=1 CI_KILL_SWITCH_OVERRIDE=HTTP_404 MERGE_GATE_TEST_MODE=1 \
+    CI_STATUS_TEST_MODE=1 CI_KILL_SWITCH_OVERRIDE=HTTP_404 MERGE_GATE_TEST_MODE=1 FX_TEST_GH="$SANDBOX/bin/gh" \
     CI_ENGINE_REPOS_EXTRA="$DISC_REPO $CODE_REPO_OTHER" \
     CI_STATUS_TEST_AUDIT_FILE="$SANDBOX/state/audit.jsonl" \
     CI_MERGE_PROBE_ATTEMPTS=1 CI_MERGE_PROBE_INTERVAL=0 \
