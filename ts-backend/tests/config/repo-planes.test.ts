@@ -8,12 +8,9 @@
  * tree today — both accessors must return exactly what resolveRepo() returns,
  * so introducing the vocabulary retargets no call site.
  *
- * Second, the asymmetry that is not inert. resolveCodeRepo() keeps the full
- * precedence chain including DEFAULT_REPO, because every checkout has a code
- * repo. resolveDiscussionRepo() stops short of DEFAULT_REPO and returns "" —
- * a forked adopter has no private twin, so an empty Discussion plane is a
- * legitimate answer, and inheriting the hard-coded slug would point a fork's
- * Discussion reads at our repo (the D#1870 hazard).
+ * Second, the asymmetry. resolveCodeRepo() throws when the project names no
+ * repo, because nothing can be merged without one. resolveDiscussionRepo()
+ * returns "": no Discussion plane is a legitimate answer.
  *
  * Every case runs against a throwaway tree pointed at by AF_REPO_ROOT. Nothing
  * here reads the live .autonomous-team tree.
@@ -27,7 +24,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import {
-  DEFAULT_REPO,
   resolveRepo,
   resolveCodeRepo,
   resolveDiscussionRepo,
@@ -76,21 +72,6 @@ describe("both keys absent — the accessors are inert", () => {
     expect(resolveDiscussionRepo()).toBe(resolveRepo());
     expect(resolveCodeRepo()).toBe("owner/only");
   });
-
-  it("agrees with resolveRepo() when the slug comes from GH_REPO", () => {
-    fakeTree(null);
-    process.env["GH_REPO"] = "owner/from-env";
-    expect(resolveCodeRepo()).toBe(resolveRepo());
-    expect(resolveDiscussionRepo()).toBe(resolveRepo());
-    expect(resolveDiscussionRepo()).toBe("owner/from-env");
-  });
-
-  it("falls back through _REPO the same way resolveRepo() does", () => {
-    fakeTree(null);
-    process.env["_REPO"] = "owner/underscore";
-    expect(resolveCodeRepo()).toBe("owner/underscore");
-    expect(resolveDiscussionRepo()).toBe("owner/underscore");
-  });
 });
 
 describe("AUTONOMOUS_TEAM_REPO is not a lever here", () => {
@@ -119,8 +100,8 @@ describe("AUTONOMOUS_TEAM_REPO is not a lever here", () => {
     try {
       fakeTree(null);
       process.env["AUTONOMOUS_TEAM_REPO"] = "owner/kill-switch";
-      // Falls all the way through to DEFAULT_REPO rather than the env var.
-      expect(resolveCodeRepo()).toBe(DEFAULT_REPO);
+      // Refused rather than taken from the env var.
+      expect(() => resolveCodeRepo()).toThrow("No repository is set");
       expect(resolveDiscussionRepo()).toBe("");
     } finally {
       restore("AUTONOMOUS_TEAM_REPO", saved);
@@ -156,16 +137,11 @@ describe("the asymmetry: empty is a valid Discussion plane", () => {
     expect(resolveDiscussionRepo()).toBe("");
   });
 
-  it("never inherits DEFAULT_REPO for the Discussion plane", () => {
+  it("takes neither plane from the environment", () => {
     fakeTree(null);
-    expect(resolveDiscussionRepo()).not.toBe(DEFAULT_REPO);
+    process.env["GH_REPO"] = "owner/from-env";
     expect(resolveDiscussionRepo()).toBe("");
-  });
-
-  it("still hands the code plane DEFAULT_REPO, since every checkout has one", () => {
-    fakeTree(null);
-    expect(resolveCodeRepo()).toBe(DEFAULT_REPO);
-    expect(resolveCodeRepo()).toBe(resolveRepo());
+    expect(() => resolveCodeRepo()).toThrow("No repository is set");
   });
 });
 
@@ -180,7 +156,7 @@ describe("unusable values mean 'not configured', not a crash", () => {
     expect(resolveDiscussionRepo()).toBe("owner/r");
   });
 
-  it("survives malformed JSON", () => {
+  it("refuses malformed JSON", () => {
     const root = mkdtempSync(join(tmpdir(), "repo-planes-bad-"));
     created.push(root);
     mkdirSync(join(root, ".autonomous-team"), { recursive: true });
@@ -188,7 +164,7 @@ describe("unusable values mean 'not configured', not a crash", () => {
     process.env["AF_REPO_ROOT"] = root;
     delete process.env["GH_REPO"];
     delete process.env["_REPO"];
-    expect(resolveDiscussionRepo()).toBe("");
-    expect(resolveCodeRepo()).toBe(DEFAULT_REPO);
+    expect(() => resolveDiscussionRepo()).toThrow("cannot be read");
+    expect(() => resolveCodeRepo()).toThrow("cannot be read");
   });
 });

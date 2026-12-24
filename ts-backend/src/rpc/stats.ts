@@ -34,6 +34,7 @@
 
 import { readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
+import { repoRoot as checkoutRoot } from "../config/repo-root.js";
 import { openReadConn, closeConn, queryDicts } from "../duckdb-helpers.js";
 
 // ---------------------------------------------------------------------------
@@ -545,11 +546,9 @@ function hookEventsDir(): string {
   const stateDir = process.env.AUTONOMOUS_TEAM_STATE_DIR;
   if (stateDir) return join(stateDir, "hook-events");
 
-  // Walk up from ts-backend/src/rpc/stats.ts → 4 levels = repo root
   // repo_root/.autonomous-team/hook-events
   // In production AF: AF_REPO_ROOT env takes priority.
-  const repoRoot = process.env.AF_REPO_ROOT
-    || join(new URL(import.meta.url).pathname, "..", "..", "..", "..", "..");
+  const repoRoot = process.env.AF_REPO_ROOT || checkoutRoot();
   return join(repoRoot, ".autonomous-team", "hook-events");
 }
 
@@ -679,8 +678,7 @@ function loopMetricsPath(): string {
   const env = process.env.AF_LOOP_METRICS_PATH;
   if (env) return env;
 
-  const repoRoot = process.env.AF_REPO_ROOT
-    || join(new URL(import.meta.url).pathname, "..", "..", "..", "..", "..");
+  const repoRoot = process.env.AF_REPO_ROOT || checkoutRoot();
   return join(repoRoot, ".autonomous-team", "loop-metrics.jsonl");
 }
 
@@ -767,8 +765,7 @@ function parityHistoryPath(): string {
   const env = process.env.PARITY_HISTORY_PATH;
   if (env) return env;
 
-  const repoRoot = process.env.AF_REPO_ROOT
-    || join(new URL(import.meta.url).pathname, "..", "..", "..", "..", "..");
+  const repoRoot = process.env.AF_REPO_ROOT || checkoutRoot();
   return join(repoRoot, ".autonomous-team", "parity-history.jsonl");
 }
 

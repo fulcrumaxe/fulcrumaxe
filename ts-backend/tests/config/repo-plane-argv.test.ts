@@ -15,16 +15,9 @@
  * module-level constant: it is bound once, at import time, from AF_REPO_ROOT.
  * Setting the environment after the module is loaded proves nothing.
  *
- * WHY THERE IS NO "ZERO INVOCATIONS ON AN UNRESOLVED PLANE" CASE HERE
- *
- * The bash half needs one, because `gh --repo ""` is not an error — gh exits 0
- * after resolving from the checkout's own remote — so an empty slug has to stop
- * the caller before gh runs. TypeScript cannot reach that state:
- * resolveCodeRepo() falls through resolveRepo() to DEFAULT_REPO, a constant. So
- * the guard the bash sites needed has no counterpart here, and a test asserting
- * zero invocations would pass for a reason unrelated to anything this change
- * did. The property that actually replaces it is asserted below instead: the
- * code plane is never empty, whatever the configuration.
+ * `gh --repo ""` is not an error — gh exits 0 after resolving from the
+ * checkout's own remote — so a project that names no repo has to be refused
+ * before gh runs. The last case asserts that, with no call logged.
  *
  * Run: bun test tests/config/repo-plane-argv.test.ts
  */
@@ -36,7 +29,6 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { resolveCodeRepo, resolveRepo } from "../../src/config/repo.js";
 
 const _DIR = dirname(fileURLToPath(import.meta.url));
 const SRC = resolve(_DIR, "..", "..", "src");
@@ -166,18 +158,16 @@ describe("the code plane reaches gh's argv", () => {
   });
 });
 
-describe("the code plane is never empty", () => {
-  // This is the property that stands in for the bash side's
-  // _require_code_repo guard. Stated as a test rather than as a sentence,
-  // because the absence of a guard is otherwise indistinguishable from an
-  // oversight.
-  it("resolves to something even with nothing configured at all", () => {
-    const root = mkdtempSync(join(tmpdir(), "plane-empty-"));
-    tmpDirs.push(root);
-    process.env["AF_REPO_ROOT"] = root;
-    delete process.env["GH_REPO"];
-    delete process.env["_REPO"];
-    expect(resolveCodeRepo()).not.toBe("");
-    expect(resolveCodeRepo()).toBe(resolveRepo());
+describe("a project that names no repo", () => {
+  it("is refused with the file named, and gh is never called", () => {
+    let message = "";
+    try {
+      runDora({});
+    } catch (e) {
+      message = String(e);
+    }
+    expect(message).toContain("No repository is set for this project");
+    expect(message).toContain("config.json");
+    expect(existsSync(join(tmpDirs[tmpDirs.length - 1]!, "gh.log"))).toBe(false);
   });
 });

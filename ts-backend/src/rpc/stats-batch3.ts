@@ -38,6 +38,7 @@
 
 import { readFileSync, existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { repoRoot as checkoutRoot } from "../config/repo-root.js";
 import { execFileSync } from "node:child_process";
 import { openReadConn, closeConn, queryDicts } from "../duckdb-helpers.js";
 import { stateDir as sharedStateDir } from "../config/state-paths.js";
@@ -64,18 +65,14 @@ function dbPath(): string {
 
 /**
  * Resolve the repo root.
- * Priority: AF_REPO_ROOT → AUTONOMOUS_TEAM_DIR/.. → walk-up from import.meta.url.
- * This file lives at: ts-backend/src/rpc/stats-batch3.ts (4 levels below repo root).
- * In a git worktree the walk-up gives the worktree dir, not the main repo.
- * Set AF_REPO_ROOT or AUTONOMOUS_TEAM_DIR in production to avoid that.
+ * Priority: AF_REPO_ROOT → AUTONOMOUS_TEAM_DIR/.. → the checkout.
+ * In a git worktree the checkout is the worktree, not the main repo.
  */
 function repoRoot(): string {
   if (process.env.AF_REPO_ROOT) return process.env.AF_REPO_ROOT;
   // AUTONOMOUS_TEAM_DIR = <repo_root>/.autonomous-team → parent is repo root
   if (process.env.AUTONOMOUS_TEAM_DIR) return join(process.env.AUTONOMOUS_TEAM_DIR, "..");
-  // Fallback: 4 levels up from this file — correct in main repo, may be wrong in worktrees
-  const thisFile = new URL(import.meta.url).pathname;
-  return join(thisFile, "..", "..", "..", "..", "..");
+  return checkoutRoot();
 }
 
 /**
@@ -202,9 +199,6 @@ export async function handleFreshnessList(
  *   - Timeout: 15s (matches Python subprocess timeout).
  */
 
-// Merged PRs live with the code.
-const AF_REPO = resolveCodeRepo();
-
 /** Format a Date as "YYYY-MM-DDTHH:MM:SSZ". */
 function fmtIsoZ(d: Date): string {
   return d.toISOString().replace(/\.\d+Z$/, "Z");
@@ -251,13 +245,16 @@ export function handleWeeklyVelocity(
   const priorStart = new Date(now.getTime() - 13 * 86400 * 1000);
   const since14dStr = priorStart.toISOString().slice(0, 10);
 
+  // Merged PRs live with the code. Outside the try below, so that a project that
+  // names no repo gets the sentence and not an empty chart.
+  const repo = resolveCodeRepo();
   let allPrs: Array<{ mergedAt: string }> = [];
   try {
     const out = execFileSync(
       "gh",
       [
         "pr", "list",
-        "--repo", AF_REPO,
+        "--repo", repo,
         "--state", "merged",
         "--search", `merged:>=${since14dStr}`,
         "--json", "number,mergedAt",

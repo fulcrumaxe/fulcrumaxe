@@ -43,12 +43,8 @@
  *                                  this today; honouring it here keeps their
  *                                  eventual conversion to this module behaviour-
  *                                  preserving rather than an escape-hatch removal.
- *   3. `git rev-parse --show-toplevel`, anchored at this module's own directory
- *      (never at process.cwd() — see fx_engine/repo_root.py's docstring for why
- *      that distinction matters).
- *   4. This module's own location, walked up to the checkout root. Neither
- *      function throws; this floor is what makes that guarantee possible even
- *      with no git on PATH.
+ *   3. This module's own location (never process.cwd()): the folder around
+ *      .fulcrumaxe/engine, else the engine folder. Neither function throws.
  *
  * mainRepoRoot() resolution:
  *   `git rev-parse --path-format=absolute --git-common-dir`, anchored at
@@ -108,11 +104,25 @@ function _expandHome(p: string): string {
   return p;
 }
 
-/** Filesystem/git-derived checkout root. Never consults either env override. */
+/**
+ * The project this module belongs to, from where it lies, as the TUI reads it:
+ * <project> for an engine in <project>/.fulcrumaxe/engine, else the engine
+ * folder itself. Not from git: an engine folder without its own .git inside
+ * another repository would answer with that repository. Never consults either
+ * env override.
+ */
 function _deriveRepoRoot(): string {
-  const top = _git(["rev-parse", "--show-toplevel"], _MODULE_ANCHOR);
-  if (top) return resolve(top);
+  const parent = dirname(_MODULE_ANCHOR);
+  if (basename(_MODULE_ANCHOR) === "engine" && basename(parent) === ".fulcrumaxe") return dirname(parent);
   return _MODULE_ANCHOR;
+}
+
+/**
+ * The folder the environment names as the project, or null. This is the one
+ * place that says which name wins.
+ */
+export function rootOverride(): string | null {
+  return process.env[ENV_REPO_ROOT] || process.env[ENV_AF_REPO_ROOT] || null;
 }
 
 /**
@@ -152,28 +162,16 @@ function _mainRepoRootFrom(root: string): string {
  * Resolution order:
  *   1. AUTONOMOUS_TEAM_REPO_ROOT — explicit override always wins.
  *   2. AF_REPO_ROOT — explicit override, second precedence.
- *   3. `git rev-parse --show-toplevel`, anchored at this module. Inside a
+ *   3. This module's own location (the project around the engine). Inside a
  *      linked working tree this is that linked tree.
- *   4. This module's own location, walked up to the checkout root.
  *
  * Never throws.
  */
 export function repoRoot(): string {
   if (_repoRootCache !== null) return _repoRootCache;
 
-  const primary = process.env[ENV_REPO_ROOT];
-  if (primary) {
-    _repoRootCache = resolve(_expandHome(primary));
-    return _repoRootCache;
-  }
-
-  const secondary = process.env[ENV_AF_REPO_ROOT];
-  if (secondary) {
-    _repoRootCache = resolve(_expandHome(secondary));
-    return _repoRootCache;
-  }
-
-  _repoRootCache = _deriveRepoRoot();
+  const named = rootOverride();
+  _repoRootCache = named ? resolve(_expandHome(named)) : _deriveRepoRoot();
   return _repoRootCache;
 }
 

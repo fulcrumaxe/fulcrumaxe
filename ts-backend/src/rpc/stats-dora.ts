@@ -37,14 +37,14 @@
  * project declares no repo, the handler declines
  * (UnresolvableProjectError) rather than answering with the serving
  * checkout's numbers under that project's name. A call with no `project`
- * is unaffected — the module-scope AF_CODE_REPO / AF_REPO defaults below
- * still apply.
+ * is unaffected — this checkout's own code and discussion repos are used.
  *
  * Read-only: no writes, no spawns.
  */
 
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { repoRoot as checkoutRoot } from "../config/repo-root.js";
 import { execFileSync } from "node:child_process";
 import { resolveCodeRepo, resolveRepo } from "../config/repo.js";
 import {
@@ -59,14 +59,13 @@ import {
 
 /**
  * Repo root.
- * Priority: AF_REPO_ROOT → AUTONOMOUS_TEAM_DIR/.. → 5 levels up from this file.
+ * Priority: AF_REPO_ROOT → AUTONOMOUS_TEAM_DIR/.. → the checkout.
  */
 function repoRoot(): string {
   if (process.env.AF_REPO_ROOT) return process.env.AF_REPO_ROOT;
   if (process.env.AUTONOMOUS_TEAM_DIR)
     return join(process.env.AUTONOMOUS_TEAM_DIR, "..");
-  const thisFile = new URL(import.meta.url).pathname;
-  return join(thisFile, "..", "..", "..", "..", "..");
+  return checkoutRoot();
 }
 
 /** Autonomous team dir — mirrors Python _REPO_ROOT / ".autonomous-team". */
@@ -79,9 +78,6 @@ function autonomousTeamDir(): string {
 // ---------------------------------------------------------------------------
 
 const _7D_SECONDS = 7 * 24 * 3600;
-// Two planes from one file: merged PRs are code, bug Discussions are not.
-const AF_CODE_REPO = resolveCodeRepo();
-const AF_REPO = resolveRepo();
 
 // ---------------------------------------------------------------------------
 // Rounding helpers — Math.round(x * 10^n) / 10^n to mirror Python's round(x, n)
@@ -178,7 +174,7 @@ function loadRecentReleases(
  * Shells `gh pr list` (same argv as handleWeeklyVelocity in stats-batch3.ts).
  * `repoOverride` lets a project-scoped call pass its own resolved slug;
  * absent that, this resolves the code plane itself (via `resolveCodeRepo()`,
- * same value AF_CODE_REPO holds) rather than through a parameter default —
+ * this checkout's) rather than through a parameter default —
  * a defaulted parameter is invisible to the repo-plane detector's
  * assignment-only taint tracker (scripts/audit_repo_plane.py), which only
  * recognizes a resolver call on the right-hand side of a `const`/`let`/`var`
@@ -243,7 +239,7 @@ function computeLeadTimeP50(cutoffTs: number, repoOverride?: string): number {
 
 /**
  * Compute change_failure_rate_pct as a string.
- * `repo` defaults to AF_REPO (this checkout's own discussion plane) — a
+ * `repo` defaults to this checkout's own discussion plane — a
  * project-scoped call passes its own resolved slug instead (an adopter
  * project has one repo for both PRs and Discussions, unlike this engine's
  * own code/discussion plane split).
@@ -251,7 +247,7 @@ function computeLeadTimeP50(cutoffTs: number, repoOverride?: string): number {
  * Returns "0.0" when no bug discussions found.
  * Returns str(round(failed/len(releases)*100, 1)) otherwise.
  */
-function computeCfr(releases: Array<Record<string, unknown>>, queryRepo: string = AF_REPO): string {
+function computeCfr(releases: Array<Record<string, unknown>>, queryRepo: string = resolveRepo()): string {
   if (releases.length === 0) return "n/a";
 
   // Fetch bug discussions via gh api graphql
@@ -400,8 +396,8 @@ function loadRegistry(teamDir: string = autonomousTeamDir()): Array<Record<strin
  * Params: {"project": str} (omit or None for the serving checkout).
  *
  * A named project's repo slug and checkout root are resolved per request
- * (D#2540, porting D#2518) — the module-scope AF_CODE_REPO/AF_REPO bindings
- * below only ever apply to the no-project (serving-checkout) case. When a
+ * (D#2540, porting D#2518) — this checkout's own slugs only ever apply to the
+ * no-project (serving-checkout) case. When a
  * named project resolves to no repo, this throws UnresolvableProjectError
  * (rpc_code -32001) rather than reporting the serving checkout's DORA/CFR
  * numbers under that project's name — distinguishable from a genuinely
@@ -445,8 +441,9 @@ export async function handleDora(
     const effectiveTeamDir =
       projectRoot !== null ? join(projectRoot, ".autonomous-team") : autonomousTeamDir();
     const releasesDir = join(effectiveTeamDir, "releases");
-    const leadTimeRepo = scopedRepo ?? AF_CODE_REPO;
-    const cfrRepo = scopedRepo ?? AF_REPO;
+    // Two planes from one file: merged PRs are code, bug Discussions are not.
+    const leadTimeRepo = scopedRepo ?? resolveCodeRepo();
+    const cfrRepo = scopedRepo ?? resolveRepo();
 
     // --- 1. Deploy frequency ---
     let deployFreq: number;
