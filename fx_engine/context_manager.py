@@ -33,9 +33,11 @@ import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
+# Allow running as a script from repo root: `python3 fx_engine/context_manager.py show`
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
 _CONTEXT_FILENAME = "project-context.json"
 _LOCK_FILENAME = ".project-context.lock"
-_DEFAULT_STATE_DIR = Path(".autonomous-team")
 _LOCK_TIMEOUT_SECONDS = 5
 
 _EMPTY_SKELETON = {
@@ -63,9 +65,9 @@ class ProjectContext:
 
     def __init__(self, state_dir: Path | str | None = None):
         if state_dir is None:
-            here = Path(__file__).resolve().parent
-            repo_root = here.parent
-            self._state_dir = repo_root / _DEFAULT_STATE_DIR
+            from fx_engine import project_paths  # local: this file also runs as a script
+
+            self._state_dir = project_paths.install_root() / ".autonomous-team"
         else:
             self._state_dir = Path(state_dir).resolve()
         self._data_path = self._state_dir / _CONTEXT_FILENAME

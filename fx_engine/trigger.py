@@ -20,17 +20,18 @@ from pathlib import Path
 # Allow running as a script: python fx_engine/trigger.py
 sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parent.parent))
 
-from fx_engine import project_key  # noqa: E402
+from fx_engine import project_key, project_paths  # noqa: E402
 
 FIFO = project_key.runtime_path("trigger.fifo")  # server.py reads the same name
 OLD_FIFO = "/tmp/af-trigger.fifo"  # one name for every project, until this one had its own
-REPO_DIR = Path(__file__).resolve().parent.parent
+REPO_DIR = Path(__file__).resolve().parent.parent  # the engine's own files
+PROJECT_DIR = project_paths.install_root()  # the project's; the same folder unless installed
 
 logger = logging.getLogger(__name__)
-LOCK_PATH = REPO_DIR / ".autonomous-team" / "loop.lock"
-SESSION_PATH = REPO_DIR / ".autonomous-team" / "session.json"
-NOW_MD_PATH = REPO_DIR / ".autonomous-team" / "now.md"
-LOOP_LOG_PATH = REPO_DIR / ".autonomous-team" / "loop.log"
+LOCK_PATH = PROJECT_DIR / ".autonomous-team" / "loop.lock"
+SESSION_PATH = PROJECT_DIR / ".autonomous-team" / "session.json"
+NOW_MD_PATH = PROJECT_DIR / ".autonomous-team" / "now.md"
+LOOP_LOG_PATH = PROJECT_DIR / ".autonomous-team" / "loop.log"
 
 
 def _check_lockfile() -> bool:
@@ -227,7 +228,7 @@ def _run_preflight() -> tuple[bool, str]:
             ["bash", str(preflight_script)],
             capture_output=True,
             text=True,
-            cwd=str(REPO_DIR),
+            cwd=str(PROJECT_DIR),
         )
     except OSError as e:
         logger.warning("could not run loop-preflight.sh: %s", e)

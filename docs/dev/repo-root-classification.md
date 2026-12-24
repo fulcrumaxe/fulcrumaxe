@@ -14,7 +14,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 |---|---|
 | engine | 1937 |
 | project | 431 |
-| unclear | 1270 |
+| unclear | 1271 |
 | files | 682 |
 
 | File | engine | project | unclear |
@@ -345,7 +345,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/start-the-day.sh | 32 | 0 | 3 |
 | scripts/stop-dashboard.sh | 1 | 0 | 0 |
 | scripts/stop-live-analyst.sh | 1 | 0 | 0 |
-| scripts/subagent-stop-hook.sh | 1 | 0 | 3 |
+| scripts/subagent-stop-hook.sh | 0 | 0 | 4 |
 | scripts/sweep-bugs.sh | 7 | 1 | 5 |
 | scripts/sweep-hook-events.sh | 1 | 0 | 0 |
 | scripts/sweep-jsonl.sh | 3 | 0 | 1 |
@@ -501,7 +501,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_loop_merge_sha_pin.sh | 3 | 0 | 4 |
 | tests/test_loop_metrics_path.sh | 7 | 2 | 3 |
 | tests/test_loop_phased_step5.sh | 10 | 0 | 33 |
-| tests/test_loop_preflight.sh | 2 | 0 | 0 |
+| tests/test_loop_preflight.sh | 3 | 0 | 0 |
 | tests/test_loop_snapshot_interpreter.py | 2 | 0 | 0 |
 | tests/test_memory_triage.sh | 5 | 0 | 1 |
 | tests/test_merge_and_hook.sh | 21 | 0 | 0 |

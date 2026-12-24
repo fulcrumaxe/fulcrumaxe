@@ -138,13 +138,13 @@ def _window_events(events: list[dict], window_hours: float) -> list[dict]:
 def _post_team_log(message: str) -> None:
     """Post a warning to team-log via rotate-team-log.sh. Non-fatal."""
     import subprocess as _sp
-    repo_root = Path(__file__).resolve().parent.parent
+    script = Path(__file__).resolve().parent.parent / "scripts" / "rotate-team-log.sh"
     try:
         _sp.run(
-            ["bash", "scripts/rotate-team-log.sh", "comment", message],
+            ["bash", str(script), "comment", message],
             capture_output=True,
             timeout=10,
-            cwd=str(repo_root),
+            cwd=str(project_paths.install_root()),
             check=False,
         )
     except Exception:  # noqa: BLE001

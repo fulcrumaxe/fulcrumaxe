@@ -15,7 +15,9 @@
 set -uo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-cd "$REPO_DIR"
+source "$REPO_DIR/scripts/lib/project-root.sh" || exit 1
+# Run from the project; the engine's own files are called by their full path.
+cd "$(fx_own_project_root)" || exit 1
 
 TIMESTAMP=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
 ERRORS='[]'
@@ -39,7 +41,7 @@ print(json.dumps(errs))
 }
 
 # Step 1: Initialize budget (idempotent)
-if INIT_OUT=$(python3 fx_engine/budget.py init 2>&1); then
+if INIT_OUT=$(python3 "$REPO_DIR/fx_engine/budget.py" init 2>&1); then
   : # success
 else
   add_error "budget.py init failed: $INIT_OUT"
@@ -69,10 +71,10 @@ fi
 # starts. That failure has nothing to do with JSON parsing, so it must not
 # be recorded as a parse error, and it must not be swallowed by a stderr
 # redirect that leaves no trace anywhere.
-if SYNC_OUT=$(python3 fx_engine/registry.py sync 2>&1); then
+if SYNC_OUT=$(python3 "$REPO_DIR/fx_engine/registry.py" sync 2>&1); then
   QS_FILE=$(mktemp)
   QS_ERR=$(mktemp)
-  if python3 fx_engine/registry.py queue-summary > "$QS_FILE" 2>"$QS_ERR"; then
+  if python3 "$REPO_DIR/fx_engine/registry.py" queue-summary >"$QS_FILE" 2>"$QS_ERR"; then
     REG_PARSE_ERR=$(mktemp)
     if REG_SUMMARY=$(python3 -c "
 import json, sys
@@ -110,10 +112,10 @@ else
 fi
 
 # Step 2.5: Warm up context manager cache (ensures context file exists before agents read it)
-python3 fx_engine/context_manager.py show > /dev/null 2>&1 || add_error "context_manager warmup failed"
+python3 "$REPO_DIR/fx_engine/context_manager.py" show > /dev/null 2>&1 || add_error "context_manager warmup failed"
 
 # Step 3: Read feature gate states via control_plane show
-if CP_OUT=$(python3 fx_engine/control_plane.py show 2>/dev/null); then
+if CP_OUT=$(python3 "$REPO_DIR/fx_engine/control_plane.py" show 2>/dev/null); then
   if PARSED_GATES=$(python3 -c "
 import json, sys
 data = json.loads(sys.argv[1])
@@ -129,7 +131,7 @@ else
 fi
 
 # Step 4: Get current budget status
-if BUDGET_OUT=$(python3 fx_engine/budget.py status 2>/dev/null); then
+if BUDGET_OUT=$(python3 "$REPO_DIR/fx_engine/budget.py" status 2>/dev/null); then
   if PARSED_BUDGET=$(python3 -c "
 import json, sys
 data = json.loads(sys.argv[1])
@@ -162,7 +164,7 @@ fi
 # cannot run is not evidence that the sync is broken, and a preflight that
 # stops the loop because a helper script is missing is a worse failure than
 # the drift it was watching for.
-ENGINE_SYNC_JSON=$(bash scripts/engine-sync/inbound/alarm.sh 2>/dev/null)
+ENGINE_SYNC_JSON=$(bash "$REPO_DIR/scripts/engine-sync/inbound/alarm.sh" 2>/dev/null)
 [ -z "$ENGINE_SYNC_JSON" ] && ENGINE_SYNC_JSON='{"status":"undecidable","behind":null,"halt":false}'
 
 # Assemble final JSON summary. GATES_JSON/BUDGET_JSON/REGISTRY_JSON/ERRORS are

@@ -32,6 +32,7 @@ from pathlib import Path
 # Allow running as a script from repo root: `python fx_engine/budget.py ...`
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from fx_engine import project_paths  # noqa: E402
 from fx_engine.blackboard import Blackboard, LockTimeout  # noqa: E402
 
 
@@ -39,14 +40,9 @@ from fx_engine.blackboard import Blackboard, LockTimeout  # noqa: E402
 # Dedup helper — sqlite-backed per-event-id idempotency
 # ---------------------------------------------------------------------------
 
-_SEEN_DB_PATH = Path(".autonomous-team/hook-events/seen.sqlite")
-
-
 def _resolve_seen_db() -> Path:
-    """Resolve seen.sqlite path relative to repo root (tolerant of cwd)."""
-    here = Path(__file__).resolve().parent
-    repo_root = here.parent
-    return repo_root / _SEEN_DB_PATH
+    """Resolve seen.sqlite in the project the engine is installed in (tolerant of cwd)."""
+    return project_paths.install_root() / ".autonomous-team" / "hook-events" / "seen.sqlite"
 
 
 def _check_seen(event_id: str, hook: str) -> bool:
@@ -81,8 +77,6 @@ def _check_seen(event_id: str, hook: str) -> bool:
         return False
 
 
-_DEFAULT_CONFIG_PATH = Path(".autonomous-team/config.json")
-
 _DEFAULT_BUDGET = {
     "session_ceiling": 5_000_000,
     "per_agent_ceiling": 500_000,
@@ -102,9 +96,7 @@ def _now_iso() -> str:
 
 def _load_config() -> dict:
     """Load budget defaults from .autonomous-team/config.json, falling back to hardcoded defaults."""
-    here = Path(__file__).resolve().parent
-    repo_root = here.parent
-    config_path = repo_root / _DEFAULT_CONFIG_PATH
+    config_path = project_paths.install_root() / ".autonomous-team" / "config.json"
     try:
         with config_path.open("r", encoding="utf-8") as fh:
             cfg = json.load(fh)
