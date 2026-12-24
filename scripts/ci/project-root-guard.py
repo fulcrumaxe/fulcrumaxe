@@ -91,6 +91,8 @@ SH_IN_PROJECT = re.compile(r"\bcd\s+[\"']?\$\(?\{?(?:fx_\w*root|FX_PROJECT_ROOT|
 ENGINE_CALL = re.compile(r"(?<![\w./$}\-])(?:\./)?(?:scripts|fx_engine|hooks)/[\w./-]+\.(?:sh|py)\b")
 SH_TOPLEVEL = re.compile(r'^\s*([A-Za-z_]\w*)="?\$\(git rev-parse --show-toplevel')
 SH_SOURCE = re.compile(r"(?:^\s*|[;&|]\s*)(?:source|\.)\s+\S*?([\w-]+\.sh)\b")
+# A script started as a child process keeps the caller's working directory.
+SH_CHILD = re.compile(r"\$\{?\w+\}?[\w./{}$-]*?/([\w-]+\.sh)\b")
 SH_HEREDOC = re.compile(r"(?<!<)<<-?\s*\\?[\"']?([A-Za-z_]\w*)")
 
 
@@ -103,15 +105,18 @@ def moves_into_project(lines: list[str]) -> bool:
 
 def relative_engine_calls(code: dict[str, list[str]]) -> dict[str, int]:
     """First offending line per shell file that runs in the project: one that
-    moves there itself, or a library such a file sources. Text shown to a person
+    moves there itself, or a script such a file sources or starts. Text shown to a person
     or written to a heredoc is not a call."""
     inside = {rel for rel, lines in code.items() if moves_into_project(lines)}
     queue = list(inside)
     while queue:
         for line in code[queue.pop()]:
-            m = SH_SOURCE.search(line)
-            for other in code if m else ():
-                if other.endswith("/lib/" + m.group(1)) and other not in inside:
+            sourced = SH_SOURCE.search(line)
+            ends = ["/lib/" + sourced.group(1)] if sourced else []
+            if not SH_MESSAGE.search(line):
+                ends += ["/" + name for name in SH_CHILD.findall(line)]
+            for other in code if ends else ():
+                if other.endswith(tuple(ends)) and other not in inside:
                     inside.add(other)
                     queue.append(other)
     found = {}

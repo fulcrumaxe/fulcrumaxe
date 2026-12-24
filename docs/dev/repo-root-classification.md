@@ -12,10 +12,10 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1926 |
-| project | 445 |
-| unclear | 1253 |
-| files | 675 |
+| engine | 1927 |
+| project | 440 |
+| unclear | 1258 |
+| files | 676 |
 
 | File | engine | project | unclear |
 |---|---|---|---|
@@ -147,16 +147,16 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | fx_engine/tests/test_verdict_overturn.py | 1 | 0 | 1 |
 | fx_engine/tests/test_working_principles_background.py | 2 | 1 | 2 |
 | fx_engine/transcript_reader.py | 1 | 0 | 1 |
-| hooks/bash_retry_warn.py | 1 | 1 | 1 |
-| hooks/claude_execve_fence.py | 1 | 1 | 0 |
-| hooks/cosmetic_retry_breaker.py | 2 | 1 | 1 |
+| hooks/bash_retry_warn.py | 1 | 0 | 1 |
+| hooks/claude_execve_fence.py | 1 | 0 | 1 |
+| hooks/cosmetic_retry_breaker.py | 2 | 0 | 1 |
 | hooks/discussion_outbox_stop.py | 1 | 0 | 1 |
 | hooks/fleet_register.py | 1 | 0 | 2 |
 | hooks/fleet_unregister.py | 1 | 0 | 2 |
 | hooks/repo_root.py | 0 | 0 | 5 |
-| hooks/repo_scope_warn.py | 1 | 1 | 2 |
-| hooks/runaway_loop_guard.py | 1 | 1 | 1 |
-| hooks/sandbox.py | 1 | 1 | 1 |
+| hooks/repo_scope_warn.py | 1 | 0 | 4 |
+| hooks/runaway_loop_guard.py | 1 | 0 | 2 |
+| hooks/sandbox.py | 1 | 0 | 1 |
 | hooks/sandbox_rules.py | 0 | 2 | 9 |
 | hooks/subagent_stop_dial_audit.py | 0 | 2 | 1 |
 | loop-bootstrap/bootstrap.sh | 11 | 3 | 15 |
@@ -478,7 +478,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_hook_registry_check.sh | 2 | 0 | 1 |
 | tests/test_hooks_idempotency.sh | 4 | 6 | 3 |
 | tests/test_hooks_repo_root.py | 0 | 0 | 1 |
-| tests/test_hooks_repo_scope_warn.py | 2 | 1 | 2 |
+| tests/test_hooks_repo_scope_warn.py | 2 | 2 | 3 |
 | tests/test_identifier_gate_allowlist_anchor.sh | 2 | 0 | 0 |
 | tests/test_identifier_rewrite_project_name.sh | 8 | 0 | 0 |
 | tests/test_identifier_rules_resolve.sh | 6 | 0 | 0 |
@@ -488,6 +488,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_interactive_metrics.sh | 6 | 0 | 0 |
 | tests/test_kpi_api.py | 1 | 1 | 0 |
 | tests/test_layout2_gate1_merge.sh | 4 | 0 | 1 |
+| tests/test_layout2_guards.sh | 1 | 0 | 0 |
 | tests/test_loop_bootstrap.sh | 25 | 2 | 25 |
 | tests/test_loop_bootstrap_extended.sh | 35 | 3 | 5 |
 | tests/test_loop_health_watchdog.py | 2 | 1 | 0 |

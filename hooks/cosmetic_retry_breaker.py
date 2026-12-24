@@ -52,6 +52,7 @@ from hooks._retry_common import (  # noqa: E402
     normalize,
     tokenize,
 )
+from hooks.repo_root import project_state_root  # noqa: E402
 from hooks.spawn_tag_redaction import redact_spawn_tags  # noqa: E402
 
 # ---------------------------------------------------------------------------
@@ -63,7 +64,7 @@ _BLOCK_THRESHOLD = 3    # Block after this many cosmetic variants
 _TERM_THRESHOLD = 5     # Exit-1 + sentinel after this many cosmetic variants
 _JACCARD_THRESHOLD = 0.8
 _HOOK_TIMEOUT_S = 0.050  # 50ms
-_TELEMETRY_DIR = _REPO_ROOT / ".autonomous-team" / "hook-events"
+_TELEMETRY_DIR = project_state_root(__file__) /".autonomous-team" / "hook-events"
 _CMD_MAX_CHARS = 200
 
 # Validate agent_id — alphanumeric, hyphens, underscores, 1–128 chars.

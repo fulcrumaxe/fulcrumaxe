@@ -30,7 +30,10 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
-_TELEMETRY_DIR = _REPO_ROOT / ".autonomous-team" / "hook-events"
+sys.path.insert(0, str(_REPO_ROOT))
+from hooks.repo_root import project_state_root  # noqa: E402
+
+_TELEMETRY_DIR = project_state_root(__file__) / ".autonomous-team" / "hook-events"
 _TIMEOUT_S = 0.010  # 10ms
 
 # Matches: until <word>; do sleep <digits>
