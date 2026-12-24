@@ -328,6 +328,7 @@ PYEOF
   cp "$PR_PLANE_LIB"        "$tmpdir/scripts/lib/pr-plane.sh"
   cp "$RESOLVE_PR_DISC_LIB" "$tmpdir/scripts/lib/resolve-pr-discussion.sh"
   cp "$CI_STATUS_LIB"       "$tmpdir/scripts/lib/ci-status-check.sh"
+  cp "$(dirname "$CI_STATUS_LIB")/engine-identity.sh" "$tmpdir/scripts/lib/engine-identity.sh"
   cp "$PR_DEPENDENTS_LIB"   "$tmpdir/scripts/lib/pr-dependents.sh"
   # D#2455: the merge-gate label vocabulary. Copied, never re-declared here —
   # a test that restated the labels would pass against a wrapper reading a

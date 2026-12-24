@@ -483,7 +483,9 @@ jobs:
       # and nothing set that the suites above set.
       - name: Merge with nothing set (installed project, stand-in gh)
         if: ${{ !cancelled() }}
-        run: bash tests/test_merge_real_user.sh
+        run: |
+          bash tests/test_merge_real_user.sh
+          FX_TEST_LAYOUT=2 bash tests/test_merge_real_user.sh
 
       # D#1987: tests/test_ci_status_check.sh drives the real
       # scripts/lib/ci-status-check.sh — the CI-status merge gate itself —
