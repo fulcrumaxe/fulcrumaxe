@@ -481,6 +481,17 @@ do_install() {
   # (a verify_tree_build tree, a Nix store path, a restrictive CI checkout).
   # Restore owner-write on the copy without touching the executable bit.
   chmod u+w "$dst"
+  case "$dst_dir" in
+    */.claude/agents|*/.claude/commands) engine_card_paths "$dst" ;;
+  esac
+}
+
+# engine_card_paths <file>: layout 2 only, and only for a copy of an engine card
+# or command this run has just made. A card already in the project is never
+# given to it: what a person wrote there names the person's own files.
+engine_card_paths() {
+  [[ "$LAYOUT" == "2" && ! -L "$1" ]] || return 0
+  python3 -I "$SCRIPT_DIR/card_paths.py" "$REPO_ROOT" "$ENGINE_REL" "$1"
 }
 
 # List, but do not install, agent files with an upstream update the target
@@ -512,6 +523,7 @@ do_install_agent() {
     rewrite_tmp="$(mktemp -d)"
     cp -P "$src" "$rewrite_tmp/$(basename "$src")"
     rewrite_tree_identifiers "$rewrite_tmp"
+    engine_card_paths "$rewrite_tmp/$(basename "$src")"
     if ! cmp -s "$rewrite_tmp/$(basename "$src")" "$dst"; then
       AGENT_UPSTREAM_UPDATES+=("$name")
       printf '%s\n' ".claude/agents/$name" >> "$PF_KEPT_FILE"
@@ -659,9 +671,9 @@ rewrite_tree_identifiers() {
   done < <(find "$dir" -type f -name "$name_glob" -print0 2>/dev/null)
 }
 
-# rewrite_engine_paths <dir>: layout 2 only. Agent cards and command docs name
-# the engine's files where layout 1 has them; layout 2 keeps them under
-# $ENGINE_REL, so the engine's own fx-* files get the installed path (card_paths.py).
+# rewrite_engine_paths <dir>: layout 2 only, for the preflight's staging folder
+# of engine copies (card_paths.py, as engine_card_paths does at install). Never
+# call it on a folder of the project.
 rewrite_engine_paths() {
   local dir="$1"
   local -a files=()
@@ -2339,8 +2351,6 @@ if [[ "$DRY_RUN" != "true" ]]; then
     # Only the engine's own fx-* files; an agent or command of the project's is not ours to edit.
     rewrite_tree_identifiers "$TARGET/.claude/agents" 'fx-*.md'
     rewrite_tree_identifiers "$TARGET/.claude/commands" 'fx-*.md'
-    rewrite_engine_paths "$TARGET/.claude/agents"
-    rewrite_engine_paths "$TARGET/.claude/commands"
   else
     rewrite_tree_identifiers "$TARGET/.claude/agents"
     rewrite_tree_identifiers "$TARGET/.claude/commands"

@@ -145,6 +145,18 @@ def _load_fragment(name: str) -> str:
     return frag_path.read_text(encoding="utf-8")
 
 
+def _engine_text(text: str) -> str:
+    """The paths and card names a layout 2 project has, in text the engine wrote.
+
+    Applied to templates and appendices before any value is put into them, so a
+    task or a Spec is never rewritten.
+    """
+    from fx_engine import project_paths
+    from fx_engine.role_card import rewrite_card_refs
+
+    return rewrite_card_refs(project_paths.engine_refs(text))
+
+
 def _expand_includes(template: str) -> tuple[str, list[str]]:
     """Expand all {{include:name}} directives in *template*.
 
@@ -876,7 +888,7 @@ _GATE_CHECKS_BY_ROLE: dict[str, str] = {
     "executor": """\
 Control-plane gate checks (run before preflight and PR creation):
   LINT_GATE=$(python3 fx_engine/control_plane.py get gates.lint_must_pass 2>/dev/null || echo "true")
-  # If false: run scripts/preflight.sh --skip-lint (build+import checks still run)
+  # If false: run scripts/preflight-fast.sh --skip-lint (build+import checks still run)
   MAX_LINES=$(python3 fx_engine/control_plane.py get policies.executor.pr_size_max_lines 2>/dev/null | tr -d '"' || echo 2000)
   # If diff lines > MAX_LINES: exit 1 with error; split into smaller PRs""",
 
@@ -1177,7 +1189,7 @@ def render_body(
         from fx_engine.spawn_var_contract import assert_all_referenced_vars_supplied
         assert_all_referenced_vars_supplied(role, expanded_body, full_vars)
 
-    rendered = _substitute(expanded_body, full_vars, ignore_unknown=ignore_unknown)
+    rendered = _substitute(_engine_text(expanded_body), full_vars, ignore_unknown=ignore_unknown)
 
     if return_manifest:
         manifest = compute_manifest(role, fragment_names)
@@ -1321,18 +1333,18 @@ def render(
         assert_all_referenced_vars_supplied(role, expanded_body, full_vars)
 
     # Substitute variables in the expanded body.
-    rendered_body = _substitute(expanded_body, full_vars, ignore_unknown=ignore_unknown)
+    rendered_body = _substitute(_engine_text(expanded_body), full_vars, ignore_unknown=ignore_unknown)
 
     # Build mandatory appendices.
-    envelope = _ENVELOPE_BY_ROLE[role]
-    gate_checks = _GATE_CHECKS_BY_ROLE[role]
+    envelope = _engine_text(_ENVELOPE_BY_ROLE[role])
+    gate_checks = _engine_text(_GATE_CHECKS_BY_ROLE[role])
 
     sections = [
         rendered_body.rstrip(),
         "",
         "---",
         "## Repo Scope (mandatory)",
-        _REPO_SCOPE,
+        _engine_text(_REPO_SCOPE),
         "",
         "---",
         "## AGENT_OUTPUT Envelope (mandatory)",
@@ -1340,7 +1352,7 @@ def render(
         "",
         "---",
         "## Archive Protocol (mandatory)",
-        _ARCHIVE_PROTOCOL,
+        _engine_text(_ARCHIVE_PROTOCOL),
         "",
         "---",
         "## Control-Plane Gate Checks (mandatory)",

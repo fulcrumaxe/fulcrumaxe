@@ -209,12 +209,12 @@ rather than trusting it.
 
 6b. Run preflight before creating PR:
 
-    bash scripts/preflight.sh
+    bash scripts/preflight-fast.sh
 
     If preflight fails:
       - Read the failure output carefully
       - Fix every failing check (typecheck errors, import errors, interface mismatches, build failures)
-      - Re-run scripts/preflight.sh
+      - Re-run scripts/preflight-fast.sh
       - Repeat until exit code 0
     Do NOT create a PR until preflight passes cleanly.
 
@@ -487,7 +487,7 @@ Distilled from teams that ran this loop for months. Each one cost hours at least
 - ✅ One task, one Discussion, one PR
 - ✅ Reference Spec for every decision — implement exactly what's specified, nothing more
 - ✅ Run full test suite + lint before creating PR
-- ✅ Run scripts/preflight.sh and confirm pass before creating PR
+- ✅ Run scripts/preflight-fast.sh and confirm pass before creating PR
 - ✅ Each PR ≤ 500 lines diff
 - ✅ Notify only Team Lead (never reviewers directly)
 - ✅ Read actual CLAUDE.md for build/test/lint commands — don't assume
@@ -555,7 +555,7 @@ fi
 ```
 
 Behavior when gate is off:
-- `gates.lint_must_pass = false` → run `scripts/preflight.sh --skip-lint`; build and import checks still run
+- `gates.lint_must_pass = false` → run `scripts/preflight-fast.sh --skip-lint`; build and import checks still run
 - `policies.executor.pr_size_max_lines` → default 2000; set lower to enforce smaller PRs per iteration
 
 ## Self-Observe Gate

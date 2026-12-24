@@ -572,10 +572,13 @@ fi
 
 # 6. Reap stale polling shells aged >30min (until...sleep patterns)
 # etime format from ps: [[DD-]HH:]MM:SS or HH:MM:SS — match minutes ≥ 30 or any hours/days
+# Only shells started inside this project: another project waits the same way.
+# shellcheck source=scripts/lib/own-process.sh
+source "$SCRIPT_DIR/lib/own-process.sh"
 REAPED_PIDS=()
 while IFS= read -r line; do
   pid=$(echo "$line" | awk '{print $1}')
-  if [ -n "$pid" ] && [ "$pid" != "$$" ]; then
+  if [ -n "$pid" ] && [ "$pid" != "$$" ] && fx_process_is_ours "$pid"; then
     kill "$pid" 2>/dev/null && REAPED_PIDS+=("$pid") || true
   fi
 done < <(ps -eo pid,etime,command 2>/dev/null \

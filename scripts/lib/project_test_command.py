@@ -22,7 +22,8 @@ Detection order, first match wins:
   5. none     nothing declared
 
 ``project_test_command.py ROOT check`` reads the files on disk instead and says
-what is missing or malformed (used by coldstart and start-the-day).
+what is missing or malformed (used by coldstart and start-the-day);
+``ROOT run`` runs those commands (preflight in an installed project).
 
 FIELD: gate | arm | install | test | owned | json.
   gate   "off" (no install stamp at BASE: not a customer repo),
@@ -239,8 +240,34 @@ def check(root):
     return 0
 
 
+def run(root):
+    """Run the project's install and test commands on the files as they are."""
+    try:
+        d = detect(WorkTreeSource(root))
+    except ValueError as e:
+        print("[tests] %s" % e, file=sys.stderr)
+        return 2
+    if d["arm"] == "none":
+        print("[WARN] %s" % NO_TESTS)
+        return 0
+    for argv in (d["install"], d["test"]):
+        if not argv:
+            continue
+        print("[tests] %s" % " ".join(argv), flush=True)
+        try:
+            rc = subprocess.call(argv, cwd=root)
+        except OSError as e:
+            print("[tests] cannot run %s: %s" % (argv[0], e.strerror), file=sys.stderr)
+            return 1
+        if rc:
+            return 1
+    return 0
+
+
 def main(argv):
     args = argv[1:]
+    if len(args) == 2 and args[1] == "run":
+        return run(args[0])
     if len(args) == 2 and args[1] == "check":
         return check(args[0])
     if len(args) == 2 and args[1] == "config":

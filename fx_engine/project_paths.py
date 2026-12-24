@@ -11,10 +11,9 @@ root(), so importing a module never fails on a broken project.
 """
 from __future__ import annotations
 
-import re
 from pathlib import Path
 
-from fx_engine import fx_paths
+from fx_engine import engine_text, fx_paths
 
 
 def root() -> str:
@@ -52,33 +51,16 @@ def install_root() -> Path:
     return engine
 
 
-# A name on its own, or after the variable the cards use for the checkout.
-_ENGINE_REF = re.compile(
-    r"(?:(?<=\$AGENT_REPO_ROOT/)|(?<![\w./-]))((?:scripts|hooks|fx_engine)/[\w./-]*\w\.(?:sh|py))\b"
-)
-
-
 def engine_refs(text: str) -> str:
-    """Write the engine's own files in *text* as a layout 2 project sees them.
+    """Engine-written *text* with the paths this project has (see engine_text).
 
-    Agent cards and templates name scripts/x.sh, which is where layout 1 has it.
-    In layout 2 it is under .fulcrumaxe/engine/. Only a name that is a file of
-    the engine and not of the project is rewritten, so the project's own
-    scripts/ keep their names.
+    Never pass it anything a person wrote: a task, a Spec, a note.
     """
     fx_paths.layout()  # a broken project, or another project's, is refused here
     engine, project = Path(fx_paths._LIB_ENGINE), install_root()
     if engine == project:
         return text
-    prefix = engine.relative_to(project).as_posix()
-
-    def place(m: "re.Match[str]") -> str:
-        ref = m.group(1)
-        if (engine / ref).is_file() and not (project / ref).exists():
-            return f"{prefix}/{ref}"
-        return ref
-
-    return _ENGINE_REF.sub(place, text)
+    return engine_text.installed_paths(text, str(engine), engine.relative_to(project).as_posix())
 
 
 def trusted_main_root() -> str:

@@ -64,6 +64,52 @@ def test_gates_are_read_from_the_projects_config(project):
     assert r.stdout.strip() == "False", r.stderr
 
 
+PERSONS = ("Create scripts/drain-pending-prs.sh for our app, run $AGENT_REPO_ROOT/scripts/preflight-fast.sh "
+           "and read .claude/agents/executor.md")
+
+
+@pytest.mark.parametrize("layout", [1, 2])
+def test_only_the_engines_text_gets_the_installed_paths(project, layout):
+    engine = project / ".fulcrumaxe" / "engine"
+    shutil.copytree(ROOT / "scripts", engine / "scripts", ignore=shutil.ignore_patterns("node_modules"))
+    if layout == 1:
+        engine = project
+        for part in ("fx_engine", "scripts"):
+            shutil.move(str(project / ".fulcrumaxe" / "engine" / part), str(project / part))
+        (project / ".autonomous-team" / "engine-install.json").write_text("{}")
+    own = project / "scripts" / "preflight-fast.sh"
+    own.parent.mkdir(exist_ok=True)
+    own.touch(exist_ok=True)
+    code = ("import sys\nfrom fx_engine.prompt_builder import SpawnPrompt\n"
+            f"print(SpawnPrompt(role='executor', discussion=1, task_prompt={PERSONS!r},\n"
+            "  worktree_unprovisioned=True, worktree_unprovisioned_reason='agent_tool_provisions',\n"
+            "  agent_scratchpad='note: scripts/run-guards.sh is mine').render())")
+    env = dict(os.environ)
+    r = subprocess.run([sys.executable, "-c", code], cwd=project, capture_output=True, text=True, timeout=60,
+                       env={**{k: v for k, v in env.items() if not k.startswith(("FX_", "AUTONOMOUS_TEAM_", "AF_"))},
+                            "PYTHONPATH": str(engine), "AUTONOMOUS_TEAM_STATE_DIR": str(project.parent / "state")})
+    assert r.returncode == 0, r.stderr
+    assert PERSONS in r.stdout
+    assert "note: scripts/run-guards.sh is mine" in r.stdout
+    assert "--git-common-dir" in r.stdout
+    engines_own = r.stdout.replace(PERSONS, "")
+    # The engine's gate is the engine's file, although the project has one of that name.
+    named = ".fulcrumaxe/engine/scripts/preflight-fast.sh"
+    assert (named in engines_own) == (layout == 2)
+
+
+def test_other_folders_and_git_refs_are_left_alone():
+    from fx_engine.engine_text import installed_paths
+
+    for text in ("$HOME/scripts/preflight-fast.sh", "$TMPDIR/scripts/preflight-fast.sh",
+                 "${ENGINE_ROOT}/scripts/preflight-fast.sh", "git show code-plane/main:scripts/preflight-fast.sh",
+                 "scripts/no-such-file.sh"):
+        assert installed_paths(text, str(ROOT), ".fulcrumaxe/engine") == text
+    for text, want in (("$AGENT_REPO_ROOT/scripts/preflight-fast.sh", "$AGENT_REPO_ROOT/E/scripts/preflight-fast.sh"),
+                       ("./scripts/preflight-fast.sh", "E/scripts/preflight-fast.sh")):
+        assert installed_paths(text, str(ROOT), "E") == want
+
+
 @pytest.mark.parametrize("settings", [
     {"repo": "x/y; touch z"},
     {"repo": ["a"]},

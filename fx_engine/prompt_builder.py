@@ -131,6 +131,16 @@ _WT_REASON_AGENT_TOOL_PROVISIONS = "agent_tool_provisions"
 _WT_REASON_PR_RESOLUTION_FAILED = "pr_resolution_failed"
 _WT_REASON_PR_AMEND = "pr_amend"
 
+# The folder comparison above it misses a session standing in a subfolder of the
+# main checkout. There git's own directory and the shared one are the same place;
+# either can be printed relative, so both are resolved before comparing.
+_SAME_GIT_DIR_CHECK = [
+    "A folder inside the main checkout is just as wrong. This must print nothing:",
+    '  [ "$(cd "$(git rev-parse --git-dir)" && pwd -P)" = '
+    '"$(cd "$(git rev-parse --git-common-dir)" && pwd -P)" ] && echo MAIN-CHECKOUT',
+    "If it prints MAIN-CHECKOUT, you are not in a worktree: stop the same way.",
+]
+
 
 def _build_unprovisioned_worktree_block(
     role: str, reason: str = "", pr: int | None = None
@@ -195,9 +205,13 @@ def _build_unprovisioned_worktree_block(
             'design. Emit verdict: fail with block_reason: "worktree_not_provisioned" in',
             "your AGENT_OUTPUT and stop.",
             "",
-            "If pwd prints anything else, that IS your provisioned worktree root — confirm",
-            "with `git branch --show-current` (should not be main/master), then proceed normally",
-            "using this directory as the absolute prefix for every Edit/Write call.",
+            *_SAME_GIT_DIR_CHECK,
+            "",
+            "If pwd prints anything else and that check prints nothing, you are in your",
+            "provisioned worktree. Confirm with `git branch --show-current` (should not be",
+            "main/master), then proceed normally, using the folder",
+            "`git rev-parse --show-toplevel` prints as the absolute prefix for every",
+            "Edit/Write call.",
         ])
 
     if reason == _WT_REASON_PR_RESOLUTION_FAILED:
@@ -225,6 +239,7 @@ def _build_unprovisioned_worktree_block(
         "or any other git verb to reach one; those are hard-blocked by design and",
         "any workaround is a guardrail bypass, not a fix. Emit verdict: fail with",
         'block_reason: "worktree_not_provisioned" in your AGENT_OUTPUT and stop.',
+        *_SAME_GIT_DIR_CHECK,
     ]
     if role in _PR_TREE_READONLY_ROLES:
         lines += [
@@ -401,11 +416,6 @@ def _load_template_body(
     from fx_engine.pr_execution_policy import apply_host_execution
     body = apply_host_execution(body, pr_host_execution, pr=pr, pr_repo=pr_repo)
 
-    # Layout 2 installs the cards as fx-<role>.md; point the template's
-    # `.claude/agents/<role>.md` mentions at the file that is really there.
-    from fx_engine.role_card import rewrite_card_refs
-    body = rewrite_card_refs(body)
-
     return body, manifest
 
 
@@ -487,11 +497,13 @@ class SpawnPrompt:
 
     def _build_worktree_block(self) -> str:
         """Produce the WORKTREE PATH block for worktree-isolated spawns."""
+        from fx_engine import project_paths
+
         if not self.worktree_path:
             if self.worktree_unprovisioned:
-                return _build_unprovisioned_worktree_block(
+                return project_paths.engine_refs(_build_unprovisioned_worktree_block(
                     self.role, self.worktree_unprovisioned_reason, self.pr
-                )
+                ))
             return ""
         wt = self.worktree_path
         return (
@@ -503,7 +515,7 @@ class SpawnPrompt:
             "\n"
             "IMPORTANT — state symlinks: run this as your very first Bash step to ensure\n"
             ".autonomous-team/ state files point to the shared external state dir (not forked copies):\n"
-            "  bash scripts/setup-state-dir.sh\n"
+            f"  bash {project_paths.engine_refs('scripts/setup-state-dir.sh')}\n"
             "This is idempotent — safe to run every session."
         )
 
@@ -575,19 +587,22 @@ class SpawnPrompt:
             checklist_block = _load_checklist_block(self.role)
 
         parts: list[str] = []
+        # Paths are rewritten only in what the engine wrote. The task, the
+        # scratchpad and other people's text go in as they are.
+        from fx_engine.project_paths import engine_refs
 
         if template_body:
             parts.append(template_body)
         if checklist_block:
-            parts.append(checklist_block)
+            parts.append(engine_refs(checklist_block))
         if self.persona_voice:
             parts.append(self.persona_voice)
         if self.working_principles:
-            parts.append(self.working_principles)
+            parts.append(engine_refs(self.working_principles))
         if self.agent_scratchpad:
             parts.append(self.agent_scratchpad)
         if self.self_observe_gate:
-            parts.append(self.self_observe_gate)
+            parts.append(engine_refs(self.self_observe_gate))
 
         # --- Volatile boundary (always present) ---
         parts.append("<!-- VOLATILE_BOUNDARY: content below changes per spawn -->")
@@ -794,9 +809,7 @@ def _main_render(argv: list[str]) -> int:
     # not render an empty prompt. This is the "un-swallow" half of the fix —
     # the old code let any exception in the render path disappear.
     try:
-        from fx_engine import project_paths
-
-        rendered = project_paths.engine_refs(sp.render())
+        rendered = sp.render()
     except Exception as exc:
         print(f"prompt_builder: render failed for role '{role}': {exc}", file=sys.stderr)
         return 1

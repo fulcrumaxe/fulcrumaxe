@@ -12,9 +12,9 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1928 |
+| engine | 1929 |
 | project | 440 |
-| unclear | 1257 |
+| unclear | 1255 |
 | files | 677 |
 
 | File | engine | project | unclear |
@@ -35,7 +35,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | fx_engine/orchestrator/cost_verification.py | 1 | 0 | 2 |
 | fx_engine/orchestrator/parity_experiment.py | 1 | 0 | 2 |
 | fx_engine/orchestrator/sdk_status.py | 1 | 0 | 2 |
-| fx_engine/project_paths.py | 0 | 0 | 3 |
+| fx_engine/project_paths.py | 0 | 0 | 2 |
 | fx_engine/prompt_builder.py | 2 | 0 | 1 |
 | fx_engine/prompt_drift.py | 1 | 0 | 2 |
 | fx_engine/repo_root.py | 0 | 0 | 12 |
@@ -110,7 +110,6 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | fx_engine/tests/test_pr_state.py | 1 | 0 | 1 |
 | fx_engine/tests/test_project_config.py | 1 | 0 | 1 |
 | fx_engine/tests/test_project_input_validation.py | 1 | 0 | 2 |
-| fx_engine/tests/test_prompt_builder.py | 0 | 0 | 3 |
 | fx_engine/tests/test_prompt_drift.py | 1 | 1 | 1 |
 | fx_engine/tests/test_red_main_check.py | 1 | 0 | 1 |
 | fx_engine/tests/test_retired_metrics_ts_parity.py | 2 | 0 | 0 |
@@ -123,6 +122,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | fx_engine/tests/test_spawn_diff.py | 3 | 0 | 18 |
 | fx_engine/tests/test_spawn_inspect.py | 1 | 0 | 2 |
 | fx_engine/tests/test_spawn_payload.py | 1 | 0 | 2 |
+| fx_engine/tests/test_spawn_project_settings.py | 1 | 0 | 1 |
 | fx_engine/tests/test_spawn_templates.py | 1 | 2 | 2 |
 | fx_engine/tests/test_spec_acceptance_lint.py | 2 | 0 | 7 |
 | fx_engine/tests/test_spec_external_docs.py | 1 | 0 | 2 |
@@ -159,7 +159,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | hooks/sandbox.py | 1 | 0 | 1 |
 | hooks/sandbox_rules.py | 0 | 2 | 9 |
 | hooks/subagent_stop_dial_audit.py | 0 | 2 | 1 |
-| loop-bootstrap/bootstrap.sh | 11 | 3 | 16 |
+| loop-bootstrap/bootstrap.sh | 11 | 3 | 17 |
 | loop-bootstrap/scripts/setup-deps.sh | 1 | 1 | 3 |
 | scripts/agent-feed-append.sh | 1 | 0 | 2 |
 | scripts/agent-feed-rotate.sh | 1 | 0 | 2 |
