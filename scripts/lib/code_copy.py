@@ -11,8 +11,8 @@ it has to follow every merge in the code repository.
 Without PROJECT it is the project this engine is installed in.
 
 Git plumbing only: nothing in the checkout, its index or HEAD is touched. A
-symbolic link is copied as a link. Without `code_repo` in the config this does
-nothing.
+symbolic link is copied as a link. It writes only when the config names a
+`code_repo` and says `"code_copy": true`, as the two-repository install does.
 """
 
 import json
@@ -51,7 +51,8 @@ def git(root, *args, data=None, env=None):
 
 
 def settings(root):
-    """(code branch, plans branch), or None when this is not a two-repository project."""
+    """(code branch, plans branch); None when this is not a two-repository project,
+    False when it is one that has not switched the copy on."""
     state = os.path.join(root, ".autonomous-team")
     if not os.path.isfile(os.path.join(state, "engine-install.json")):
         return None
@@ -64,8 +65,11 @@ def settings(root):
         raise CopyError(f"cannot read .autonomous-team/config.json: {error}") from error
     if not config.get("code_repo") or config.get("code_repo") == config.get("repo"):
         return None
+    # A project may fill its second repository its own way: never push there unasked.
+    if config.get("code_copy") is not True:
+        return False
     try:
-        head = git(root, "symbolic-ref", "refs/remotes/origin/HEAD").decode().strip()
+        head =git(root, "symbolic-ref", "refs/remotes/origin/HEAD").decode().strip()
         plans = head.removeprefix("refs/remotes/origin/")
     except CopyError:
         plans = "main"
@@ -169,7 +173,9 @@ def main(argv):
     repeat = f"python3 -I {os.path.abspath(__file__)} {root}"
     try:
         found = settings(root)
-        if found is None:
+        if found is False and not behind:
+            print('code copy: off ("code_copy": true in .autonomous-team/config.json switches it on)')
+        if not found:
             return 0
         code_branch, plans_branch = found
         if behind:

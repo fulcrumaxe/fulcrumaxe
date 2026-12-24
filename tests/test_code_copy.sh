@@ -49,7 +49,7 @@ git -C "$P" remote add origin "$T/plans.git"
 git -C "$P" remote add code-plane "$T/code.git"
 mkdir -p "$P/.autonomous-team"
 printf '{"layout": 2}' >"$P/.autonomous-team/engine-install.json"
-printf '{"repo": "acme/plans", "code_repo": "acme/code"}' >"$P/.autonomous-team/config.json"
+printf '{"repo": "acme/plans", "code_repo": "acme/code", "code_copy": true}' >"$P/.autonomous-team/config.json"
 echo plans-side >"$P/CLAUDE.md"
 echo roadmap >"$P/roadmap.md"
 echo different >"$P/README.md"
@@ -127,6 +127,16 @@ copy
 check "it stops" 1 "$RC"
 grep -q "'src/app.txt'" "$T/out.log" && ok "naming the file" || bad "no name: $(cat "$T/out.log")"
 check "and changes nothing" "$before" "$(head_of_plans)"
+
+echo "--- two repositories without the switch ---"
+printf '{"repo": "acme/plans", "code_repo": "acme/code"}' >"$P/.autonomous-team/config.json"
+before="$(head_of_plans)"
+copy
+check "succeeds" 0 "$RC"
+check "nothing is pushed, although the code moved on" "$before" "$(head_of_plans)"
+check "one line" 1 "$(wc -l <"$T/out.log")"
+copy --behind
+check "and nothing at the start of the day" "" "$(cat "$T/out.log")"
 
 echo "--- not a two-repository project ---"
 printf '{"repo": "acme/plans"}' >"$P/.autonomous-team/config.json"

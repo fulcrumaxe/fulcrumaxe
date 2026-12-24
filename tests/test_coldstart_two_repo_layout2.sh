@@ -79,7 +79,12 @@ while read -r f; do
   check "$n repo" acme/plans "$(key "$f" repo)"
   check "$n code_repo" acme/code "$(key "$f" code_repo)"
   check "$n code_default_branch" trunk "$(key "$f" code_default_branch)"
+  check "$n code_copy" True "$(key "$f" code_copy)"
 done < <(files)
+printf 'x\n' > "$D/repo/.env"; printf 'x\n' > "$D/repo/.env.local"; printf 'x\n' > "$D/repo/.env.example"
+check ".env files are ignored, the example is not" ".env .env.local" \
+  "$(git -C "$D/repo" check-ignore .env .env.local .env.example | tr '\n' ' ' | sed 's/ $//')"
+rm "$D/repo/.env" "$D/repo/.env.local" "$D/repo/.env.example"
 grep -q 'label.*acme/code' "$D/gh.log" && ok "labels asked for on the code repo" || bad "no label call for the code repo"
 
 check "code-plane remote added" https://github.com/acme/code.git "$(remote)"
