@@ -239,7 +239,7 @@
     "scripts/lib/project-key.sh": "092deca1371919785102026ce88dce40999eb13953f6e0dd238f09d530aa7aed",
     "scripts/lib/project-root.sh": "68bf74c087eb4a325b695b6d171f62880ad574d409af87e031bc71721911c767",
     "scripts/lib/reconcile-grace.sh": "79bf11b75ca6892d50a73ee59a43e72bd3b313a2ed4132bfc8c1a18b41973fbb",
-    "scripts/lib/repo-resolve.sh": "ee8dfd4bc012f8a15e8023d830098b0faa3f9d5538e73a707523c9c42f982794",
+    "scripts/lib/repo-resolve.sh": "e4b55e38c461671839df4077b66394144aab9a547b35b0f3be10487bfb2715bf",
     "scripts/lib/repo-root-resolve.sh": "45550b42eaacf2f5b9827c030236a9a774443cba297db8275a68184d299467c1",
     "scripts/lib/resolve-pr-discussion.sh": "7a8b8d0579aef595be3580f6e105d066bcdde52240aae0dfeca60c6f38d389a0",
     "scripts/lib/resolve-spec-text.sh": "6495ae8c4821e0a922b696748eead1077ad9b2b9cc676196755f42bd5fb55f1a",

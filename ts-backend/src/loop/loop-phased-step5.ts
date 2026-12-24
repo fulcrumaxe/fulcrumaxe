@@ -92,9 +92,10 @@ import { isSnapshotStale, resolveSnapshotPath } from "./snapshot-path.js";
 
 // Two places: the engine's own files, and the project's .autonomous-team. They
 // are one checkout unless the engine sits in a folder of the project.
-// AF_REPO_ROOT names a tree that stands for both.
+// AF_REPO_ROOT names a tree that stands for both. For the project alone,
+// repoRoot() says which override wins.
 const ENGINE_ROOT = process.env["AF_REPO_ROOT"] || engineRoot();
-const PROJECT_ROOT = process.env["AF_REPO_ROOT"] || repoRoot();
+const PROJECT_ROOT = repoRoot();
 const SCRIPTS_DIR = join(ENGINE_ROOT, "scripts");
 
 // Canonical snapshot path — resolved by snapshot-path.ts, which mirrors

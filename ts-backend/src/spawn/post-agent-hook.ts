@@ -72,6 +72,20 @@ function scriptsDir(): string {
   return join(repoRoot(), "scripts");
 }
 
+/**
+ * The repo slug for one step, or null with one line saying why. A project
+ * whose files name no repo must not stop the steps after it: one of them
+ * frees the fleet slot.
+ */
+function repoOrSkip(step: string): string | null {
+  try {
+    return resolveRepo();
+  } catch (e) {
+    process.stderr.write(`[post-agent-hook] ${step} skipped: ${(e as Error).message}\n`);
+    return null;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // CLI args parser (mirrors bash getopts-style while loop)
 // ---------------------------------------------------------------------------
@@ -462,12 +476,14 @@ export async function stepCompleteRun(args: PostAgentHookArgs): Promise<void> {
 async function stepVerdictOverturn(args: PostAgentHookArgs): Promise<void> {
   const hookPath = join(scriptsDir(), "hooks", "post-agent.d", "verdict-overturn.sh");
   if (!existsSync(hookPath)) return;
+  const repo = repoOrSkip("verdict-overturn");
+  if (repo === null) return;
 
   await runShell(
     ["bash", "-c", `source ${hookPath} 2>/dev/null || true`],
     "verdict-overturn",
     {
-      _REPO: resolveRepo(),
+      _REPO: repo,
       REPO_ROOT: repoRoot(),
       PR: args.pr ?? "",
       ROLE: args.role,
@@ -484,12 +500,14 @@ async function stepVerdictOverturn(args: PostAgentHookArgs): Promise<void> {
 async function stepPrArtifacts(args: PostAgentHookArgs): Promise<void> {
   const hookPath = join(scriptsDir(), "hooks", "post-agent.d", "pr-artifacts.sh");
   if (!existsSync(hookPath)) return;
+  const repo = repoOrSkip("pr-artifacts");
+  if (repo === null) return;
 
   await runShell(
     ["bash", "-c", `source ${hookPath} 2>/dev/null || true`],
     "pr-artifacts",
     {
-      _REPO: resolveRepo(),
+      _REPO: repo,
       REPO_ROOT: repoRoot(),
       PR: args.pr ?? "",
       ROLE: args.role,
