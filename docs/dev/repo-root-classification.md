@@ -12,7 +12,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1927 |
+| engine | 1928 |
 | project | 440 |
 | unclear | 1258 |
 | files | 676 |
@@ -231,7 +231,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/coldstart-interview/tests/test_generate.py | 4 | 4 | 1 |
 | scripts/coldstart-project.sh | 2 | 0 | 1 |
 | scripts/coldstart-unified.sh | 2 | 0 | 1 |
-| scripts/coldstart.sh | 6 | 0 | 1 |
+| scripts/coldstart.sh | 7 | 0 | 1 |
 | scripts/compute-pr-defect-density.sh | 1 | 0 | 1 |
 | scripts/count-claim-scan-git-calls.sh | 0 | 0 | 1 |
 | scripts/cron/backfill-agent-runs.sh | 1 | 0 | 2 |
@@ -340,7 +340,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/spec-context-oracle.py | 1 | 0 | 1 |
 | scripts/start-dashboard.sh | 6 | 0 | 3 |
 | scripts/start-live-analyst.sh | 3 | 0 | 0 |
-| scripts/start-the-day.sh | 31 | 0 | 3 |
+| scripts/start-the-day.sh | 32 | 0 | 3 |
 | scripts/stop-dashboard.sh | 1 | 0 | 0 |
 | scripts/stop-live-analyst.sh | 1 | 0 | 0 |
 | scripts/subagent-stop-hook.sh | 1 | 0 | 3 |
@@ -355,7 +355,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/sweep-stuck-prs.sh | 1 | 0 | 1 |
 | scripts/tail-agents.sh | 1 | 0 | 1 |
 | scripts/task-inventory.py | 1 | 0 | 1 |
-| scripts/team-lead-iteration.sh | 20 | 0 | 5 |
+| scripts/team-lead-iteration.sh | 19 | 0 | 5 |
 | scripts/telemetry-erase.sh | 1 | 0 | 1 |
 | scripts/test-auto-plan.sh | 3 | 0 | 0 |
 | scripts/test-spawn-agent-exit-trap.sh | 7 | 0 | 1 |

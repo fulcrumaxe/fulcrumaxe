@@ -216,6 +216,19 @@ else
   fail "gate-changed-own-reason" "rc=$RC_GC out=$OUT_GC"
 fi
 
+# A test command nothing can read: the refusal says so, not "receipt absent".
+UNREADABLE_RECEIPT="$(printf '%s' "$PARTIAL_RECEIPT" | python3 -c "
+import json,sys
+r=json.load(sys.stdin)
+r['head_reported']['measured_tree']['project_gate_unreadable']=True
+print(json.dumps(r))")"
+OUT_UR=$(_run 20028 "Gate 1: PASS" "$GOOD_SHA" "$UNREADABLE_RECEIPT" "$LEDGER_EMPTY" 2>&1)
+if grep -q "STATE:partial" <<<"$OUT_UR" && grep -q "cannot be read, so no test was run" <<<"$OUT_UR"; then
+  pass "unreadable-command-own-reason"
+else
+  fail "unreadable-command-own-reason" "out=$OUT_UR"
+fi
+
 # ── item 14: declared N/A but routing names a real suite (the D#2571 shape) ──
 OUT_14=$(_run 20014 "Gate 1: N/A — the sync runs no test suite of its own" "$GOOD_SHA" "$GOOD_RECEIPT" "$LEDGER_EMPTY" 2>&1)
 RC_14=$?
@@ -427,6 +440,13 @@ esac
 case "$(_recorded not-a-sha)" in
   "0 "*"head cannot be read"*) pass "recorded: unreadable head refuses" ;;
   *) fail "recorded: unreadable head" "$(_recorded not-a-sha)" ;;
+esac
+_build_receipt "$GOOD_SHA" /tmp/t /tmp/op/run-pr-tests.sh "$GOOD_ROUTING" "[]" true \
+  | python3 -c 'import json,sys; r=json.load(sys.stdin); r["head_reported"]["measured_tree"]["project_gate_unreadable"]=True; print(json.dumps(r))' \
+  > "$STATE_T/gate1-receipts/test__repo/20031-$GOOD_SHA.json"
+case "$(_recorded "$GOOD_SHA")" in
+  "0 Gate 1: the project's test command cannot be read"*) pass "recorded: unreadable test command has its own wording" ;;
+  *) fail "recorded: unreadable test command" "$(_recorded "$GOOD_SHA")" ;;
 esac
 rm -rf "$STATE_T"
 
