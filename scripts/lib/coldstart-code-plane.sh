@@ -84,6 +84,8 @@ coldstart_code_plane_remote_check() {
     [[ -n "$url" ]] || continue
     seen="${url,,}"; seen="${seen%/}"; seen="${seen%.git}"
     if [[ "$seen" != *github.com[:/]"$code" ]]; then
+      # An address can carry a token: never print what stands before the @.
+      [[ ! "$url" =~ ^([A-Za-z][A-Za-z0-9+.-]*://).*@(.*)$ ]] || url="${BASH_REMATCH[1]}${BASH_REMATCH[2]}"
       echo "ERROR: the git remote code-plane already points at $url, not at $2. Nothing was changed; rename or remove that remote and run again." >&2
       return 1
     fi

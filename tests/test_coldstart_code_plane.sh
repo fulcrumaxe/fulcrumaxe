@@ -169,6 +169,18 @@ run_cs --code-repo acme/product --code-default-branch dev
 [[ "$(stat -c %a "$(TEAM)/config.json")" == "600" ]] && ok "config.json keeps mode 600" || bad "mode changed: $(stat -c %a "$(TEAM)/config.json")"
 ! ls "$(TEAM)" | grep -qE '\.(new|tmp)$' && ok "no temp files left behind" || bad "temp files left: $(ls "$(TEAM)")"
 
+echo "== a code-plane remote that points elsewhere is named without its token"
+git init -q "$T/tok"
+git -C "$T/tok" remote add code-plane "https://someone:made-up-token@github.com/acme/elsewhere.git"
+msg="$(bash -c 'source "$1" && coldstart_code_plane_remote_check "$2" acme/product' _ \
+  "$ENG/scripts/lib/coldstart-code-plane.sh" "$T/tok" 2>&1)"
+rc=$?
+if [[ $rc -eq 1 && "$msg" == *"https://github.com/acme/elsewhere.git"* && "$msg" != *made-up-token* && "$msg" != *someone* ]]; then
+  ok "refused, address printed without user and token"
+else
+  bad "rc=$rc: $msg"
+fi
+
 echo ""
 echo "passed: $PASS  failed: $FAIL"
 [[ $FAIL -eq 0 ]]
