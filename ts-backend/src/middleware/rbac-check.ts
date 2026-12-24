@@ -40,10 +40,11 @@ const CONFIG_FILE = join(PROJECT_ROOT, ".autonomous-team", "config.json");
 let _rbacManager: RBACManager | null = null;
 
 function getRbacManager(): RBACManager {
-  if (_rbacManager === null) {
-    _rbacManager = new RBACManager(CONFIG_FILE);
-  }
-  return _rbacManager;
+  if (_rbacManager !== null) return _rbacManager;
+  const manager = new RBACManager(CONFIG_FILE);
+  // Rules that cannot be read are not kept: a repaired file counts without a restart.
+  if (!manager.isUnreadable) _rbacManager = manager;
+  return manager;
 }
 
 /**

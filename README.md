@@ -275,6 +275,8 @@ Two files control project behavior, both under `.autonomous-team/` in the target
 - **`project.json`** — created and merged (never overwritten) by `coldstart.sh`: state dir, ports, language, branch/commit patterns.
 - **`config.json`** — the feature gates (`gates.auto_merge`, `gates.security_review`, `gates.allow_claude_spawn`, and others). **`coldstart.sh` does not create this file.** If it's missing, the dashboard's backend refuses to start until you add it — see the second [Troubleshooting](#troubleshooting) entry.
 
+An `rbac` section in `config.json` limits what each API token may call. The server reads the rules when it first needs them, so restart it after changing them. Rules that cannot be read refuse every token until the file is repaired; a repair counts without a restart.
+
 Separately, an **autonomy dial system** governs how much the team is allowed to do unattended — agent spawning, merges, writes to external systems like GitHub, docs, memory, archiving — independent of the two files above. Run `python3 fx_engine/dial_registry.py list` to see every class and its current level.
 
 - Each class sits on its own **1–5 scale**, independently: 1 is the most restricted, 5 the most autonomous.

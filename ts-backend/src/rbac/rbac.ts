@@ -121,18 +121,27 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-/** Mirrors Python _valid_rbac(): "roles" and "keys" may be left out, not garbled. */
-function validRbac(rbac: unknown): boolean {
-  if (!isObject(rbac)) return false;
+/**
+ * What is wrong with the section, naming the key, or null. Mirrors Python _rbac_problem():
+ * "roles" and "keys" may be left out, not garbled.
+ */
+function rbacProblem(rbac: unknown): string | null {
+  if (!isObject(rbac)) return "rbac is not an object";
   const roles = rbac["roles"] ?? {};
   const keys = rbac["keys"] ?? {};
-  if (!isObject(roles) || !isObject(keys)) return false;
-  if (!Object.values(keys).every((role) => typeof role === "string")) return false;
-  return Object.values(roles).every((def) => {
-    if (!isObject(def)) return false;
+  if (!isObject(roles)) return "rbac.roles is not an object";
+  if (!isObject(keys)) return "rbac.keys is not an object";
+  if (!Object.values(keys).every((role) => typeof role === "string")) {
+    return "rbac.keys has a value that is not a role name";
+  }
+  for (const [name, def] of Object.entries(roles)) {
+    if (!isObject(def)) return `rbac.roles.${name} is not an object`;
     const allow = def["allow"] ?? [];
-    return Array.isArray(allow) && allow.every((rule) => typeof rule === "string");
-  });
+    if (!Array.isArray(allow) || !allow.every((rule) => typeof rule === "string")) {
+      return `rbac.roles.${name}.allow is not a list of rules`;
+    }
+  }
+  return null;
 }
 
 // ---------------------------------------------------------------------------
@@ -177,12 +186,14 @@ export class RBACManager {
     if (!rbac || (Array.isArray(rbac) && rbac.length === 0)) {
       return; // No rbac section → backward-compatible allow-all mode
     }
-    if (!validRbac(rbac)) {
-      this.refuseAll('has an "rbac" section of the wrong shape');
+    const problem = rbacProblem(rbac);
+    if (problem !== null) {
+      this.refuseAll(`has an "rbac" section of the wrong shape (${problem})`);
       return;
     }
 
     this._enabled = true;
+    console.error(`rbac: role rules read from ${this.configPath}. Restart after changing them.`);
 
     // Merge built-in roles with any overrides from config
     this.roles = { ...BUILT_IN_ROLES };
@@ -202,6 +213,11 @@ export class RBACManager {
 
   get enabled(): boolean {
     return this._enabled;
+  }
+
+  /** True when the rules could not be read, so every token is refused. */
+  get isUnreadable(): boolean {
+    return this.unreadable;
   }
 
   /** Return the role name for token, or null if unknown. */

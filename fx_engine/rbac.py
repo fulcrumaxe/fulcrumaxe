@@ -74,23 +74,28 @@ _BUILT_IN_ROLES: dict[str, dict[str, Any]] = {
 _UNREADABLE_ROLE = "(unreadable)"
 
 
-def _valid_rbac(rbac: Any) -> bool:
-    """Mirrors validRbac() in rbac.ts: "roles" and "keys" may be left out, not garbled."""
+def _rbac_problem(rbac: Any) -> str | None:
+    """What is wrong with the section, naming the key, or None. Mirrors rbacProblem() in rbac.ts.
+
+    "roles" and "keys" may be left out, not garbled.
+    """
     if not isinstance(rbac, dict):
-        return False
+        return "rbac is not an object"
     roles = {} if rbac.get("roles") is None else rbac["roles"]
     keys = {} if rbac.get("keys") is None else rbac["keys"]
-    if not isinstance(roles, dict) or not isinstance(keys, dict):
-        return False
+    if not isinstance(roles, dict):
+        return "rbac.roles is not an object"
+    if not isinstance(keys, dict):
+        return "rbac.keys is not an object"
     if not all(isinstance(role, str) for role in keys.values()):
-        return False
-    for role_def in roles.values():
+        return "rbac.keys has a value that is not a role name"
+    for name, role_def in roles.items():
         if not isinstance(role_def, dict):
-            return False
+            return f"rbac.roles.{name} is not an object"
         allow = [] if role_def.get("allow") is None else role_def["allow"]
         if not isinstance(allow, list) or not all(isinstance(rule, str) for rule in allow):
-            return False
-    return True
+            return f"rbac.roles.{name}.allow is not a list of rules"
+    return None
 
 
 def _sha256(token: str) -> str:
@@ -149,7 +154,7 @@ class RBACManager:
     def _load(self) -> None:
         """Parse config.json and populate internal tables."""
         try:
-            raw = json.loads(self._config_path.read_text())
+            raw = json.loads(self._config_path.read_text(encoding="utf-8"))
         except FileNotFoundError:
             return   # no config file at all → allow-all mode
         except (OSError, ValueError, RecursionError):
@@ -162,11 +167,13 @@ class RBACManager:
         rbac = raw.get("rbac")
         if not rbac:
             return   # no rbac section → backward-compatible allow-all mode
-        if not _valid_rbac(rbac):
-            self._refuse_all('has an "rbac" section of the wrong shape')
+        problem = _rbac_problem(rbac)
+        if problem:
+            self._refuse_all(f'has an "rbac" section of the wrong shape ({problem})')
             return
 
         self._enabled = True
+        print(f"rbac: role rules read from {self._config_path}. Restart after changing them.", file=sys.stderr)
 
         # Merge built-in roles with any overrides from config.
         merged_roles: dict[str, dict[str, Any]] = dict(_BUILT_IN_ROLES)
@@ -250,5 +257,9 @@ class LazyRBACManager:
 
     def __getattr__(self, name: str):
         if self._manager is None:
-            self._manager = RBACManager(self._path_fn())
+            manager = RBACManager(self._path_fn())
+            if manager._unreadable:
+                # Not kept: the next request reads the file again, so a repair counts at once.
+                return getattr(manager, name)
+            self._manager = manager
         return getattr(self._manager, name)
