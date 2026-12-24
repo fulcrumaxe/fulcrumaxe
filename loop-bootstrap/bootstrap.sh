@@ -206,6 +206,7 @@ SIMULATE_MISSING=""
 TARGET_BRANCH=""
 REQUESTED_LAYOUT="${LOOP_BOOTSTRAP_LAYOUT:-}"
 MIGRATE=false
+PREVIEW_OF=""  # set by scripts/update-apply.sh: the project this target is a temporary copy of
 
 # Parse args
 while [[ $# -gt 0 ]]; do
@@ -220,6 +221,8 @@ while [[ $# -gt 0 ]]; do
     --branch)
       TARGET_BRANCH="${2:-}"; shift 2 || { echo "ERROR: --branch requires a branch name" >&2; exit 1; } ;;
     --migrate-layout) MIGRATE=true; shift ;;
+    --preview-of)
+      PREVIEW_OF="${2:-}"; shift 2 || { echo "ERROR: --preview-of requires a path" >&2; exit 1; } ;;
     --layout)
       REQUESTED_LAYOUT="${2:-}"; shift 2 || { echo "ERROR: --layout requires 1 or 2" >&2; exit 1; } ;;
     -*) echo "Unknown flag: $1" >&2; exit 1 ;;
@@ -273,6 +276,17 @@ fi
 if ! git -C "$TARGET" rev-parse --git-dir > /dev/null 2>&1; then
   echo "ERROR: $TARGET is not a git repository" >&2
   exit 1
+fi
+
+# A preview copy borrows its project's git objects (update-apply.sh sets that up).
+# Only such a copy may be judged as that project.
+if [[ -n "$PREVIEW_OF" ]]; then
+  PREVIEW_OF="$(realpath "$PREVIEW_OF" 2>/dev/null || true)"
+  PREVIEW_OBJECTS="$(git -C "${PREVIEW_OF:-/nonexistent}" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/objects"
+  if [[ ! -d "$PREVIEW_OBJECTS" ]] || ! grep -qxF "$PREVIEW_OBJECTS" "$TARGET/.git/objects/info/alternates" 2>/dev/null; then
+    echo "ERROR: --preview-of names a project that $TARGET is not a preview copy of. Nothing was written." >&2
+    exit 1
+  fi
 fi
 
 # --branch B: install only while B is the checked-out branch of the target,
@@ -1315,7 +1329,16 @@ fx_symlink_preflight() {
   # Two kinds of link are the engine's own, and the install writes neither: coldstart's
   # links to the project's records, and the interpreter links of the setup's .venv.
   local ours venv=""
-  ours="$(PYTHONDONTWRITEBYTECODE=1 python3 "$SCRIPT_DIR/../fx_engine/state_owner.py" own-links "$TARGET" 2>/dev/null || true)"
+  ours="$(PYTHONDONTWRITEBYTECODE=1 python3 "$SCRIPT_DIR/../fx_engine/state_owner.py" own-links "$TARGET" ${PREVIEW_OF:+"$PREVIEW_OF"} 2>/dev/null || true)"
+  # An installed update-apply.sh from before --preview-of cannot name the project.
+  # Its copy (mktemp/mirror, gh config beside it, no commits) is thrown away and never
+  # written through a link, so the owner is judged when the update is applied.
+  if [[ -z "$PREVIEW_OF" && "${TARGET##*/}" == mirror && "${FX_SKIP_MEMORY_SEED:-}" == 1 \
+        && "${GH_CONFIG_DIR##*/}" == gh-config && "${GH_CONFIG_DIR%/*}" -ef "${TARGET%/*}" ]] \
+     && ! git -C "$TARGET" rev-parse -q --verify HEAD >/dev/null 2>&1; then
+    ours=$'.autonomous-team/state.db\n.autonomous-team/stats.duckdb\n.autonomous-team/audit.jsonl'
+    echo "preview copy: whose records the project's links lead to is checked when the update is applied"
+  fi
   if [[ "$LAYOUT" == "2" ]]; then
     local v="$TARGET/$ENGINE_REL/.venv"
     [[ -f "$v/pyvenv.cfg" && ! -L "$v" && ! -L "$v/bin" ]] && venv="$v"
@@ -1343,7 +1366,7 @@ fx_symlink_preflight() {
       case " ${PF_BLOCKERS[*]} " in
         *" .autonomous-team/state.db -> "*|*" .autonomous-team/stats.duckdb -> "*|*" .autonomous-team/audit.jsonl -> "*)
           echo "A link to the records is kept only when the state folder records this project as its owner."
-          PYTHONDONTWRITEBYTECODE=1 python3 "$SCRIPT_DIR/../fx_engine/state_owner.py" explain "$TARGET" || true ;;
+          PYTHONDONTWRITEBYTECODE=1 python3 "$SCRIPT_DIR/../fx_engine/state_owner.py" explain "${PREVIEW_OF:-$TARGET}" || true ;;
       esac
     } >&2
     exit "$PREFLIGHT_CLASH_EXIT"

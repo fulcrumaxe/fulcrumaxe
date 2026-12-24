@@ -400,7 +400,10 @@ else
   # copying a large history in would cost far more than it tells us. The
   # other excludes are dependency/build caches; no step in bootstrap.sh
   # reads any path under them, so omitting them cannot change what it does.
+  # /.git without a slash: in a worktree it is a file, and copying it would make the
+  # `git init` below work on the real repository.
   rsync -a \
+    --exclude='/.git' \
     --exclude='.git/' \
     --exclude='node_modules/' \
     --exclude='.venv/' \
@@ -413,13 +416,23 @@ else
   git -C "$MIRROR" config user.email "update-preview@localhost"
   git -C "$MIRROR" config user.name "update preview"
 
+  # The copy borrows this repository's objects, which is how bootstrap knows whose copy
+  # it is: the records are this project's, and every command it prints must name it,
+  # not a folder that is deleted on exit.
+  PREVIEW_ARGS=()
+  OBJECTS="$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)/objects"
+  if [[ -d "$OBJECTS" ]] && grep -q -- '--preview-of' "$ENGINE_ROOT/loop-bootstrap/bootstrap.sh"; then
+    printf '%s\n' "$OBJECTS" > "$MIRROR/.git/objects/info/alternates"
+    PREVIEW_ARGS=(--preview-of "$REPO_ROOT")
+  fi
+
   MIRROR_LOG="$MIRROR_PARENT/bootstrap.log"
   GH_SANDBOX="$MIRROR_PARENT/gh-config"
   mkdir -p "$GH_SANDBOX"
 
   set +e
   env GH_TOKEN="" GITHUB_TOKEN="" GH_CONFIG_DIR="$GH_SANDBOX" FX_SKIP_MEMORY_SEED=1 \
-    bash "$ENGINE_ROOT/loop-bootstrap/bootstrap.sh" --repo "$TARGET_REPO" "$MIRROR" \
+    bash "$ENGINE_ROOT/loop-bootstrap/bootstrap.sh" --repo "$TARGET_REPO" ${PREVIEW_ARGS[@]+"${PREVIEW_ARGS[@]}"} "$MIRROR" \
     >"$MIRROR_LOG" 2>&1
   MIRROR_RC=$?
   set -e
@@ -428,12 +441,12 @@ else
     # bootstrap's own refusal: files that differ from the engine's copy and are
     # not recorded in .autonomous-team/engine-files.json as the engine's.
     echo "--- bootstrap output (mirror run) ---" >&2
-    tail -40 "$MIRROR_LOG" >&2
+    tail -40 "$MIRROR_LOG" | sed "s|$MIRROR|$REPO_ROOT|g" >&2
     cannot_proceed "bootstrap refused to replace files the engine does not own (reason=not_engine_owned) — nothing was written to this repo. Move or rename the files listed above, or run bootstrap.sh with --adopt to take them over (originals are saved first)"
   fi
   if [[ $MIRROR_RC -ne 0 ]]; then
     echo "--- bootstrap output (mirror run) ---" >&2
-    tail -40 "$MIRROR_LOG" >&2
+    tail -40 "$MIRROR_LOG" | sed "s|$MIRROR|$REPO_ROOT|g" >&2
     cannot_proceed "the engine's bootstrap.sh failed against a throwaway mirror of this tree (reason=bootstrap_failed, exit $MIRROR_RC) — nothing was written to this repo. Full log above"
   fi
 

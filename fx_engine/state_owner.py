@@ -274,13 +274,14 @@ def _already_uses(state: str, project: str) -> str | None:
 RECORD_LINKS = ("state.db", "stats.duckdb", "audit.jsonl")  # the links coldstart makes
 
 
-def own_links(project: str) -> list[str]:
+def own_links(project: str, judged_as: str | None = None) -> list[str]:
     """Coldstart's links in this project that still lead into its own state folder.
 
     The installer never writes these names, so it may leave such a link where it is.
     Only the link's name and target are looked at. The folder must be recorded as
     this project's: with no record, a copy of a project would keep links that write
-    into the original's records.
+    into the original's records. ``judged_as`` is for an update's preview: the links are
+    those of its temporary copy, the owner is judged for the project it was copied from.
     """
     try:
         pj = state_dir_config.settings_of(project)
@@ -288,7 +289,7 @@ def own_links(project: str) -> list[str]:
         owner = _owner(state)
     except (OSError, ValueError, KeyError, TypeError):
         return []
-    if not owner or os.path.realpath(owner) != main_checkout(project):
+    if not owner or os.path.realpath(owner) != main_checkout(judged_as or project):
         return []
     own = []
     for name in RECORD_LINKS:
@@ -340,8 +341,8 @@ def main(argv: list[str]) -> int:
         elif os.path.realpath(owner) != project:
             print(problem(state, project))
         return 0
-    elif command == "own-links" and len(args) == 1:
-        for link in own_links(args[0]):
+    elif command == "own-links" and len(args) in (1, 2):
+        for link in own_links(*args):
             print(link)
         return 0
     elif command == "advise" and not args:

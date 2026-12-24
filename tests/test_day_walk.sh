@@ -585,6 +585,57 @@ older_and_moved() {
 # A project set up and used for a day with an earlier engine (before a state folder
 # had a recorded owner), then updated with this one.
 OLD_ENGINE=021ea867a0cfddd20b354b95728c469ff57373dd
+# The documented /update, run as commands/update.md says, on an earlier root-layout
+# install in a folder with a space in its name. $1 of update_run is the expected exit.
+update_run() { local want="$1" rc=0; run bash "$P/scripts/update-apply.sh" --engine-root "$SRC" || rc=$?; [ "$rc" = "$want" ] || { echo "update exited $rc, not $want"; return 1; }; }
+documented_update_from_earlier() {
+  local old="$WORK/old-engine" owner here P STUB_ORIGIN HOME links_before cmd sums copy="$WORK/d copy"
+  rm -rf "$old" "$WORK/d w" "$WORK/homeD" "$WORK/originD.git" "$copy"
+  mkdir -p "$old" "$WORK/d w" "$WORK/homeD"
+  git -C "$SRC" cat-file -e "$OLD_ENGINE^{commit}" 2>/dev/null \
+    || git -C "$SRC" fetch -q --depth 1 origin "$OLD_ENGINE" || { echo "the earlier engine $OLD_ENGINE cannot be fetched"; return 1; }
+  git -C "$SRC" archive "$OLD_ENGINE" | tar -x -C "$old" || return 1
+  git init -q -b main "$old" && git -C "$old" add -A && git -C "$old" commit -q -m earlier || return 1
+  export HOME="$WORK/homeD" STUB_ORIGIN="$WORK/originD.git"
+  P="$WORK/d w"
+  git init -q -b main "$P" && git -C "$P" commit -q --allow-empty -m base && cd "$P" || return 1
+  run bash "$old/loop-bootstrap/bootstrap.sh" --repo "$SLUG" --layout 1 "$P" >"$WORK/old.log" || { tail -20 "$WORK/old.log"; return 1; }
+  git init -q --bare "$STUB_ORIGIN"
+  git -C "$P" remote add origin "git@github.com:$SLUG.git"
+  coldstart >"$WORK/old.log" 2>&1 && set_owner && coldstart >"$WORK/old.log" 2>&1 || { tail -20 "$WORK/old.log"; return 1; }
+  owner="$HOME/.widget-state/owner-project"; here="$(cd "$P" && pwd -P)"
+  [ ! -e "$owner" ] || { echo "the earlier engine wrote an owner file; this step proves nothing"; return 1; }
+  links_before="$(links_of "$P")"
+  [ "$(grep -c " $HOME/.widget-state/" <<<"$links_before")" -ge 3 ] || { echo "coldstart made no record links: $links_before"; return 1; }
+  # The installed update script predates --preview-of: it previews, and the apply refuses.
+  update_run 10 || return 1
+  update_run 20 || return 1
+  [ ! -e "$owner" ] || { echo "the update recorded an owner"; return 1; }
+  cmd="$(grep -o 'run: cd .*' <<<"$OUT" | head -1)"; cmd="${cmd#run: }"
+  [ -n "$cmd" ] && ! grep -q 'mirror' <<<"$cmd" || { echo "no command naming the project: $cmd"; return 1; }
+  run bash -c "$cmd" || return 1
+  [ "$(cat "$owner")" = "$here" ] || { echo "the command recorded $(cat "$owner")"; return 1; }
+  cd "$P" || return 1
+  update_run 0 || return 1
+  [ "$(links_of "$P")" = "$links_before" ] || { echo "the update changed a link"; return 1; }
+  # Now the new update script is installed. Its preview judges by the project itself,
+  # names it, and writes neither an owner nor the records; a copy is refused.
+  cp -a "$P" "$copy" || return 1
+  cd "$copy" || return 1
+  P="$copy" update_run 20 || return 1
+  said "belongs to $here," || return 1
+  cd "$here" || return 1
+  rm -f "$owner"
+  sums="$(cd "$HOME/.widget-state" && cksum project.json stats.duckdb)" || return 1
+  update_run 20 || return 1
+  [ ! -e "$owner" ] || { echo "a preview recorded an owner"; return 1; }
+  [ "$(cd "$HOME/.widget-state" && cksum project.json stats.duckdb)" = "$sums" ] || { echo "the preview changed the records"; return 1; }
+  cmd="$(grep -o 'run: cd .*' <<<"$OUT" | head -1)"; cmd="${cmd#run: }"
+  [ -n "$cmd" ] && ! grep -q 'mirror' <<<"$cmd" || { echo "no command naming the project: $cmd"; return 1; }
+  run bash -c "$cmd" || return 1
+  cd "$here" || return 1
+  update_run 10 && update_run 0 || return 1
+}
 links_of() { find "$1" -path "$1/.claude/worktrees" -prune -o -type l -printf '%p %l\n' | LC_ALL=C sort; }
 updated_from_earlier() {
   local old="$WORK/old-engine" owner here E P STUB_ORIGIN HOME
@@ -784,6 +835,7 @@ for L in "${LAYOUTS[@]}"; do
   if [ "$L" = 2 ]; then
     step neighbour-untouched - neighbour_untouched
     step update-from-earlier-engine - updated_from_earlier
+    step documented-update-from-earlier-engine - documented_update_from_earlier
     step migrated-copy-leaves-the-original - migrated_copy
     step no-state-folder-stops scripts/start-the-day.sh no_state_dir
   fi
