@@ -1392,7 +1392,8 @@ export function buildOpenApiDocument(): OpenApiDocument {
         url: "https://github.com/fulcrumaxe/fulcrumaxe",
       },
       license: {
-        name: "MIT",
+        name: "GNU Affero General Public License, Version 3",
+        identifier: "AGPL-3.0-only",
       },
     },
     servers: [
