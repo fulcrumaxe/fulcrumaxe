@@ -590,7 +590,7 @@ OLD_ENGINE=021ea867a0cfddd20b354b95728c469ff57373dd
 update_run() { local want="$1" rc=0; run bash "$P/scripts/update-apply.sh" --engine-root "$SRC" || rc=$?; [ "$rc" = "$want" ] || { echo "update exited $rc, not $want"; return 1; }; }
 records_of() { (cd "$1" && find . ! -name 'audit*' | LC_ALL=C sort && find . -type f ! -name 'audit*' -exec cksum {} + | LC_ALL=C sort -k3); }
 documented_update_from_earlier() {
-  local old="$WORK/old-engine" owner here P STUB_ORIGIN HOME links_before cmd sums copy="$WORK/d copy"
+  local old="$WORK/old-engine" owner here E P STUB_ORIGIN HOME links_before cmd sums copy="$WORK/d copy"
   rm -rf "$old" "$WORK/d w" "$WORK/homeD" "$WORK/originD.git" "$copy"
   mkdir -p "$old" "$WORK/d w" "$WORK/homeD"
   git -C "$SRC" cat-file -e "$OLD_ENGINE^{commit}" 2>/dev/null \
@@ -598,7 +598,7 @@ documented_update_from_earlier() {
   git -C "$SRC" archive "$OLD_ENGINE" | tar -x -C "$old" || return 1
   git init -q -b main "$old" && git -C "$old" add -A && git -C "$old" commit -q -m earlier || return 1
   export HOME="$WORK/homeD" STUB_ORIGIN="$WORK/originD.git"
-  P="$WORK/d w"
+  P="$WORK/d w"; E="$P"  # root layout: coldstart is the project's own
   git init -q -b main "$P" && git -C "$P" commit -q --allow-empty -m base && cd "$P" || return 1
   run bash "$old/loop-bootstrap/bootstrap.sh" --repo "$SLUG" --layout 1 "$P" >"$WORK/old.log" || { tail -20 "$WORK/old.log"; return 1; }
   git init -q --bare "$STUB_ORIGIN"
