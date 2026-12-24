@@ -521,6 +521,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash tests/test_ci_status_check.sh
 
+      - name: CI-status gate takes the required checks from the right place
+        if: ${{ !cancelled() }}
+        run: bash tests/test_ci_status_required_source.sh
+
       # D#2598: tests/test_commands_twin_divergence.sh drives the real
       # scripts/ci/commands-twin-divergence-guard.sh through hermetic
       # fixtures for all five twin families (commands, agents, scripts,
