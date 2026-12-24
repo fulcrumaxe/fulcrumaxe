@@ -1340,6 +1340,13 @@ fx_symlink_preflight() {
       printf '%s\n' "${PF_BLOCKERS[@]}" | LC_ALL=C sort -u | sed 's|^|  |'
       echo "Nothing was written. Look at where each one leads before changing it: deleting or replacing"
       echo "a link to records in use cuts a running team off from them."
+      case " ${PF_BLOCKERS[*]} " in
+        *" .autonomous-team/state.db -> "*|*" .autonomous-team/stats.duckdb -> "*|*" .autonomous-team/audit.jsonl -> "*)
+          echo "A link to the records is kept only when the state folder records this project as its"
+          echo "owner (coldstart and start-the-day write that, in the file owner-project there). An"
+          echo "engine that predates it wrote none: then a person who knows these records are this"
+          echo "project's, and not a copy's, puts the project's full path into that file." ;;
+      esac
     } >&2
     exit "$PREFLIGHT_CLASH_EXIT"
   fi

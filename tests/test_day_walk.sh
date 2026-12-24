@@ -622,9 +622,20 @@ updated_from_earlier() {
   mv "$link" "$moved" && ln -s "$WORK/elsewhere/${link##*/}" "$link" || return 1
   refused "${link##*/} -> $WORK/elsewhere" bash "$SRC/loop-bootstrap/bootstrap.sh" --repo "$SLUG" --layout 2 "$P" || return 1
   mv -f "$moved" "$link" || return 1
+  # With no owner recorded a copy would read the same, so the record links are not
+  # kept. This project's engine predates the record: the person writes it.
+  refused "owner-project" bash "$SRC/loop-bootstrap/bootstrap.sh" --repo "$SLUG" --layout 2 "$P" || return 1
+  [ ! -e "$owner" ] || { echo "a refused update recorded an owner"; return 1; }
+  printf '%s\n' "$here" >"$owner"
+  run bash "$SRC/loop-bootstrap/bootstrap.sh" --repo "$SLUG" --layout 2 "$P" || return 1
+  # Without the links, records with no owner: the update says what the next start stops on.
+  mkdir -p "$moved.d" || return 1
+  find "$P/.autonomous-team" -maxdepth 1 -type l -exec mv -t "$moved.d" {} + || return 1
+  rm -f "$owner"
   run bash "$SRC/loop-bootstrap/bootstrap.sh" --repo "$SLUG" --layout 2 "$P" || return 1
   [ ! -e "$owner" ] || { echo "the update recorded an owner: $(cat "$owner")"; return 1; }
   said "BEFORE THE NEXT START: .*state_owner.py claim" || return 1
+  mv "$moved.d"/* "$P/.autonomous-team/" || return 1
   # Importing and resolving record nothing.
   refused "no owner yet" python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import fx_engine.server; from fx_engine import state_paths; print(state_paths.STATE_DIR)' "$E" || return 1
   [ ! -e "$owner" ] || { echo "importing the engine recorded an owner"; return 1; }
@@ -678,15 +689,25 @@ migrated_copy() {
   rm -f "$HOME/.widget-state/owner-project"   # a root-layout install of today writes none
   cp -a "$P" "$copy" && cd "$copy" || return 1
   # The record links in a copy still lead to the running project; the installer refuses them.
-  find "$copy" -type l -delete; rm -rf "$copy/.venv"
-  git -C "$copy" add -A; git -C "$copy" diff --cached --quiet || git -C "$copy" commit -q -m copy
+  rm -rf "$copy/.venv"
   before="$(cd "$HOME/.widget-state" && find . -type f -exec sha256sum {} + | LC_ALL=C sort)"
+  refused "owner-project" bash "$SRC/loop-bootstrap/bootstrap.sh" --repo "$SLUG" --migrate-layout "$copy" || return 1
+  find "$copy" -type l -delete
+  git -C "$copy" add -A; git -C "$copy" diff --cached --quiet || git -C "$copy" commit -q -m copy
   run bash "$SRC/loop-bootstrap/bootstrap.sh" --repo "$SLUG" --migrate-layout "$copy" >"$WORK/m.log" || { tail -30 "$WORK/m.log"; return 1; }
   test -f "$copy/.fulcrumaxe/engine/scripts/start-the-day.sh" || { echo "the copy was not migrated"; return 1; }
   refused "A copy of a project needs its own" bash "$copy/.fulcrumaxe/engine/scripts/start-the-day.sh" || return 1
   refused "A copy of a project needs its own" spawn_at "$copy" || return 1
   after="$(cd "$HOME/.widget-state" && find . -type f -exec sha256sum {} + | LC_ALL=C sort)"
   [ "$before" = "$after" ] || { echo "the running project's records changed:"; diff <(echo "$before") <(echo "$after"); return 1; }
+  # The running project itself: start-the-day records it, and its update then keeps the links.
+  local links_before
+  links_before="$(links_of "$P")"
+  [ "$(grep -c " $HOME/.widget-state/" <<<"$links_before")" -ge 3 ] || { echo "no record links: $links_before"; return 1; }
+  cd "$P" || return 1
+  run bash "$E/scripts/start-the-day.sh" || return 1
+  run bash "$SRC/loop-bootstrap/bootstrap.sh" --repo "$SLUG" --layout 1 "$P" || return 1
+  [ "$(links_of "$P")" = "$links_before" ] || { echo "the update changed a link"; return 1; }
 }
 
 for L in "${LAYOUTS[@]}"; do

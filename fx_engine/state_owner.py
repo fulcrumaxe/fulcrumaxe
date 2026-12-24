@@ -92,8 +92,7 @@ def problem(state: str, project: str) -> str | None:
             return None
         if os.path.isdir(owner):
             return (f"state folder {state} belongs to {owner}, not to {project}; {own_it}. If {owner} claimed it "
-                    f"by mistake and the records are this project's: delete {shlex.quote(os.path.join(state, OWNER))} "
-                    f"and {shlex.quote(os.path.join(state, 'loop-snapshot.json'))}, then run: {_claim_command(state)}")
+                    "by mistake, a person has to decide whose records these are; do not take the folder over")
         gone = "an installer's temporary folder that is gone" if STAGE in owner else "which no longer exists"
         return (f"state folder {state} holds {_whose(state)}, recorded for {owner}, {gone}. "
                 f"{_if_ours(state, project)}")
@@ -127,8 +126,10 @@ def _paths_named(state: str) -> list[str]:
     for chunk in re.findall(r"(/[^\"':\n]*?)/(?:\.fulcrumaxe|\.autonomous-team)/", text):
         # A project path may hold spaces, and a message may hold a command in front of it:
         # take the longest reading that exists, else the last one.
-        readings = [chunk] + [chunk[m.end():] for m in re.finditer(r"\s(?=/)", chunk)]
+        readings = [chunk] + [chunk[m.end():] for m in re.finditer(r"[\s=>(](?=/)", chunk)]
         found.append(next((p for p in readings if os.path.isdir(p)), readings[-1]))
+    # And every path without a space, wherever it stands on the line.
+    found += re.findall(r"(/[^\"'\s:=>(]+?)/(?:\.fulcrumaxe|\.autonomous-team)/", text)
     return list(dict.fromkeys(os.path.realpath(p) for p in found if STAGE not in p))
 
 
@@ -233,8 +234,9 @@ def own_links(project: str) -> list[str]:
     """Coldstart's links in this project that still lead into its own state folder.
 
     The installer never writes these names, so it may leave such a link where it is.
-    Only the link's name and target are looked at. A folder recorded for another
-    project that exists is not this one's: a copy of a project gets no links.
+    Only the link's name and target are looked at. The folder must be recorded as
+    this project's: with no record, a copy of a project would keep links that write
+    into the original's records.
     """
     try:
         pj = state_dir_config.settings_of(project)
@@ -242,7 +244,7 @@ def own_links(project: str) -> list[str]:
         owner = _owner(state)
     except (OSError, ValueError, KeyError, TypeError):
         return []
-    if owner and owner != main_checkout(project) and os.path.isdir(owner):
+    if not owner or owner != main_checkout(project):
         return []
     own = []
     for name in RECORD_LINKS:

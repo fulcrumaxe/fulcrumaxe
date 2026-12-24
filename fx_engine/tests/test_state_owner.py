@@ -81,17 +81,21 @@ def test_an_existing_project_with_a_space_in_its_path_keeps_its_records(tmp_path
     assert "which exists" in state_owner.claim(str(state), copy)
 
 
-def test_a_wrong_claim_can_be_taken_back(tmp_path):
+def test_a_second_project_is_given_no_way_to_take_the_folder(tmp_path):
+    state = _records(tmp_path, "acme/widget")
+    assert state_owner.claim(str(state), _project(tmp_path, "first")) is None
+    found = state_owner.problem(str(state), _project(tmp_path, "second"))
+    assert "a person has to decide" in found
+    assert "delete" not in found and "state_owner.py" not in found
+
+
+@pytest.mark.parametrize("before", ["/usr/bin/env PYTHONPATH=", "/usr/bin/x --dir=", "/a/log 2>>",
+                                    "/bin/cat >", "/bin/sh (", "run /bin/bash "])
+def test_a_project_named_after_another_path_on_the_line_is_still_seen(tmp_path, before):
     state = _records(tmp_path, "acme/widget")
     original, copy = _project(tmp_path, "original"), _project(tmp_path, "copy")
-    (state / "loop-snapshot.json").write_text("{}")
-    assert state_owner.claim(str(state), copy) is None
-    found = state_owner.problem(str(state), original)
-    delete, run = found.split("delete ", 1)[1].split(", then run: ")
-    for path in shlex.split(delete.replace(" and ", " ")):
-        os.remove(path)
-    assert shlex.split(run)[2:] == ["claim", os.path.realpath(state)]
-    assert state_owner.claim(str(state), original) is None
+    (state / "loop-snapshot.json").write_text(json.dumps({"w": f"{before}{original}/.autonomous-team/lib failed"}))
+    assert "which exists" in state_owner.claim(str(state), copy)
 
 
 def test_a_copy_is_not_told_to_coldstart_with_the_originals_name(tmp_path):
@@ -149,6 +153,9 @@ def test_only_coldstarts_links_into_the_projects_own_folder_are_its_own(tmp_path
     (team / "state.db").symlink_to(state / "state.db")
     (team / "stats.duckdb").symlink_to(tmp_path / "other" / "stats.duckdb")  # another folder
     (team / "notes").symlink_to(state / "notes")  # not a link coldstart makes
+    # No owner recorded: a copy of a project reads the same, so nothing is kept.
+    assert state_owner.own_links(str(project)) == []
+    (state / "owner-project").write_text(os.path.realpath(project) + "\n")
     assert state_owner.own_links(str(project)) == [".autonomous-team/state.db"]
     # A copy of the project: the folder is recorded for the original, which exists.
     (state / "owner-project").write_text(_project(tmp_path, "original") + "\n")
