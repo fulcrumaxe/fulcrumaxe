@@ -270,6 +270,23 @@ except Exception:
   fi
 fi
 
+# ── Enough memory to start another agent ─────────────────────────────────────
+# Before the spawn_attempt record below: a refused start must not count as one, or the project
+# manager is refused again for the next two minutes. Also before the cloud decide gate and any
+# slot. Exit 3 is the refusal; anything else is the check failing, which is said and does not stop
+# the spawn. Skipped where no agent is started (--dry-run, --no-register).
+if [[ "$DRY_RUN" != "1" && "${NO_REGISTER:-}" != "1" ]]; then
+  _MEM_RC=0
+  PYTHONPATH="$REPO_ROOT" python3 -m fx_engine.fleet.memory || _MEM_RC=$?
+  if [[ "$_MEM_RC" == "3" ]]; then
+    emit_spawn_block "low_memory" "not enough available memory" '{}'
+    _engine_spawn_blocked other
+    exit 1
+  elif [[ "$_MEM_RC" != "0" ]]; then
+    echo "NOTE: the free-memory check failed (exit $_MEM_RC); starting without it." >&2
+  fi
+fi
+
 # ── 0a. PM dedup check — must run BEFORE logging the spawn_attempt ────────────
 # If a spawn_attempt for the same role+discussion was recorded in the last 120s, block.
 # We check BEFORE writing to the feed so the just-written entry doesn't count against
