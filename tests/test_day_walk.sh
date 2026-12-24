@@ -206,8 +206,9 @@ set_owner() {
 import json, sys
 d = json.load(open(sys.argv[1]))
 d.update(boss_github_username="example-owner", bot_account="example-bot")
-# The project declares its tests; without any, Gate 1 lets nothing merge.
-d["tests"] = {"command": ["true"]}
+# The project declares its tests; without any, Gate 1 lets nothing merge. This
+# one fails for a change that adds the file it looks for.
+d["tests"] = {"command": ["sh", "-c", "test ! -e make-tests-fail"]}
 json.dump(d, open(sys.argv[1], "w"), indent=2)
 PY
 }
@@ -316,6 +317,25 @@ merge() {
   find "$P" -path '*/hook-events/done/*.json' -exec grep -lE '"pr(_number)?": *"?77\b' {} + 2>/dev/null \
     | grep -q . || { echo "the post-merge hook recorded nothing for pull request 77"; return 1; }
 }
+# A change that breaks the project's tests: the labels, the markers in the pull
+# request body and CI are all green, and the wrapper still has to refuse.
+merge_refuses_failed_tests() {
+  local head good rc=0
+  rm -rf "$WORK/bad$L"
+  git clone -q "$P" "$WORK/bad$L" || return 1
+  : > "$WORK/bad$L/make-tests-fail"
+  git -C "$WORK/bad$L" add make-tests-fail && git -C "$WORK/bad$L" commit -q -m "break the tests" || return 1
+  head="$(git -C "$WORK/bad$L" rev-parse HEAD)"
+  if STUB_SHA="$head" bash "$E/scripts/gate1-invoke.sh" --pr 77 --tree "$WORK/bad$L" --pr-head-sha "$head"; then
+    echo "gate 1 passed a failing test"; return 1
+  fi
+  good="$(cat "$WORK/sha$L")"
+  echo "$head" > "$WORK/sha$L"
+  run merge || rc=$?
+  echo "$good" > "$WORK/sha$L"
+  [ "$rc" -ne 0 ] && [ ! -s "$WORK/merged" ] || { echo "merged although a test failed"; return 1; }
+  said 'a test failed: `sh -c test ! -e make-tests-fail` exited 1'
+}
 update_check() {
   local rc=0
   run bash "$E/scripts/update-check.sh" || rc=$?
@@ -366,6 +386,7 @@ for L in "${LAYOUTS[@]}"; do
   step merge scripts/merge-and-hook.sh merge
   # Only layout 2 has an engine folder that must stay as installed.
   [ "$L" = 2 ] && step merge-engine-untouched - engine_untouched
+  step merge-refuses-failed-tests scripts/merge-and-hook.sh merge_refuses_failed_tests
   step update-check scripts/update-check.sh update_check
   step update-preview scripts/update-apply.sh update_preview
   step uninstall-preview scripts/uninstall-engine.sh uninstall_preview

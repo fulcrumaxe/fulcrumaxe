@@ -613,8 +613,17 @@ jobs:
       - name: The sandbox hook installer registers what it says
         run: bash tests/test_install_sandbox_hook.sh
 
+      - name: A missing or unreadable test command is said in one message
+        run: python3 -m pytest -q tests/test_project_test_command_check.py
+
+      - name: The owner wait comment skips held pull requests
+        run: bash tests/test_owner_wait_comment.sh
+
       - name: Install into a scratch repo, layout 1 and layout 2
         run: bash tests/test_install_both_layouts.sh
+
+      - name: A merge is refused when the recorded tests failed
+        run: AUTONOMOUS_TEAM_STATE_DIR="$(mktemp -d)" bash tests/test_gate1_receipt_check.sh
 
       - name: Walk a first day with the installed scripts, layout 1 and layout 2
         run: bash tests/test_day_walk.sh

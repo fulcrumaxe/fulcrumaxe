@@ -621,13 +621,10 @@ HUMAN_GATE=$(python3 "$REPO_ROOT/fx_engine/control_plane.py" get gates.human_app
 if [ "$AUTO_MERGE_GATE" = "false" ]; then
   log "auto_merge gate is off — skipping merge step"
 elif [ "$HUMAN_GATE" = "true" ]; then
-  BOSS=$(python3 "$REPO_ROOT/fx_engine/control_plane.py" get boss_github_username 2>/dev/null | tr -d '"' || echo "boss")
   log "human_approval_before_merge is on — posting wait comment, not merging"
-  for pr_entry in "${NEEDS_MERGE[@]+"${NEEDS_MERGE[@]}"}"; do
-    pr_num="${pr_entry%%:*}"
-    [ -z "$pr_num" ] && continue
-    dry "gh pr comment $pr_num --body 'All reviews passed. Waiting for @$BOSS to merge.' --repo $CODE_REPO"
-  done
+  source "$SCRIPT_DIR/lib/owner-wait-comment.sh"
+  post_owner_wait_comments "$CODE_REPO" "$(fx_own_project_root)/.autonomous-team/config.json" "$DRY_RUN" \
+    "${NEEDS_MERGE[@]+"${NEEDS_MERGE[@]}"}"
 else
   for pr_entry in "${NEEDS_MERGE[@]+"${NEEDS_MERGE[@]}"}"; do
     pr_num="${pr_entry%%:*}"
@@ -659,6 +656,16 @@ else
           log "PR #$pr_num: cloud decide refused the merge (exit $_cloud_rc: 3 ask, 4 halted, 5 unusable); not merging"
           continue
         fi
+      fi
+      # A label does not override a failed Gate 1 run recorded for this head.
+      # Asked after the cloud, so a halt or a refusal is reported as itself.
+      if ! source "$SCRIPT_DIR/lib/gate1-receipt-check.sh"; then
+        log "PR #$pr_num: the Gate 1 receipt check could not be loaded; not merging"
+        continue
+      fi
+      if gate1_recorded_failure "$pr_num" "$CODE_REPO"; then
+        log "PR #$pr_num: not merging. $GATE1_RECEIPT_CHECK_REASON"
+        continue
       fi
       # Two-repo mode: the code repo's own auto-delete removes merged branches.
       _del_flag="--delete-branch"

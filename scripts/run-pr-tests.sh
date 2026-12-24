@@ -356,8 +356,18 @@ if [ -z "$_PROJECT_BASE" ]; then
 else
   _PTC_RC=0
   _PROJECT_GATE="$(python3 -I "$_PTC" "$REPO_ROOT" --base "$_PROJECT_BASE" --head "$TREE_HEAD_SHA" gate)" || _PTC_RC=$?
-  [ "$_PTC_RC" -eq 0 ] || exit 1
+  # Exit 2 is a test command nothing can read (already said on stderr). Carry
+  # that into the receipt, so the merge can say why it refuses.
+  if [ "$_PTC_RC" -eq 2 ]; then
+    _PROJECT_GATE=unreadable
+  elif [ "$_PTC_RC" -ne 0 ]; then
+    exit 1
+  fi
   case "$_PROJECT_GATE" in
+    unreadable)
+      PROJECT_GATE_CHANGED=true
+      PROJECT_TESTS_JSON=',"project_tests":{"detected":false,"gate_unreadable":true}'
+      ;;
     changed:*)
       # Every changed file routes to nothing (engine routing is skipped too)
       # and the manifest is marked partial, which the receipt check always
@@ -369,7 +379,7 @@ else
     ok)
       PROJECT_ARM="$(python3 -I "$_PTC" "$REPO_ROOT" --base "$_PROJECT_BASE" arm)" || exit 1
       if [ "$PROJECT_ARM" = "none" ]; then
-        echo "[run-pr-tests] this project declares no tests (no tests.command in .autonomous-team/config.json, no package.json test script, no pytest config, no Cargo.toml/go.mod) -- nothing to run; files stay unrouted and Gate 1 will not pass on this PR" >&2
+        echo "[run-pr-tests] this project declares no tests (no tests.command in .autonomous-team/config.json, no package.json test script, no pytest config, no Cargo.toml/go.mod) -- nothing to run; files stay unrouted and Gate 1 will not pass on this PR. Add this key to .autonomous-team/config.json, keep the others, and commit it: \"tests\": {\"command\": [\"npm\", \"test\"]}" >&2
         PROJECT_TESTS_JSON=',"project_tests":{"detected":false,"arm":"none","note":"project declares no tests"}'
       else
         PROJECT_MODE=true

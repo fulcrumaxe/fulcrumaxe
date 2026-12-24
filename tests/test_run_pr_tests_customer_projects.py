@@ -207,6 +207,9 @@ def test_config_command_must_be_argv_list(repo):
     p, m = _run(repo, ["x.txt"])
     assert p.returncode == 1
     assert "argv list" in p.stderr
+    # The receipt carries it, so the merge can say why it refuses.
+    assert m["partial"] is True and m["project_tests"]["gate_unreadable"] is True
+    assert m["tests_run"] == [] and "Traceback" not in p.stderr
 
 
 def test_no_tests_at_all_keeps_unrouted_and_says_so(repo):
