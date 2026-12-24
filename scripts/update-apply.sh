@@ -135,7 +135,7 @@ Options:
                          Falls back to $FULCRUMAXE_ENGINE_ROOT when omitted.
                          Never guessed by searching the filesystem (D#2214).
   --repo OWNER/NAME      Target repo slug passed to bootstrap. Defaults to
-                         the slug resolved from .autonomous-team/config.json
+                         the slug in the project's own config
                          (scripts/lib/repo-resolve.sh).
   --dry-run              Preview and stop, even if a preview was already
                          shown for this engine commit.
