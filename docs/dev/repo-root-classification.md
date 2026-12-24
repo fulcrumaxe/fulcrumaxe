@@ -12,7 +12,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1932 |
+| engine | 1928 |
 | project | 440 |
 | unclear | 1258 |
 | files | 676 |
@@ -465,7 +465,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_gate1_invoke.sh | 6 | 0 | 0 |
 | tests/test_gate1_receipt.sh | 8 | 0 | 0 |
 | tests/test_gate1_receipt_channel.sh | 11 | 0 | 0 |
-| tests/test_gate1_receipt_check.sh | 6 | 0 | 0 |
+| tests/test_gate1_receipt_check.sh | 2 | 0 | 0 |
 | tests/test_gate1_verify_containment.sh | 2 | 0 | 0 |
 | tests/test_gate_label_drift.py | 6 | 2 | 0 |
 | tests/test_gate_streak.sh | 7 | 0 | 0 |

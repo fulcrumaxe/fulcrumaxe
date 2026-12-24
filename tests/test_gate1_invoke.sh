@@ -307,20 +307,17 @@ fi
 
 # ── a run that leaves no result does not keep an earlier one standing ──────
 
-_RECEIPT="$(find "$STATE_DIR/gate1-receipts" -name '999-*.json' 2>/dev/null | head -1)"
-if [ -n "$_RECEIPT" ]; then
-  _SHA="${_RECEIPT##*/999-}"
-  _SHA="${_SHA%.json}"
-  printf '%s\n' '#!/usr/bin/env bash' 'exit 1' > "$OP_DIR/scripts/run-pr-tests.sh"
-  bash "$OP_DIR/scripts/gate1-invoke.sh" --pr 999 --tree "$HEAD_DIR" --pr-head-sha "$_SHA" \
-    --changed-files-from "$CHANGED_FILES_FILE" >/dev/null 2>&1
-  if [ ! -e "$_RECEIPT" ] && compgen -G "$_RECEIPT.earlier-*" >/dev/null; then
-    pass "a-run-without-result-sets-the-earlier-receipt-aside"
-  else
-    fail "a-run-without-result-sets-the-earlier-receipt-aside" "$(ls "${_RECEIPT%/*}")"
-  fi
+# An absent runner identity stops the wrapper before any suite runs, so this run
+# leaves no result of its own.
+_RECEIPT="$(bash -c 'source "$1" && gate1_receipt_path "$2" fixture/repo 999 "$3"' _ \
+  "$GATE1_RECEIPT_LIB_SRC" "$STATE_DIR" "$FAKE_SHA")"
+mkdir -p "${_RECEIPT%/*}"
+echo '{}' > "$_RECEIPT"
+GATE1_RUNNER_UID="$NONEXISTENT_USER" bash "$OP_DIR/scripts/gate1-invoke.sh" --pr 999 --tree "$HEAD_DIR" "${GATE1_ARGS[@]}" >/dev/null 2>&1
+if [ ! -e "$_RECEIPT" ] && compgen -G "$_RECEIPT.earlier-*" >/dev/null; then
+  pass "a-run-without-result-sets-the-earlier-receipt-aside"
 else
-  fail "a-run-without-result-sets-the-earlier-receipt-aside" "no earlier receipt to start from"
+  fail "a-run-without-result-sets-the-earlier-receipt-aside" "$(ls "${_RECEIPT%/*}")"
 fi
 
 # ── Teardown ─────────────────────────────────────────────────────────────
