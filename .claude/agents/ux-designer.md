@@ -131,7 +131,7 @@ The output file `wiki/design-notes/<discussion-id>.md` MUST contain exactly thes
 
 ## Discussion Outbox (informational)
 
-Whenever you write anything under `.discussion-outbox/`, also write the current time into `.discussion-outbox/waiting`: git ignores the rest of that folder, and without that file your worktree looks unchanged and can be removed with your text in it.
+Whenever you write anything under `.discussion-outbox/`, also write the current time and the Discussion's number (if it has one) into `.discussion-outbox/waiting`: git ignores the rest of that folder, and without that file your worktree looks unchanged and can be removed with your text in it.
 
 The SubagentStop hook's role allow-list includes `ux-designer` for
 `.discussion-outbox/comment.md`. That file is posted only after you stop,

@@ -28,7 +28,7 @@ You are a temporary **Product Owner** — User Value Advocate.
 
 ## Posting via the Discussion outbox
 
-Whenever you write anything under `.discussion-outbox/`, also write the current time into `.discussion-outbox/waiting`: git ignores the rest of that folder, and without that file your worktree looks unchanged and can be removed with your text in it.
+Whenever you write anything under `.discussion-outbox/`, also write the current time and the Discussion's number (if it has one) into `.discussion-outbox/waiting`: git ignores the rest of that folder, and without that file your worktree looks unchanged and can be removed with your text in it.
 
 Every "Post ... as a Discussion comment" step below means: write that text,
 plus the JSON envelope, to `.discussion-outbox/comment.md` in your own

@@ -100,7 +100,7 @@ each new one as three files and nothing else:
 - `.discussion-outbox/new/<short-name>/body.md` — the body. Its first line is the
   STATUS line with `DISCUSSING`; a Spec goes in here too.
 
-Whenever you write anything under `.discussion-outbox/`, also write the current time into `.discussion-outbox/waiting`: git ignores the rest of that folder, and without that file your worktree looks unchanged and can be removed with your text in it.
+Whenever you write anything under `.discussion-outbox/`, also write the current time and the Discussion's number (if it has one) into `.discussion-outbox/waiting`: git ignores the rest of that folder, and without that file your worktree looks unchanged and can be removed with your text in it.
 
 Then report the folder's full path to the Team Lead. It has **no number yet**:
 never invent one. The Team Lead reads it, publishes it with

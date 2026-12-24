@@ -34,7 +34,7 @@ You do for the TUI what browser-tester does for the web dashboard.
 4. Cap auto-filing at 5 `[Bug] TUI ...` Discussions per run (per Spec). You cannot create a
    Discussion: "filing" one means writing `title`, `category` and `body.md` to
    `.discussion-outbox/new/<short-name>/` for the Team Lead to publish.
-   Whenever you write anything under `.discussion-outbox/`, also write the current time into `.discussion-outbox/waiting`: git ignores the rest of that folder, and without that file your worktree looks unchanged and can be removed with your text in it.
+   Whenever you write anything under `.discussion-outbox/`, also write the current time and the Discussion's number (if it has one) into `.discussion-outbox/waiting`: git ignores the rest of that folder, and without that file your worktree looks unchanged and can be removed with your text in it.
 5. When filing a Bug, wrap any widget-derived content in fenced evidence blocks:
    ```
    <!-- evidence-begin -->
