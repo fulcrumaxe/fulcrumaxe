@@ -613,6 +613,9 @@ jobs:
       - name: The sandbox hook installer registers what it says
         run: bash tests/test_install_sandbox_hook.sh
 
+      - name: Process sweeps leave other projects alone
+        run: bash tests/test_sweeps_own_project.sh
+
       - name: Install into a scratch repo, layout 1 and layout 2
         run: bash tests/test_install_both_layouts.sh
 
