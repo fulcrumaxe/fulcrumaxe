@@ -206,7 +206,7 @@ set_files 1 '[{"filename":".github/workflows/ci.yml","status":"modified"}]'
 OUT="$(run acme/widgets)"
 expect_eq "workflow file changed: blocked" "$(field "$OUT" RC)" "1"
 expect_eq "workflow file changed: fail state" "$(field "$OUT" STATE)" "fail"
-expect_contains "workflow file changed: tells the boss how to proceed" "$(field "$OUT" REASON)" "--force-no-ci"
+expect_contains "workflow file changed: tells the boss how to proceed" "$(field "$OUT" REASON)" "Add branch protection"
 expect_contains "workflow file changed: mentions branch protection" "$(field "$OUT" REASON)" "add branch protection"
 set_files 1 '[{"filename":".github/workflows/test.yml","status":"removed"}]'
 OUT="$(run acme/widgets)"
@@ -450,7 +450,7 @@ printf '[%s,%s]' "$(gha build success)" "$(gha "$GEN_NAME" success)" > "$STUB/ch
 set_files 1 '[{"filename":".github/workflows/fulcrumaxe-ci.yml","status":"modified"}]'
 OUT="$(run acme/widgets)"
 expect_eq "workflow edit with the generated file on base: refused" "$(field "$OUT" RC)" "1"
-expect_contains "refusal states the true reason" "$(field "$OUT" REASON)" "base has the engine's generated CI workflow; a PR that edits workflows needs --force-no-ci"
+expect_contains "refusal states the true reason" "$(field "$OUT" REASON)" "base has the engine's generated CI workflow; a PR that edits workflows has to be read and merged by a person on GitHub"
 reset_stub
 touch "$STUB/generated_ci"
 printf '[%s]' "$(gha lint success)" > "$STUB/check_runs.json"

@@ -192,7 +192,9 @@ CI_REQUIRED_CHECKS=("tui" "dashboard" "ts-backend" "backend (import-smoke)" "pub
 #      immediately, no wait.
 # Only github-actions check-runs are read (the trust filter in the evaluator
 # is unchanged), so a protection context supplied by another app reads as absent.
-CI_ENGINE_REPOS=("fulcrumaxe/fulcrumaxe" "autonomous-agent-7/fulcrumaxe")
+# shellcheck source=scripts/lib/engine-identity.sh
+source "$(dirname "${BASH_SOURCE[0]}")/engine-identity.sh" || { return 1 2>/dev/null || exit 1; }
+CI_ENGINE_REPOS=("${FX_ENGINE_REPOS[@]}")
 CI_REQUIRED_SOURCE=""
 CI_REQUIRED_SET=()
 
@@ -343,7 +345,7 @@ _ci_pr_workflow_edit() {
     n=$((n + l)); hit=$((hit + h)); bad=$((bad + r))
   done <<< "$listing"
   if [ "$hit" -gt 0 ]; then
-    echo "this PR edits CI workflows on a repo without branch protection; merge needs \`--force-no-ci\` with a logged reason, or add branch protection"
+    echo "this PR edits CI workflows on a repo without branch protection, so its own checks prove nothing about the edit. Add branch protection with required checks to the base branch, or have a person read the change and merge it on GitHub"
     return 1
   fi
   if [ "$bad" -gt 0 ] || [ "$n" -lt "$total" ]; then
@@ -414,7 +416,7 @@ _ci_resolve_required() {
     gwf="$(_ci_pr_workflow_edit "$pr" "$repo")" || {
       case "$gwf" in
         *"edits CI workflows"*)
-          CI_STATUS_FAIL_REASON="base has the engine's generated CI workflow; a PR that edits workflows needs --force-no-ci" ;;
+          CI_STATUS_FAIL_REASON="base has the engine's generated CI workflow; a PR that edits workflows has to be read and merged by a person on GitHub, or add branch protection with required checks" ;;
         *)
           CI_STATUS_FAIL_REASON="base has the engine's generated CI workflow, so workflow edits are checked: ${gwf}" ;;
       esac
@@ -1136,7 +1138,7 @@ check_ci_status() {
         echo "[ci-status] ci.allow_no_ci is true — this merge proceeds with no CI signal." >&2
         return 3
       fi
-      CI_STATUS_FAIL_REASON="no CI configured on ${repo} (no workflows, no required checks) and ci.allow_no_ci is false. To merge anyway, set {\"ci\": {\"allow_no_ci\": true}} in .autonomous-team/config.json, or add a workflow, or use --force-no-ci for this one merge (audited)."
+      CI_STATUS_FAIL_REASON="no CI configured on ${repo} (no workflows, no required checks) and ci.allow_no_ci is false. To merge anyway, set {\"ci\": {\"allow_no_ci\": true}} in .autonomous-team/config.json, or add a workflow."
       return 1
     fi
 

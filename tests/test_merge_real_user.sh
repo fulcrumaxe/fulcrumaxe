@@ -18,6 +18,8 @@ mkdir -p "$WORK/bin" "$WORK/tmp" "$WORK/home" "$WORK/stub" "$WORK/ghcfg"
 
 SLUG="acme/widget"
 P="$WORK/project"
+LAYOUT="${FX_TEST_LAYOUT:-1}"
+E="$P"; [ "$LAYOUT" = 2 ] && E="$P/.fulcrumaxe/engine"
 ORIGIN="$WORK/origin.git"
 STUB="$WORK/stub"
 OTHER_SHA="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
@@ -145,7 +147,7 @@ in_project git config gc.auto 0 || die "git config"
 in_project git add -A || die "add"
 in_project git commit -q -m base || die "first commit"
 in_project FX_SKIP_MEMORY_SEED=1 BOOTSTRAP_SKIP_TEAMLOG=1 PYTHONDONTWRITEBYTECODE=1 \
-  bash "$SRC/loop-bootstrap/bootstrap.sh" --repo "$SLUG" --layout 1 "$P" > "$WORK/boot.log" 2>&1 \
+  bash "$SRC/loop-bootstrap/bootstrap.sh" --repo "$SLUG" --layout "$LAYOUT" "$P" > "$WORK/boot.log" 2>&1 \
   || die "install" "$WORK/boot.log"
 mkdir -p "$P/.venv/bin" && ln -s "$(command -v python3)" "$P/.venv/bin/python3"
 in_project git add -A || die "add"
@@ -154,7 +156,7 @@ in_project git remote add origin "git@github.com:$SLUG.git" || die "remote"
 in_project git push -q origin main || die "push"
 coldstart() {
   in_project COLDSTART_STATE_ROOT="$WORK/home" PYTHONDONTWRITEBYTECODE=1 \
-    bash "$P/scripts/coldstart.sh" --path "$P" --name widget --mode existing > "$WORK/coldstart.log" 2>&1 \
+    bash "$E/scripts/coldstart.sh" --path "$P" --name widget --mode existing > "$WORK/coldstart.log" 2>&1 \
     || die "coldstart" "$WORK/coldstart.log"
 }
 coldstart
@@ -174,7 +176,7 @@ printf 'change\n' >> "$WORK/pr-tree/README.md"
 "${CLEAN[@]}" git -C "$WORK/pr-tree" commit -q -am change || die "pull request commit"
 HEAD_SHA="$("${CLEAN[@]}" git -C "$WORK/pr-tree" rev-parse HEAD)"
 echo "$HEAD_SHA" > "$STUB/head"
-in_project bash "$P/scripts/gate1-invoke.sh" --pr 77 --tree "$WORK/pr-tree" --pr-head-sha "$HEAD_SHA" > "$WORK/gate1.log" 2>&1 \
+in_project bash "$E/scripts/gate1-invoke.sh" --pr 77 --tree "$WORK/pr-tree" --pr-head-sha "$HEAD_SHA" > "$WORK/gate1.log" 2>&1 \
   || die "gate 1" "$WORK/gate1.log"
 RECEIPT="$(find "$WORK/home" -path "*/gate1-receipts/acme__widget/77-$HEAD_SHA.json" | head -1)"
 [ -n "$RECEIPT" ] || die "no receipt file was written" "$WORK/gate1.log"
@@ -191,7 +193,7 @@ reset() {
 # wrapper [VAR=value ...]: run the merge wrapper in the clean environment.
 wrapper() {
   stand_in_or_stop "$@"
-  in_project "$@" bash "$P/scripts/merge-and-hook.sh" --pr 77 > "$WORK/run.log" 2>&1
+  in_project "$@" bash "$E/scripts/merge-and-hook.sh" --pr 77 > "$WORK/run.log" 2>&1
 }
 
 # The gh calls up to and including the first merge call, without clock times.
@@ -220,6 +222,15 @@ refused() {
   else fail "$name: exit $rc, merge calls: $(cat "$STUB/merged" 2>/dev/null)"; fi
 }
 
+echo "=== who is the engine, as installed (layout $LAYOUT) ==="
+# The installer rewrites the engine's address to the project's; the list of the
+# engine's own repositories must come through unchanged.
+is_engine() { in_project bash -c "source '$E/scripts/lib/ci-status-check.sh' && _ci_is_engine_repo '$1'"; }
+if is_engine "$SLUG"; then fail "the installed project takes itself for the engine"
+else pass "the installed project is not the engine"; fi
+if is_engine fulcrumaxe/fulcrumaxe; then pass "the engine's repository is still held to the engine's checks"
+else fail "the engine's repository is no longer recognised"; fi
+
 echo "=== the normal merge, nothing set ==="
 reset; wrapper; merged_once $? "nothing set: one merge call, then the post-merge steps"
 reset; wrapper
@@ -228,6 +239,8 @@ merged_once $? "nothing set, second time" && calls_to_merge > "$WORK/baseline.ca
 
 echo "=== counter-checks, nothing set ==="
 reset; echo failure > "$STUB/checks"; wrapper; refused $? "red checks: no merge call"
+if grep -q -- '--force-no-ci' "$WORK/run.log"; then fail "the refusal recommends --force-no-ci"
+else pass "the refusal does not recommend --force-no-ci"; fi
 reset; : > "$STUB/labels"; wrapper; refused $? "missing label: no merge call"
 reset; echo "$OTHER_SHA" > "$STUB/head"; wrapper; refused $? "a head without a test run: no merge call"
 reset; mv "$RECEIPT" "$WORK/receipt.saved"; wrapper; refused $? "missing receipt: no merge call"
