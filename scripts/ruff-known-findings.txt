@@ -54,7 +54,6 @@ fx_engine/dep_graph.py	F841	1	Local variable `POSTVISIT` is assigned to but neve
 fx_engine/deps/rbac.py	F401	1	`fastapi.Depends` imported but unused
 fx_engine/dial_cli.py	F401	1	`json` imported but unused
 fx_engine/dial_registry.py	E741	1	Ambiguous variable name: `l`
-fx_engine/discussion_cache.py	F401	1	`fx_engine._repo.REPO` imported but unused
 fx_engine/fleet/discovery.py	F401	1	`sys` imported but unused
 fx_engine/fleet/port_claim.py	F401	1	`fcntl` imported but unused
 fx_engine/fleet/port_claim.py	F541	1	f-string without any placeholders

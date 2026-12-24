@@ -333,7 +333,7 @@
     "scripts/team-lead-iteration.sh": "fc342be5bed69402598cf0f2fc153002f98c9ab85941b33d15d753e113240252",
     "scripts/telemetry-erase.sh": "9ada109399b526cbe85a1e6b97713d55ce022da1966e294926d8fab77dead733",
     "scripts/test-auto-plan.sh": "bf8e7b1ba1e13121c4fa8e0f44f406db43b3a71eb3a44fb6119290c1fe280be1",
-    "scripts/test-post-merge-hook-autoclose.sh": "191a7e1ff321865b0b66dbdb31ca10f16d6ee4723d1ed86362c34222e03b5ba0",
+    "scripts/test-post-merge-hook-autoclose.sh": "fa223d2fb2f770c616b5f703a2c4420b4129427d287a8615a0de0e9e4a71d96b",
     "scripts/test-spawn-agent-exit-trap.sh": "656331b6c70f2e6e4ef81b9f04cbd3b0174444d5d56e010994071893eac83aa6",
     "scripts/triage-orphan-diffs.sh": "22f62ccc4ce06552746b650f4ee571ac2132fdbd1a55b3d1a07d911ca528563c",
     "scripts/ts-backend-parity-check.sh": "0637c55311ef335a2324123307c59e35594cd36ceca09fc3d5970ee6630b29d3",

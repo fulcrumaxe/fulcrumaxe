@@ -46,9 +46,12 @@ CREATE TABLE IF NOT EXISTS discussion_cache (
     title      TEXT    NOT NULL DEFAULT '',
     labels     TEXT    NOT NULL DEFAULT '[]',
     updated_at TEXT    NOT NULL DEFAULT '',
-    cached_at  TEXT    NOT NULL DEFAULT ''
+    cached_at  TEXT    NOT NULL DEFAULT '',
+    fx_stamp   TEXT    NOT NULL DEFAULT ''
 );
 """
+
+_SLUG = "acme/widget"
 
 _GH_STUB = """#!/bin/sh
 echo "stub gh: simulated GraphQL outage (D#1799 test)" >&2
@@ -69,9 +72,9 @@ def _seed_row(state_dir: Path, number: int, body: str, cached_at: str) -> None:
     try:
         con.execute(_DDL)
         con.execute(
-            "INSERT INTO discussion_cache(number, body, title, labels, updated_at, cached_at) "
-            "VALUES (?, ?, '', '[]', '', ?)",
-            (number, body, cached_at),
+            "INSERT INTO discussion_cache(number, body, title, labels, updated_at, cached_at, fx_stamp) "
+            "VALUES (?, ?, '', '[]', '', ?, ?)",
+            (number, body, cached_at, f"{_SLUG} {cached_at}"),
         )
         con.commit()
     finally:
@@ -93,7 +96,9 @@ def cli_env(tmp_path: Path):
 
     env = dict(os.environ)
     env["AUTONOMOUS_TEAM_STATE_DIR"] = str(state_dir)
-    env["AUTONOMOUS_TEAM_REPO"] = "autonomous-agent-7/fulcrumaxe"
+    (tmp_path / ".autonomous-team").mkdir()
+    (tmp_path / ".autonomous-team" / "config.json").write_text(f'{{"repo": "{_SLUG}"}}')
+    env["AUTONOMOUS_TEAM_REPO_ROOT"] = str(tmp_path)
     env["PATH"] = f"{bin_dir}{os.pathsep}{env.get('PATH', '')}"
     return state_dir, env
 

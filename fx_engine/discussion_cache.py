@@ -37,6 +37,8 @@ CLI exit codes for `get-body`:
 from __future__ import annotations
 
 import json
+import os
+import re
 import sqlite3
 import subprocess
 import sys
@@ -52,9 +54,58 @@ from typing import Optional
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from fx_engine import state_paths as _state_paths  # noqa: E402
 from fx_engine.state_paths import ensure_state_dir  # noqa: E402
-from fx_engine._repo import REPO as _REPO, REPO_OWNER as _REPO_OWNER, REPO_NAME as _REPO_NAME  # noqa: E402
+from fx_engine import project_paths  # noqa: E402
 
 _TTL: int = 300  # seconds
+
+
+def _discussion_repo() -> Optional[str]:
+    """The project's Discussion repo, or None with the reason on stderr.
+
+    Discussion texts end up with agents as tasks, so there is no fallback: only
+    the project's own files count ("discussion_repo", else "repo", in
+    .autonomous-team/config.json then project.json), never AUTONOMOUS_TEAM_REPO
+    or the git remote. The same rule as ts-backend/src/config/repo.ts.
+    """
+    root = os.environ.get("AUTONOMOUS_TEAM_REPO_ROOT") or os.environ.get("AF_REPO_ROOT")
+    folder = Path(root or project_paths.install_root()) / ".autonomous-team"
+    files = []
+    for path in (folder / "config.json", folder / "project.json"):
+        if not path.exists():
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            data = None
+        if not isinstance(data, dict):
+            sys.stderr.write(
+                f"[discussion_cache] No Discussions are read: {path} cannot be read as a JSON object. Repair it.\n"
+            )
+            return None
+        files.append(data)
+    for key in ("discussion_repo", "repo"):
+        for data in files:
+            value = data.get(key)
+            if isinstance(value, str) and value.strip():
+                if re.fullmatch(r"[\w.-]+/[\w.-]+", value, re.ASCII):
+                    return value
+                sys.stderr.write(f'[discussion_cache] No Discussions are read: "{key}" is not owner/name.\n')
+                return None
+    sys.stderr.write(
+        '[discussion_cache] No Discussions are read: add "repo": "owner/name" to '
+        ".autonomous-team/config.json or project.json of this project.\n"
+    )
+    return None
+
+
+def _stamp(repo: str, cached_at: str) -> str:
+    """What a row written here carries; ts-backend's cache writes the same."""
+    return f"{repo} {cached_at}"
+
+
+def _is_own(row: sqlite3.Row, repo: str) -> bool:
+    """A row for another repo, or changed since by something that leaves no stamp, is not ours."""
+    return row["fx_stamp"] == _stamp(repo, row["cached_at"])
 
 
 def _db_path() -> Path:
@@ -82,6 +133,10 @@ def _conn() -> sqlite3.Connection:
     con = sqlite3.connect(str(_db_path()))
     con.row_factory = sqlite3.Row
     con.execute(_DDL)
+    try:
+        con.execute("ALTER TABLE discussion_cache ADD COLUMN fx_stamp TEXT NOT NULL DEFAULT ''")
+    except sqlite3.OperationalError:
+        pass  # already there
     con.commit()
     return con
 
@@ -159,9 +214,13 @@ def _gh_graphql(query: str) -> Optional[dict]:
 
 def _fetch_one(number: int) -> Optional[dict]:
     """Fetch a single discussion from GitHub. Returns dict or None on failure."""
+    repo = _discussion_repo()
+    if not repo:
+        return None
+    owner, name = repo.split("/")
     query = (
-        f'query {{ repository(owner:"{_REPO_OWNER}", name:"{_REPO_NAME}") {{'
-        f' discussion(number: {number}) {{ title body updatedAt labels(first:10) {{ nodes {{ name }} }} }} }} }}'
+        f'query {{ repository(owner:"{owner}", name:"{name}") {{'
+        f' discussion(number: {number}){{ title body updatedAt labels(first:10) {{ nodes {{ name }} }} }} }} }}'
     )
     data = _gh_graphql(query)
     if not data:
@@ -184,8 +243,12 @@ def _fetch_one(number: int) -> Optional[dict]:
 
 def _fetch_all_open() -> Optional[list[dict]]:
     """Fetch all open discussions in one batched GraphQL call."""
+    repo = _discussion_repo()
+    if not repo:
+        return None
+    owner, name = repo.split("/")
     query = (
-        f'query {{ repository(owner:"{_REPO_OWNER}", name:"{_REPO_NAME}") {{'
+        f'query {{ repository(owner:"{owner}", name:"{name}") {{'
         ' discussions(first:100, states:[OPEN]) { nodes { number title body updatedAt'
         ' labels(first:10) { nodes { name } } } } } }'
     )
@@ -228,20 +291,25 @@ def _is_fresh(cached_at: str) -> bool:
 
 
 def _cache_row(con: sqlite3.Connection, record: dict) -> None:
+    repo = _discussion_repo()
+    if not repo:
+        return
     labels_json = json.dumps(record.get("labels", []))
+    cached_at = _now_iso()
     con.execute(
-        "INSERT INTO discussion_cache(number, body, title, labels, updated_at, cached_at) "
-        "VALUES(?,?,?,?,?,?) "
+        "INSERT INTO discussion_cache(number, body, title, labels, updated_at, cached_at, fx_stamp) "
+        "VALUES(?,?,?,?,?,?,?) "
         "ON CONFLICT(number) DO UPDATE SET "
         "  body=excluded.body, title=excluded.title, labels=excluded.labels, "
-        "  updated_at=excluded.updated_at, cached_at=excluded.cached_at",
+        "  updated_at=excluded.updated_at, cached_at=excluded.cached_at, fx_stamp=excluded.fx_stamp",
         (
             record["number"],
             record.get("body", ""),
             record.get("title", ""),
             labels_json,
             record.get("updated_at", ""),
-            _now_iso(),
+            cached_at,
+            _stamp(repo, cached_at),
         ),
     )
 
@@ -267,8 +335,13 @@ def _get_record(number: int, fresh: bool) -> tuple[Optional[dict], str]:
 
     record_dict has keys: number, title, body, labels, updated_at, cached_at.
     """
+    repo = _discussion_repo()
+    if not repo:
+        return None, "empty"
     with _conn() as con:
         row = _read_row(con, number)
+        if row and not _is_own(row, repo):
+            row = None
         if row and not fresh and _is_fresh(row["cached_at"]):
             _inc("hit")
             return {
@@ -343,6 +416,9 @@ def get(number: int, fresh: bool = False) -> dict:
 
 def list_open() -> list[dict]:
     """Fetch ALL open discussions in one GraphQL call, update cache, return list."""
+    repo = _discussion_repo()
+    if not repo:
+        return []
     records = _fetch_all_open()
     if records is None:
         # Fallback: return whatever we have cached
@@ -361,6 +437,7 @@ def list_open() -> list[dict]:
                 "cached_at": r["cached_at"],
             }
             for r in rows
+            if _is_own(r, repo)
         ]
 
     with _conn() as con:
@@ -373,8 +450,13 @@ def list_open() -> list[dict]:
 def invalidate(number: int) -> None:
     """Clear cache entry so next read forces a fresh GraphQL fetch."""
     with _conn() as con:
+        # The stamp follows cached_at, so the own row stays usable if a fetch fails.
         con.execute(
-            "UPDATE discussion_cache SET cached_at = '' WHERE number = ?", (number,)
+            "UPDATE discussion_cache SET "
+            "fx_stamp = CASE WHEN substr(fx_stamp, -length(cached_at) - 1) = ' ' || cached_at "
+            "  THEN substr(fx_stamp, 1, length(fx_stamp) - length(cached_at)) ELSE '' END, "
+            "cached_at = '' WHERE number = ?",
+            (number,),
         )
 
 

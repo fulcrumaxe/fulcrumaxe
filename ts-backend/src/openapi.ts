@@ -1387,8 +1387,7 @@ export function buildOpenApiDocument(): OpenApiDocument {
         "Runs on 127.0.0.1:19099 (loopback-only). Auth: set AF_API_AUTH_KEY to enable; " +
         "unset = auth disabled. SSE routes (/feed, /events) accept ?token= for " +
         "EventSource clients that cannot send custom headers. " +
-        "See https://github.com/autonomous-agent-7/autonomous-forever/discussions/1437 " +
-        "for the full phased migration plan.",
+        "Routes move over from the Python backend in phases.",
       contact: {
         url: "https://github.com/autonomous-agent-7/autonomous-forever",
       },
