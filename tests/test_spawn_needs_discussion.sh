@@ -23,8 +23,7 @@ done
 cat >"$WORK/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 case "$*" in
-  *"pulls/7 "*".state"*) echo open ;;
-  *"pulls/8 "*".state"*) echo closed ;;
+  *"pulls/8 "*".state"*) cat "$PR_STATE_FILE" ;;
   *pulls/*) printf '0123456789012345678901234567890123456789\tfeature-x\n' ;;
   *graphql*) echo '{"body":"planned_prs: 1","comments":{"pageInfo":{"hasNextPage":false},"nodes":[]}}' ;;
   *) echo '[]' ;;
@@ -49,13 +48,14 @@ cat <<'JSON'
 JSON
 STUB
 printf '# no token in this test\n' >"$P/scripts/lib/gh-token.sh"
-# Discussion 1 has a Spec; Discussion 2 is still being discussed.
+# Each Discussion's status is in a file, so a check can change just that.
 cat >"$P/fx_engine/discussion_cache.py" <<'STUB'
-import sys
+import pathlib, sys
 number = next((a for a in sys.argv[1:] if a.isdigit()), "")
-status = {"1": "SPEC_READY", "2": "DISCUSSING"}.get(number, "")
+status = (pathlib.Path(__file__).parent.parent / f"status-{number}").read_text().strip()
 print(f"<!-- STATUS:{status} SINCE:2026-01-01T00:00:00Z -->\n\nbody")
 STUB
+export PR_STATE_FILE="$WORK/pr-8-state"
 
 export HOME="$WORK/home" PATH="$WORK/bin:$PATH" CLAUDE_BIN=/bin/false
 export AUTONOMOUS_TEAM_STATE_DIR="$WORK/state" AUTONOMOUS_FLEET_STATE_DIR="$WORK/fleet"
@@ -78,26 +78,37 @@ started() { # name
   if [[ $RC -eq 0 && "$OUT" == *the-task-text* ]]; then ok "$1"; else no "$1"; fi
 }
 
+# Every refusal is checked for its own message, and then the same start with that one
+# thing put right has to go through: a project where nothing starts proves nothing.
+echo SPEC_READY >"$P/status-1"
 for role in executor fx-executor fulcrumaxe:executor; do
   spawn --role "$role"
-  refused "$role without a Discussion is refused and told what to do" "start project-manager first"
+  refused "$role without a Discussion is refused and told what to do" "none was given. For a new idea, start project-manager first"
+  spawn --role "$role" --discussion 1
+  started "$role starts once it has a ready Discussion"
+
+  echo DISCUSSING >"$P/status-2"
   spawn --role "$role" --discussion 2
   refused "$role on a Discussion without a ready Spec is refused" "not SPEC_READY"
+  echo SPEC_READY >"$P/status-2"
+  spawn --role "$role" --discussion 2
+  started "$role starts once that Discussion's Spec is ready"
 done
-spawn --role executor --discussion 1
-started "an executor on a ready Discussion starts"
-spawn --role fx-executor --discussion 1
-started "fx-executor on a ready Discussion starts"
+
 SPAWN_AGENT_ALLOW_NO_SPEC=1 spawn --role executor
 if [[ "$OUT" == *"SPAWN_AGENT_ALLOW_NO_SPEC=1"*"without a Spec check"* ]]; then
-  started "the override starts it and says so"
+  started "the override starts it without a Discussion and says so"
 else
-  no "the override starts it and says so"
+  no "the override starts it without a Discussion and says so"
 fi
-spawn --role executor --pr 7 --pr-plane code
-started "a fix round on an open PR starts without a Discussion"
+
+echo closed >"$PR_STATE_FILE"
 spawn --role executor --pr 8 --pr-plane code
 refused "a closed PR does not stand in for a Discussion" "PR #8 is closed"
+echo open >"$PR_STATE_FILE"
+spawn --role executor --pr 8 --pr-plane code
+started "the same fix round starts once the PR is open"
+
 spawn --role project-manager
 started "project-manager starts without a Discussion"
 spawn --role researcher
