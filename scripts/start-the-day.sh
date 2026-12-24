@@ -253,64 +253,40 @@ else
 if [[ "$_SYNC_AMBIENT_ROOT" != "$_SYNC_MAIN_ROOT" ]]; then
   echo "  🔴 REFUSING: this checkout ($_SYNC_AMBIENT_ROOT) looks like a linked"
   echo "     worktree, not the main checkout ($_SYNC_MAIN_ROOT). Syncing here"
-  echo "     would repoint this worktree's HEAD onto the shared main ref —"
-  echo "     that's D#2075, and it already happened to a live executor once."
+  echo "     would move this worktree instead of the main checkout — that's"
+  echo "     D#2075, and it already happened to a live executor once."
   echo "     → Run start-the-day.sh from the main checkout instead"
-  echo "       ($_SYNC_MAIN_ROOT), or escalate to Team Lead. Don't try to fix"
-  echo "       this yourself with git symbolic-ref/reset here — both are"
-  echo "       refused from inside a worktree, and that's exactly why."
+  echo "       ($_SYNC_MAIN_ROOT), or escalate to Team Lead."
   exit 1
 fi
 
-# Resolve the default branch instead of assuming "main" (D#2598 fix-round):
-# an adopter whose remote's default branch is "master" (or anything else)
-# must not have this step fight its own repo. refs/remotes/origin/HEAD is
-# the symlink-style ref git itself writes at clone time to record the
-# remote's default branch; --short strips it down to "origin/<branch>",
-# and the sed strips the remaining "origin/" prefix. Falls back to "main"
-# only when that ref is absent (e.g. a bare `git init` with no clone).
-DEFAULT_BRANCH="$(git -C "$_SYNC_MAIN_ROOT" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||')"
-if [[ -z "$DEFAULT_BRANCH" ]]; then
-  DEFAULT_BRANCH="main"
-fi
+# The main checkout is the person's folder: only a fast-forward of the default
+# branch happens to it (scripts/lib/own-folder.sh). On a branch of their own,
+# say so, leave out the pull and carry on with the day.
+# shellcheck source=scripts/lib/own-folder.sh
+source "$SCRIPT_DIR/lib/own-folder.sh"
+DEFAULT_BRANCH="$(own_folder_default_branch "$_SYNC_MAIN_ROOT")"
+_SYNC_PULLED=false
 
-# Every git call below is scoped with -C to the resolved main root rather
-# than left to act on whatever tree the shell happens to be standing in, so
-# an odd invocation (e.g. an absolute path to this same script run from
-# somewhere else) can't silently retarget it either.
-BRANCH="$(git -C "$_SYNC_MAIN_ROOT" branch --show-current 2>/dev/null)"
-if [[ "$BRANCH" != "$DEFAULT_BRANCH" ]]; then
-  echo "  HEAD was on '$BRANCH' — restoring to $DEFAULT_BRANCH"
-  git -C "$_SYNC_MAIN_ROOT" symbolic-ref HEAD "refs/heads/$DEFAULT_BRANCH"
-fi
-
-# `--mixed` moved the ref and index only and left the working tree stale —
-# the whole D#1759 bug. `pull --ff-only` is the verb ~90 entries in this
-# repo's own main reflog already use, and it actually updates content. It is
-# deliberately NOT `--hard`: the primary checkout is permanently dirty by
-# design (.autonomous-team/config.json, wiki/Changelog.md,
-# wiki/Project-Status.md are hook-generated), so a local edit that collides
-# with an incoming commit must abort loudly and name the remedy rather than
-# be silently discarded (--hard) or silently left desynced (the old --mixed
-# behavior). A local edit that does NOT collide survives untouched, same as
-# any other git merge.
-if PULL_OUT="$(git -C "$_SYNC_MAIN_ROOT" pull --ff-only origin "$DEFAULT_BRANCH" 2>&1)"; then
+if ! _SYNC_ELSEWHERE="$(own_folder_on_default "$_SYNC_MAIN_ROOT")"; then
+  echo "  Not pulled: $_SYNC_ELSEWHERE"
+elif PULL_OUT="$(own_folder_fast_forward "$_SYNC_MAIN_ROOT")"; then
+  _SYNC_PULLED=true
   echo "$PULL_OUT" | tail -8
 else
   echo "$PULL_OUT" | tail -10
   echo ""
-  echo "  🔴 pull --ff-only failed — most likely a local edit in this"
-  echo "     permanently-dirty checkout collides with an incoming commit."
-  echo "     Nothing was reset or discarded."
-  echo "     → git -C \"$_SYNC_MAIN_ROOT\" stash   (or commit the local edit)"
-  echo "       then re-run this script, then 'git stash pop' if you stashed."
+  echo "  🔴 Could not fast-forward $DEFAULT_BRANCH. Nothing was changed."
+  echo "     Files git names above are in the way, or $DEFAULT_BRANCH has"
+  echo "     commits of its own. Commit or move aside the files (or push the"
+  echo "     commits), then run this script again."
   exit 1
 fi
 echo "  HEAD: $(git -C "$_SYNC_MAIN_ROOT" rev-parse --short HEAD) — $(git -C "$_SYNC_MAIN_ROOT" log -1 --format=%s)"
 
 # Clear auto-pull-blocked marker if present — start-of-day sync just succeeded
 _APB_MARKER="${AUTONOMOUS_TEAM_STATE_DIR:-$HOME/.autonomous-forever-state}/auto-pull-blocked"
-if [[ -f "$_APB_MARKER" ]]; then
+if [[ "$_SYNC_PULLED" == true && -f "$_APB_MARKER" ]]; then
   rm -f "$_APB_MARKER"
   echo "  [FIX] Cleared auto-pull-blocked marker (unmerged paths resolved)"
 fi
@@ -325,15 +301,20 @@ fi # end muse-mode else (main path above unchanged)
 # running it before the sync would silently stop catching this cause at all.
 echo ""
 echo "## 1b. Working-tree divergence check"
-DIVERGENCE_JSON=$(python3 "$REPO_ROOT/fx_engine/repo_divergence.py" check --repo-root "$OWN_ROOT")
-DIVERGENCE_RC=$?
-echo "$DIVERGENCE_JSON"
-if [[ $DIVERGENCE_RC -ne 0 ]]; then
-  echo ""
-  echo "  🔴 ALARM: working tree has diverged from HEAD in a critical path — this is"
-  echo "     the D#1759 signature (HEAD correct, tree content wrong). Stopping —"
-  echo "     nothing downstream today is trustworthy until this is resolved."
-  exit 1
+if [[ -n "${_SYNC_ELSEWHERE:-}" ]]; then
+  # On a branch of one's own, changed files are work, not a broken sync.
+  echo "  Left out: the folder is not on $DEFAULT_BRANCH, so changes in it are yours."
+else
+  DIVERGENCE_JSON=$(python3 "$REPO_ROOT/fx_engine/repo_divergence.py" check --repo-root "$OWN_ROOT")
+  DIVERGENCE_RC=$?
+  echo "$DIVERGENCE_JSON"
+  if [[ $DIVERGENCE_RC -ne 0 ]]; then
+    echo ""
+    echo "  🔴 ALARM: working tree has diverged from HEAD in a critical path — this is"
+    echo "     the D#1759 signature (HEAD correct, tree content wrong). Stopping —"
+    echo "     nothing downstream today is trustworthy until this is resolved."
+    exit 1
+  fi
 fi
 
 # ── 2. Verify external state dir intact ──────────────────────────────────────
@@ -650,6 +631,17 @@ if [[ "$STALE_WT_OK" == "true" ]]; then
 else
   echo "  [WARN] stale-worktree sweep failed (non-fatal)"
   SELFHEAL_WARNS+=("stale-worktree sweep failed")
+fi
+
+# The engine removes only worktrees it recorded creating, so say how much is
+# lying there; a full disk should not be how the person finds out.
+_WT_COUNT=0
+for _wt in "$_SYNC_MAIN_ROOT/.claude/worktrees"/*/; do
+  [[ -d "$_wt" ]] && _WT_COUNT=$((_WT_COUNT + 1))
+done
+if [[ "$_WT_COUNT" -gt 0 ]]; then
+  _WT_SIZE=$(timeout 30 du -sh "$_SYNC_MAIN_ROOT/.claude/worktrees" 2>/dev/null | cut -f1) || _WT_SIZE=""
+  echo "  [INFO] ${_WT_COUNT} folder(s) under .claude/worktrees, ${_WT_SIZE:-size not measured} together. To remove one yourself: git worktree remove <path>  (without --force, git refuses if something would be lost)"
 fi
 
 # 9c. Report orphaned pytest processes (D#2006). A bare `timeout N` (missing

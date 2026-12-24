@@ -25,9 +25,7 @@
 # Hermetic, on the same terms as test_post_merge_hook_pull.sh: throwaway repo
 # pairs under `mktemp -d`, the team-log write redefined to a temp file, `gh`
 # stubbed on PATH, AUTONOMOUS_TEAM_STATE_DIR repointed at a temp dir. Nothing
-# here touches the operator's checkout, the network, or the GitHub API. This
-# matters more than usual — the branch under test runs a destructive
-# `git checkout -B main origin/main`.
+# here touches the operator's checkout, the network, or the GitHub API.
 
 set -uo pipefail
 
@@ -235,45 +233,26 @@ run_step_translated() {
 $(cat "$TEAMLOG" 2>/dev/null || true)"
 }
 
-# ── Test 1: the shim genuinely translates the fetch gate (negative control) ───
+# ── Test 1/2: a file in the way is still recognised under a translated locale ─
 #
-# Without this control the rest of the file is unfalsifiable. If a future git,
-# locale change, or packaging change stops translating, Tests 2 and 4 would pass
-# against unfixed code and this suite would go green while asserting nothing.
-echo "Test 1: control — the unguarded fetch really does stop matching"
+# The step routes "files are in the way" on git's English text, so the merge it
+# runs is pinned to LC_ALL=C.
+echo "Test 2: 'would be overwritten' is recognised under a translated locale"
 new_fixture
-git -C "$T_LOCAL" fetch origin main -q
-git -C "$T_ORIGIN" branch -m main trunk    # origin no longer has a main ref
-
-RAW_TRANSLATED="$(LC_ALL="$XLOC" LANGUAGE="$XLANG" git -C "$T_LOCAL" fetch origin main 2>&1)"
-RAW_PINNED="$(LC_ALL="$XLOC" LANGUAGE="$XLANG" LC_ALL=C git -C "$T_LOCAL" fetch origin main 2>&1)"
-
-assert_not_contains "test1: translated fetch loses the English gate string" \
-  "$RAW_TRANSLATED" "$FETCH_NEEDLE"
-assert_contains "test1: the same fetch under LC_ALL=C keeps it" \
-  "$RAW_PINNED" "$FETCH_NEEDLE"
-
-# ── Test 2: the fetch-failure recovery still fires under a translated locale ──
-#
-# Same fixture shape as Test 7 of test_post_merge_hook_pull.sh: origin advances,
-# local learns origin/main and then stays a commit behind, and the remote main
-# ref is renamed away. With the ref gone, nothing in the step except the
-# force-reset recovery can move HEAD — so HEAD landing on the origin tip is
-# proof the recovery branch ran, not a side effect of an ordinary pull.
-echo "Test 2: fetch-recovery fires under a translated locale"
-new_fixture
-echo "second" > "$T_ORIGIN/second.txt"
+echo "from-origin" > "$T_ORIGIN/conflict.txt"
 git -C "$T_ORIGIN" add .
-git -C "$T_ORIGIN" commit -m "advance origin" -q
-git -C "$T_LOCAL" fetch origin main -q
-git -C "$T_ORIGIN" branch -m main trunk
-TARGET="$(head_of "$T_ORIGIN")"
+git -C "$T_ORIGIN" commit -m "add conflict.txt" -q
+echo "mine" > "$T_LOCAL/conflict.txt"
 
 run_step_translated
-assert_rc "test2: returns 0 after the force-reset recovery" "$RC" "0"
-assert_contains "test2: reports the forced reset" "$COMBINED" "forcing reset to origin/main"
-assert_eq "test2: still on main afterwards" "$(branch_of "$T_LOCAL")" "main"
-assert_eq "test2: HEAD was reset onto the last known origin/main" "$(head_of "$T_LOCAL")" "$TARGET"
+assert_rc "test2: returns 1" "$RC" "1"
+assert_contains "test2: reports the files in the way" "$COMBINED" "auto-pull SKIPPED"
+assert_eq "test2: the person's file is as it was" "$(cat "$T_LOCAL/conflict.txt")" "mine"
+
+# The recovery library below is no longer called by the step; its own locale
+# guard stays covered until it is archived.
+# shellcheck source=scripts/lib/auto-pull-stash-recover.sh
+source "${REAL_REPO_ROOT}/scripts/lib/auto-pull-stash-recover.sh"
 
 # ── Test 3: the shim translates the stash gate too (negative control) ─────────
 echo "Test 3: control — the unguarded stash push really does stop matching"

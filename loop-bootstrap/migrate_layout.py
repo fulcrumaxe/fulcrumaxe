@@ -698,7 +698,8 @@ def report(moved, keep, shims, nhooks, legacy, plan, checks=()):
     L += ["", "## Checks before moving", ""] + ["- " + c for c in checks]
     L += ["", "## Moved", ""] + ["- `%s`" % p for p in sorted(moved)]
     L += ["", "## Undo", "",
-          "Every file that moved was tracked by version control, so the migration is undone with it, before or after you commit it:",
+          "Every file that moved was tracked by version control, so the migration is undone with it, before or after you commit it.",
+          "The first command also throws away every other uncommitted change in this project: commit or copy those first.",
           "", "    git restore --source=HEAD --staged --worktree .",
           "    git clean -fd .fulcrumaxe .autonomous-team/migration-trash", ""]
     return "\n".join(L)

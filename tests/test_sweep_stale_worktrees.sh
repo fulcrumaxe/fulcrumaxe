@@ -82,7 +82,14 @@ _build_fixture() {
 
   mkdir -p "$repo/scripts/lib" "$repo/.autonomous-team"
   cp "$REPO_ROOT/scripts/sweep-stale-worktrees.sh" "$repo/scripts/"
-  cp "$REPO_ROOT/scripts/lib/worktree-registry.sh" "$repo/scripts/lib/"
+  cp "$REPO_ROOT/scripts/lib/worktree-registry.sh" "$REPO_ROOT/scripts/lib/own-folder.sh" "$repo/scripts/lib/"
+  # The sweep removes only what the registry recorded: record what these tests add.
+  local id sep="" entries=""
+  for id in wt-stale wt-unpushed wt-fresh wt-squash wt-dirty wt-expired wt-nolog wt-outside wt-self wt-intree wt-untracked wt-branchwork; do
+    entries+="$sep{\"worktree_id\":\"$id\",\"status\":\"merged\",\"path\":\".claude/worktrees/$id\"}"
+    sep=","
+  done
+  printf '[%s]\n' "$entries" > "$repo/.autonomous-team/worktrees.json"
   cp "$REPO_ROOT/scripts/lib/worktree-claims.sh" "$repo/scripts/lib/"
   cp "$REPO_ROOT/scripts/lib/repo-resolve.sh" "$repo/scripts/lib/"
   cp "$REPO_ROOT/scripts/lib/fx-paths.sh" "$REPO_ROOT/scripts/lib/project-root.sh" "$repo/scripts/lib/"
@@ -168,6 +175,7 @@ test_registry_active_protects_via_worktree_id_key() {
 
   (
     cd "$base/repo" || exit 1
+    echo '[]' > .autonomous-team/worktrees.json
     bash scripts/lib/worktree-registry.sh register \
       --id wt-stale --role executor --path "$base/repo/.claude/worktrees/wt-stale" --pid $$ >/dev/null 2>&1
   )
@@ -393,7 +401,7 @@ test_unpushed_guard_and_related_buckets() {
   # not all folded into one bucket. wt-stale (from _build_fixture) is also
   # eligible and removed here, so removed=3 (wt-stale, wt-fresh, wt-squash).
   if echo "$out" | grep -q "removed (or would-remove): 3" \
-     && echo "$out" | grep -q "skipped (dirty, tracked changes): 1" \
+     && echo "$out" | grep -q "skipped (dirty, uncommitted or untracked files): 1" \
      && echo "$out" | grep -q "skipped (unpushed, locally-added commit on no remote ref): 1"; then
     pass "AC-5: removed/dirty/unpushed buckets each carry their own distinct count in one run"
   else
@@ -516,6 +524,88 @@ test_unpushed_guard_fails_closed_on_missing_reflog() {
   rm -rf "$base"
 }
 
+# ── Test 9: what --apply must never take ────────────────────────────────────
+# A tree nobody recorded (the person's own), a recorded tree with only an
+# untracked file, and a branch holding commits found on no remote.
+# `git worktree remove` deletes ignored files, so a recorded tree holding one
+# that cannot be rebuilt stays; node_modules alone does not keep it.
+test_ignored_files_keep_a_recorded_tree() {
+  local t; t=$(mktemp -d)
+  git init -q -b main "$t"
+  git -C "$t" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
+  printf '.env\nnode_modules/\n' >> "$t/.git/info/exclude"
+  mkdir -p "$t/node_modules"; echo x > "$t/node_modules/a"
+  if ! bash -c "source '$REPO_ROOT/scripts/lib/own-folder.sh'; own_folder_ignored_extras '$t'" >/dev/null; then
+    fail "node_modules alone kept the tree"
+  fi
+  echo SECRET > "$t/.env"
+  local out rc=0
+  out=$(bash -c "source '$REPO_ROOT/scripts/lib/own-folder.sh'; own_folder_ignored_extras '$t'") || rc=$?
+  rm -rf "$t"
+  if [[ $rc -eq 1 && "$out" == ".env" ]]; then pass "an ignored .env is reported, node_modules is not"
+  else fail ".env not reported (rc=$rc out=$out)"; fi
+}
+
+# Recorded means this very folder, not one that happens to have the same name.
+test_a_record_matches_the_full_path_not_the_name() {
+  local t; t=$(mktemp -d)
+  mkdir -p "$t/.claude/worktrees/wt-a" "$t/elsewhere/wt-a"
+  local rec='[{"worktree_id":"wt-a","status":"merged","path":".claude/worktrees/wt-a"}]'
+  local lib="$REPO_ROOT/scripts/lib/own-folder.sh" rc_own=0 rc_other=0
+  printf '%s' "$rec" | bash -c "source '$lib'; own_folder_recorded '$t' '$t/.claude/worktrees/wt-a'" || rc_own=$?
+  printf '%s' "$rec" | bash -c "source '$lib'; own_folder_recorded '$t' '$t/elsewhere/wt-a'" || rc_other=$?
+  rm -rf "$t"
+  if [[ $rc_own -eq 0 && $rc_other -ne 0 ]]; then pass "a record names one folder, not every folder with that name"
+  else fail "record matched by name (own=$rc_own other=$rc_other)"; fi
+}
+
+test_apply_keeps_unrecorded_untracked_and_local_branch_commits() {
+  local base; base=$(mktemp -d)
+  _build_fixture "$base"
+  local repo="$base/repo"
+
+  (
+    cd "$repo" || exit 1
+    git worktree add --quiet --detach ".claude/worktrees/wt-person" wt-stale-branch
+    git worktree add --quiet --detach ".claude/worktrees/wt-untracked" wt-stale-branch
+    # A commit that is on the branch before the worktree is checked out.
+    git checkout --quiet -b branchwork wt-stale-branch
+    echo "only here" > only.txt
+    git add only.txt
+    git commit --quiet -m "on no remote"
+    git checkout --quiet main
+    git worktree add --quiet ".claude/worktrees/wt-branchwork" branchwork
+  )
+  local branch_sha; branch_sha=$(git -C "$repo" rev-parse branchwork)
+  echo "notes" > "$repo/.claude/worktrees/wt-untracked/notes.txt"
+  # A project that hides untracked files must not get them deleted for that.
+  git -C "$repo" config status.showUntrackedFiles no
+  touch -d "2 hours ago" "$repo/.claude/worktrees/wt-person" \
+    "$repo/.claude/worktrees/wt-untracked" "$repo/.claude/worktrees/wt-branchwork"
+
+  local state_dir="$base/state"; mkdir -p "$state_dir"
+  local out
+  out=$(cd "$repo" && AUTONOMOUS_TEAM_STATE_DIR="$state_dir" bash scripts/sweep-stale-worktrees.sh --apply 2>&1)
+
+  if [[ -d "$repo/.claude/worktrees/wt-person" ]] && echo "$out" | grep -q "unrecorded ids:.*wt-person"; then
+    pass "a worktree nobody recorded is listed, not removed"
+  else
+    fail "an unrecorded worktree was removed or not listed"; echo "$out" | sed 's/^/    /'
+  fi
+  if [[ "$(cat "$repo/.claude/worktrees/wt-untracked/notes.txt" 2>/dev/null)" == "notes" ]]; then
+    pass "a worktree with only an untracked file is kept"
+  else
+    fail "an untracked file was removed"; echo "$out" | sed 's/^/    /'
+  fi
+  if [[ "$(git -C "$repo" rev-parse branchwork 2>/dev/null)" == "$branch_sha" ]]; then
+    pass "a branch with commits on no remote is kept"
+  else
+    fail "a branch with local commits was deleted"; echo "$out" | sed 's/^/    /'
+  fi
+
+  rm -rf "$base"
+}
+
 # ── Run ─────────────────────────────────────────────────────────────────────
 echo "Running tests for scripts/sweep-stale-worktrees.sh..."
 test_default_is_dry_run
@@ -526,6 +616,9 @@ test_path_scope_refuses_outside_tree_but_still_removes_intree
 test_self_exclusion_refuses_running_worktree
 test_unpushed_guard_and_related_buckets
 test_unpushed_guard_fails_closed_on_missing_reflog
+test_apply_keeps_unrecorded_untracked_and_local_branch_commits
+test_ignored_files_keep_a_recorded_tree
+test_a_record_matches_the_full_path_not_the_name
 
 echo ""
 echo "Results: $PASS passed, $FAIL failed"

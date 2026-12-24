@@ -175,9 +175,7 @@ resolve_merged_count() {
 }
 # shellcheck source=scripts/lib/state-dir.sh
 [[ ! -f "$SCRIPT_DIR/lib/state-dir.sh" ]] || source "$SCRIPT_DIR/lib/state-dir.sh" || exit 1
-# The auto_pull step, and the untracked-collision recovery it calls, both live
-# under lib/ so tests can drive them against a fixture repo — auto-pull-step.sh
-# sources auto-pull-recover.sh itself.
+# The auto_pull step lives under lib/ so tests can drive it against a fixture repo.
 # shellcheck source=scripts/lib/auto-pull-step.sh
 source "$SCRIPT_DIR/lib/auto-pull-step.sh"
 
@@ -808,10 +806,8 @@ fi
 # Uses git -C "$MAIN_ROOT" (the project main checkout) so the pull targets main even when this script
 # is called from inside a .claude/worktrees/agent-XXX/ directory.
 #
-# Defensive branch reset: if the parent repo is not on main (common when an
-# executor's git checkout leaks into the parent worktree), we attempt to
-# switch back to main before pulling. This prevents the silent no-op that
-# previously caused stale-main rebase races (see D#496).
+# That folder is the person's: the step only fast-forwards the default branch.
+# On another branch, or with files in the way, it says so and changes nothing.
 if ! hook_event_has_step "auto_pull"; then
   # The pull itself lives in scripts/lib/auto-pull-step.sh so the suite can drive
   # it against a throwaway repo instead of the operator's checkout (D#1948).
@@ -824,7 +820,7 @@ if ! hook_event_has_step "auto_pull"; then
       hook_event_mark_step "auto_pull"
       ;;
     2)
-      # Fatal: the tree is dirty, or the switch back to main failed. Stop here
+      # Fatal: run from a linked worktree, not the main checkout. Stop here
       # and leave the step unmarked, so a retry re-attempts it.
       exit 1
       ;;

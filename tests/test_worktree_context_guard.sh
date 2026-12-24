@@ -172,7 +172,7 @@ else
   fail "pre-spawn-check: git-dir != git-common-dir → recovery block FIRED (sentinel: $(cat "$SENTINEL"))"
 fi
 
-# ── Test 3: pre-spawn-check.sh — parent repo (NOT a worktree) → recovery DOES fire on non-main ──
+# ── Test 3: pre-spawn-check.sh — parent repo (NOT a worktree) on non-main runs without error ──
 
 rm -f "$SENTINEL"
 WS=$(make_workspace)
