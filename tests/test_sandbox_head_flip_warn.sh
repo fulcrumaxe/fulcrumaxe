@@ -156,7 +156,7 @@ expect_silent "not a git command at all"        "gh pr merge 42 --squash"
 run_hook "$WORKTREE" "git reset --hard HEAD~1"
 if [[ "$HOOK_EXIT" -eq 0 ]]; then
   bad "worktree tier still blocks reset --hard" "expected a non-zero exit, got 0"
-elif [[ "$HOOK_STDERR" != *"blocked by sandbox: git write-verb outside worktree"* ]]; then
+elif [[ "$HOOK_STDERR" != *"blocked by sandbox: git reset: always blocked for sub-agents"* ]]; then
   bad "worktree tier still blocks reset --hard" \
       "reason string changed; got: $HOOK_STDERR"
 elif [[ "$ROWS" -ne 0 ]]; then

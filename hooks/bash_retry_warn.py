@@ -37,6 +37,7 @@ _READ_TAIL_BYTES = 200_000
 sys.path.insert(0, str(_REPO_ROOT))
 
 from hooks._retry_common import normalize as _normalize, parse_bash_history as _parse_bash_history_common  # noqa: E402
+from hooks.repo_root import project_state_root  # noqa: E402
 
 
 # ---------------------------------------------------------------------------
@@ -47,7 +48,7 @@ from hooks._retry_common import normalize as _normalize, parse_bash_history as _
 def _agent_id_from_cwd(cwd: str) -> "str | None":
     """Extract the agent/worktree ID from a worktree CWD."""
     worktree_prefixes = [
-        str(_REPO_ROOT / ".claude" / "worktrees") + "/",
+        str(project_state_root(__file__) / ".claude" / "worktrees") + "/",
         "/tmp/wt-",
     ]
     try:

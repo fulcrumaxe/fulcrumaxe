@@ -60,13 +60,13 @@
 1 fx_engine/transcript_tailer.py names project data without the resolver; not moved yet
 6 fx_engine/trigger.py uses its own location as the project; not moved yet
 1 fx_engine/workflow_runner.py names project data without the resolver; not moved yet
-2 hooks/bash_retry_warn.py uses its own location as the project; not moved yet
-2 hooks/claude_execve_fence.py uses its own location as the project; not moved yet
-2 hooks/cosmetic_retry_breaker.py uses its own location as the project; not moved yet
+1 hooks/bash_retry_warn.py finds the engine folder from its own location, for imports only
+1 hooks/claude_execve_fence.py finds the engine folder from its own location, for imports only
+1 hooks/cosmetic_retry_breaker.py finds the engine folder from its own location, for imports and engine files only
 1 hooks/repo_root.py names project data without the resolver; not moved yet
-2 hooks/repo_scope_warn.py uses its own location as the project; not moved yet
-2 hooks/runaway_loop_guard.py uses its own location as the project; not moved yet
-2 hooks/sandbox.py uses its own location as the project; not moved yet
+1 hooks/repo_scope_warn.py finds the engine folder from its own location, for imports only
+1 hooks/runaway_loop_guard.py finds the engine folder from its own location, for imports only
+1 hooks/sandbox.py finds the engine folder from its own location, for imports only
 1 hooks/sandbox_rules.py names project data without the resolver; not moved yet
 1 hooks/subagent_stop_dial_audit.py names project data without the resolver; not moved yet
 1 scripts/a11y-ui-files.sh names project data without the resolver; not moved yet
