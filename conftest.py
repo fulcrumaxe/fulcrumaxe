@@ -41,9 +41,7 @@ _REAL_CLAUDE = {os.path.realpath(found) for found in
 os.environ.setdefault("PYTHONUSERBASE", site.getuserbase())  # pip --user packages stay importable
 _HOME = tempfile.mkdtemp(prefix="fx-test-home-")
 os.environ["HOME"] = _HOME
-os.environ["XDG_RUNTIME_DIR"] = os.path.join(_HOME, "run")
 os.environ.pop("XDG_CONFIG_HOME", None)
-os.mkdir(os.environ["XDG_RUNTIME_DIR"], 0o700)
 _STAND_IN = os.path.join(_HOME, ".local", "bin", "claude")
 os.makedirs(os.path.dirname(_STAND_IN))
 with open(_STAND_IN, "w", encoding="utf-8") as _f:

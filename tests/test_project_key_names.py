@@ -1,8 +1,8 @@
 """Two projects with the engine on one computer must not share a name.
 
 Each test installs the engine into scratch projects and runs the real scripts,
-with tmux, gh, claude, systemctl and crontab stubbed. XDG_RUNTIME_DIR is a
-scratch folder, so runtime files stay under the test's own. A test fails if a
+with tmux, gh, claude, systemctl and crontab stubbed. HOME is a scratch
+folder, so runtime files stay under the test's own. A test fails if a
 name every project used to share in /tmp is created or written.
 
 The expected key is worked out here, not asked of the code under test, so the
@@ -120,7 +120,7 @@ def said_key(env, engine: Path) -> str:
 
 
 def folder_of(env, project: Path) -> Path:
-    return Path(env["XDG_RUNTIME_DIR"]) / "fulcrumaxe" / key_of(project)
+    return Path(env["HOME"]) / ".fulcrumaxe-run" / key_of(project)
 
 
 def tmux_calls(env) -> str:
@@ -252,25 +252,33 @@ def test_the_runtime_folder_is_private_and_refused_when_it_is_not_ours(env, tmp_
         assert done.returncode != 0 and "nothing is put there" in done.stderr and not done.stdout, spoil
 
 
-def test_without_a_private_runtime_dir_the_folder_is_in_the_home_and_another_users_is_refused(env, tmp_path):
+def test_the_runtime_folder_is_the_same_with_and_without_xdg_runtime_dir(env, tmp_path):
     engine = install(tmp_path / "one")
-    open_to_others = tmp_path / "open"
-    open_to_others.mkdir()
-    open_to_others.chmod(0o777)
     ask = "from fx_engine import project_key as k\nprint(k.runtime_path('x'))"
-    for unusable in (tmp_path / "missing", open_to_others):
-        where = py({**env, "XDG_RUNTIME_DIR": str(unusable)}, engine, ask)
-        assert where == f"{env['HOME']}/.fulcrumaxe-run/{key_of(engine)}/x"
-    shell = run({**env, "XDG_RUNTIME_DIR": str(open_to_others)}, engine, "bash", "-c",
-                'source "$1" && fx_runtime_dir', "x", str(engine / "scripts" / "lib" / "project-key.sh"))
-    made = Path(env["HOME"]) / ".fulcrumaxe-run" / key_of(engine)
-    assert shell.stdout.strip() == str(made)
-    assert [f.stat().st_mode & 0o777 for f in (made.parent, made)] == [0o700, 0o700]
+    without = {k: v for k, v in env.items() if k != "XDG_RUNTIME_DIR"}
+    lib = str(engine / "scripts" / "lib" / "project-key.sh")
+    for where in (env, without):
+        assert py(where, engine, ask) == str(folder_of(env, engine) / "x")
+        shell = run(where, engine, "bash", "-c", 'source "$1" && fx_runtime_dir', "x", lib)
+        assert shell.stdout.strip() == str(folder_of(env, engine))
+
+
+def test_another_users_runtime_folder_is_refused(env, tmp_path):
+    engine = install(tmp_path / "one")
     said = py(env, engine, "import os\nfrom fx_engine import project_key as k\n"
                            "k.runtime_dir()\nreal = os.getuid()\nos.getuid = lambda: real + 1\n"
-                           "try:\n    k._own_folder(os.environ['XDG_RUNTIME_DIR'] + '/fulcrumaxe')\n"
+                           "try:\n    k._own_folder(os.path.expanduser('~/.fulcrumaxe-run'))\n"
                            "except k.RuntimeDirError as e:\n    print(e)")
     assert "not a folder of yours" in said
+
+
+def test_a_pipe_nobody_reads_is_not_waited_on(env, tmp_path):
+    engine = install(tmp_path / "one")
+    os.mkfifo(tmp_path / "left.fifo")
+    said = py(env, engine, "import errno\nfrom fx_engine import trigger\n"
+                           f"try:\n    open({str(tmp_path / 'left.fifo')!r}, 'w', opener=trigger._open_if_read)\n"
+                           "except OSError as e:\n    print(errno.errorcode[e.errno])")
+    assert said.endswith("ENXIO")
 
 
 @pytest.mark.parametrize("project", ["one", "two"])

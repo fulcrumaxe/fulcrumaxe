@@ -11,9 +11,8 @@ Not yet per project: the snapshot refresh timer
 so install it for one project only.
 
 Pipes, locks, caches and logs live in one folder per project, printed by the same
-script with `dir`: `fulcrumaxe/<key>` under
-`XDG_RUNTIME_DIR` (or `/run/user/<uid>`, so a cron run finds the same one), else
-`~/.fulcrumaxe-run/<key>`. It is private to you (mode 0700); if it is a link,
+script with `dir`: `~/.fulcrumaxe-run/<key>`, the same for cron, a shell and a
+TUI. It is private to you (mode 0700); if it is a link,
 someone else's, or writable by others, the engine says so and puts nothing there.
 tmux sessions carry the key in their name.
 
