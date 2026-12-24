@@ -185,10 +185,15 @@ worktree. In a project that only has the engine installed there is nothing to re
    - If a dependency is missing: SendMessage → main: "Need {package} installed"
    - Each PR must be ≤ 500 lines diff. If Spec requires more, notify Team Lead before starting.
 
-6. Run tests and lint (ALL must pass before creating PR):
-   {TEST_COMMAND from CLAUDE.md}
+6. Run the tests for what you changed, and the project's quick checks, before the PR:
+   {TEST_COMMAND from CLAUDE.md, narrowed to the tests for your change}
    {LINT_COMMAND from CLAUDE.md}
-   Fix all failures. Do not proceed with a red test suite.
+   Fix every failure your change causes.
+   The full suite is CI's job: it runs on the PR, and a red or missing check blocks
+   the merge. Run the whole suite locally only if the project has no CI that runs it
+   (or CI is switched off), or the Spec asks for it. Say in the PR body what you did
+   not run. A failure that also happens on the untouched base: name it in the PR,
+   do not chase it.
 
 6b. Run preflight before creating PR:
 
@@ -469,7 +474,7 @@ Distilled from teams that ran this loop for months. Each one cost hours at least
 
 - ✅ One task, one Discussion, one PR
 - ✅ Reference Spec for every decision — implement exactly what's specified, nothing more
-- ✅ Run full test suite + lint before creating PR
+- ✅ Run the tests for your change + lint before creating PR; the full suite is CI's job (step 6)
 - ✅ Run scripts/preflight-fast.sh and confirm pass before creating PR
 - ✅ Each PR ≤ 500 lines diff
 - ✅ Notify only Team Lead (never reviewers directly)

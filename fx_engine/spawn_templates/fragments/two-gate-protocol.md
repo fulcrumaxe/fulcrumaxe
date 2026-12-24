@@ -3,8 +3,9 @@
 Every implementation must pass BOTH gates before emitting `verdict: done`.
 
 ### Gate 1 — Spec-vs-Fixture (synthetic)
-Run pytest / unit tests. These verify that your code matches the spec on
-synthetic inputs. They do NOT prove the feature works in production.
+Run pytest / unit tests for what you changed. These verify that your code matches the
+spec on synthetic inputs. They do NOT prove the feature works in production. The whole
+suite is CI's job (run it locally only if no CI runs it, or the Spec asks).
 
 The project's own command is `tests.command` in `.autonomous-team/config.json`.
 
