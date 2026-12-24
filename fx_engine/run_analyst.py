@@ -1623,7 +1623,7 @@ def classify_git_rm_usage(turns: Iterable["TranscriptTurn"]) -> list[Finding]:
 
 # -- 2. preflight skipped -----------------------------------------------------
 
-_PREFLIGHT_PAT = re.compile(r"scripts/preflight\.sh", re.IGNORECASE)
+_PREFLIGHT_PAT = re.compile(r"scripts/preflight(?:-fast|-full)?\.sh", re.IGNORECASE)
 _PR_CREATE_PAT = re.compile(r"gh\s+pr\s+create", re.IGNORECASE)
 
 

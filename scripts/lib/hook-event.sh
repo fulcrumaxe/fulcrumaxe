@@ -39,6 +39,8 @@ _hook_event_resolve_dir() {
   # Walk up from here to find repo root (contains .autonomous-team/)
   local dir
   dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  # Installed under .fulcrumaxe/engine, the records belong to the project around it.
+  case "$dir" in */.fulcrumaxe/engine/scripts/lib) dir="${dir%/.fulcrumaxe/engine/scripts/lib}" ;; esac
   while [[ "$dir" != "/" ]]; do
     if [[ -d "$dir/.autonomous-team" ]]; then
       echo "$dir/.autonomous-team/hook-events"

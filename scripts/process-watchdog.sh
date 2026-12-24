@@ -13,6 +13,8 @@ REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck disable=SC1091  # scripts/lib/project-root.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/project-root.sh" || exit 1
 PROJECT_ROOT="$(fx_project_root)" || exit 1
+# shellcheck disable=SC1091  # scripts/lib/own-process.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/own-process.sh" || exit 1
 # 30 minutes. Overridable via env for testability (there is no other way to
 # exercise the "older than MAX_AGE_SEC" branch without actually waiting);
 # production runs always get the 1800s default.
@@ -367,6 +369,12 @@ while IFS= read -r line; do
 
   if ! argv_is_pytest_invocation "$pid"; then
     continue  # ppid==1 but not a pytest invocation — not this pass's concern
+  fi
+
+  # Another project's run has the same shape; leave it to that project.
+  if ! fx_process_is_ours "$pid"; then
+    echo "process-watchdog: PID $pid ($cmd) — SKIP: started outside this project"
+    continue
   fi
 
   if is_protected "$pid"; then
