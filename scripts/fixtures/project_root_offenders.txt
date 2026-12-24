@@ -1,0 +1,83 @@
+# Scripts that still use a self-derived root as the project. See scripts/ci/project-root-guard.py.
+# <count> <path> <reason>
+1 fx_engine/_repo.py Python, not moved to the resolver yet
+1 fx_engine/claude_spawn_tracker.py gate, merge or update path, not moved to the resolver yet
+1 fx_engine/loop_runs.py Python, not moved to the resolver yet
+1 fx_engine/next_work.py Python, not moved to the resolver yet
+1 fx_engine/orchestrator/dispatch.py Python, not moved to the resolver yet
+1 fx_engine/red_main_check.py Python, not moved to the resolver yet
+1 fx_engine/repo_root.py Python, not moved to the resolver yet
+7 fx_engine/spawn_diff.py gate, merge or update path, not moved to the resolver yet
+1 fx_engine/spawn_templates.py gate, merge or update path, not moved to the resolver yet
+1 fx_engine/stats/scheduled_jobs.py Python, not moved to the resolver yet
+1 fx_engine/trace_export.py Python, not moved to the resolver yet
+5 fx_engine/trigger.py Python, not moved to the resolver yet
+1 hooks/bash_retry_warn.py hooks take their root from hooks/repo_root.py or the engine; move to the resolver
+1 hooks/claude_execve_fence.py hooks take their root from hooks/repo_root.py or the engine; move to the resolver
+1 hooks/cosmetic_retry_breaker.py hooks take their root from hooks/repo_root.py or the engine; move to the resolver
+1 hooks/repo_scope_warn.py hooks take their root from hooks/repo_root.py or the engine; move to the resolver
+1 hooks/runaway_loop_guard.py hooks take their root from hooks/repo_root.py or the engine; move to the resolver
+1 hooks/sandbox.py hooks take their root from hooks/repo_root.py or the engine; move to the resolver
+7 scripts/append-loop-metrics.sh shell script, not moved to the resolver yet
+1 scripts/archive-test-spawned-metrics.sh gate, merge or update path, not moved to the resolver yet
+1 scripts/audit-registered-hooks.sh day-one script, not moved to the resolver yet
+1 scripts/backfill-accuracy.py Python, not moved to the resolver yet
+1 scripts/backfill-agent-runs.sh shell script, not moved to the resolver yet
+1 scripts/backfill-budget-spent.py Python, not moved to the resolver yet
+1 scripts/backfill-codex-runs.sh shell script, not moved to the resolver yet
+1 scripts/backfill-loop-metrics.sh shell script, not moved to the resolver yet
+1 scripts/build-proof-report.sh shell script, not moved to the resolver yet
+1 scripts/build-public-seed.sh shell script, not moved to the resolver yet
+1 scripts/capture-proof.sh shell script, not moved to the resolver yet
+1 scripts/check-bun-test-timeout.sh shell script, not moved to the resolver yet
+5 scripts/check-forbidden-identifiers.sh shell script, not moved to the resolver yet
+1 scripts/check-no-hardcoded-checkout-paths.sh shell script, not moved to the resolver yet
+1 scripts/check-tests-fixed-tmp-paths.sh shell script, not moved to the resolver yet
+1 scripts/check-tests-leave-tree-clean.sh shell script, not moved to the resolver yet
+1 scripts/check-tests-live-state-paths.sh shell script, not moved to the resolver yet
+1 scripts/check-tui-anti-patterns.sh shell script, not moved to the resolver yet
+1 scripts/check-wiki-index.sh shell script, not moved to the resolver yet
+1 scripts/codebase-index.py Python, not moved to the resolver yet
+1 scripts/codex-subagent-hook.sh shell script, not moved to the resolver yet
+2 scripts/coldstart-tutorial/tutor.sh shell script, not moved to the resolver yet
+1 scripts/data-completeness-check.sh shell script, not moved to the resolver yet
+1 scripts/e2e-verify.sh gate, merge or update path, not moved to the resolver yet
+1 scripts/gate-check.sh gate, merge or update path, not moved to the resolver yet
+1 scripts/hooks/engine-agent-start.sh shell script, not moved to the resolver yet
+1 scripts/hooks/post-merge.d/cross-file-pattern-check.sh gate, merge or update path, not moved to the resolver yet
+1 scripts/hooks/post-merge.d/red-main-check.sh gate, merge or update path, not moved to the resolver yet
+1 scripts/human-verify.sh shell script, not moved to the resolver yet
+1 scripts/install-enforcement-hooks.sh day-one script, not moved to the resolver yet
+3 scripts/install-pre-push-guard.sh shell script, not moved to the resolver yet
+2 scripts/install-sandbox-hook.sh day-one script, not moved to the resolver yet
+1 scripts/interactive-metrics-tick.sh shell script, not moved to the resolver yet
+3 scripts/lib/ci-status-check.sh gate, merge or update path, not moved to the resolver yet
+1 scripts/lib/cloud-merge-gate.sh gate, merge or update path, not moved to the resolver yet
+1 scripts/lib/external_intake_gate.py Python, not moved to the resolver yet
+2 scripts/lib/identity-resolve.sh shell script, not moved to the resolver yet
+1 scripts/lib/intake_baseline.py Python, not moved to the resolver yet
+1 scripts/lib/pr_head_baseline.py Python, not moved to the resolver yet
+1 scripts/lib/reconcile-grace.sh shell script, not moved to the resolver yet
+1 scripts/lib/state-dir.sh day-one script, not moved to the resolver yet
+1 scripts/lib/subshell-mutation-scan.sh shell script, not moved to the resolver yet
+1 scripts/lib/trust_id_resolver.py Python, not moved to the resolver yet
+1 scripts/lib/worktree-claims.sh shell script, not moved to the resolver yet
+1 scripts/loop-preflight.sh gate, merge or update path, not moved to the resolver yet
+2 scripts/preflight-fast.sh gate, merge or update path, not moved to the resolver yet
+1 scripts/preflight-full.sh gate, merge or update path, not moved to the resolver yet
+1 scripts/run-checklist.sh shell script, not moved to the resolver yet
+5 scripts/run-pr-tests.sh gate, merge or update path, not moved to the resolver yet
+3 scripts/schedule/dispatcher.sh shell script, not moved to the resolver yet
+1 scripts/schedule/jobs/heartbeat.sh shell script, not moved to the resolver yet
+1 scripts/setup-dev.sh shell script, not moved to the resolver yet
+1 scripts/setup-state-dir.sh day-one script, not moved to the resolver yet
+2 scripts/smoke-test.sh shell script, not moved to the resolver yet
+1 scripts/spec-acceptance-lint.py Python, not moved to the resolver yet
+3 scripts/start-the-day.sh day-one script, not moved to the resolver yet
+1 scripts/subagent-stop-hook.sh shell script, not moved to the resolver yet
+1 scripts/sweep-bugs.sh gate, merge or update path, not moved to the resolver yet
+1 scripts/sync-wiki.sh shell script, not moved to the resolver yet
+1 scripts/tui-local.sh shell script, not moved to the resolver yet
+5 scripts/update-apply.sh gate, merge or update path, not moved to the resolver yet
+2 scripts/update-check.sh gate, merge or update path, not moved to the resolver yet
+1 scripts/wiki-linkcheck.sh shell script, not moved to the resolver yet

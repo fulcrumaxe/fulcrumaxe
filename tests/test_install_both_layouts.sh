@@ -148,6 +148,8 @@ sys.exit(0 if v == int(sys.argv[2]) else "layout %r" % v)' "$P/.autonomous-team/
   check "shell and Python resolve layout $L, project and engine alike" paths_agree "$P" "$L" "$ENG"
   check "every settings.json hook command names a file that exists" hooks_resolve "$P"
   check "every script path in an installed command doc exists in layout $L" commands_resolve "$P"
+  check "agent cards, commands and protocol name only what layout $L installs" \
+    python3 "$REPO_ROOT/tests/installed_text_paths.py" "$P" "$L" "$REPO_ROOT/tests/installed_text_paths.known"
   check "ownership manifest lists only files that are there" manifest_files_present "$P"
   check "user's CLAUDE.md first line and scripts/deploy.sh survive" \
     bash -c 'test "$(head -1 "$1/CLAUDE.md")" = "# my project" && test "$(cat "$1/scripts/deploy.sh")" = "echo mine"' _ "$P"
