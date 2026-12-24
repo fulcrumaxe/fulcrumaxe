@@ -335,7 +335,12 @@ def section_plan(rel, start, end, engine_src):
     want = engine_file(engine_src)
     if want is None:
         return ("kept", f"{rel}: this engine checkout has no {engine_src} to compare the section with")
-    accept = lambda sec: same_but_identity(sec.rstrip("\n").encode(), want.rstrip(b"\n"))
+    def accept(sec):
+        # The installer's generated "stay stageable" lines are not in the template.
+        sec = re.sub(r"^%s\n(?:!/.*\n)*%s\n\n" % (re.escape(root_files.KEEP_START), re.escape(root_files.KEEP_END)),
+                     "", sec, flags=re.M)
+        return same_but_identity(sec.rstrip("\n").encode(), want.rstrip(b"\n"))
+
     try:
         res = root_files.block_remove(path, start, end, accept, root=root, apply=False)
     except root_files.Refused as exc:

@@ -35,6 +35,12 @@
 .autonomous-team/releases/
 .autonomous-team/kpi.json
 .autonomous-team/orphan-diff-nudge-state.json
+.autonomous-team/scheduled-jobs/
+.autonomous-team/loop-runs/
+.autonomous-team/notification-log.jsonl
+.autonomous-team/route-decisions.jsonl
+.autonomous-team/sessions/
+.autonomous-team/traces/
 
 # Agent worktrees and the list of them.
 .claude/worktrees/
@@ -80,6 +86,7 @@
 /blackboard
 
 # Build and test artifacts.
+.fulcrumaxe/**/*.log
 __pycache__/
 *.pyc
 .venv/

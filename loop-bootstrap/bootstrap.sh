@@ -2459,41 +2459,6 @@ if [[ "$DRY_RUN" != "true" ]]; then
   fi
 fi
 
-# 21. Adopter .gitignore (D#2235) — install a curated, marker-guarded block
-#     so a fresh coldstart leaves `git status` showing only files the
-#     adopter is meant to commit, instead of 11+ unexplained runtime-state
-#     entries. Ships the curated template below, NOT the engine's own
-#     .gitignore — that one carries internal-only carve-outs
-#     (training-data/, docker/gemma4-trainer/, archive/state-db-residue-*,
-#     wiki/*, vast-*.json) that are noise in an adopter repo.
-#     Marker-guarded append-only, same shape as step 6's CLAUDE.md append:
-#     never truncates an existing .gitignore, never appends a second block.
-GITIGNORE_TEMPLATE="$SCRIPT_DIR/templates/.gitignore.template"
-GITIGNORE_WRITTEN="false"
-if [[ ! -f "$GITIGNORE_TEMPLATE" ]]; then
-  echo "WARNING: loop-bootstrap/templates/.gitignore.template not found — skipping .gitignore install." >&2
-else
-  GITIGNORE_DST="$TARGET/.gitignore"
-  if [[ "$DRY_RUN" == "true" ]]; then
-    if grep -qxF "$GI_START_MARKER" "$GITIGNORE_DST" 2>/dev/null; then
-      echo "[dry-run] would refresh the managed block in $GITIGNORE_DST"
-    elif [[ -f "$GITIGNORE_DST" ]]; then
-      echo "[dry-run] would append managed block to $GITIGNORE_DST"
-    else
-      echo "[dry-run] would create $GITIGNORE_DST with managed block"
-    fi
-  else
-    # The managed block is replaced between its markers on every run; the
-    # adopter's own rules before and after it are kept.
-    rm -f "$PF_TMP/gitignore.old"
-    [[ ! -f "$GITIGNORE_DST" ]] || cp "$GITIGNORE_DST" "$PF_TMP/gitignore.old"
-    GI_RESULT="$(python3 "$ROOT_FILES_PY" block-apply "$GITIGNORE_DST" "$GI_START_MARKER" "$GI_END_MARKER" "$GITIGNORE_TEMPLATE")" || exit "$ROOT_FILES_EXIT"
-    echo ".gitignore managed block: $GI_RESULT"
-    [[ "$GI_RESULT" != replaced ]] || fx_keep_replaced .gitignore "$PF_TMP/gitignore.old"
-    GITIGNORE_WRITTEN="true"
-  fi
-fi
-
 # 21b. Ownership manifest (safe-installer A2). One record per file this run
 #      wrote: path and the sha256 of the bytes now on disk (after the identifier
 #      rewrite). Update and uninstall use it to tell the engine's files from
@@ -2575,6 +2540,51 @@ except BaseException:
     raise
 print(f"Wrote {out} ({len(entries)} files)")
 MF_WRITE_PY
+fi
+
+# 21. Adopter .gitignore (D#2235) — install a curated, marker-guarded block
+#     so a fresh coldstart leaves `git status` showing only files the
+#     adopter is meant to commit, instead of 11+ unexplained runtime-state
+#     entries. Ships the curated template below, NOT the engine's own
+#     .gitignore — that one carries internal-only carve-outs
+#     (training-data/, docker/gemma4-trainer/, archive/state-db-residue-*,
+#     wiki/*, vast-*.json) that are noise in an adopter repo.
+#     Marker-guarded append-only, same shape as step 6's CLAUDE.md append:
+#     never truncates an existing .gitignore, never appends a second block.
+#     Runs after the manifest: the block also keeps every installed file
+#     stageable, whatever the rules above it say.
+GITIGNORE_TEMPLATE="$SCRIPT_DIR/templates/.gitignore.template"
+GITIGNORE_WRITTEN="false"
+if [[ ! -f "$GITIGNORE_TEMPLATE" ]]; then
+  echo "WARNING: loop-bootstrap/templates/.gitignore.template not found — skipping .gitignore install." >&2
+else
+  GITIGNORE_DST="$TARGET/.gitignore"
+  if [[ "$DRY_RUN" == "true" ]]; then
+    if grep -qxF "$GI_START_MARKER" "$GITIGNORE_DST" 2>/dev/null; then
+      echo "[dry-run] would refresh the managed block in $GITIGNORE_DST"
+    elif [[ -f "$GITIGNORE_DST" ]]; then
+      echo "[dry-run] would append managed block to $GITIGNORE_DST"
+    else
+      echo "[dry-run] would create $GITIGNORE_DST with managed block"
+    fi
+  else
+    # The managed block is replaced between its markers on every run; the
+    # adopter's own rules before and after it are kept.
+    rm -f "$PF_TMP/gitignore.old"
+    [[ ! -f "$GITIGNORE_DST" ]] || cp "$GITIGNORE_DST" "$PF_TMP/gitignore.old"
+    python3 "$ROOT_FILES_PY" ignore-block "$GITIGNORE_TEMPLATE" "$TARGET" "$MANIFEST_REL" "$PF_TMP/gitignore.block" || exit "$ROOT_FILES_EXIT"
+    GI_RESULT="$(python3 "$ROOT_FILES_PY" block-apply "$GITIGNORE_DST" "$GI_START_MARKER" "$GI_END_MARKER" "$PF_TMP/gitignore.block")" || exit "$ROOT_FILES_EXIT"
+    echo ".gitignore managed block: $GI_RESULT"
+    [[ "$GI_RESULT" != replaced ]] || fx_keep_replaced .gitignore "$PF_TMP/gitignore.old"
+    GITIGNORE_WRITTEN="true"
+    # A line of the person's below the block still wins over it: name what it hides.
+    GI_HIDDEN="$(python3 "$ROOT_FILES_PY" hidden-files "$TARGET" "$MANIFEST_REL")" \
+      || { GI_HIDDEN=""; echo "WARNING: could not check whether .gitignore hides installed files" >&2; }
+    if [[ -n "$GI_HIDDEN" ]]; then
+      echo "WARNING: git would leave these installed files out of a commit. Move or change the rule named:" >&2
+      sed 's/^/  /' <<<"$GI_HIDDEN" >&2
+    fi
+  fi
 fi
 
 # 21c. CI pipeline for a repo that has none. Only when the target has no

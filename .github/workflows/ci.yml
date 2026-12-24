@@ -707,6 +707,9 @@ jobs:
       - name: Install into a scratch repo, layout 1 and layout 2
         run: bash tests/test_install_both_layouts.sh
 
+      - name: Ignore rules already there hide no installed file
+        run: bash tests/test_install_ignore.sh
+
       # The wrapper as a person runs it: an installed project, a real receipt
       # and nothing set that the merge suites set. Here, not in the backend
       # job: each layout takes about three minutes.

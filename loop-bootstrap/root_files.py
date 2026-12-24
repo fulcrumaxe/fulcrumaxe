@@ -56,6 +56,7 @@ import json
 import os
 import re
 import stat
+import subprocess
 import sys
 import tempfile
 
@@ -462,6 +463,76 @@ def mcp_merge(path, template):
     return "merged"
 
 
+KEEP_START = "# >>> engine files that stay stageable (generated) >>>"
+KEEP_END = "# <<< engine files that stay stageable <<<"
+# Written by the installer but merged or configured, so the manifest does not list them.
+ALSO_INSTALLED = (
+    ".gitignore", "CLAUDE.md", ".mcp.json", "requirements.txt", "requirements-fulcrumaxe.txt",
+    ".claude/settings.json", ".autonomous-team/config.json", ".autonomous-team/project.json",
+    ".autonomous-team/engine-install.json", ".autonomous-team/engine-files.json",
+    ".autonomous-team/jsonl-rotation.json",
+)
+
+
+ENGINE_FOLDER = ".fulcrumaxe/engine/"
+
+
+def installed_files(target, manifest):
+    """The files of this install that are on disk, as sorted relative paths."""
+    with open(os.path.join(target, manifest), encoding="utf-8") as f:
+        listed = [row["path"] for row in json.load(f)["files"]]
+    present = {p for p in {*listed, *ALSO_INSTALLED} if os.path.isfile(os.path.join(target, p))}
+    # .gitignore itself may only come into being with this block.
+    return sorted(present | {".gitignore"})
+
+
+def keep_lines(paths):
+    """.gitignore negations for exactly these files and the folders above them.
+
+    Any rule written above (the person's, or one the code copy took from the
+    code repository, such as lib/ or .claude/*) would otherwise hide them.
+    """
+    names = set()
+    whole = False
+    for path in paths:
+        # The engine's own folder holds nothing of anybody else's: take it whole
+        # instead of naming its thousand files.
+        if path.startswith(ENGINE_FOLDER):
+            whole, path = True, ENGINE_FOLDER + "x"
+        parts = path.split("/")
+        names.update("/".join(parts[:i]) + "/" for i in range(1, len(parts)))
+        names.add(path)
+    names.discard(ENGINE_FOLDER + "x")
+    lines = ["!/" + re.sub(r"([\\*?\[\]])", r"\\\1", name) for name in sorted(names)]
+    return lines + (["!/" + ENGINE_FOLDER + "**"] if whole else [])
+
+
+def ignore_block(template, target, manifest, out):
+    """The .gitignore template with the negations for the installed files right
+    after its first line, so that its own private rules come after them."""
+    lines = _read(template, engine_file=True).splitlines()
+    lines[1:1] = [KEEP_START, *keep_lines(installed_files(target, manifest)), KEEP_END, ""]
+    with open(out, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+
+
+def hidden_files(target, manifest):
+    """"file (rule)" for every installed file git would still leave out."""
+    paths = installed_files(target, manifest)
+    # An update is built in a copy that is no repository: bring one along.
+    with tempfile.TemporaryDirectory() as repo:
+        subprocess.run(["git", "init", "-q", repo], check=True, capture_output=True)
+        res = subprocess.run(
+            ["git", "--git-dir", os.path.join(repo, ".git"), "--work-tree", os.path.abspath(target),
+             "check-ignore", "--no-index", "-v", "-z", "--stdin"],
+            cwd=target, input="".join(p + "\0" for p in paths), capture_output=True, text=True)
+    if res.returncode not in (0, 1):
+        raise Refused(f"git check-ignore failed: {res.stderr.strip()}")
+    fields = res.stdout.split("\0")
+    return [f"{path} (rule {rule!r} in {source} line {number})"
+            for source, number, rule, path in zip(*[iter(fields)] * 4) if not rule.startswith("!")]
+
+
 def main(argv):
     cmd, args = (argv[1], argv[2:]) if len(argv) > 1 else ("", [])
     try:
@@ -469,6 +540,11 @@ def main(argv):
             block_check(*args)
         elif cmd == "block-apply" and len(args) == 4:
             print(block_apply(*args))
+        elif cmd == "ignore-block" and len(args) == 4:
+            ignore_block(*args)
+        elif cmd == "hidden-files" and len(args) == 2:
+            for line in hidden_files(*args):
+                print(line)
         elif cmd == "mcp-check" and len(args) == 1:
             mcp_check(*args)
         elif cmd == "mcp-merge" and len(args) == 2:
