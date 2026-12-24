@@ -479,6 +479,16 @@ jobs:
           bash tests/test_merge_and_hook_product_pr.sh
           bash tests/test_product_item_skip.sh
 
+      # The project folder is the person's: every step that runs against it is
+      # run in throwaway repositories and must leave it byte for byte.
+      - name: The project folder is never changed under the person
+        if: ${{ !cancelled() }}
+        run: |
+          bash tests/test_own_folder_untouched.sh
+          bash tests/test_post_merge_hook_pull.sh
+          bash tests/test_post_agent_hook_recovery.sh
+          bash tests/test_start_the_day_sync_block.sh
+
       # D#1987: tests/test_ci_status_check.sh drives the real
       # scripts/lib/ci-status-check.sh — the CI-status merge gate itself —
       # through its own CI_STATUS_OVERRIDE_<pr> / CI_KILL_SWITCH_OVERRIDE mock

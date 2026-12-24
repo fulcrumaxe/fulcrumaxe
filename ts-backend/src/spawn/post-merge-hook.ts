@@ -69,6 +69,7 @@ import { join, dirname } from "node:path";
 import { DuckDBInstance } from "@duckdb/node-api";
 import { resolveCodeRepo, resolveRepo } from "../config/repo.js";
 import { stateDir as sharedStateDir } from "../config/state-paths.js";
+import { cleanGit, defaultBranch, fastForward, notOnDefault, type GitRun } from "../git/own-folder.js";
 
 // ---------------------------------------------------------------------------
 // Path resolution (mirrors bash REPO_ROOT / SCRIPT_DIR logic)
@@ -900,88 +901,30 @@ async function stepAutoPull(pr: string): Promise<void> {
   const repo = resolveRepo();
   const stateDirectory = stateDir();
 
-  // Check current branch
-  const branchResult = runShellNonFatal(
-    ["git", "-C", root, "branch", "--show-current"],
-    "auto_pull branch check"
-  );
-  let currentBranch = branchResult.stdout.trim();
-
-  if (currentBranch !== "main") {
+  const git: GitRun = async (a) => runShellNonFatal(cleanGit(root, a), `auto_pull git ${a[0]}`);
+  const elsewhere = await notOnDefault(git);
+  if (elsewhere) {
     const hhmm = new Date().toTimeString().slice(0, 5);
-    const warnMsg = `[${hhmm}] post-merge-hook: parent repo was on '${currentBranch || "unknown"}' instead of main — likely worktree contamination — attempting checkout main`;
+    process.stderr.write(`[post-merge-hook] auto-pull: ${elsewhere}\n`);
     runShellNonFatal(
-      ["bash", join(scriptsDir(), "rotate-team-log.sh"), "comment", warnMsg],
+      ["bash", join(scriptsDir(), "rotate-team-log.sh"), "comment", `[${hhmm}] post-merge-hook: ${elsewhere}`],
       "auto_pull branch warn"
     );
-
-    // Check for uncommitted changes
-    const dirtyResult = runShellNonFatal(
-      ["git", "-C", root, "status", "--porcelain"],
-      "auto_pull dirty check"
-    );
-    if (dirtyResult.stdout.trim()) {
-      const errMsg = `[${new Date().toTimeString().slice(0, 5)}] post-merge-hook: ERROR — cannot switch to main, parent repo has uncommitted changes. Run 'git stash && git checkout main && git pull' manually.`;
-      runShellNonFatal(
-        ["bash", join(scriptsDir(), "rotate-team-log.sh"), "comment", errMsg],
-        "auto_pull dirty error"
-      );
-      process.exit(1);
-    }
-
-    const checkoutResult = runShellNonFatal(
-      ["git", "-C", root, "checkout", "main"],
-      "auto_pull checkout main"
-    );
-    if (checkoutResult.exitCode !== 0) {
-      const errMsg = `[${new Date().toTimeString().slice(0, 5)}] post-merge-hook: ERROR — git checkout main failed: ${checkoutResult.stderr}`;
-      runShellNonFatal(
-        ["bash", join(scriptsDir(), "rotate-team-log.sh"), "comment", errMsg],
-        "auto_pull checkout error"
-      );
-      process.exit(1);
-    }
-
-    process.stdout.write(
-      `[post-merge-hook] Switched from '${currentBranch}' to main\n`
-    );
-    currentBranch = "main";
+    return;
   }
+  const want = await defaultBranch(git);
 
-  if (currentBranch === "main") {
-    // Prune stale worktree entries
-    runShellNonFatal(["git", "-C", root, "worktree", "prune"], "auto_pull worktree prune");
-
+  {
     // Fetch
-    const fetchResult = runShellNonFatal(
-      ["git", "-C", root, "fetch", "origin", "main"],
-      "auto_pull fetch"
-    );
+    const fetchResult = await git(["fetch", "origin", want]);
     if (fetchResult.exitCode !== 0) {
-      const out = fetchResult.stderr + fetchResult.stdout;
-      if (out.includes("no such ref was fetched") || out.includes("couldn't find remote ref")) {
-        const recoveryMsg = `[${new Date().toTimeString().slice(0, 5)}] post-merge-hook: fetch origin main failed ('no such ref') — forcing reset to origin/main`;
-        runShellNonFatal(
-          ["bash", join(scriptsDir(), "rotate-team-log.sh"), "comment", recoveryMsg],
-          "auto_pull recovery"
-        );
-        runShellNonFatal(["git", "-C", root, "fetch", "origin", "--quiet"], "auto_pull fetch all");
-        runShellNonFatal(["git", "-C", root, "checkout", "-B", "main", "origin/main"], "auto_pull reset");
-      } else {
-        process.stderr.write(
-          `[post-merge-hook] Warning: fetch origin main returned error (non-fatal): ${fetchResult.stderr}\n`
-        );
-      }
+      process.stderr.write(
+        `[post-merge-hook] Warning: fetch origin ${want} returned error (non-fatal): ${fetchResult.stderr}\n`
+      );
     }
 
-    const localResult = runShellNonFatal(
-      ["git", "-C", root, "rev-parse", "HEAD"],
-      "auto_pull local rev"
-    );
-    const remoteResult = runShellNonFatal(
-      ["git", "-C", root, "rev-parse", "origin/main"],
-      "auto_pull remote rev"
-    );
+    const localResult = await git(["rev-parse", "HEAD"]);
+    const remoteResult = await git(["rev-parse", `origin/${want}`]);
     const local = localResult.stdout.trim();
     const remote = remoteResult.stdout.trim();
 
@@ -1045,7 +988,7 @@ async function stepAutoPull(pr: string): Promise<void> {
               "--title", bugTitle,
               "--label", "needs-boss",
               "--body",
-              `Detected at ${ts} (triggered by PR #${pr}). Parent repo has unmerged paths blocking auto-pull.\n\nUnmerged files (first 5):\n${unmergedFiles}\n\n**Resolution**: resolve conflicts in the repo root (or discard with \`git checkout -- <file>\`), then remove the marker:\n\`\`\`\nrm ${blockerMarker}\n\`\`\`\n`,
+              `Detected at ${ts} (triggered by PR #${pr}). Parent repo has unmerged paths blocking auto-pull.\n\nUnmerged files (first 5):\n${unmergedFiles}\n\n**Resolution**: resolve the conflicts in the repo root, keeping what you need, then remove the marker:\n\`\`\`\nrm ${blockerMarker}\n\`\`\`\n`,
             ],
             "auto_pull bug issue create"
           );
@@ -1057,13 +1000,10 @@ async function stepAutoPull(pr: string): Promise<void> {
       return;
     }
 
-    // Attempt pull
-    const pullResult = runShellNonFatal(
-      ["git", "-C", root, "pull", "--ff-only", "origin", "main"],
-      "auto_pull pull"
-    );
-    if (pullResult.exitCode === 0) {
-      process.stdout.write("[post-merge-hook] auto-pull: pulled main successfully\n");
+    // Fast-forward only. If git refuses, nothing is moved or removed to get it through.
+    const ff = await fastForward(git);
+    if (ff.ok) {
+      process.stdout.write(`[post-merge-hook] auto-pull: pulled ${want} successfully\n`);
       if (existsSync(blockerMarker)) {
         try {
           const { rmSync } = (await import("node:fs")) as typeof import("node:fs");
@@ -1072,64 +1012,15 @@ async function stepAutoPull(pr: string): Promise<void> {
         process.stdout.write("[post-merge-hook] auto-pull: cleared stale auto-pull-blocked marker\n");
       }
     } else {
-      const pullOut = pullResult.stdout + pullResult.stderr;
-      if (pullOut.includes("untracked working tree files would be overwritten")) {
-        // Extract untracked files and remove them
-        const lines = pullOut.split("\n");
-        const idx = lines.findIndex((l) => l.includes("untracked working tree"));
-        const untrackedFiles = lines
-          .slice(idx + 1)
-          .filter((l) => l.trim() && !l.startsWith("error:") && !l.includes("Please move"))
-          .map((l) => l.trim())
-          .filter((l) => l && !l.includes("untracked working tree"))
-          .slice(0, 20);
-
-        let removedCount = 0;
-        for (const f of untrackedFiles) {
-          const fullPath = join(root, f);
-          if (existsSync(fullPath)) {
-            try {
-              const { rmSync } = (await import("node:fs")) as typeof import("node:fs");
-              rmSync(fullPath);
-              removedCount++;
-            } catch { /* ignore */ }
-          }
-        }
-
-        const retryResult = runShellNonFatal(
-          ["git", "-C", root, "pull", "--ff-only", "origin", "main"],
-          "auto_pull retry"
-        );
-        if (retryResult.exitCode === 0) {
-          process.stdout.write(
-            `[post-merge-hook] auto-pull: removed ${removedCount} stale untracked files and pulled cleanly\n`
-          );
-        } else {
-          const hhmm = new Date().toTimeString().slice(0, 5);
-          const msg = `[${hhmm}] post-merge-hook: auto-pull FAILED after rm — ${retryResult.stderr || retryResult.stdout}`;
-          runShellNonFatal(
-            ["bash", join(scriptsDir(), "rotate-team-log.sh"), "comment", msg],
-            "auto_pull failed after rm"
-          );
-        }
-      } else if (
-        pullOut.includes("local changes to the following files would be overwritten") ||
-        pullOut.includes("Your local changes")
-      ) {
-        const hhmm = new Date().toTimeString().slice(0, 5);
-        const msg = `[${hhmm}] post-merge-hook: auto-pull SKIPPED — working tree has modifications. Run git stash + git pull manually.`;
-        runShellNonFatal(
-          ["bash", join(scriptsDir(), "rotate-team-log.sh"), "comment", msg],
-          "auto_pull skip modified"
-        );
-      } else {
-        const hhmm = new Date().toTimeString().slice(0, 5);
-        const msg = `[${hhmm}] post-merge-hook: auto-pull FAILED — ${pullOut}`;
-        runShellNonFatal(
-          ["bash", join(scriptsDir(), "rotate-team-log.sh"), "comment", msg],
-          "auto_pull failed"
-        );
-      }
+      const hhmm = new Date().toTimeString().slice(0, 5);
+      const msg =
+        `[${hhmm}] post-merge-hook: auto-pull SKIPPED — git will not fast-forward ${want} without losing something. ` +
+        `Nothing was changed. Commit or move aside what git names below, then run: git pull --ff-only\n${ff.output}`;
+      process.stderr.write(`${msg}\n`);
+      runShellNonFatal(
+        ["bash", join(scriptsDir(), "rotate-team-log.sh"), "comment", msg],
+        "auto_pull skipped"
+      );
     }
   }
 }
