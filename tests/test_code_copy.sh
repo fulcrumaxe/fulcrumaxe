@@ -33,7 +33,7 @@ mkdir -p "$T/code/src" "$T/code/.github/workflows" "$T/code/.claude"
 echo one >"$T/code/src/app.txt"
 echo gone >"$T/code/src/old.txt"
 echo spaced >"$T/code/a file.txt"
-echo broken >"$T/code/$'two\nlines.txt'"
+echo broken >"$T/code/"$'two\nlines.txt'
 ln -s /etc/hostname "$T/code/link"
 echo code-side >"$T/code/CLAUDE.md"
 echo code-side >"$T/code/.claude/card.md"
