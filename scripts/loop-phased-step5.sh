@@ -1755,7 +1755,17 @@ print('true' if entries and entries[0].get('needs_security_review', False) else 
         # ungated commit and defeat the point of the flag.
         _GATE_SHA="${CI_STATUS_HEAD_SHA:-}"
 
-        if [ "$CODE_REVIEW_PASSED" = "false" ]; then
+        # Labels and CI do not cover what Gate 1 recorded on this machine.
+        TESTS_FAILED_REASON=""
+        if ! declare -F gate1_recorded_failure >/dev/null 2>&1; then
+          TESTS_FAILED_REASON="Gate 1: the receipt check could not be loaded"
+        elif gate1_recorded_failure "$PR_NUM" "$_CODE_REPO"; then
+          TESTS_FAILED_REASON="$GATE1_RECEIPT_CHECK_REASON"
+        fi
+
+        if [ -n "$TESTS_FAILED_REASON" ]; then
+          _log "D#$DISC_NUM PR#$PR_NUM: merging blocked — $TESTS_FAILED_REASON"
+        elif [ "$CODE_REVIEW_PASSED" = "false" ]; then
           _log "D#$DISC_NUM PR#$PR_NUM: merging blocked — ${MISSING_REQUIRED_LABEL:-code-review-passed} label missing"
         elif [ "$SECURITY_PASSED" = "false" ]; then
           # Name the real cause when the trigger told us one. An unresolvable

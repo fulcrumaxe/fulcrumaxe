@@ -518,6 +518,28 @@ export function cloudMergeGate(pr: number, sha: string, discNum?: number): numbe
 }
 
 /**
+ * False when the Gate 1 receipt for this head records tests that did not pass, or when
+ * that cannot be checked. Same check as the bash step5, through the same helper.
+ */
+function _gate1TestsOk(prNum: number): boolean {
+  // The engine's own copy: a missing file exits 2 below, which refuses.
+  const helper = join(REPO_ROOT, "scripts", "lib", "gate1-receipt-check.sh");
+  const r = spawnSync(
+    "bash",
+    [
+      "-c",
+      'source "$1" || exit 2; if gate1_recorded_failure "$2" "$3"; then echo "$GATE1_RECEIPT_CHECK_REASON" >&2; exit 1; fi',
+      "_",
+      helper,
+      String(prNum),
+      _CODE_REPO,
+    ],
+    { timeout: 45_000, encoding: "utf-8", stdio: "inherit", env: process.env }
+  );
+  return r.status === 0;
+}
+
+/**
  * The merging phase's merge: cloud gate first, then gh pr merge. With operate on, the
  * decision is made on the live head and the merge is pinned to that same head
  * (--match-head-commit), as the bash step5 does. Returns the merge exit code, or the
@@ -525,6 +547,10 @@ export function cloudMergeGate(pr: number, sha: string, discNum?: number): numbe
  */
 export function mergeGated(prNum: number, discNum: number): number {
   const args = [String(prNum), "--squash", "--delete-branch", "--repo", _CODE_REPO];
+  if (!_gate1TestsOk(prNum)) {
+    _log(`D#${discNum} PR#${prNum}: Gate 1 tests did not pass — not merging`);
+    return 1;
+  }
   let sha = "";
   if (cloudOperateOn()) {
     sha = _prHeadSha(prNum);
