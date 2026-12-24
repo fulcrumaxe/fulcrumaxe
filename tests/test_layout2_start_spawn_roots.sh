@@ -46,6 +46,15 @@ print("lessons", lessons._lessons_dir())
 print("spawn_guard", spawn_guard._STATS_FILE)
 print("lock", trigger.LOCK_PATH)
 
+# This project names no repository: loading is fine, writing a prompt is not.
+from fx_engine import spawn_templates
+
+try:
+    spawn_templates._require_repo()
+    print("norepo accepted")
+except RuntimeError:
+    print("norepo refused")
+
 
 class Seen(Exception):
     pass
@@ -63,6 +72,7 @@ except Seen as s:
 PY
 )"
 got() { sed -n "s/^$1 //p" <<<"$pyout"; }
+check "a spawn prompt is refused without a repository" refused "$(got norepo)"
 check "agent cards" "$P/.autonomous-team/agents" "$(got agent_cards)"
 check "hook dedup store" "$P/.autonomous-team/hook-events/seen.sqlite" "$(got seen_db)"
 check "budget ceiling from the project's config" 4321 "$(got ceiling)"
