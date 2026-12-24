@@ -1389,7 +1389,7 @@ export function buildOpenApiDocument(): OpenApiDocument {
         "EventSource clients that cannot send custom headers. " +
         "Routes move over from the Python backend in phases.",
       contact: {
-        url: "https://github.com/autonomous-agent-7/autonomous-forever",
+        url: "https://github.com/fulcrumaxe/fulcrumaxe",
       },
       license: {
         name: "MIT",
