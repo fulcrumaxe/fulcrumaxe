@@ -427,6 +427,11 @@ export async function handleDora(
     }
     projectRoot = resolveProjectRoot(project);
   }
+  // Outside the try for the same reason: a checkout that names no repo is an
+  // error with the file named, not "no data". Two planes from one file: merged
+  // PRs are code, bug Discussions are not.
+  const leadTimeRepo = scopedRepo ?? resolveCodeRepo();
+  const cfrRepo = scopedRepo ?? resolveRepo();
 
   try {
     const nowMs = Date.now();
@@ -441,9 +446,6 @@ export async function handleDora(
     const effectiveTeamDir =
       projectRoot !== null ? join(projectRoot, ".autonomous-team") : autonomousTeamDir();
     const releasesDir = join(effectiveTeamDir, "releases");
-    // Two planes from one file: merged PRs are code, bug Discussions are not.
-    const leadTimeRepo = scopedRepo ?? resolveCodeRepo();
-    const cfrRepo = scopedRepo ?? resolveRepo();
 
     // --- 1. Deploy frequency ---
     let deployFreq: number;

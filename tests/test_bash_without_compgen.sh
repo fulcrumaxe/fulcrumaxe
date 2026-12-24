@@ -106,8 +106,6 @@ mkdir -p "$P/fx_engine/tests"
 printf 'import os\n\n\ndef test_x():\n    open("leak-py.txt", "w").write("".join(f"{k}={v}\\n" for k, v in os.environ.items()))\n' \
   >"$P/fx_engine/tests/test_leak_x.py"
 echo fx_engine/tests/test_leak_x.py >"$WORK/files.txt"
-# The pull request removes the stamp: the base still says this is an installed project.
-rm "$P/.autonomous-team/engine-install.json"
 run_tests
 rc=$?
 if [[ $rc -eq 0 && -e "$P/leak-py.txt" && -z "$(seen "$P/leak-py.txt")" ]]; then
@@ -116,9 +114,19 @@ else
   fail "engine suites: rc=$rc left: $(seen "$P/leak-py.txt") $(tail -5 "$WORK/run.log")"
 fi
 if grep -q '^GH_CONFIG_DIR=.*gh-empty' "$P/leak-py.txt" 2>/dev/null; then
-  pass "installed is read from the base: removing the stamp changes nothing"
+  pass "and no real gh folder"
 else
-  fail "stamp removed by the pull request: the suites got the real gh folder"
+  fail "the suites got the real gh folder"
+fi
+rm -f "$P/leak-py.txt"
+# The pull request removes the stamp: that changes its own gate, so none of its code runs.
+rm "$P/.autonomous-team/engine-install.json"
+run_tests
+rc=$?
+if [[ $rc -ne 0 && ! -e "$P/leak-py.txt" ]] && grep -q 'the install stamp.*no suite is run' "$WORK/run.log"; then
+  pass "a pull request that removes the stamp runs no suite at all"
+else
+  fail "stamp removed by the pull request: rc=$rc ran=$([[ -e "$P/leak-py.txt" ]] && echo yes || echo no) $(tail -5 "$WORK/run.log")"
 fi
 # A base without the stamp, a pull request that adds it: not an installed project.
 installed_base="$base_sha"
