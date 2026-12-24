@@ -27,7 +27,7 @@ export const DEFAULT_STATE_DIRNAME = ".autonomous-forever-state";
  * The project this engine is installed in (<project>/.fulcrumaxe/engine), its
  * main checkout; null for any other tree. Mirrors fx_engine/state_dir_config.py.
  */
-function installedProject(engine: string): string | null {
+export function installedProject(engine: string): string | null {
   if (basename(engine) !== "engine" || basename(dirname(engine)) !== ".fulcrumaxe") return null;
   const project = dirname(dirname(engine));
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")));

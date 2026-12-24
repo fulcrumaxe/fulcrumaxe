@@ -81,8 +81,16 @@ from typing import Optional
 
 # ── Paths ─────────────────────────────────────────────────────────────────────
 
-FLEET_STATE_DIR = Path(os.environ.get("AUTONOMOUS_FLEET_STATE_DIR",
-                                       Path.home() / ".autonomous-fleet-state"))
+# A project install counts its agents in its own state folder. Projects that should
+# share one cap are given the same AUTONOMOUS_FLEET_STATE_DIR.
+try:
+    from fx_engine import state_dir_config
+except ImportError:  # run as a file
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
+    from fx_engine import state_dir_config
+
+FLEET_STATE_DIR = Path(os.environ.get("AUTONOMOUS_FLEET_STATE_DIR")
+                       or state_dir_config.inside(Path.home() / ".autonomous-fleet-state", "fleet"))
 FLEET_DB_PATH = FLEET_STATE_DIR / "fleet.db"
 FLEET_CONFIG_PATH = FLEET_STATE_DIR / "config.json"
 

@@ -49,6 +49,17 @@ def default(legacy: Path) -> Path | None:
     return configured() if installed_in_project() else legacy
 
 
+def inside(legacy: Path, name: str) -> Path:
+    """For records kept in the home folder outside the state folder: *legacy* in
+    layout 1; in layout 2 <state folder>/<name>, or a path nothing can be made
+    under when there is no state folder."""
+    if not installed_in_project():
+        return legacy
+    env = os.environ.get("AUTONOMOUS_TEAM_STATE_DIR")
+    state = Path(env) if env else configured()
+    return state / name if state else Path(os.devnull)
+
+
 def require(legacy: Path) -> Path:
     found = default(legacy)
     if found is None:
