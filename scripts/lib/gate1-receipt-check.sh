@@ -554,8 +554,17 @@ gate1_loop_refuses() {
   # hides whatever the environment holds, here and in everything called below.
   if [ "${STEP5_TEST_MODE:-}" != "1" ]; then
     local _g1rc_var
-    for _g1rc_var in $(compgen -v GATE1_RECEIPT_); do
-      case "$_g1rc_var" in GATE1_RECEIPT_CHECK_*) ;; *) local -x "$_g1rc_var=" ;; esac
+    # Not compgen: a bash built without completion has none.
+    for _g1rc_var in "${!GATE1_RECEIPT_@}"; do
+      case "$_g1rc_var" in
+        GATE1_RECEIPT_CHECK_*) ;;
+        *)
+          if ! local -x "$_g1rc_var=" || [ -n "${!_g1rc_var}" ]; then
+            GATE1_RECEIPT_CHECK_REASON="Gate 1: $_g1rc_var is set in the environment and cannot be cleared, so nothing is merged"
+            return 0
+          fi
+          ;;
+      esac
     done
   fi
   if _g1rc_no_test_command "$root"; then
