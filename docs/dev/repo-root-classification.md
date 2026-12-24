@@ -14,7 +14,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 |---|---|
 | engine | 1933 |
 | project | 440 |
-| unclear | 1261 |
+| unclear | 1262 |
 | files | 679 |
 
 | File | engine | project | unclear |
@@ -322,7 +322,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/replay-hook-event.sh | 1 | 0 | 0 |
 | scripts/rollback-cutover.sh | 1 | 0 | 0 |
 | scripts/run-checklist.sh | 10 | 1 | 3 |
-| scripts/run-pr-tests.sh | 21 | 5 | 26 |
+| scripts/run-pr-tests.sh | 21 | 5 | 27 |
 | scripts/run-scenarios.sh | 1 | 0 | 1 |
 | scripts/schedule/dispatcher.sh | 5 | 3 | 0 |
 | scripts/schedule/jobs/corpus-drift-audit.sh | 4 | 0 | 0 |

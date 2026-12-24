@@ -769,11 +769,23 @@ if [ "$PROJECT_MODE" = "true" ]; then
   # environment: it runs as the same user and can still read files in the home
   # folder, so it does not protect a stored login.
   if ! _PROJECT_NAMES="$(python3 -I -c 'import os; print("\n".join(os.environ))')" || [ -z "$_PROJECT_NAMES" ]; then
-    echo "run-pr-tests: cannot list the environment variables, so the tokens cannot be removed; the project's tests are not run" >&2
+    echo "run-pr-tests: cannot list the environment variables, so keys and tokens cannot be removed; the project's tests are not run" >&2
     exit 1
   fi
+  # tests.keep_env in the BASE's config, never the pull request's.
+  if ! _PROJECT_KEEP="$(python3 -I "$_PTC" "$REPO_ROOT" --base "$_PROJECT_BASE" keep-env)"; then
+    exit 1
+  fi
+  [ -z "$_PROJECT_KEEP" ] || echo "[run-pr-tests] tests.keep_env (base config) leaves these in the project's test environment: $_PROJECT_KEEP" >&2
   while IFS= read -r _v; do
-    case "$_v" in *_TOKEN) _PROJECT_ENV+=(-u "$_v") ;; esac
+    case "$_v" in
+      # *_TOKEN covers GITHUB_, NPM_, VERCEL_, HCLOUD_ and CLAUDE_CODE_OAUTH_TOKEN.
+      *_TOKEN | *_API_KEY | *_SECRET | *_SECRET_KEY | *_ACCESS_KEY | *_PASSWORD | ANTHROPIC_* | OPENAI_* | AWS_* | GH_* | SSH_AUTH_SOCK)
+        case " $_PROJECT_KEEP " in
+          *" $_v "*) ;;
+          *) _PROJECT_ENV+=(-u "$_v") ;;
+        esac ;;
+    esac
   done <<<"$_PROJECT_NAMES"
   mkdir -p "$PROJECT_STATE_DIR/gh-empty"
   _PROJECT_ENV+=(GATE1_NO_GH=1 GH_CONFIG_DIR="$PROJECT_STATE_DIR/gh-empty" AUTONOMOUS_TEAM_STATE_DIR="$PROJECT_STATE_DIR")

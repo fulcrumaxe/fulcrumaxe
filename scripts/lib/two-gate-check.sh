@@ -20,7 +20,8 @@
 #   Rejected: bare counts like "12 passed", percentages like "86%" — no token.
 #
 # Test-mode override: TWO_GATE_PR_BODY_<PR> env var (with newlines encoded
-# as the literal string \n) supplies the body without a gh API call.
+# as the literal string \n) supplies the body without a gh API call. Read only
+# with STEP5_TEST_MODE=1.
 # Example:
 #   TWO_GATE_PR_BODY_99999="Gate 1: PASS\nGate 2: PASS"
 #   check_two_gate_markers 99999 "owner/repo"
@@ -43,7 +44,7 @@ check_two_gate_markers() {
   # Fetch PR body — test-mode override or real gh call.
   local body
   local mock_var="TWO_GATE_PR_BODY_${pr}"
-  if [ -n "${!mock_var:-}" ]; then
+  if [ "${STEP5_TEST_MODE:-}" = "1" ] && [ -n "${!mock_var:-}" ]; then
     # Decode literal \n sequences used in test env vars.
     body=$(printf '%b' "${!mock_var}")
   else

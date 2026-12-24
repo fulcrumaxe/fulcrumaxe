@@ -31,7 +31,7 @@ export -f compgen
 bash -c 'compgen -b' >/dev/null 2>&1
 [[ $? -eq 127 ]] && pass "a child bash has no working builtin" || fail "the builtin still works in a child bash"
 
-# ── 1: the project's test command gets no token ──────────────────────────────
+# ── 1: the project's test command gets no key and no token ───────────────────
 P="$WORK/proj"
 mkdir -p "$P/scripts/lib" "$P/.autonomous-team"
 cp "$ENGINE/scripts/run-pr-tests.sh" "$P/scripts/"
@@ -39,24 +39,47 @@ for lib in repo-resolve.sh pr-base-derive.sh worktree-ground-check.sh project_te
   cp "$ENGINE/scripts/lib/$lib" "$P/scripts/lib/"
 done
 printf '{"layout": 1}' >"$P/.autonomous-team/engine-install.json"
-printf '%s' '{"tests":{"command":["sh","-c","echo \"${MY_TOKEN-unset}|${GH_TOKEN-unset}|${GITHUB_TOKEN-unset}|${KEEP_ME-unset}\" > env.txt"]}}' \
-  >"$P/.autonomous-team/config.json"
-git -C "$P" init -q && git -C "$P" add -A && git -C "$P" commit -qm base
+SECRETS=(MY_TOKEN GH_TOKEN GITHUB_TOKEN CLAUDE_CODE_OAUTH_TOKEN SOME_API_KEY APP_SECRET APP_SECRET_KEY APP_ACCESS_KEY
+  APP_PASSWORD ANTHROPIC_BASE_URL OPENAI_ORG AWS_ACCESS_KEY_ID GH_HOST SSH_AUTH_SOCK)
+config() { # <extra tests keys>
+  printf '{"tests":{"command":["sh","-c","env > env.txt"]%s}}' "$1" >"$P/.autonomous-team/config.json"
+}
+git -C "$P" init -q
+config ',"keep_env":["TEST_DB_PASSWORD"]'
+git -C "$P" add -A && git -C "$P" commit -qm base
+base_sha="$(git -C "$P" rev-parse HEAD)"
+# The pull request asks to keep a token: only the base's list counts.
+config ',"keep_env":["MY_TOKEN"]'
+git -C "$P" commit -qam head
 head_sha="$(git -C "$P" rev-parse HEAD)"
 echo x.txt >"$WORK/files.txt"
 run_tests() { # [extra PATH entry]
   rm -f "$P/env.txt"
-  (cd "$P" && PATH="${1:+$1:}$PATH" MY_TOKEN=made-up-1 GH_TOKEN=made-up-2 GITHUB_TOKEN=made-up-3 KEEP_ME=kept \
-    FLAKY_HISTORY_PATH="$WORK/flaky.jsonl" RUN_PR_TESTS_PROJECT_TIMEOUT=60 \
-    bash scripts/run-pr-tests.sh 1 --pr-head-sha "$head_sha" --changed-files-from "$WORK/files.txt" --pr-base-sha "$head_sha") \
-    >"$WORK/run.log" 2>&1
+  (
+    cd "$P" || exit 1
+    for name in "${SECRETS[@]}"; do export "$name=made-up-$name"; done
+    export TEST_DB_PASSWORD=made-up-kept KEEP_ME=kept
+    PATH="${1:+$1:}$PATH" FLAKY_HISTORY_PATH="$WORK/flaky.jsonl" RUN_PR_TESTS_PROJECT_TIMEOUT=60 \
+      bash scripts/run-pr-tests.sh 1 --pr-head-sha "$head_sha" --changed-files-from "$WORK/files.txt" --pr-base-sha "$base_sha"
+  ) >"$WORK/run.log" 2>&1
 }
 run_tests
 rc=$?
-if [[ $rc -eq 0 && "$(cat "$P/env.txt" 2>/dev/null)" == "unset|unset|unset|kept" ]]; then
-  pass "the test command sees no token and keeps the rest"
+left=""
+for name in "${SECRETS[@]}"; do
+  # GH_CONFIG_DIR is set again by the script itself; it is not in the list.
+  grep -q "^$name=" "$P/env.txt" 2>/dev/null && left+="$name "
+done
+if [[ $rc -eq 0 && -z "$left" ]] && grep -q '^KEEP_ME=kept$' "$P/env.txt"; then
+  pass "the test command sees no key and no token, and keeps the rest"
 else
-  fail "rc=$rc env='$(cat "$P/env.txt" 2>/dev/null)' $(tail -5 "$WORK/run.log")"
+  fail "rc=$rc left: $left $(tail -5 "$WORK/run.log")"
+fi
+if grep -q '^TEST_DB_PASSWORD=made-up-kept$' "$P/env.txt" 2>/dev/null \
+    && grep -q 'keep_env.*TEST_DB_PASSWORD' "$WORK/run.log" && ! grep -q 'made-up' "$WORK/run.log"; then
+  pass "a name on the base's keep_env list stays, and is printed without its value"
+else
+  fail "keep_env: $(grep keep_env "$WORK/run.log")"
 fi
 run_tests "$WORK/nolist"
 rc=$?
@@ -80,6 +103,14 @@ loop="gate1_loop_refuses 77 test/repo '$P'; echo \"rc=\$?\""
 [[ "$(receipt "" "$check")" == *rc=1* ]] && pass "outside test mode the merge wrapper's check does not take it" || fail "wrapper check: $(receipt "" "$check")"
 # The loop's answer is the other way round: 0 refuses.
 [[ "$(receipt "" "$loop")" == *rc=0* ]] && pass "outside test mode the loop does not take it" || fail "loop: $(receipt "" "$loop")"
+
+body() { # <STEP5_TEST_MODE>
+  env STEP5_TEST_MODE="$1" TWO_GATE_PR_BODY_77='Gate 1: PASS\nGate 2: PASS' "${GATE1_TEST_ENV[@]}" bash -c \
+    'source "$0"; check_two_gate_markers 77 test/repo; echo "rc=$? $TWO_GATE_FAIL_REASON"' "$ENGINE/scripts/lib/two-gate-check.sh" 2>&1
+}
+# The gh stand-in's body has no Gate 2 line.
+[[ "$(body 1)" == *rc=0* ]] && pass "in test mode the stand-in PR text is read" || fail "two-gate test mode: $(body 1)"
+[[ "$(body "")" == *rc=1*"Gate 2"* ]] && pass "outside test mode the PR's own text is read" || fail "two-gate: $(body "")"
 
 # ── 3: a started agent gets no key and no token ──────────────────────────────
 spawn_env() { # [extra PATH entry]

@@ -71,6 +71,17 @@ hand on GitHub. To change the command the merge gate runs as well, set
 `tests.command` (and optionally `tests.install`) in
 `.autonomous-team/config.json` as argument lists.
 
+When the merge gate runs your test command on your own computer, it first
+removes keys and tokens from the environment: names ending in `_TOKEN`,
+`_API_KEY`, `_SECRET`, `_SECRET_KEY`, `_ACCESS_KEY` or `_PASSWORD`, names
+starting with `ANTHROPIC_`, `OPENAI_`, `AWS_` or `GH_`, and `SSH_AUTH_SOCK`.
+The command is the pull request's code, so keep it that way. If your tests
+really need one of these, list it by name:
+`"tests": {"command": [...], "keep_env": ["TEST_DB_PASSWORD"]}`. The list is
+read from the base branch, never from the pull request, and every run prints
+the names it kept. This does not hide files: the tests run as your user and can
+still read what is in your home folder.
+
 ## Turn it off
 
 Delete the file in a pull request, and merge that pull request with
