@@ -174,7 +174,7 @@ _pid_is_or_descends_from() {
 # "start-dashboard.sh run twice without an intervening stop": the second run
 # finds its own still-alive first-run services occupying every port and
 # refuses the same way, rather than silently restarting on top of them.
-for _pair in "fx_engine/api.py:$API_PORT" "fx_engine/server.py:$RPC_PORT" "dashboard/server.py:$SSE_PORT" "Vite dev server:$VITE_PORT"; do
+for _pair in "REST API:$API_PORT" "RPC server:$RPC_PORT" "SSE server:$SSE_PORT" "Vite dev server:$VITE_PORT"; do
   _svc_name="${_pair%%:*}"
   _svc_port="${_pair##*:}"
   _pids="$(_port_owner_pids "$_svc_port")"
@@ -221,7 +221,7 @@ wait_for_port_owned() {
 }
 
 # Wait for REST API to be up
-wait_for_port_owned "fx_engine/api.py" $API_PORT $API_PID || {
+wait_for_port_owned "api.py" $API_PORT $API_PID || {
   log "fx_engine/api.py failed to start. Check $LOG_DIR/api.log"
   exit 1
 }
@@ -238,7 +238,7 @@ echo $SERVER_PID > "$PID_DIR/dashboard-server.pid"
 # Wait for RPC server to bind its port. wait_for_port_owned checks via `ss`
 # (port-bind + ownership), not curl — the RPC server requires auth, and a
 # curl probe would see a 401, which curl -sf treats as failure.
-wait_for_port_owned "fx_engine/server.py" $RPC_PORT $SERVER_PID || {
+wait_for_port_owned "server.py" $RPC_PORT $SERVER_PID || {
   log "fx_engine/server.py failed to start. Check $LOG_DIR/server.log"
   exit 1
 }

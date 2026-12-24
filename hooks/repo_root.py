@@ -129,6 +129,20 @@ def _is_real_git_dir(git_entry: Path) -> bool:
         return False
 
 
+def project_state_root(module_file: str | Path) -> Path:
+    """The folder whose ``.autonomous-team/`` and ``.claude/`` a hook works on.
+
+    *module_file* is any file inside ``<engine>/hooks/``. In layout 2 the engine
+    sits in ``<project>/.fulcrumaxe/engine/`` and the answer is ``<project>``;
+    in layout 1 the engine folder is the project. From the file's location only,
+    never the cwd or the environment.
+    """
+    candidate = Path(module_file).resolve().parent.parent
+    if candidate.name == "engine" and candidate.parent.name == ".fulcrumaxe":
+        return candidate.parent.parent
+    return candidate
+
+
 def derive_repo_root_from(module_file: str | Path) -> tuple[Path, bool]:
     """Return ``(main repo root, confident)`` implied by *module_file*, ignoring
     the environment.
@@ -156,12 +170,8 @@ def derive_repo_root_from(module_file: str | Path) -> tuple[Path, bool]:
     That gap is accepted out of scope; see the module docstring's "Residual"
     section.
     """
-    candidate = Path(module_file).resolve().parent.parent
-    # Layout 2: hooks/ sits in <project>/.fulcrumaxe/engine/, and the project (the
-    # thing the sandbox guards) is the engine dir's grandparent. Same rule as
-    # fx_engine/_repo.py, from this file's location and never the cwd.
-    if candidate.name == "engine" and candidate.parent.name == ".fulcrumaxe":
-        candidate = candidate.parent.parent
+    # The project is the thing the sandbox guards. Same rule as fx_engine/_repo.py.
+    candidate = project_state_root(module_file)
 
     git_entry = candidate / ".git"
     try:

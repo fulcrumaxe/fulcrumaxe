@@ -41,6 +41,10 @@ printf 'run() { local c="${C:-python3 fx_engine/a.py}"; eval "$c"; }\n' > "$R/sc
 expect "a relative engine call in a library sourced after a cd into the project fails" 1 "scripts/lib/sweep.sh" guard
 printf 'echo "run: bash scripts/x.sh"\ncat <<EOF\n  bash scripts/x.sh\nEOF\n' > "$R/scripts/lib/sweep.sh"
 expect "the same words as text for a person pass" 0 "OK (0 known" guard
+printf 'cd "$OWN_ROOT"\nbash "$REPO_ROOT/scripts/child.sh"\n' > "$R/scripts/morning.sh"
+printf 'python3 fx_engine/a.py\n' > "$R/scripts/child.sh"; track
+expect "a relative engine call in a script started after a cd into the project fails" 1 "scripts/child.sh" guard
+rm "$R/scripts/child.sh"
 rm "$R/scripts/morning.sh" "$R/scripts/lib/sweep.sh"; track
 
 printf 'from pathlib import Path\nX = Path(__file__).resolve().parent.parent / ".autonomous-team"\n' > "$R/fx_engine/inline.py"; track

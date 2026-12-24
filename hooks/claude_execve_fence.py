@@ -35,10 +35,10 @@ Scope and wiring:
     so the seccomp NOTIFY filter in a child's tree cannot intercept it.
     That layer is protected by the sandbox.py PreToolUse hook instead.
 
-    The fence is called from scripts or integration tests that directly
-    shell-exec commands under a controlled environment.  It is NOT wired
-    through spawn-agent.sh because spawn-agent.sh only assembles prompts and
-    does not itself invoke the claude binary.
+    Nothing in the engine uses this fence today: only its own test runs it.
+    Part of the same job is done by the sandbox.py hook, which refuses a
+    worktree sub-agent's Bash command that starts claude; it does not see what
+    an allowed script then starts.
 
 Fail-closed policy (overrides Spec's "degrade-open"):
     If pyseccomp is not installed, the kernel is too old for pidfd_getfd
@@ -77,7 +77,10 @@ _EPERM = _errno_mod.EPERM
 # Absolute path anchored to the repo root so the log dir is always found
 # regardless of the working directory at invocation time.
 _REPO_ROOT = Path(__file__).resolve().parent.parent
-_FALLBACK_LOG_DIR = _REPO_ROOT / ".autonomous-team" / "hook-events"
+sys.path.insert(0, str(_REPO_ROOT))
+from hooks.repo_root import project_state_root  # noqa: E402
+
+_FALLBACK_LOG_DIR = project_state_root(__file__) / ".autonomous-team" / "hook-events"
 
 # Linux syscall numbers (x86_64)
 _NR_pidfd_open = 434

@@ -413,7 +413,7 @@ fi
 run_hook d_block.json
 if [[ "$HOOK_EXIT" -ne 2 ]]; then
   bad "a blocked worktree command is still blocked" "expected exit 2, got $HOOK_EXIT"
-elif [[ "$HOOK_STDERR" != *"blocked by sandbox: git write-verb outside worktree"* ]]; then
+elif [[ "$HOOK_STDERR" != *"blocked by sandbox: git reset: always blocked for sub-agents"* ]]; then
   bad "a blocked worktree command is still blocked" "reason string changed: ${HOOK_STDERR:0:200}"
 else
   ok "a blocked worktree command is still blocked, same reason string"

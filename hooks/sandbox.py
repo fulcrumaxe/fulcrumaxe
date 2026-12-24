@@ -36,6 +36,7 @@ from pathlib import Path
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_REPO_ROOT))
 
+from hooks.repo_root import project_state_root  # noqa: E402
 from hooks.sandbox_rules import (  # noqa: E402
     Decision,
     _GH_API_GRAPHQL_MUTATION,
@@ -61,7 +62,7 @@ from hooks.spawn_tag_redaction import redact_spawn_tags  # noqa: E402
 # Telemetry
 # ---------------------------------------------------------------------------
 
-_TELEMETRY_DIR = _REPO_ROOT / ".autonomous-team" / "hook-events"
+_TELEMETRY_DIR = project_state_root(__file__) /".autonomous-team" / "hook-events"
 _ALLOW_SAMPLE_RATE = 0.10  # 10% of allow decisions are logged
 
 

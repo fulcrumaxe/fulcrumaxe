@@ -42,7 +42,15 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
-_TELEMETRY_DIR = _REPO_ROOT / ".autonomous-team" / "hook-events"
+sys.path.insert(0, str(_REPO_ROOT))
+try:
+    from hooks.repo_root import project_state_root  # noqa: E402
+
+    _STATE_ROOT = project_state_root(__file__)
+except ImportError:  # this hook warns and exits 0 whatever is missing
+    _STATE_ROOT = _REPO_ROOT
+
+_TELEMETRY_DIR = _STATE_ROOT / ".autonomous-team" / "hook-events"
 _TIMEOUT_S = 0.010  # 10ms
 
 # Matches gh subcommands that mutate or query scoped resources

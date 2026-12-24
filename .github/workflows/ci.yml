@@ -699,3 +699,17 @@ jobs:
           echo ""
           echo "=== All gates verified ==="
           echo "PRESUM: pass checks=${CHECKS_RUN} self_skipped=${SELF_SKIPPED_COUNT} duration=$((SECONDS-START_TS))s"
+
+      # The safety hooks' own tests. pyseccomp is what the exec fence runs on;
+      # without it that suite exits 77 ("not run") and this step fails.
+      - name: Safety hook tests
+        run: |
+          set -euo pipefail
+          pip install pyseccomp pytest
+          bash tests/test_execve_fence.sh
+          bash tests/test_sandbox_hook.sh
+          bash tests/test_sandbox_payload_shape.sh
+          bash tests/test_sandbox_head_flip_warn.sh
+          bash tests/test_sandbox_state_dir_audit.sh
+          # Under pytest the engine refuses to use the real state folder.
+          AUTONOMOUS_TEAM_STATE_DIR="$(mktemp -d)" python3 -m pytest -q tests/test_hooks_repo_scope_warn.py tests/test_sandbox_rules.py
