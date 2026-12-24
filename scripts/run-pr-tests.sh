@@ -476,7 +476,7 @@ while IFS= read -r f; do
   # run. Keeping this separate also means touching a test file still triggers
   # pytest, as it did before.
   case "$f" in
-    scripts/post-merge-hook.sh|scripts/lib/auto-pull-step.sh|scripts/lib/auto-pull-recover.sh|tests/test_post_merge_hook_pull.sh|tests/test_post_merge_hook_wiring.sh|tests/test_no_heredoc_hook_copies.sh|tests/test_auto_pull_recover.sh|tests/test_post_merge_hook_unmerged_paths.sh|tests/test_post_merge_hook_ac_rate.sh)
+    scripts/post-merge-hook.sh|scripts/lib/auto-pull-step.sh|scripts/lib/auto-pull-recover.sh|scripts/lib/own-folder.sh|tests/test_post_merge_hook_pull.sh|tests/test_post_merge_hook_wiring.sh|tests/test_no_heredoc_hook_copies.sh|tests/test_auto_pull_recover.sh|tests/test_post_merge_hook_unmerged_paths.sh|tests/test_post_merge_hook_ac_rate.sh)
       RUN_POST_MERGE_HOOK=true
       [ -z "$suite" ] && suite="post-merge-hook"
       ;;

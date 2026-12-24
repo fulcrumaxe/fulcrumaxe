@@ -214,6 +214,13 @@ def test_a_child_that_puts_the_home_bin_first_on_path_finds_no_real_claude():
     assert "a test tried to start claude" in done.stderr and "fx-test-home-" in done.stdout
 
 
+def test_the_claude_guard_leaves_monkeypatch_to_the_test(request):
+    """Were the guard to request it, every test's patches would be undone after
+    its other fixtures' teardown, and cleanups that run there fail."""
+    assert "monkeypatch" not in request.fixturenames
+    assert os.environ["CLAUDE_BIN"].startswith(os.environ["HOME"])  # the guard is on
+
+
 def test_something_else_under_the_pipes_name_is_not_written_to(env, tmp_path):
     engine = install(tmp_path / "one")
     folder = folder_of(env, engine)

@@ -44,6 +44,8 @@ _assert_not_contains() { ! echo "$1" | grep -qF -- "$2" && _pass "$3" || _fail "
 _assert_eq()        { [[ "$1" == "$2" ]] && _pass "$3" || _fail "$3 (got '$1', expected '$2')"; }
 
 TMPDIR_ROOT=$(mktemp -d /tmp/test-wtr-dryrun-parity-XXXXXX)
+# The mutated copies of the library below look for their sibling next to them.
+cp "$(dirname "$REGISTRY_LIB")"/{own-folder,project-root,fx-paths}.sh "$TMPDIR_ROOT/"
 trap 'rm -rf "$TMPDIR_ROOT"' EXIT
 
 ORIGIN="$TMPDIR_ROOT/origin.git"
@@ -77,6 +79,14 @@ _add_wt() {
   local id="$1"
   git -C "$REPO" worktree add -q "${WORKTREES_DIR}/${id}" -b "branch-${id}" >/dev/null 2>&1
   touch -t "$OLD_TS" "${WORKTREES_DIR}/${id}"
+  # The reaper removes only trees the registry recorded.
+  python3 - "${AUTONOMOUS_TEAM_DIR}/worktrees.json" "$id" <<'PY'
+import json, sys
+path, wid = sys.argv[1], sys.argv[2]
+rows = json.load(open(path))
+rows.append({"worktree_id": wid, "status": "orphaned", "path": ".claude/worktrees/" + wid})
+json.dump(rows, open(path, "w"))
+PY
 }
 
 source "$REGISTRY_LIB"

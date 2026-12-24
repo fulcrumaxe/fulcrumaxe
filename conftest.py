@@ -32,9 +32,36 @@ import pytest
 # No test may start the installed Claude CLI: it runs on the developer's own
 # login and acts in the checkout. A test once turned the pytest process itself
 # into it, through an exec it did not know it could reach.
-_REAL_CLAUDE = {os.path.realpath(found) for found in
-                (shutil.which("claude"), os.path.expanduser("~/.local/bin/claude"))
-                if found and os.path.exists(found)}
+_REAL_CLAUDE = {(st.st_dev, st.st_ino) for st in
+                (os.stat(found) for found in
+                 (shutil.which("claude"), os.path.expanduser("~/.local/bin/claude"))
+                 if found and os.path.exists(found))}
+
+# The check below runs inside a test's own patches (os.fsdecode, os.stat,
+# shutil.which, os.environ ...), so it keeps the originals from load time.
+_stat, _access, _fspath, _environ = os.stat, os.access, os.fspath, os.environ
+_PathLike, _X_OK, _SEP, _PATHSEP, _DEFPATH = os.PathLike, os.X_OK, os.sep, os.pathsep, os.defpath
+
+
+def _is_real_claude(program, env):
+    """Whether starting `program` with this environment runs the installed CLI:
+    the first executable file a PATH lookup finds, compared by device and inode."""
+    if isinstance(program, bytes):
+        program = program.decode("utf-8", "surrogateescape")
+    if _SEP in program:
+        candidates = [program]
+    else:
+        path = (_environ if env is None else env).get("PATH")
+        path = path if path is not None else _environ.get("PATH", _DEFPATH)
+        candidates = [(folder or ".") + _SEP + program for folder in path.split(_PATHSEP)]
+    for candidate in candidates:
+        try:
+            st = _stat(candidate)
+        except (OSError, ValueError):
+            continue
+        if st.st_mode & 0o170000 != 0o040000 and _access(candidate, _X_OK):
+            return (st.st_dev, st.st_ino) in _REAL_CLAUDE
+    return False
 
 # The whole run has a home of its own, so that a child script that puts
 # ~/.local/bin back on PATH finds the stand-in below, not the installed claude.
@@ -61,9 +88,17 @@ def pytest_unconfigure(config):
 
 
 @pytest.fixture(autouse=True)
-def no_real_claude(monkeypatch):
+def no_real_claude():
     """os.exec* fails, subprocess refuses the installed claude, and what a child
     process finds as claude is a stand-in that only fails."""
+    # A patcher of its own: asking for the `monkeypatch` fixture here would set
+    # it up before every test's own fixtures and so undo it after them.
+    with pytest.MonkeyPatch.context() as patcher:
+        _guard(patcher)
+        yield
+
+
+def _guard(monkeypatch):
     monkeypatch.setenv("CLAUDE_BIN", _STAND_IN)
     monkeypatch.setenv("AF_CLAUDE_BIN", _STAND_IN)
     monkeypatch.setenv("PATH", f"{os.path.dirname(_STAND_IN)}{os.pathsep}{os.environ.get('PATH', os.defpath)}")
@@ -76,10 +111,8 @@ def no_real_claude(monkeypatch):
     start = subprocess.Popen.__init__
 
     def guarded(self, args, *rest, **kwargs):
-        program = kwargs.get("executable") or (args if isinstance(args, (str, os.PathLike)) else args[0])
-        env = kwargs.get("env")
-        found = shutil.which(os.fspath(program), path=(os.environ if env is None else env).get("PATH"))
-        if found and os.path.realpath(found) in _REAL_CLAUDE:
+        program = kwargs.get("executable") or (args if isinstance(args, (str, _PathLike)) else args[0])
+        if _is_real_claude(_fspath(program), kwargs.get("env")):
             raise AssertionError(f"a test tried to start the installed claude: {args!r}")
         start(self, args, *rest, **kwargs)
     monkeypatch.setattr(subprocess.Popen, "__init__", guarded)

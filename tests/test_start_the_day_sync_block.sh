@@ -111,6 +111,8 @@ build_new_sync_script() {
     echo 'REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"'
     echo 'cd "$REPO_ROOT"'
     echo 'source "$SCRIPT_DIR/lib/repo-root-resolve.sh"'
+    echo 'MUSE_MODE=false'
+    echo 'OWN_ROOT="$REPO_ROOT"'
     extract_section
     echo 'echo "SYNC_EXIT_OK"'
   } > "$dest"
@@ -164,11 +166,12 @@ git clone -q "$FX/origin.git" "$FX/seed"
   build_new_sync_script scripts/sync-new.sh
   build_old_sync_script scripts/sync-old.sh
   cp "$REAL_RESOLVER" scripts/lib/repo-root-resolve.sh
+  cp "$REAL_REPO_ROOT"/scripts/lib/{own-folder,project-root,fx-paths}.sh scripts/lib/
   # scripts/ is a repo_divergence.py "critical path" — the upstream bump
   # below touches this too so the stale-tier assertion has something real
   # to key on (root-level FILE.txt/OTHER.txt intentionally are not critical).
   echo "critical-v1" > scripts/CRITICAL.txt
-  git add FILE.txt OTHER.txt scripts/sync-new.sh scripts/sync-old.sh scripts/lib/repo-root-resolve.sh scripts/CRITICAL.txt
+  git add FILE.txt OTHER.txt scripts/sync-new.sh scripts/sync-old.sh scripts/lib/repo-root-resolve.sh scripts/lib/own-folder.sh scripts/lib/project-root.sh scripts/lib/fx-paths.sh scripts/CRITICAL.txt
   git commit -q -m seed
   git push -q origin main
 )
@@ -178,6 +181,7 @@ git clone -q "$FX/origin.git" "$FX/primary_old"
 git clone -q "$FX/origin.git" "$FX/primary_dirty"
 git clone -q "$FX/origin.git" "$FX/primary_dirty2"
 git clone -q "$FX/origin.git" "$FX/primary_wt"
+git clone -q "$FX/origin.git" "$FX/primary_branch"
 git clone -q "$FX/origin.git" "$FX/upstream_writer"
 
 (
@@ -297,6 +301,21 @@ if [[ $PWT_RC -eq 0 && "$SHA_PWT_AFTER" == "$ORIGIN_V2_SHA" ]]; then
   ok "sync proceeds and updates content from the primary checkout, even though it has a linked worktree"
 else
   bad "primary-checkout proceed path" "rc=$PWT_RC before=$SHA_PWT_BEFORE after=$SHA_PWT_AFTER"
+fi
+
+echo ""
+echo "== A feature branch is left alone, and the day carries on =="
+git -C "$FX/primary_branch" switch -q -c my-feature
+echo "work in progress" > "$FX/primary_branch/FILE.txt"
+echo "loose" > "$FX/primary_branch/loose.txt"
+FB_BEFORE=$(cd "$FX/primary_branch" && git branch --show-current && git rev-parse HEAD && git status --porcelain && sha256sum FILE.txt loose.txt)
+FB_OUT=$(cd "$FX/primary_branch" && bash scripts/sync-new.sh 2>&1)
+FB_RC=$?
+FB_AFTER=$(cd "$FX/primary_branch" && git branch --show-current && git rev-parse HEAD && git status --porcelain && sha256sum FILE.txt loose.txt)
+if [[ $FB_RC -eq 0 && "$FB_BEFORE" == "$FB_AFTER" ]] && printf '%s' "$FB_OUT" | grep -qF "Not pulled: the project folder is on branch 'my-feature'"; then
+  ok "nothing changed, one line says why, and the script went on"
+else
+  bad "feature branch" "rc=$FB_RC output: $FB_OUT"
 fi
 
 echo ""

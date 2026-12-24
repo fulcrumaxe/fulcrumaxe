@@ -342,7 +342,22 @@ def run_resolve(target: Path, fetch_out: Path, default_branch: str) -> int:
     floor_seconds = min_tag_interval_seconds()
 
     apply_mod.establish_clean_base(target_root, default_branch)
+    with apply_mod.scratch_checkout(target_root, default_branch) as tree:
+        return _resolve_in(
+            tree, fetch_out, default_branch, manifest_dir, target_tag, engine_version, max_spawns, floor_seconds
+        )
 
+
+def _resolve_in(
+    target_root: Path,
+    fetch_out: Path,
+    default_branch: str,
+    manifest_dir: Path,
+    target_tag: str,
+    engine_version: str,
+    max_spawns: int,
+    floor_seconds: int,
+) -> int:
     applied_path = target_root / "engine" / "applied.json"
     applied = apply_mod.load_applied(applied_path)
 
