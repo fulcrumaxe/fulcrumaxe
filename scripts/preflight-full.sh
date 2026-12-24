@@ -30,6 +30,11 @@ source "$SCRIPT_DIR/lib/preflight-common.sh"
 # ── Process-group trap (kills all children on exit) ───────────────────────────
 setup_process_group
 
+# An installed project is checked by its own tests; this does not return there.
+# shellcheck source=scripts/lib/preflight-project.sh
+source "$SCRIPT_DIR/lib/preflight-project.sh"
+preflight_installed_project "$SCRIPT_DIR"
+
 # ── PRESUM tracking ───────────────────────────────────────────────────────────
 START_TS=$SECONDS
 CHECKS_RUN=0

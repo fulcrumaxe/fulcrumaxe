@@ -835,7 +835,7 @@ _GATE_CHECKS_BY_ROLE: dict[str, str] = {
     "executor": """\
 Control-plane gate checks (run before preflight and PR creation):
   LINT_GATE=$(python3 fx_engine/control_plane.py get gates.lint_must_pass 2>/dev/null || echo "true")
-  # If false: run scripts/preflight.sh --skip-lint (build+import checks still run)
+  # If false: run scripts/preflight-fast.sh --skip-lint (build+import checks still run)
   MAX_LINES=$(python3 fx_engine/control_plane.py get policies.executor.pr_size_max_lines 2>/dev/null | tr -d '"' || echo 2000)
   # If diff lines > MAX_LINES: exit 1 with error; split into smaller PRs""",
 
