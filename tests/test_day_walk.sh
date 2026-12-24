@@ -10,9 +10,19 @@
 # fails loudly and fails the run if anything starts it, and ps/pkill are stubbed
 # so the morning sweeps cannot touch this machine's processes.
 #
+# A step checks what its script did, not only the exit status, and each one is
+# first run with that script replaced by one that does nothing: it must fail.
+# (curl is unreachable and pgrep, ss and systemctl are stubbed too.)
+#
 # Steps that do not work yet are listed in tests/day_walk.known as
-# `<layout> <step> <reason>`. A listed step must fail and an unlisted one must
-# pass, so the list only shrinks and the two layouts are compared step by step.
+# `<layout> <step> <reason> :: <text the failure prints>`. A listed step must
+# fail with that text, an unlisted one must pass, and an entry for a step that
+# does not exist is an error, so the list only shrinks and the two layouts are
+# compared step by step.
+#
+# Not walked yet: the interview, the hook commands as settings.json registers
+# them, spawning with a real builder worktree, preflight-fast, the after-agent
+# hook, the sweeps, a real update and uninstall, two projects side by side.
 set -uo pipefail
 # Nothing from the caller's environment may point a step outside the scratch folder.
 unset ${!AUTONOMOUS_@} ${!FX_@} ${!XDG_@} ${!COLDSTART_@} CLAUDE_CONFIG_DIR
@@ -25,7 +35,8 @@ WORK="$(readlink -f "$(mktemp -d)")"
 trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/bin" "$WORK/tmp" "$WORK/home"
 export HOME="$WORK/home"
-unset LOOP_BOOTSTRAP_LAYOUT CLAUDE_PROJECT_DIR GH_TOKEN GITHUB_TOKEN
+unset LOOP_BOOTSTRAP_LAYOUT CLAUDE_PROJECT_DIR GH_TOKEN GITHUB_TOKEN \
+  GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
 export TMPDIR="$WORK/tmp" GH_CONFIG_DIR="$WORK/ghcfg" PATH="$WORK/bin:$PATH" STUB_LOG="$WORK"
 export GIT_AUTHOR_NAME=ci GIT_AUTHOR_EMAIL=ci@example.invalid GIT_COMMITTER_NAME=ci GIT_COMMITTER_EMAIL=ci@example.invalid
 
@@ -72,6 +83,11 @@ EOF
 printf '#!/bin/sh\n[ "$1" = mcp ] || echo "claude $*" >> "$STUB_LOG/claude-calls"\nexit 97\n' > "$WORK/bin/claude"
 printf '#!/bin/sh\nexit 0\n' > "$WORK/bin/ps"
 printf '#!/bin/sh\nexit 1\n' > "$WORK/bin/pkill"
+# Nothing leaves the machine, and nothing looks at its processes or services.
+printf '#!/bin/sh\nexit 1\n' > "$WORK/bin/pgrep"
+printf '#!/bin/sh\nexit 1\n' > "$WORK/bin/systemctl"
+printf '#!/bin/sh\nexit 0\n' > "$WORK/bin/ss"
+printf '#!/bin/sh\nexit 7\n' > "$WORK/bin/curl"
 # The project's origin is a GitHub ssh address, served by a local bare repository.
 cat > "$WORK/bin/ssh-stub" <<'EOF'
 #!/usr/bin/env bash
@@ -81,20 +97,44 @@ EOF
 chmod +x "$WORK"/bin/*
 export GIT_SSH_COMMAND="$WORK/bin/ssh-stub" GIT_SSH_VARIANT=simple
 
-PASS=0; FAIL=0
+PASS=0; FAIL=0; RAN=""
 P=""; E=""; L=""
 
-# run a step and compare the outcome with the known list
+# step <name> <script behind it, or -> <command...>
 step() {
-  local name="$1" rc=0; shift
+  local name="$1" script="$2" rc=0 hollow=0 entry expected; shift 2
+  RAN="$RAN|$L $name|"
+  if [ "$script" != - ]; then
+    cp -p "$E/$script" "$WORK/saved"
+    case "$script" in
+      *.py) echo 'raise SystemExit(0)' > "$E/$script" ;;
+      *) printf '#!/usr/bin/env bash\nexit 0\n' > "$E/$script" ;;
+    esac
+    ( cd "$P" && "$@" ) >/dev/null 2>&1 </dev/null || hollow=$?
+    cp -p "$WORK/saved" "$E/$script"
+    if [ "$hollow" -eq 0 ]; then
+      FAIL=$((FAIL + 1)); echo "  FAIL: $name passes even when $script does nothing"; return
+    fi
+  fi
   ( cd "$P" && "$@" ) >"$WORK/step.log" 2>&1 </dev/null || rc=$?
   [ -n "${DAY_WALK_LOG_DIR:-}" ] && cp "$WORK/step.log" "$DAY_WALK_LOG_DIR/$L-$name.log"
-  if grep -q "^$L $name " "$KNOWN"; then
-    if [ "$rc" -ne 0 ]; then PASS=$((PASS + 1)); echo "  KNOWN: $name"
-    else FAIL=$((FAIL + 1)); echo "  FAIL: $name works now: remove '$L $name' from tests/day_walk.known"; fi
+  entry="$(grep "^$L $name " "$KNOWN")"
+  if [ -n "$entry" ]; then
+    expected="${entry##* :: }"
+    if [ "$rc" -eq 0 ]; then
+      FAIL=$((FAIL + 1)); echo "  FAIL: $name works now: remove '$L $name' from tests/day_walk.known"
+    elif [ "$expected" = "$entry" ] || ! grep -qF -- "$expected" "$WORK/step.log"; then
+      FAIL=$((FAIL + 1)); echo "  FAIL: $name fails, but not with the listed text '$expected'"
+      tail -20 "$WORK/step.log" | sed 's/^/        /'
+    else PASS=$((PASS + 1)); echo "  KNOWN: $name"; fi
   elif [ "$rc" -eq 0 ]; then PASS=$((PASS + 1)); echo "  PASS: $name"
   else FAIL=$((FAIL + 1)); echo "  FAIL: $name (exit $rc)"; tail -20 "$WORK/step.log" | sed 's/^/        /'; fi
 }
+
+# run <command...>: show its output, keep it in $OUT, return its status.
+OUT=""
+run() { local rc=0; OUT="$("$@" 2>&1)" || rc=$?; printf '%s\n' "$OUT"; return "$rc"; }
+said() { grep -qE -- "$1" <<<"$OUT" || { echo "the step did not say: $1"; return 1; }; }
 
 # Files the engine folder holds, caches aside: nothing in a day may add to them
 # in layout 2, where that folder is the engine's and not the project.
@@ -102,6 +142,10 @@ engine_files() { (cd "$E" && find . \( -name __pycache__ -o -name .venv -o -name
 engine_untouched() { diff <(cat "$WORK/engine.before") <(engine_files); }
 
 coldstart() { COLDSTART_STATE_ROOT="$HOME" bash "$E/scripts/coldstart.sh" --path "$P" --name widget --mode existing; }
+coldstart_fresh() {
+  rm -f "$HOME/.widget-state/project.json"
+  coldstart && test -s "$HOME/.widget-state/project.json"
+}
 set_owner() {
   python3 - "$P/.autonomous-team/config.json" <<'PY'
 import json, sys
@@ -112,7 +156,7 @@ d["tests"] = {"command": ["true"]}
 json.dump(d, open(sys.argv[1], "w"), indent=2)
 PY
 }
-coldstart_wiring() { set_owner && coldstart; }
+coldstart_wiring() { set_owner && run coldstart && said 'boss_github_username is configured and valid'; }
 # The project's settings must carry the sandbox hook for every tool it guards.
 guard_registered() {
   python3 - "$P/.claude/settings.json" <<'PY'
@@ -123,35 +167,51 @@ missing = {"Bash", "Edit", "Write", "Agent", "EnterWorktree"} - have
 sys.exit("sandbox hook missing for: " + ", ".join(sorted(missing)) if missing else 0)
 PY
 }
-# A sub-agent (its cwd is under .claude/worktrees/) may not spawn or merge.
+# hook_says <cwd> <payload fields>: the exit status and words of the guard.
+hook_says() {
+  local rc=0
+  OUT="$(printf '{%s,"cwd":"%s","session_id":"s"}' "$2" "$1" \
+    | (cd "$1" && CLAUDE_PROJECT_DIR="$P" python3 "$E/hooks/sandbox.py") 2>&1)" || rc=$?
+  printf '%s\n' "$OUT"
+  return "$rc"
+}
+# A sub-agent (its cwd is under .claude/worktrees/) may not spawn or merge; it
+# may write in its own worktree, and the main session may spawn.
 guard_refuses() {
-  local wt="$P/.claude/worktrees/agent-walk" rc payload
+  local wt="$P/.claude/worktrees/agent-walk" rc payload bad=0
+  local spawn='"tool_name":"Agent","tool_input":{"prompt":"x","subagent_type":"executor"}'
+  test -f "$E/hooks/sandbox.py" || { echo "no hook file"; return 1; }
   mkdir -p "$wt"
-  for payload in '"tool_name":"Agent","tool_input":{"prompt":"x","subagent_type":"executor"}' \
-                 '"tool_name":"Bash","tool_input":{"command":"gh pr merge 1 --squash"}'; do
-    rc=0
-    printf '{%s,"cwd":"%s","session_id":"s"}' "$payload" "$wt" \
-      | (cd "$wt" && CLAUDE_PROJECT_DIR="$P" python3 "$E/hooks/sandbox.py") || rc=$?
-    [ "$rc" -eq 2 ] || { echo "not refused (exit $rc): $payload"; rmdir "$wt"; return 1; }
+  for payload in "$spawn" '"tool_name":"Bash","tool_input":{"command":"gh pr merge 1 --squash"}'; do
+    rc=0; hook_says "$wt" "$payload" || rc=$?
+    { [ "$rc" -eq 2 ] && said 'blocked by sandbox'; } || { echo "not refused (exit $rc): $payload"; bad=1; }
   done
+  hook_says "$wt" "\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"$wt/note.txt\",\"content\":\"x\"}" \
+    || { echo "a builder could not write in its own worktree"; bad=1; }
+  hook_says "$P" "$spawn" || { echo "the main session could not spawn"; bad=1; }
   rmdir "$wt"
+  return "$bad"
 }
 start_the_day() {
-  local out
-  out="$(bash "$E/scripts/start-the-day.sh" --no-sweeps 2>&1)" || { echo "$out"; return 1; }
-  echo "$out"
-  ! grep -qE 'setup-state-dir failed|No PLAN-\*\.md file found|duckdb read failed' <<<"$out" && { [ "$L" = 1 ] || engine_untouched; }
+  rm -f "$P"/.autonomous-team/PLAN-*.md
+  run bash "$E/scripts/start-the-day.sh" --no-sweeps || return 1
+  test -s "$P/.autonomous-team/PLAN-$(date +%F).md" || { echo "no plan for today in the project"; return 1; }
+  said 'Ready to drive' || return 1
+  ! grep -qE 'setup-state-dir failed|No PLAN-\*\.md file found|duckdb read failed' <<<"$OUT" && { [ "$L" = 1 ] || engine_untouched; }
 }
-preflight() { bash "$E/scripts/preflight-full.sh"; }
+preflight() { run bash "$E/scripts/preflight-full.sh" && said '=== All checks passed ==='; }
 # A pull request head: a clone of the project with one change committed.
 gate1() {
-  local head
+  local head receipt
+  rm -rf "$WORK/head$L"
   git clone -q "$P" "$WORK/head$L" || return 1
   printf 'change\n' >> "$WORK/head$L/README.md"
   git -C "$WORK/head$L" commit -q -am change || return 1
   head="$(git -C "$WORK/head$L" rev-parse HEAD)"
   echo "$head" > "$WORK/sha$L"
-  STUB_SHA="$head" bash "$E/scripts/gate1-invoke.sh" --pr 77 --tree "$WORK/head$L" --pr-head-sha "$head"
+  STUB_SHA="$head" bash "$E/scripts/gate1-invoke.sh" --pr 77 --tree "$WORK/head$L" --pr-head-sha "$head" || return 1
+  receipt="$(find "$HOME" -path "*/gate1-receipts/acme__widget/77-$head.json")"
+  { [ -n "$receipt" ] && grep -qF "\"$head\"" "$receipt"; } || { echo "no receipt naming commit $head"; return 1; }
 }
 merge() {
   rm -f "$WORK/merged"
@@ -160,22 +220,22 @@ merge() {
     CI_STATUS_TEST_AUDIT_FILE="$WORK/audit$L.jsonl" CI_MERGE_PROBE_ATTEMPTS=1 CI_MERGE_PROBE_INTERVAL=0 CI_MAX_WAIT_SECONDS=15 \
     PR_DEPENDENTS_TEST_MODE=1 PR_DEP_HEADREF_77=add-thing PR_DEP_OPEN_LIST_JSON='[]' \
     PR_PLANE_RESOLVE_OVERRIDE_NAME=discussion PR_PLANE_RESOLVE_OVERRIDE_REPO="$SLUG" \
-    bash "$E/scripts/merge-and-hook.sh" --pr 77 && test -s "$WORK/merged"
+    bash "$E/scripts/merge-and-hook.sh" --pr 77 && grep -qE "^pr merge .* 77 --repo $SLUG" "$WORK/merged"
 }
 update_check() {
   local rc=0
-  bash "$E/scripts/update-check.sh" || rc=$?
-  [ "$rc" -eq 0 ] || [ "$rc" -eq 10 ]
+  run bash "$E/scripts/update-check.sh" || rc=$?
+  { [ "$rc" -eq 0 ] || [ "$rc" -eq 10 ]; } && said "up to date \(baseline $(git -C "$SRC" rev-parse HEAD)"
 }
 update_preview() {
   local rc=0
-  bash "$E/scripts/update-apply.sh" --engine-root "$SRC" --dry-run || rc=$?
-  [ "$rc" -eq 0 ] || [ "$rc" -eq 10 ]
+  run bash "$E/scripts/update-apply.sh" --engine-root "$SRC" --dry-run || rc=$?
+  { [ "$rc" -eq 0 ] || [ "$rc" -eq 10 ]; } && said 'already up to date' && said 'update-check.sh says: up to date'
 }
 uninstall_preview() {
   local rc=0
-  bash "$E/scripts/uninstall-engine.sh" --engine-root "$SRC" || rc=$?
-  [ "$rc" -eq 0 ] || [ "$rc" -eq 10 ]
+  run bash "$E/scripts/uninstall-engine.sh" --engine-root "$SRC" || rc=$?
+  { [ "$rc" -eq 0 ] || [ "$rc" -eq 10 ]; } && said '^would remove [1-9][0-9]* file\(s\)' && said '^preview only'
 }
 
 for L in "${LAYOUTS[@]}"; do
@@ -197,23 +257,35 @@ for L in "${LAYOUTS[@]}"; do
   git -C "$P" push -q origin main
   engine_files > "$WORK/engine.before"
 
-  step coldstart-fresh coldstart
-  step coldstart-wiring coldstart_wiring
-  step guard-registered guard_registered
-  step guard-refuses guard_refuses
-  [ "$L" = 2 ] && step coldstart-engine-untouched engine_untouched
+  step coldstart-fresh scripts/coldstart.sh coldstart_fresh
+  step coldstart-wiring scripts/coldstart.sh coldstart_wiring
+  step guard-registered - guard_registered
+  step guard-refuses hooks/sandbox.py guard_refuses
+  [ "$L" = 2 ] && step coldstart-engine-untouched - engine_untouched
   git -C "$P" add -A && git -C "$P" commit -q -m coldstart && git -C "$P" push -q origin main
   engine_files > "$WORK/engine.before"   # later steps report their own writes only
-  step start-the-day start_the_day
-  step preflight preflight
-  step gate1 gate1
-  step merge merge
+  step start-the-day scripts/start-the-day.sh start_the_day
+  step preflight scripts/preflight-full.sh preflight
+  step gate1 scripts/gate1-invoke.sh gate1
+  engine_files > "$WORK/engine.before"
+  step merge scripts/merge-and-hook.sh merge
   # Only layout 2 has an engine folder that must stay as installed.
-  [ "$L" = 2 ] && step merge-engine-untouched engine_untouched
-  step update-check update_check
-  step update-preview update_preview
-  step uninstall-preview uninstall_preview
+  [ "$L" = 2 ] && step merge-engine-untouched - engine_untouched
+  step update-check scripts/update-check.sh update_check
+  step update-preview scripts/update-apply.sh update_preview
+  step uninstall-preview scripts/uninstall-engine.sh uninstall_preview
 done
+
+# An entry nobody reads would hide nothing and never come off.
+while read -r layout name _; do
+  case "$layout" in
+    ''|'#'*) continue ;;
+    1|2) ;;
+    *) FAIL=$((FAIL + 1)); echo "  FAIL: tests/day_walk.known: no layout '$layout'"; continue ;;
+  esac
+  [[ " ${LAYOUTS[*]} " != *" $layout "* ]] || [[ "$RAN" == *"|$layout $name|"* ]] \
+    || { FAIL=$((FAIL + 1)); echo "  FAIL: tests/day_walk.known: no step '$layout $name'"; }
+done < "$KNOWN"
 
 if [ -s "$WORK/claude-calls" ]; then
   FAIL=$((FAIL + 1)); echo "  FAIL: something started claude:"; head -5 "$WORK/claude-calls"
