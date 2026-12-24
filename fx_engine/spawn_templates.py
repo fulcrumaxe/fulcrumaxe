@@ -43,6 +43,30 @@ _TEMPLATES_DIR = Path(__file__).parent / "spawn_templates"
 _FRAGMENTS_DIR = _TEMPLATES_DIR / "fragments"
 
 
+# Both slugs are written into shell commands in the prompt, so anything that is
+# not owner/name is refused. The refusal waits for render time: importing this
+# module must not fail on a project's settings.
+_REPO_SLUG = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+")
+_repo_problem = ""
+
+
+def _refused(problem: str) -> str:
+    global _repo_problem
+    _repo_problem = problem
+    return ""
+
+
+def _checked_repo(value: object, where: str) -> str:
+    if isinstance(value, str) and _REPO_SLUG.fullmatch(value):
+        return value
+    return _refused(f"{where} is not an owner/name repository: {str(value)[:80]!r}")
+
+
+def _require_repo() -> None:
+    if _repo_problem:
+        raise RuntimeError(f"fx_engine.spawn_templates: {_repo_problem}")
+
+
 def _load_repo() -> str:
     """Resolve the project repo slug for this installation.
 
@@ -63,18 +87,23 @@ def _load_repo() -> str:
     except ImportError:  # pragma: no cover - script-style invocation
         sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
         from fx_engine import project_paths
-    repo_root = Path(project_paths.root())
+    repo_root = project_paths.install_root()
+    path = repo_root / ".autonomous-team" / "project.json"
     try:
-        with (repo_root / ".autonomous-team" / "project.json").open() as f:
+        with path.open(encoding="utf-8") as f:
             data = json.load(f)
-        repo = data.get("repo")
-        if repo:
-            return repo
-    except (OSError, ValueError):
-        pass
+        if not isinstance(data, dict):
+            raise ValueError("not a JSON object")
+    except FileNotFoundError:
+        data = {}
+    except (OSError, ValueError) as exc:
+        return _refused(f"{path} cannot be read: {exc}")
+    repo = data.get("repo")
+    if repo:
+        return _checked_repo(repo, f"\"repo\" in {path}")
     env_repo = os.environ.get("AUTONOMOUS_TEAM_REPO")
     if env_repo:
-        return env_repo
+        return _checked_repo(env_repo, "AUTONOMOUS_TEAM_REPO")
     # Dual import: this module is also run as a script
     # (scripts/lint-spawn-prompt.sh calls `python3 fx_engine/spawn_templates.py`),
     # in which case sys.path[0] is fx_engine/ and the package path is unavailable.
@@ -84,7 +113,7 @@ def _load_repo() -> str:
         from _repo_remote import repo_slug_from_git_config
     repo = repo_slug_from_git_config(repo_root)
     if repo:
-        return repo
+        return _checked_repo(repo, "the origin remote")
     raise RuntimeError(
         "fx_engine.spawn_templates: could not resolve a repo slug. Set "
         "AUTONOMOUS_TEAM_REPO or add a \"repo\" field to "
@@ -289,15 +318,21 @@ def _load_code_repo(base_repo: str) -> str:
     so an unreadable config degrades to "keep everything private" instead of
     to a public target.
     """
-    repo_root = Path(__file__).resolve().parent.parent
+    try:
+        from fx_engine import project_paths
+    except ImportError:  # pragma: no cover - script-style invocation
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+        from fx_engine import project_paths
+    repo_root = project_paths.install_root()
     try:
         from fx_engine._repo_planes import resolve_code_repo
     except ImportError:  # pragma: no cover - script-style invocation
         from _repo_planes import resolve_code_repo
     try:
-        return resolve_code_repo(base_repo, repo_root) or base_repo
+        code_repo = resolve_code_repo(base_repo, repo_root) or base_repo
     except (OSError, ValueError):  # pragma: no cover - unreadable config
         return base_repo
+    return _checked_repo(code_repo, "\"code_repo\" in the project's settings") if base_repo else ""
 
 
 def _make_repo_scope(repo: str, code_repo: str | None = None) -> str:
@@ -1051,6 +1086,7 @@ def render_body(
         If *role* is unknown or the template file is missing, or a fragment
         referenced via {{include:name}} does not exist.
     """
+    _require_repo()
     if role not in KNOWN_ROLES:
         raise ValueError(
             f"Unknown role '{role}'. Known roles: {', '.join(sorted(KNOWN_ROLES))}"
@@ -1189,6 +1225,7 @@ def render(
         is False), if the template references a variable not present in
         *vars* (when ignore_unknown is False), or if a fragment is missing.
     """
+    _require_repo()
     if role not in KNOWN_ROLES:
         raise ValueError(
             f"Unknown role '{role}'. Known roles: {', '.join(sorted(KNOWN_ROLES))}"

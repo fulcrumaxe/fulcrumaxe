@@ -39,6 +39,19 @@ def main_root() -> str:
     return str(_rr.main_repo_root())
 
 
+def install_root() -> Path:
+    """The project this engine is installed in, told by where its files are.
+
+    Reads neither the current directory nor the environment, and never raises:
+    safe at import, and a repository nested inside the project cannot stand in
+    for it. Layout 2 is <root>/.fulcrumaxe/engine; otherwise the engine's own tree.
+    """
+    engine = Path(fx_paths._LIB_ENGINE)
+    if engine.name == "engine" and engine.parent.name == ".fulcrumaxe":
+        return engine.parent.parent
+    return engine
+
+
 # A name on its own, or after the variable the cards use for the checkout.
 _ENGINE_REF = re.compile(
     r"(?:(?<=\$AGENT_REPO_ROOT/)|(?<![\w./-]))((?:scripts|hooks|fx_engine)/[\w./-]*\w\.(?:sh|py))\b"
@@ -53,10 +66,11 @@ def engine_refs(text: str) -> str:
     the engine and not of the project is rewritten, so the project's own
     scripts/ keep their names.
     """
-    if fx_paths.layout() != 2:
+    fx_paths.layout()  # a broken project, or another project's, is refused here
+    engine, project = Path(fx_paths._LIB_ENGINE), install_root()
+    if engine == project:
         return text
-    engine, project = Path(fx_paths.engine_dir()), Path(root())
-    prefix = engine.relative_to(project).as_posix() if engine.is_relative_to(project) else ".fulcrumaxe/engine"
+    prefix = engine.relative_to(project).as_posix()
 
     def place(m: "re.Match[str]") -> str:
         ref = m.group(1)

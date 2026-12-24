@@ -150,10 +150,22 @@ spawn_builder() {
   local wt="$P/.claude/worktrees/agent-walk-build" bad=0
   run bash "$E/scripts/spawn-agent.sh" --role executor --discussion 1 --task-prompt "walk task" --isolation worktree || return 1
   said 'walk task' || return 1
+  prompt_stops_in_main || return 1
   git -C "$P" worktree add -q --detach "$wt" HEAD || return 1
   prompt_paths_exist "$wt" <<<"$OUT" || bad=1
   git -C "$P" worktree remove --force "$wt"
   return "$bad"
+}
+
+# A builder started without isolation runs pwd in the project's main checkout;
+# the folder its prompt tells it to stop in must be that one.
+prompt_stops_in_main() {
+  local named here
+  named="$(sed -n 's/^If that prints \(.*\) (the repo root, not a worktree).*/\1/p' <<<"$OUT" | head -1)"
+  here="$(cd "$P" && pwd -P)"
+  [ "$named" = "$here" ] && return 0
+  echo "a builder in the main checkout $here is not told to stop: the prompt names '$named'"
+  return 1
 }
 
 # prompt_paths_exist <worktree>: read a prompt on stdin and check, from that

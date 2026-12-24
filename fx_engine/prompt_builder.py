@@ -47,6 +47,14 @@ _TEMPLATES_DIR = _BACKEND_DIR / "spawn_templates"
 _FRAGMENTS_DIR = _TEMPLATES_DIR / "fragments"
 _CHECKLIST_SH = _SCRIPTS_DIR / "lib" / "pre-code-checklist.sh"
 
+
+def _main_checkout() -> str:
+    """The project's main checkout, which a builder must not write in. In layout 2
+    that is not _REPO_ROOT, the engine's own folder."""
+    from fx_engine import project_paths
+
+    return project_paths.trusted_main_root()
+
 # ---------------------------------------------------------------------------
 # Static security-block text (moved from spawn-agent.sh --security-trigger)
 # ---------------------------------------------------------------------------
@@ -145,7 +153,7 @@ def _build_unprovisioned_worktree_block(
             "Resolve your own root before your first Edit/Write:",
             "  pwd",
             "  git rev-parse --show-toplevel",
-            f"Both must agree, and neither may print {_REPO_ROOT} (the repo root, not a",
+            f"Both must agree, and neither may print {_main_checkout()} (the repo root, not a",
             "worktree) — if either does, isolation was NOT applied to your spawn. STOP:",
             "do not improvise a tree with checkout/switch/branch/reset/restore/worktree",
             "or any other git verb; those are hard-blocked by design. Emit verdict: fail",
@@ -154,7 +162,7 @@ def _build_unprovisioned_worktree_block(
             "Otherwise, that directory IS your worktree root — confirm with",
             "`git branch --show-current` (should not be main/master), then use it as the",
             "absolute prefix for every Edit/Write call.",
-            f"Never write to {_REPO_ROOT}/<file> — that is main, not your worktree,",
+            f"Never write to {_main_checkout()}/<file> — that is main, not your worktree,",
             "regardless of which tree you resolve yourself into.",
             "",
             f"This is a --pr fix round: {pr_label}'s head content is NOT in the tree above —",
@@ -181,7 +189,7 @@ def _build_unprovisioned_worktree_block(
             "launched you, which this script has no visibility into.",
             "",
             "Run: pwd",
-            f"If that prints {_REPO_ROOT} (the repo root, not a worktree) — isolation was",
+            f"If that prints {_main_checkout()} (the repo root, not a worktree) — isolation was",
             "NOT applied to your spawn. STOP: do not improvise a tree with checkout/switch/",
             "branch/reset/restore/worktree or any other git verb; those are hard-blocked by",
             'design. Emit verdict: fail with block_reason: "worktree_not_provisioned" in',
@@ -212,7 +220,7 @@ def _build_unprovisioned_worktree_block(
     lines = [
         "NO WORKTREE WAS PROVISIONED for this spawn.",
         "Run: pwd",
-        f"If that prints {_REPO_ROOT} (the repo root, not a worktree) — STOP.",
+        f"If that prints {_main_checkout()} (the repo root, not a worktree) — STOP.",
         "Do not improvise a tree with checkout/switch/branch/reset/restore/worktree",
         "or any other git verb to reach one; those are hard-blocked by design and",
         "any workaround is a guardrail bypass, not a fix. Emit verdict: fail with",
@@ -489,7 +497,7 @@ class SpawnPrompt:
         return (
             f"YOUR WORKTREE: {wt}\n"
             "Use this path as the absolute prefix for EVERY Edit/Write call.\n"
-            f"Never write to {_REPO_ROOT}/<file> — that is main, not your worktree.\n"
+            f"Never write to {_main_checkout()}/<file> — that is main, not your worktree.\n"
             "All file paths passed to Edit or Write MUST start with this worktree path.\n"
             "Before your first Edit/Write, run: pwd   to confirm your absolute worktree root.\n"
             "\n"
