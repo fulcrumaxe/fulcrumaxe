@@ -12,10 +12,10 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1945 |
-| project | 431 |
-| unclear | 1275 |
-| files | 685 |
+| engine | 1948 |
+| project | 429 |
+| unclear | 1276 |
+| files | 686 |
 
 | File | engine | project | unclear |
 |---|---|---|---|
@@ -270,7 +270,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/install-pre-push-guard.sh | 0 | 3 | 3 |
 | scripts/install-sandbox-hook.sh | 4 | 0 | 1 |
 | scripts/install-snapshot-timer.sh | 1 | 0 | 2 |
-| scripts/interactive-metrics-tick.sh | 1 | 1 | 3 |
+| scripts/interactive-metrics-tick.sh | 1 | 1 | 2 |
 | scripts/lib/ci-status-check.sh | 1 | 3 | 2 |
 | scripts/lib/coldstart-backlog.sh | 3 | 0 | 0 |
 | scripts/lib/coldstart-halt-flow.sh | 5 | 0 | 0 |
@@ -294,7 +294,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/lib/resolve-spec-text.sh | 0 | 1 | 0 |
 | scripts/lib/role-capabilities.sh | 1 | 0 | 1 |
 | scripts/lib/route_discussion_wiring.py | 1 | 0 | 2 |
-| scripts/lib/self-observe-gate.sh | 7 | 2 | 4 |
+| scripts/lib/self-observe-gate.sh | 10 | 2 | 5 |
 | scripts/lib/spec-ready-gate.sh | 2 | 1 | 0 |
 | scripts/lib/state-dir.sh | 1 | 1 | 3 |
 | scripts/lib/telemetry.sh | 3 | 0 | 0 |
@@ -325,7 +325,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/run-checklist.sh | 10 | 1 | 3 |
 | scripts/run-pr-tests.sh | 21 | 5 | 28 |
 | scripts/run-scenarios.sh | 1 | 0 | 1 |
-| scripts/schedule/dispatcher.sh | 5 | 3 | 0 |
+| scripts/schedule/dispatcher.sh | 5 | 1 | 0 |
 | scripts/schedule/jobs/corpus-drift-audit.sh | 4 | 0 | 0 |
 | scripts/schedule/jobs/dial-state-summary.sh | 3 | 0 | 2 |
 | scripts/schedule/jobs/heartbeat.sh | 1 | 1 | 0 |
@@ -493,6 +493,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_install_sandbox_hook.sh | 2 | 0 | 0 |
 | tests/test_interactive_metrics.sh | 6 | 0 | 0 |
 | tests/test_kpi_api.py | 1 | 1 | 0 |
+| tests/test_layout2_daily_roots.sh | 0 | 0 | 1 |
 | tests/test_layout2_gate1_merge.sh | 4 | 0 | 1 |
 | tests/test_layout2_gate_roots.sh | 2 | 0 | 0 |
 | tests/test_layout2_guards.sh | 1 | 0 | 0 |

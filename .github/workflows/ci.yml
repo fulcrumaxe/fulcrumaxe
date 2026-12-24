@@ -673,6 +673,10 @@ jobs:
       - name: An owner login that is not set yet trusts nobody extra
         run: bash tests/test_unset_owner_trust.sh
 
+      - name: In layout 2 the daily tools use the project's files
+        if: ${{ !cancelled() }}
+        run: bash tests/test_layout2_daily_roots.sh
+
       # The wrapper as a person runs it: an installed project, a real receipt
       # and nothing set that the merge suites set. Here, not in the backend
       # job: each layout takes about three minutes.

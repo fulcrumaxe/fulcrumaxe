@@ -33,6 +33,7 @@ from pathlib import Path
 # Allow running as a script from repo root: `python fx_engine/agent_retry.py ...`
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from fx_engine import project_paths  # noqa: E402
 from fx_engine.blackboard import Blackboard, LockTimeout  # noqa: E402
 
 _DEFAULT_CONFIG_PATH = Path(".autonomous-team/config.json")
@@ -114,9 +115,7 @@ def load_retry_policy(role: str) -> RetryPolicy:
     Falls back to RetryPolicy defaults for any key that is absent or if
     the config file cannot be read.
     """
-    here = Path(__file__).resolve().parent
-    repo_root = here.parent
-    config_path = repo_root / _DEFAULT_CONFIG_PATH
+    config_path = Path(project_paths.root()) / _DEFAULT_CONFIG_PATH
 
     try:
         with config_path.open("r", encoding="utf-8") as fh:

@@ -3,7 +3,6 @@
 # rebaseline 1: the guard now also sees cd/pushd/dirname above its own folder and relative project paths
 2 fx_engine/_repo.py uses its own location as the project; not moved yet
 1 fx_engine/_repo_planes.py names project data without the resolver; not moved yet
-1 fx_engine/agent_log.py names project data without the resolver; not moved yet
 2 fx_engine/agent_profiler.py uses its own location as the project; not moved yet
 1 fx_engine/agent_retry.py names project data without the resolver; not moved yet
 1 fx_engine/agent_run.py names project data without the resolver; not moved yet
@@ -16,7 +15,6 @@
 2 fx_engine/cost_tracker.py names project data without the resolver; not moved yet; also reaches above its own folder
 1 fx_engine/discussion_outbox.py names project data without the resolver; not moved yet
 1 fx_engine/loop_metrics_path.py names project data without the resolver; not moved yet
-2 fx_engine/loop_runs.py uses its own location as the project; not moved yet
 1 fx_engine/migrate_state_to_dir.py names project data without the resolver; not moved yet
 1 fx_engine/migrate_to_sqlite.py names project data without the resolver; not moved yet
 1 fx_engine/next_work.py uses its own location as the project; not moved yet
@@ -35,12 +33,10 @@
 1 fx_engine/routers/obs_registry.py names project data without the resolver; not moved yet
 1 fx_engine/routers/stats.py names project data without the resolver; not moved yet
 1 fx_engine/rpc_project_scope.py names project data without the resolver; not moved yet
-1 fx_engine/scheduled_jobs_status.py names project data without the resolver; not moved yet
 1 fx_engine/schema_validator.py right in layout 2: _project_file() joins the path onto the project root
 2 fx_engine/session_manager.py uses its own location as the project; not moved yet
 7 fx_engine/spawn_diff.py uses its own location as the project; gate, merge or update path, not moved yet
 2 fx_engine/state_paths.py uses its own location as the project; day-one script, not moved yet
-2 fx_engine/stats/scheduled_jobs.py uses its own location as the project; not moved yet
 1 fx_engine/stats_writer.py names project data without the resolver; not moved yet
 1 fx_engine/team_status.py opens a path relative to the working directory; not moved yet
 2 fx_engine/trace_export.py uses its own location as the project; not moved yet
@@ -61,7 +57,6 @@
 2 scripts/archive-test-spawned-metrics.sh uses its own location as the project; gate, merge or update path, not moved yet; also opens a path relative to the working directory
 1 scripts/audit-project-scoping.py names project data without the resolver; not moved yet
 1 scripts/audit_repo_plane.py names project data without the resolver; not moved yet
-2 scripts/backfill-accuracy.py uses its own location as the project; not moved yet
 1 scripts/backfill-agent-runs.sh uses its own location as the project; not moved yet
 1 scripts/backfill-budget-spent.py uses its own location as the project; not moved yet
 1 scripts/backfill-codex-runs.sh uses its own location as the project; not moved yet
@@ -153,13 +148,12 @@
 1 scripts/run-checklist.sh uses its own location as the project; not moved yet
 6 scripts/run-pr-tests.sh uses its own location as the project; gate, merge or update path, not moved yet
 1 scripts/run-scenarios.sh names project data without the resolver; not moved yet
-4 scripts/schedule/dispatcher.sh uses its own location as the project; not moved yet
+1 scripts/schedule/dispatcher.sh one line left, known and not changed: the owner decides
 2 scripts/schedule/jobs/heartbeat.sh uses its own location as the project; not moved yet
 1 scripts/seed-memories.sh names project data without the resolver; not moved yet
 2 scripts/setup-dev.sh uses its own location as the project; not moved yet
 2 scripts/smoke-test.sh uses its own location as the project; not moved yet
 1 scripts/sweep-bugs.sh uses its own location as the project; gate, merge or update path, not moved yet
-1 scripts/sweep-premature-closes.py names project data without the resolver; gate, merge or update path, not moved yet
 1 scripts/sync-wiki.sh uses its own location as the project; not moved yet
 1 scripts/tail-agents.sh names project data without the resolver; not moved yet
 1 scripts/team-lead-iteration.sh opens a path relative to the working directory; not moved yet

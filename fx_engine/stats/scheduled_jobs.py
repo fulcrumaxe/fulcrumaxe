@@ -33,8 +33,9 @@ if _REPO_ROOT not in sys.path:
 # ── Path helpers ──────────────────────────────────────────────────────────────
 
 def _run_log_path() -> Path:
-    repo_root = Path(__file__).resolve().parent.parent.parent
-    return repo_root / ".autonomous-team" / "scheduled-jobs" / "runs.jsonl"
+    # Where dispatcher.sh writes it under cron.
+    from fx_engine import project_paths  # noqa: PLC0415
+    return Path(project_paths.root()) / ".autonomous-team" / "scheduled-jobs" / "runs.jsonl"
 
 
 def _db_path() -> Path:
