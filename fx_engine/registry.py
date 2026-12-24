@@ -37,9 +37,10 @@ from pathlib import Path
 
 _REGISTRY_FILENAME = "registry.json"
 _LOCK_FILENAME = ".registry.lock"
-_DEFAULT_STATE_DIR = Path(".autonomous-team")
+_DEFAULT_STATE_DIR = ".autonomous-team"  # under the project root
 _LOCK_TIMEOUT_SECONDS = 10
 
+from fx_engine import project_paths  # noqa: E402
 from fx_engine._repo import REPO as _REPO  # noqa: E402 (after Path constants)
 from fx_engine._repo import REPO_OWNER as _REPO_OWNER, REPO_NAME as _REPO_NAME  # noqa: E402
 
@@ -77,9 +78,7 @@ class DiscussionRegistry:
 
     def __init__(self, state_dir: Path | str | None = None):
         if state_dir is None:
-            here = Path(__file__).resolve().parent
-            repo_root = here.parent
-            self._state_dir = repo_root / _DEFAULT_STATE_DIR
+            self._state_dir = Path(project_paths.root()) / _DEFAULT_STATE_DIR
         else:
             self._state_dir = Path(state_dir).resolve()
         self._data_path = self._state_dir / _REGISTRY_FILENAME

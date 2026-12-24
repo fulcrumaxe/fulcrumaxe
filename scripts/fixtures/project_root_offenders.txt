@@ -36,7 +36,6 @@
 1 fx_engine/prompt_builder.py names project data without the resolver; not moved yet
 2 fx_engine/prompt_drift.py uses its own location as the project; not moved yet
 2 fx_engine/red_main_check.py uses its own location as the project; not moved yet
-1 fx_engine/registry.py names project data without the resolver; not moved yet
 1 fx_engine/repo_divergence.py names project data without the resolver; not moved yet
 1 fx_engine/repo_root.py uses its own location as the project; not moved yet
 1 fx_engine/role_card.py names project data without the resolver; not moved yet
