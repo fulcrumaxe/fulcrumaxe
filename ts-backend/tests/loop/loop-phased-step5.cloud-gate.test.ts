@@ -182,6 +182,21 @@ describe("recorded Gate 1 tests", () => {
     expect(merges()).toEqual([]);
   });
 
+  it("a missing receipt check refuses and names the path it looked at", () => {
+    // The engine's TypeScript alone, in a folder that has no scripts/.
+    const bare = join(tmp, "bare");
+    cpSync(join(ENGINE, "ts-backend", "src"), join(bare, "ts-backend", "src"), { recursive: true });
+    const step5 = join(bare, "ts-backend", "src", "loop", "loop-phased-step5.ts");
+    const r = Bun.spawnSync(
+      [process.execPath, "-e", `const m = await import(${JSON.stringify(step5)}); console.log("rc=" + m.mergeGated(77, 842));`],
+      { env: { ...process.env } },
+    );
+    const out = r.stdout.toString() + r.stderr.toString();
+    expect(out).toContain("rc=6");
+    expect(out).toContain(join("bare", "scripts", "lib", "gate1-receipt-check.sh"));
+    expect(merges()).toEqual([]);
+  });
+
   it("a cloud refusal keeps its own exit code", () => {
     failedReceipt();
     process.env["HOOK_RC"] = "4";

@@ -83,6 +83,7 @@ import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { resolveCodeRepo, resolveRepo } from "../config/repo.js";
+import { engineRoot } from "../config/repo-root.js";
 import { isSnapshotStale, resolveSnapshotPath } from "./snapshot-path.js";
 
 // ---------------------------------------------------------------------------
@@ -522,15 +523,13 @@ export function cloudMergeGate(pr: number, sha: string, discNum?: number): numbe
  * that cannot be checked. Same check as the bash step5, through the same helper.
  */
 function _gate1TestsOk(prNum: number): boolean {
-  // The engine's own copy, found from this file (REPO_ROOT points one folder above
-  // the repository when AF_REPO_ROOT is unset). A missing file exits 2, which refuses.
-  const here = dirname(new URL(import.meta.url).pathname);
-  const helper = join(here, "..", "..", "..", "scripts", "lib", "gate1-receipt-check.sh");
+  // The engine's own copy. A missing file exits 2, which refuses.
+  const helper = join(engineRoot(), "scripts", "lib", "gate1-receipt-check.sh");
   const r = spawnSync(
     "bash",
     [
       "-c",
-      'source "$1" || exit 2; if gate1_recorded_failure "$2" "$3"; then echo "$GATE1_RECEIPT_CHECK_REASON" >&2; exit 1; fi',
+      'source "$1" || { echo "Gate 1: no receipt check at $1, not merging" >&2; exit 2; }; if gate1_recorded_failure "$2" "$3"; then echo "$GATE1_RECEIPT_CHECK_REASON" >&2; exit 1; fi',
       "_",
       helper,
       String(prNum),
