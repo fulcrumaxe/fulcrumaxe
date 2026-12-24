@@ -61,6 +61,8 @@ An apply never touches `.autonomous-team/config.json`, `project.json`, `agent-pr
 
 If the post-apply check reports `update available` rather than `up to date`, that's not a failure: it means the engine tree at `ENGINE_ROOT` is itself behind upstream. Tell the user to bring the engine current and run `/update` again. `/update` deliberately does not fetch from the network on the user's behalf — that seam is what `scripts/engine-sync/` covers.
 
+After an apply, commit what it changed before the next start-the-day: the start stops on uncommitted changes to the engine's scripts and agent files.
+
 ## No baseline recorded?
 
 If Step 1 reports `reason=no_baseline_recorded`, this install predates the baseline stamp or was never bootstrapped through it. The remedy the script prints — `bash scripts/update-check.sh --record-baseline <sha>` — only works if you actually know a trustworthy baseline commit; when in doubt, applying (Steps 2–4) writes a fresh, correct stamp as a side effect. `update-apply.sh` will still preview and apply in this state, but it says out loud that it could not measure how far behind you were, and never calls that "up to date". Don't invent a SHA to make the message go away.

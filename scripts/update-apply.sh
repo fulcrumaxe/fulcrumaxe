@@ -641,6 +641,8 @@ set -e
 
 echo ""
 echo "applied engine commit ${ENGINE_COMMIT} to $REPO_ROOT"
+echo "Commit these changes before the next start-the-day: it stops on uncommitted changes"
+echo "to the engine's scripts and agent files."
 case "$POST_RC" in
   0)
     echo "update-check.sh now reports: $POST_OUT"

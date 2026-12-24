@@ -2705,6 +2705,10 @@ echo "Bootstrap complete."
 if [[ "$GITIGNORE_WRITTEN" == "true" ]]; then
   echo "  .gitignore installed — review the managed block and commit it."
 fi
+if [[ "$PF_IS_UPDATE" == "true" ]]; then
+  echo "  This was an update: commit its changes before the next start-the-day, which stops"
+  echo "  on uncommitted changes to the engine's scripts and agent files."
+fi
 echo ""
 echo "Next steps:"
 echo "  cd $TARGET"

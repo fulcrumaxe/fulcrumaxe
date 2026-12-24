@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -77,8 +78,8 @@ def _has_records(state: str) -> bool:
         return False
 
 
-def _claim_command() -> str:
-    return f"python3 {Path(__file__).resolve()} claim"
+def _claim_command(state: str) -> str:
+    return f"python3 {shlex.quote(str(Path(__file__).resolve()))} claim {shlex.quote(state)}"
 
 
 def problem(state: str, project: str) -> str | None:
@@ -90,7 +91,9 @@ def problem(state: str, project: str) -> str | None:
         if os.path.realpath(owner) == project:
             return None
         if os.path.isdir(owner):
-            return f"state folder {state} belongs to {owner}, not to {project}; {own_it}"
+            return (f"state folder {state} belongs to {owner}, not to {project}; {own_it}. If {owner} claimed it "
+                    f"by mistake and the records are this project's: delete {shlex.quote(os.path.join(state, OWNER))} "
+                    f"and {shlex.quote(os.path.join(state, 'loop-snapshot.json'))}, then run: {_claim_command(state)}")
         gone = "an installer's temporary folder that is gone" if STAGE in owner else "which no longer exists"
         return (f"state folder {state} holds {_whose(state)}, recorded for {owner}, {gone}. "
                 f"{_if_ours(state, project)}")
@@ -108,26 +111,36 @@ def problem(state: str, project: str) -> str | None:
 
 def _whose(state: str) -> str:
     repo = _repo_named_in(os.path.join(state, "project.json"))
-    return f"the records of {repo}" if repo else "records (the folder does not say whose)"
+    whose = f"the records of {repo}" if repo else "records (the folder does not say whose)"
+    written = _paths_named(state)
+    return f"{whose}, written from {written[0]}" if written else whose
 
 
-def _if_ours(state: str, project: str) -> str:
-    return (f"A copy of a project needs its own \"state_dir\" in {state_dir_config.settings_of(project)}. "
-            f"Only if {project} is the project that wrote them (not a copy of it), run: {_claim_command()} {state}")
-
-
-def _other_project_named(state: str, project: str) -> str:
-    """Another existing project the loop snapshot in *state* names, or ""."""
+def _paths_named(state: str) -> list[str]:
+    """The project folders the loop snapshot in *state* names, gone ones included."""
     try:
         with open(os.path.join(state, "loop-snapshot.json"), encoding="utf-8", errors="replace") as f:
             text = f.read(1 << 20)
     except OSError:
-        return ""
-    for found in re.findall(r"(/[^\"'\s:]+?)/(?:\.fulcrumaxe|\.autonomous-team)/", text):
-        other = os.path.realpath(found)
-        if other != os.path.realpath(project) and STAGE not in other and os.path.isdir(other):
-            return other
-    return ""
+        return []
+    found = []
+    for chunk in re.findall(r"(/[^\"':\n]*?)/(?:\.fulcrumaxe|\.autonomous-team)/", text):
+        # A project path may hold spaces, and a message may hold a command in front of it:
+        # take the longest reading that exists, else the last one.
+        readings = [chunk] + [chunk[m.end():] for m in re.finditer(r"\s(?=/)", chunk)]
+        found.append(next((p for p in readings if os.path.isdir(p)), readings[-1]))
+    return list(dict.fromkeys(os.path.realpath(p) for p in found if STAGE not in p))
+
+
+def _if_ours(state: str, project: str) -> str:
+    return (f"A copy of a project needs its own \"state_dir\" in {state_dir_config.settings_of(project)}. "
+            f"Only if {project} is the project that wrote them (not a copy of it), run: {_claim_command(state)}")
+
+
+def _other_project_named(state: str, project: str) -> str:
+    """Another existing project the loop snapshot in *state* names, or ""."""
+    mine = os.path.realpath(project)
+    return next((p for p in _paths_named(state) if p != mine and os.path.isdir(p)), "")
 
 
 def _write_owner(state: str, project: str) -> None:
@@ -203,6 +216,10 @@ def _already_uses(state: str, project: str) -> str | None:
         return None
     if not os.path.isabs(named) or os.path.realpath(named) == os.path.realpath(state):
         return None
+    # A copy of a project still names the original's folder: never suggest that name to it.
+    found = problem(named, project)
+    if found:
+        return f"{found}. Nothing was changed."
     name = re.fullmatch(r"\.(.+)-state", os.path.basename(named))
     same = f"run coldstart with --name {name.group(1)}" if name else "leave --name as it was"
     return (f'this project already uses the state folder {named} ("state_dir" in {pj}), not {state}. '

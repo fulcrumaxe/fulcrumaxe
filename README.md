@@ -177,6 +177,8 @@ git clone https://github.com/fulcrumaxe/fulcrumaxe.git /tmp/fulcrumaxe-engine
 bash "/tmp/fulcrumaxe-engine/loop-bootstrap/bootstrap.sh" --repo <owner>/<name> /path/to/your-project
 ```
 
+Commit what the re-run changed before your next start-the-day: it stops on uncommitted changes to the engine's scripts and agent files.
+
 It's safe to re-run — nothing here deletes or asks you to confirm anything — but what "safe" means differs by file, and the difference matters:
 
 | What | On re-run |

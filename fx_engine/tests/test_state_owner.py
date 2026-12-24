@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 
 import pytest
 
@@ -58,6 +59,49 @@ def test_unmarked_records_of_the_same_repository_take_the_claim_command(tmp_path
     assert _snapshot(state) == before
     assert state_owner.claim(str(state), project) is None
     assert state_owner.mark(str(state), project) is None
+
+
+def test_the_printed_claim_command_works_with_spaces_and_says_who_wrote_the_records(tmp_path):
+    base = tmp_path / "my projects"
+    base.mkdir()
+    state, project = _records(base, "acme/widget"), _project(base, "a b")
+    os.makedirs(os.path.join(project, ".fulcrumaxe", "engine"))
+    (state / "loop-snapshot.json").write_text(json.dumps({"w": f"{base}/old/.fulcrumaxe/engine/x failed"}))
+    found = state_owner.check(str(state), project)
+    assert f"written from {os.path.realpath(base)}/old" in found
+    argv = shlex.split(found.split("run: ", 1)[1])
+    assert argv[0] == "python3" and argv[1].endswith("state_owner.py")
+    assert argv[2:] == ["claim", os.path.realpath(state)]
+
+
+def test_an_existing_project_with_a_space_in_its_path_keeps_its_records(tmp_path):
+    state = _records(tmp_path, "acme/widget")
+    original, copy = _project(tmp_path, "my original"), _project(tmp_path, "copy")
+    (state / "loop-snapshot.json").write_text(json.dumps({"w": f"run /bin/bash {original}/.fulcrumaxe/engine/x"}))
+    assert "which exists" in state_owner.claim(str(state), copy)
+
+
+def test_a_wrong_claim_can_be_taken_back(tmp_path):
+    state = _records(tmp_path, "acme/widget")
+    original, copy = _project(tmp_path, "original"), _project(tmp_path, "copy")
+    (state / "loop-snapshot.json").write_text("{}")
+    assert state_owner.claim(str(state), copy) is None
+    found = state_owner.problem(str(state), original)
+    delete, run = found.split("delete ", 1)[1].split(", then run: ")
+    for path in shlex.split(delete.replace(" and ", " ")):
+        os.remove(path)
+    assert shlex.split(run)[2:] == ["claim", os.path.realpath(state)]
+    assert state_owner.claim(str(state), original) is None
+
+
+def test_a_copy_is_not_told_to_coldstart_with_the_originals_name(tmp_path):
+    state = tmp_path / ".widget-state"
+    original, copy = _project(tmp_path, "original"), _project(tmp_path, "copy")
+    assert state_owner.mark(str(state), original) is None
+    os.makedirs(os.path.join(copy, ".fulcrumaxe", "engine"))
+    (tmp_path / "copy" / ".autonomous-team" / "project.json").write_text(json.dumps({"state_dir": str(state)}))
+    found = state_owner._already_uses(str(tmp_path / "other"), copy)
+    assert "belongs to" in found and "--name" not in found
 
 
 def test_claim_takes_a_moved_project_but_never_one_that_exists(tmp_path):
