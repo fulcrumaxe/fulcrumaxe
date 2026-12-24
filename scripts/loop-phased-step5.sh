@@ -1757,10 +1757,13 @@ print('true' if entries and entries[0].get('needs_security_review', False) else 
 
         # Labels and CI do not cover what Gate 1 recorded on this machine.
         TESTS_FAILED_REASON=""
-        if ! declare -F gate1_recorded_failure >/dev/null 2>&1; then
+        GATE1_LOOP_HEAD=""
+        if ! declare -F gate1_loop_refuses >/dev/null 2>&1; then
           TESTS_FAILED_REASON="Gate 1: the receipt check could not be loaded"
-        elif gate1_recorded_failure "$PR_NUM" "$_CODE_REPO"; then
+        elif gate1_loop_refuses "$PR_NUM" "$_CODE_REPO" "$TRUSTED_ROOT"; then
           TESTS_FAILED_REASON="$GATE1_RECEIPT_CHECK_REASON"
+        elif [ -n "$_GATE_SHA" ] && [ "$_GATE_SHA" != "$GATE1_LOOP_HEAD" ]; then
+          TESTS_FAILED_REASON="Gate 1: the tested commit ($GATE1_LOOP_HEAD) is not the one CI passed on ($_GATE_SHA)"
         fi
 
         if [ "$CODE_REVIEW_PASSED" = "false" ]; then
@@ -1854,30 +1857,22 @@ ${_ci_gate_detail}"
           if [ "$_DEP_DELETE_BRANCH" = "true" ] && ! { declare -F two_repo_mode_active >/dev/null 2>&1 && two_repo_mode_active; }; then
             _MERGE_ARGS+=(--delete-branch)
           fi
-          # D#2124: pin to the SHA the CI gate itself resolved — never a
-          # freshly-fetched head, which would be the ungated commit. When
-          # the gate was green with no SHA (test mode / CI_DISABLED
-          # stand-down / lib failed to source), merge unpinned and say so;
-          # skipping the merge would regress the D#1944 stand-down.
-          if [ -n "$_GATE_SHA" ]; then
-            _MERGE_ARGS+=(--match-head-commit "$_GATE_SHA")
-          else
-            _log "D#$DISC_NUM PR#$PR_NUM: merging unpinned — no gated head SHA available from the CI check"
+          # The merge is pinned to the commit whose tests Gate 1 recorded. Where
+          # the CI gate named a commit too, the two were compared above.
+          if [ -n "$GATE1_LOOP_HEAD" ]; then
+            _MERGE_ARGS+=(--match-head-commit "$GATE1_LOOP_HEAD")
           fi
           _GH_MERGE_OUT=""
           # EB-10d: with cloud_bridge.operate true the cloud must say act or announce for THIS head
           # before the squash-merge (decide engine_merge, key merge:<pr>:<head sha>). Operate off or
           # absent: the gate returns 0 at once and nothing here changes.
           _CLOUD_GATE_RC=0
-          if [ -f "$SCRIPT_DIR/lib/cloud-merge-gate.sh" ]; then
+          if [ -n "$TESTS_FAILED_REASON" ]; then
+            : # Gate 1 refuses below. The cloud is not asked about a merge that cannot happen.
+          elif [ -f "$SCRIPT_DIR/lib/cloud-merge-gate.sh" ]; then
             source "$SCRIPT_DIR/lib/cloud-merge-gate.sh"
-            _CLOUD_SHA="${_GATE_SHA:-}"
-            if [ -z "$_CLOUD_SHA" ] && CLOUD_MERGE_GATE_ROOT="$TRUSTED_ROOT" cloud_merge_gate_operate_on; then
-              # No gated SHA from the CI check: decide on the live head, and pin the merge to that same head.
-              _CLOUD_SHA="$(_pr_head_sha "$PR_NUM")"
-              [ -n "$_CLOUD_SHA" ] && _MERGE_ARGS+=(--match-head-commit "$_CLOUD_SHA")
-            fi
-            CLOUD_MERGE_GATE_ROOT="$TRUSTED_ROOT" cloud_merge_gate "$PR_NUM" "$_CLOUD_SHA" "$DISC_NUM" || _CLOUD_GATE_RC=$?
+            # The cloud decides about the same commit the merge is pinned to.
+            CLOUD_MERGE_GATE_ROOT="$TRUSTED_ROOT" cloud_merge_gate "$PR_NUM" "$GATE1_LOOP_HEAD" "$DISC_NUM" || _CLOUD_GATE_RC=$?
           elif CLOUD_MERGE_GATE_ROOT="$TRUSTED_ROOT" bash -c 'grep -qE "\"operate\"[[:space:]]*:[[:space:]]*(true|\"|[^f[:space:]])" "$CLOUD_MERGE_GATE_ROOT/.autonomous-team/config.json" 2>/dev/null'; then
             _CLOUD_GATE_RC=5
           fi
@@ -1885,7 +1880,6 @@ ${_ci_gate_detail}"
             _log "D#$DISC_NUM PR#$PR_NUM: cloud decide refused the merge (exit $_CLOUD_GATE_RC: 3 ask, 4 halted, 5 unusable) — pr_state stays merging; next iteration asks again"
             MERGE_RC=$_CLOUD_GATE_RC
           elif [ -n "$TESTS_FAILED_REASON" ]; then
-            # Asked after the cloud, so a halt or a refusal keeps its own code.
             _log "D#$DISC_NUM PR#$PR_NUM: merging blocked — $TESTS_FAILED_REASON"
             MERGE_RC=6
           else
@@ -1932,8 +1926,8 @@ ${_ci_gate_detail}"
             # isn't reported next to a rate-limit guess.
             if [ "$_CLOUD_GATE_RC" -ne 0 ] || [ -n "$TESTS_FAILED_REASON" ]; then
               : # refused by the cloud gate or the recorded tests above (already logged)
-            elif [ -n "$_GATE_SHA" ] && printf '%s' "${_GH_MERGE_OUT:-}" | grep -qiE 'head branch was modified|does not match|match-head-commit'; then
-              _log "D#$DISC_NUM PR#$PR_NUM: merge refused — head branch moved since the CI gate read SHA $_GATE_SHA (expected outcome of the SHA pin; next iteration retries)"
+            elif [ -n "$GATE1_LOOP_HEAD" ] && printf '%s' "${_GH_MERGE_OUT:-}" | grep -qiE 'head branch was modified|does not match|match-head-commit'; then
+              _log "D#$DISC_NUM PR#$PR_NUM: merge refused — head branch moved since the tested commit $GATE1_LOOP_HEAD (expected outcome of the SHA pin; next iteration retries)"
             else
               _log "D#$DISC_NUM PR#$PR_NUM: merge failed (rc=$MERGE_RC) — may be rate-limited or already merged"
             fi

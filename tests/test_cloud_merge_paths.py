@@ -70,6 +70,20 @@ class World:
             f.write('#!/usr/bin/env bash\nprintf "%%s\\n" "$2" >> "%s"\n' % self.tlog)
         self.server = None
         self.config(True)
+        for pr in (77, 30000):  # Gate 1 passed for the head of both PRs
+            self.receipt(pr)
+
+    def receipt(self, pr):
+        path = "%s/gate1-receipts/o__r/%d-%s.json" % (self.state, pr, SHA)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as f:
+            json.dump({"schema": 1, "caller": {
+                "pr": pr, "repo": "o/r", "pr_head_sha": SHA, "tree_root": "/tmp/t",
+                "gate1_runner_copy": "/tmp/op/run-pr-tests.sh", "gate1_containment": "NONE (same-uid)",
+                "containment_probes": {}, "containment_verdict": "UNCONTAINED", "env": {},
+                "written_at": "2026-01-01T00:00:00Z", "receipt_path": path},
+                "head_reported": {"routing": [], "tests_run": [{"command": "true", "exit_code": 0}],
+                                  "partial": False, "measured_tree": {}}}, f)
 
     def config(self, operate):
         os.makedirs(self.root + "/.autonomous-team", exist_ok=True)
@@ -184,15 +198,14 @@ def test_team_lead_iteration_matrix(world, mode):
         assert world.lanes() == ["refused"]
 
 
-def test_team_lead_iteration_operate_off_is_todays_command(world):
+def test_team_lead_iteration_operate_off_merges_the_tested_head(world):
     for op in (False, "absent"):
         world.config(op)
         if os.path.exists(world.calls):
             os.remove(world.calls)
         r = _run_team_lead(world)
         calls = open(world.calls).read()
-        assert "pr merge 77 --squash --delete-branch --repo o/r" in calls and "match-head" not in calls, r.stdout
-        assert "headRefOid" not in calls
+        assert "pr merge 77 --squash --delete-branch --match-head-commit %s --repo o/r" % SHA in calls, r.stdout
     assert not os.path.exists(world.sock)
 
 
@@ -262,12 +275,12 @@ def test_step5_matrix(world, mode):
         assert pr_state["value"]["phase"] == "merging"
 
 
-def test_step5_operate_off_or_absent_is_unchanged(world):
+def test_step5_operate_off_or_absent_merges_the_tested_head(world):
     for op in (False, "absent"):
         world.config(op)
         r = _step5(world, gate_sha=None)
         out = r.stdout + r.stderr
-        assert "GH_MERGE_ARGS" in out and "merging unpinned" in out and "--match-head-commit" not in out
+        assert "GH_MERGE_ARGS" in out and "--match-head-commit " + SHA in out, out
     assert not os.path.exists(world.sock)
     assert world.lanes() == []
 

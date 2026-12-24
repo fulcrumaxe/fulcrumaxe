@@ -240,6 +240,29 @@ def check(root):
     return 0
 
 
+def test_command_state(root):
+    """"none" for an installed project with no test command, neither set nor
+    detected: the loop does not merge there. "yes" when there is one (unsure
+    counts as yes), "no" for a tree the engine was not installed into."""
+    if config_problem(root):
+        return "yes"
+    state = "no"
+    # What is on disk and what is committed: neither alone can switch it off.
+    for src in (WorkTreeSource(root), GitSource(root, "HEAD")):
+        cfg = src.json(CONFIG)
+        tests = cfg.get("tests") if cfg else None
+        if tests is not None and (not isinstance(tests, dict) or "command" in tests):
+            return "yes"
+        try:
+            if src.has(STAMP):
+                if detect(src)["arm"] != "none":
+                    return "yes"
+                state = "none"
+        except ValueError:
+            return "yes"
+    return state
+
+
 def run(root):
     """Run the project's install and test commands on the files as they are."""
     try:
@@ -266,6 +289,9 @@ def run(root):
 
 def main(argv):
     args = argv[1:]
+    if len(args) == 2 and args[1] == "state":
+        print(test_command_state(args[0]))
+        return 0
     if len(args) == 2 and args[1] == "run":
         return run(args[0])
     if len(args) == 2 and args[1] == "check":
