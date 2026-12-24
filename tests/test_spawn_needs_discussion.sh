@@ -13,7 +13,9 @@ P="$WORK/project"
 mkdir -p "$P/.autonomous-team" "$WORK/bin" "$WORK/home" "$WORK/state" "$WORK/fleet"
 cp -r "$REPO_ROOT/scripts" "$REPO_ROOT/fx_engine" "$P/"
 git init -q "$P"
+# Both files, as an install writes them: the Python side reads project.json.
 printf '{"repo": "acme/plans"}\n' >"$P/.autonomous-team/config.json"
+printf '{"repo": "acme/plans"}\n' >"$P/.autonomous-team/project.json"
 
 for name in claude tmux systemctl crontab; do
   printf '#!/bin/sh\nexit 97\n' >"$WORK/bin/$name"
@@ -33,9 +35,18 @@ chmod +x "$WORK/bin/"*
 for name in pre-spawn-check.sh post-agent-hook.sh rotate-team-log.sh setup-state-dir.sh; do
   printf '#!/usr/bin/env bash\nexit 0\n' >"$P/scripts/$name"
 done
+# The spawn script reads the JSON from a line starting "{" to a line that is just "}".
 cat >"$P/scripts/pre-spawn-check.sh" <<'STUB'
 #!/usr/bin/env bash
-echo '{"allowed": true, "persona_voice": "", "working_principles": "", "self_observe_gate": "", "gate_context": {"gates": {}}}'
+cat <<'JSON'
+{
+  "allowed": true,
+  "persona_voice": "",
+  "working_principles": "",
+  "self_observe_gate": "",
+  "gate_context": {"gates": {}}
+}
+JSON
 STUB
 printf '# no token in this test\n' >"$P/scripts/lib/gh-token.sh"
 # Discussion 1 has a Spec; Discussion 2 is still being discussed.
