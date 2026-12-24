@@ -588,6 +588,7 @@ OLD_ENGINE=021ea867a0cfddd20b354b95728c469ff57373dd
 # The documented /update, run as commands/update.md says, on an earlier root-layout
 # install in a folder with a space in its name. $1 of update_run is the expected exit.
 update_run() { local want="$1" rc=0; run bash "$P/scripts/update-apply.sh" --engine-root "$SRC" || rc=$?; [ "$rc" = "$want" ] || { echo "update exited $rc, not $want"; return 1; }; }
+records_of() { (cd "$1" && find . ! -name 'audit*' | LC_ALL=C sort && find . -type f ! -name 'audit*' -exec cksum {} + | LC_ALL=C sort -k3); }
 documented_update_from_earlier() {
   local old="$WORK/old-engine" owner here P STUB_ORIGIN HOME links_before cmd sums copy="$WORK/d copy"
   rm -rf "$old" "$WORK/d w" "$WORK/homeD" "$WORK/originD.git" "$copy"
@@ -608,7 +609,14 @@ documented_update_from_earlier() {
   links_before="$(links_of "$P")"
   [ "$(grep -c " $HOME/.widget-state/" <<<"$links_before")" -ge 3 ] || { echo "coldstart made no record links: $links_before"; return 1; }
   # The installed update script predates --preview-of: it previews, and the apply refuses.
+  # The preview's copy carries the record links: the records stay byte for byte.
+  sums="$(records_of "$HOME/.widget-state")" || return 1
   update_run 10 || return 1
+  [ "$(records_of "$HOME/.widget-state")" = "$sums" ] || { echo "the old script's preview changed the records"; diff <(printf '%s\n' "$sums") <(records_of "$HOME/.widget-state"); return 1; }
+  # A real project that lies where a preview copy would, without every mark of one.
+  local tmpd="$WORK/d tmp"
+  rm -rf "$tmpd" && mkdir -p "$tmpd/gh-config" && cp -a "$P" "$tmpd/mirror" || return 1
+  refused "claim --here" env FX_SKIP_MEMORY_SEED=1 GH_CONFIG_DIR="$tmpd/gh-config" bash "$SRC/loop-bootstrap/bootstrap.sh" --repo "$SLUG" "$tmpd/mirror" || return 1
   update_run 20 || return 1
   [ ! -e "$owner" ] || { echo "the update recorded an owner"; return 1; }
   cmd="$(grep -o 'run: cd .*' <<<"$OUT" | head -1)"; cmd="${cmd#run: }"
@@ -626,10 +634,10 @@ documented_update_from_earlier() {
   said "belongs to $here," || return 1
   cd "$here" || return 1
   rm -f "$owner"
-  sums="$(cd "$HOME/.widget-state" && cksum project.json stats.duckdb)" || return 1
+  sums="$(records_of "$HOME/.widget-state")" || return 1
   update_run 20 || return 1
   [ ! -e "$owner" ] || { echo "a preview recorded an owner"; return 1; }
-  [ "$(cd "$HOME/.widget-state" && cksum project.json stats.duckdb)" = "$sums" ] || { echo "the preview changed the records"; return 1; }
+  [ "$(records_of "$HOME/.widget-state")" = "$sums" ] || { echo "the preview changed the records"; return 1; }
   cmd="$(grep -o 'run: cd .*' <<<"$OUT" | head -1)"; cmd="${cmd#run: }"
   [ -n "$cmd" ] && ! grep -q 'mirror' <<<"$cmd" || { echo "no command naming the project: $cmd"; return 1; }
   run bash -c "$cmd" || return 1

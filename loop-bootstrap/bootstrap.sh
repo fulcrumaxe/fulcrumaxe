@@ -1331,11 +1331,14 @@ fx_symlink_preflight() {
   local ours venv=""
   ours="$(PYTHONDONTWRITEBYTECODE=1 python3 "$SCRIPT_DIR/../fx_engine/state_owner.py" own-links "$TARGET" ${PREVIEW_OF:+"$PREVIEW_OF"} 2>/dev/null || true)"
   # An installed update-apply.sh from before --preview-of cannot name the project.
-  # Its copy (mktemp/mirror, gh config beside it, no commits) is thrown away and never
-  # written through a link, so the owner is judged when the update is applied.
+  # Its copy is thrown away and never written through a link, so the owner is judged
+  # when the update is applied. Every mark that script leaves on a copy must be there.
+  [[ -z "$PREVIEW_OF" ]] || FX_PREVIEW_COPY=true
   if [[ -z "$PREVIEW_OF" && "${TARGET##*/}" == mirror && "${FX_SKIP_MEMORY_SEED:-}" == 1 \
-        && "${GH_CONFIG_DIR##*/}" == gh-config && "${GH_CONFIG_DIR%/*}" -ef "${TARGET%/*}" ]] \
+        && "${GH_CONFIG_DIR##*/}" == gh-config && "${GH_CONFIG_DIR%/*}" -ef "${TARGET%/*}" \
+        && "$(git -C "$TARGET" config --local user.email 2>/dev/null)" == update-preview@localhost ]] \
      && ! git -C "$TARGET" rev-parse -q --verify HEAD >/dev/null 2>&1; then
+    FX_PREVIEW_COPY=true
     ours=$'.autonomous-team/state.db\n.autonomous-team/stats.duckdb\n.autonomous-team/audit.jsonl'
     echo "preview copy: whose records the project's links lead to is checked when the update is applied"
   fi
@@ -2576,7 +2579,8 @@ if [[ "$DRY_RUN" != "true" ]]; then
   # touch it (and the stage is not its owner), so for the check it names a scratch one.
   SMOKE_PJ="$TARGET/.autonomous-team/project.json"
   SMOKE_STATE="${FX_STAGE_BASE:-}/state"
-  if [[ "$LAYOUT" == "2" && -n "$FX_STAGE_BASE" && -f "$SMOKE_PJ" && ! -L "$SMOKE_PJ" ]]; then
+  # An update's preview is such a case too: it must leave the records as they are.
+  if [[ ( "$LAYOUT" == "2" || "${FX_PREVIEW_COPY:-}" == true ) && -n "$FX_STAGE_BASE" && -f "$SMOKE_PJ" && ! -L "$SMOKE_PJ" ]]; then
     cp -p "$SMOKE_PJ" "$FX_STAGE_BASE/project.json.saved"
     python3 -c '
 import json, sys
@@ -2590,7 +2594,7 @@ except (OSError, ValueError, TypeError):
     pass
 ' "$SMOKE_PJ" "$SMOKE_STATE"
   fi
-  [[ "$LAYOUT" == "2" && -n "$FX_STAGE_BASE" ]] && SMOKE_ENV+=(AUTONOMOUS_TEAM_STATE_DIR="$SMOKE_STATE")
+  [[ ( "$LAYOUT" == "2" || "${FX_PREVIEW_COPY:-}" == true ) && -n "$FX_STAGE_BASE" ]] && SMOKE_ENV+=(AUTONOMOUS_TEAM_STATE_DIR="$SMOKE_STATE")
   if IMPORT_ERR=$(cd "$(fx_eng)" && env ${SMOKE_ENV[@]+"${SMOKE_ENV[@]}"} PYTHONDONTWRITEBYTECODE=1 python3 -c "import fx_engine.server" 2>&1 >/dev/null); then
     echo "OK: fx_engine.server imports cleanly in the installed target."
   else
