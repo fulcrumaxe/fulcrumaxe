@@ -41,14 +41,17 @@
 # i.e. the short window, matching the fail-safe direction (self-heal caps
 # rather than jam).
 
-# _reconcile_grace_build_candidates <settings_path> <repo_root>
+# shellcheck source=scripts/lib/project-root.sh
+source "$(dirname "${BASH_SOURCE[0]}")/project-root.sh"
+
+# _reconcile_grace_build_candidates <settings_path> <project_root>
 # Sets the global array _RG_CANDIDATES to the settings file(s) to check:
 # the given path (if any) plus its sibling settings.json <-> settings.local.json
-# in the same directory. Falls back to repo_root/.claude's pair when no path
+# in the same directory. Falls back to project_root/.claude's pair when no path
 # is given.
 _reconcile_grace_build_candidates() {
   local settings_path="$1"
-  local repo_root="$2"
+  local project_root="$2"
   _RG_CANDIDATES=()
 
   if [[ -n "$settings_path" ]]; then
@@ -61,7 +64,7 @@ _reconcile_grace_build_candidates() {
       settings.json)       _RG_CANDIDATES+=("$dir/settings.local.json") ;;
     esac
   else
-    _RG_CANDIDATES+=("$repo_root/.claude/settings.json" "$repo_root/.claude/settings.local.json")
+    _RG_CANDIDATES+=("$project_root/.claude/settings.json" "$project_root/.claude/settings.local.json")
   fi
 }
 
@@ -99,9 +102,7 @@ sys.exit(1)
 # detection logic.
 reconcile_grace_hook_registered() {
   local settings_path="${1:-}"
-  local repo_root
-  repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-  _reconcile_grace_build_candidates "$settings_path" "$repo_root"
+  _reconcile_grace_build_candidates "$settings_path" "$(fx_own_project_root)"
   _reconcile_grace_find_registered "${_RG_CANDIDATES[@]}" >/dev/null
 }
 
@@ -162,7 +163,7 @@ reconcile_grace_window() {
   win_loop=$(python3 "$repo_root/fx_engine/control_plane.py" get policies.team_lead.agent_run_stale_after_min 2>/dev/null | tr -d '"' || echo "$loop_default")
   [[ "$win_loop" =~ ^[0-9]+$ ]] || win_loop=$loop_default
 
-  _reconcile_grace_build_candidates "$settings_path" "$repo_root"
+  _reconcile_grace_build_candidates "$settings_path" "$(fx_own_project_root)"
 
   local hook_file window reason
   if hook_file=$(_reconcile_grace_find_registered "${_RG_CANDIDATES[@]}"); then

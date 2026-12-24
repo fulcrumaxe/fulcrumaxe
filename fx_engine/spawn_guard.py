@@ -41,6 +41,7 @@ except ImportError:
     import sys
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
     from fx_engine.control_plane import ControlPlane  # type: ignore[no-redef]
+from fx_engine import project_paths
 
 # ---------------------------------------------------------------------------
 # Constants / defaults (overridable via config policies.spawn_guard.*)
@@ -50,7 +51,8 @@ _DEFAULT_MIN_INTERVAL_SECONDS: int = 60
 _DEFAULT_PER_SOURCE_CAP: int = 1
 _DEFAULT_GLOBAL_CAP: int = 2
 
-_STATS_FILE = Path(".autonomous-team/spawn-guard-stats.json")
+# In the project, where team_status reads it, whatever the current directory is.
+_STATS_FILE = project_paths.install_root() / ".autonomous-team" / "spawn-guard-stats.json"
 
 
 # ---------------------------------------------------------------------------

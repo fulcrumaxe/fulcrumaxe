@@ -43,9 +43,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 _DEFAULT_AGE_DAYS = 30
 _DEFAULT_MAX_COUNT = 50
-_LESSONS_DIR = Path(".autonomous-team/lessons")
-
-
 def _repo_root() -> Path:
     """The project the engine is installed in (lessons and their config are its own)."""
     from fx_engine import project_paths  # local: this file also runs as a script
@@ -54,7 +51,7 @@ def _repo_root() -> Path:
 
 
 def _lessons_dir() -> Path:
-    return _repo_root() / _LESSONS_DIR
+    return _repo_root() / ".autonomous-team" / "lessons"
 
 
 def _load_config() -> dict:

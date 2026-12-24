@@ -389,7 +389,9 @@ def check_all(
     DriftReport
     """
     if claude_md_path is None:
-        claude_md_path = Path(__file__).parent.parent / "CLAUDE.md"
+        from fx_engine import project_paths
+
+        claude_md_path = project_paths.install_root() / "CLAUDE.md"
 
     agents_dir = claude_md_path.parent / ".claude" / "agents"
     exemptions = _load_exemptions(exemptions_path)
