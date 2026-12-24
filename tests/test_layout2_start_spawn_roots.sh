@@ -31,6 +31,23 @@ check "personas are the project's" "$P/.autonomous-team/personas" "$got"
 got="$(cd "$P/sub" && bash -c 'source "$1"; reconcile_grace_hook_registered && echo yes || echo no' _ "$E/scripts/lib/reconcile-grace.sh" 2>/dev/null)"
 check "a hook registered in the project's settings is seen" yes "$got"
 
+# Without a repository the spawn templates still load; writing a prompt is refused.
+got="$(cd "$P/sub" && python3 - "$E" <<'PY'
+import sys
+sys.path.insert(0, sys.argv[1])
+from fx_engine import spawn_templates
+
+try:
+    spawn_templates._require_repo()
+    print("accepted")
+except RuntimeError:
+    print("refused")
+PY
+)"
+check "a spawn prompt is refused without a repository" refused "$got"
+# The drift check needs one named.
+printf '{"repo": "acme/widget"}' >"$P/.autonomous-team/project.json"
+
 # Python modules, started outside the engine folder.
 pyout="$(cd "$P/sub" && python3 - "$E" <<'PY'
 import sys
@@ -45,15 +62,6 @@ print("context", context_manager.ProjectContext()._state_dir)
 print("lessons", lessons._lessons_dir())
 print("spawn_guard", spawn_guard._STATS_FILE)
 print("lock", trigger.LOCK_PATH)
-
-# This project names no repository: loading is fine, writing a prompt is not.
-from fx_engine import spawn_templates
-
-try:
-    spawn_templates._require_repo()
-    print("norepo accepted")
-except RuntimeError:
-    print("norepo refused")
 
 
 class Seen(Exception):
@@ -72,7 +80,6 @@ except Seen as s:
 PY
 )"
 got() { sed -n "s/^$1 //p" <<<"$pyout"; }
-check "a spawn prompt is refused without a repository" refused "$(got norepo)"
 check "agent cards" "$P/.autonomous-team/agents" "$(got agent_cards)"
 check "hook dedup store" "$P/.autonomous-team/hook-events/seen.sqlite" "$(got seen_db)"
 check "budget ceiling from the project's config" 4321 "$(got ceiling)"
