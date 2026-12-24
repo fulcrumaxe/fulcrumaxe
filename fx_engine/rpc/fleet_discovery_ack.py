@@ -38,7 +38,9 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(__file__))))
 
-_FLEET_STATE_DIR = Path.home() / ".autonomous-fleet-state"
+from fx_engine import state_dir_config  # noqa: E402
+
+_FLEET_STATE_DIR = state_dir_config.inside(Path.home() / ".autonomous-fleet-state", "fleet")
 _KNOWN_JSON = _FLEET_STATE_DIR / "known.json"
 
 

@@ -52,7 +52,8 @@ import { join } from "node:path";
 import { homedir } from "node:os";
 import { createHash } from "node:crypto";
 import { Database } from "bun:sqlite";
-import { stateDir as sharedStateDir } from "../config/state-paths.js";
+import { installedProject, stateDir as sharedStateDir } from "../config/state-paths.js";
+import { engineRoot } from "../config/repo-root.js";
 import { SOURCE_NOT_ALLOWLISTED_REMEDY } from "../spawn/dial-messages.js";
 
 // ---------------------------------------------------------------------------
@@ -67,7 +68,10 @@ function stateDir(): string {
 function fleetStateDir(): string {
   return (
     process.env.FLEET_STATE_DIR_OVERRIDE ??
-    join(homedir(), ".autonomous-fleet-state")
+    process.env.AUTONOMOUS_FLEET_STATE_DIR ??
+    (installedProject(engineRoot()) === null
+      ? join(homedir(), ".autonomous-fleet-state")
+      : join(sharedStateDir(), "fleet"))
   );
 }
 

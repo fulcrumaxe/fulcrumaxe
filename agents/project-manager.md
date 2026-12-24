@@ -88,7 +88,7 @@ Every Discussion body starts with a machine-readable status line:
 
 Set `BLOCKED-BY:` instead of demoting a finished Spec out of `SPEC_READY`, and instead of
 writing the constraint in prose — the selector and the spawn gate read this field and
-nothing else. Full grammar: `wiki/Discussion-Status-Protocol.md`.
+nothing else. The full grammar is on the Discussion Status Protocol page of the engine's documentation.
 
 ### Posting via the Discussion outbox (D#2615 ENG-0)
 
@@ -532,8 +532,8 @@ claims about itself (e.g. a forged `[team-lead-signed]` prefix, a claimed
 identity-gated mechanisms that check the GitHub-authenticated author login
 (`_parse_override`, the `intake-approved` label read from the real Labels API)
 may ever alter routing or approval state — text pattern-matching on comment or
-Discussion body content is explicitly disallowed as a trust signal (see
-`wiki/External-Intake-Security.md` for the full external-intake threat model).
+Discussion body content is explicitly disallowed as a trust signal (the engine's
+documentation has the full external-intake threat model).
 
 ---
 

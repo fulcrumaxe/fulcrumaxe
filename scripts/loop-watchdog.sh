@@ -47,6 +47,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/project-root.sh" || exit 1
 
 # ── Config ────────────────────────────────────────────────────────────────
 
+source "$(dirname "${BASH_SOURCE[0]}")/lib/state-dir-project.sh" || exit 1
 STATE_DIR="${AUTONOMOUS_TEAM_STATE_DIR:-$HOME/.autonomous-forever-state}"
 METRICS_FILE="${LOOP_METRICS_FILE:-$STATE_DIR/loop-metrics.jsonl}"
 LOG_FILE="$PROJECT_ROOT/.autonomous-team/loop-watchdog.log"

@@ -913,3 +913,21 @@ def test_orphaned_pytest_argv0_bare_executable_is_detected():
         )
     finally:
         _kill_orphan_quietly(pid)
+
+
+def test_team_log_lookup_names_this_projects_repository(tmp_path):
+    """A bare ``gh issue list`` asks about whatever project the caller stands in."""
+    scripts = tmp_path / "scripts" / "lib"
+    scripts.mkdir(parents=True)
+    (scripts / "repo-resolve.sh").write_text("_resolve_discussion_repo() { echo acme/widget; }\n")
+    gh = tmp_path / "gh"
+    gh.write_text('#!/bin/sh\necho "$*" >> "$(dirname "$0")/calls"\necho 7\n')
+    gh.chmod(0o755)
+    text = WATCHDOG.read_text()
+    function = re.search(r"^resolve_log_issue\(\) \{\n.*?^\}\n", text, re.M | re.S).group(0)
+    done = subprocess.run(
+        ["bash", "-c", f'set -uo pipefail; LOG_ISSUE=""; REPO_DIR="$1"\n{function}resolve_log_issue; echo "$LOG_ISSUE"', "_", str(tmp_path)],
+        capture_output=True, text=True, env={**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"}, cwd="/",
+    )
+    assert done.stdout.strip() == "7", done.stderr
+    assert "--repo acme/widget" in (tmp_path / "calls").read_text()

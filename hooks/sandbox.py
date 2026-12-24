@@ -55,7 +55,7 @@ from hooks.sandbox_rules import (  # noqa: E402
 )
 from hooks.background_rules import classify_background  # noqa: E402
 from hooks.enter_worktree_rule import classify_enter_worktree  # noqa: E402
-from hooks.payload_shape import record_payload_shape  # noqa: E402
+from hooks.payload_shape import default_state_dir, record_payload_shape  # noqa: E402
 from hooks.spawn_tag_redaction import redact_spawn_tags  # noqa: E402
 
 # ---------------------------------------------------------------------------
@@ -344,9 +344,9 @@ def _write_gh_api_mutation_allow_event(
         _state_dir_override = os.environ.get("AUTONOMOUS_TEAM_STATE_DIR")
         _home = os.environ.get("HOME")
         if _state_dir_override:
-            state_dir = Path(_state_dir_override)
+            state_dir = default_state_dir(_home or "", _state_dir_override)
         elif _home:
-            state_dir = Path(_home) / ".autonomous-forever-state"
+            state_dir = default_state_dir(_home)
         else:
             state_dir = None
         if state_dir is not None and state_dir.exists():
@@ -430,9 +430,9 @@ def _write_archive_protocol_warning_event(
         _state_dir_override = os.environ.get("AUTONOMOUS_TEAM_STATE_DIR")
         _home = os.environ.get("HOME")
         if _state_dir_override:
-            state_dir = Path(_state_dir_override)
+            state_dir = default_state_dir(_home or "", _state_dir_override)
         elif _home:
-            state_dir = Path(_home) / ".autonomous-forever-state"
+            state_dir = default_state_dir(_home)
         else:
             state_dir = None
         if state_dir is not None and state_dir.exists():
@@ -491,9 +491,9 @@ def _write_head_flip_warning_event(
         _state_dir_override = os.environ.get("AUTONOMOUS_TEAM_STATE_DIR")
         _home = os.environ.get("HOME")
         if _state_dir_override:
-            state_dir = Path(_state_dir_override)
+            state_dir = default_state_dir(_home or "", _state_dir_override)
         elif _home:
-            state_dir = Path(_home) / ".autonomous-forever-state"
+            state_dir = default_state_dir(_home)
         else:
             state_dir = None
         if state_dir is not None and state_dir.exists():
@@ -547,9 +547,9 @@ def _write_unclassified_command_event(cwd: str, command: str) -> None:
         _state_dir_override = os.environ.get("AUTONOMOUS_TEAM_STATE_DIR")
         _home = os.environ.get("HOME")
         if _state_dir_override:
-            state_dir = Path(_state_dir_override)
+            state_dir = default_state_dir(_home or "", _state_dir_override)
         elif _home:
-            state_dir = Path(_home) / ".autonomous-forever-state"
+            state_dir = default_state_dir(_home)
         else:
             state_dir = None
         if state_dir is not None and state_dir.exists():

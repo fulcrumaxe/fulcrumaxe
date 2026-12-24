@@ -15,14 +15,68 @@
  * — never by hand-editing this file.
  */
 
+import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, isAbsolute, join } from "node:path";
+import { engineRoot } from "./repo-root.js";
 
 export const DEFAULT_STATE_DIRNAME = ".autonomous-forever-state";
 
-/** Root directory for all runtime state. Override via AUTONOMOUS_TEAM_STATE_DIR. */
-export function stateDir(): string {
-  return process.env["AUTONOMOUS_TEAM_STATE_DIR"] ?? join(homedir(), DEFAULT_STATE_DIRNAME);
+/**
+ * The project this engine is installed in (<project>/.fulcrumaxe/engine), its
+ * main checkout; null for any other tree. Mirrors fx_engine/state_dir_config.py.
+ */
+export function installedProject(engine: string): string | null {
+  if (basename(engine) !== "engine" || basename(dirname(engine)) !== ".fulcrumaxe") return null;
+  const project = dirname(dirname(engine));
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")));
+  const git = spawnSync("git", ["-C", project, "rev-parse", "--path-format=absolute", "--git-common-dir"], {
+    encoding: "utf8",
+    env,
+  });
+  const common = git.status === 0 ? git.stdout.trim() : "";
+  return basename(common) === ".git" ? dirname(common) : project;
+}
+
+const owned = new Set<string>();
+
+/**
+ * Throws when a project install is pointed at another project's state folder.
+ * The rules live in one place, fx_engine/state_owner.py.
+ */
+function assertOwn(engine: string, dir: string): string {
+  const script = join(engine, "fx_engine", "state_owner.py");
+  if (owned.has(`${engine}\0${dir}`) || !existsSync(script) || installedProject(engine) === null) return dir;
+  const check = spawnSync("python3", [script, "check", dir], { encoding: "utf8" });
+  if (check.status !== 0) throw new Error(check.stderr?.trim() || `cannot tell whose state folder ${dir} is`);
+  owned.add(`${engine}\0${dir}`);
+  return dir;
+}
+
+/**
+ * Root directory for all runtime state. Override via AUTONOMOUS_TEAM_STATE_DIR.
+ * In a project install there is no home-folder default: only the folder the
+ * project's project.json names, else this throws; and neither it nor the
+ * override may be another project's.
+ */
+export function stateDir(engine: string = engineRoot()): string {
+  const set = process.env["AUTONOMOUS_TEAM_STATE_DIR"];
+  if (set !== undefined) return set === "" ? set : assertOwn(engine, set);
+  const project = installedProject(engine);
+  if (project === null) return join(homedir(), DEFAULT_STATE_DIRNAME);
+  const config = join(project, ".autonomous-team", "project.json");
+  let named: unknown;
+  try {
+    named = (JSON.parse(readFileSync(config, "utf8")) as { state_dir?: unknown }).state_dir;
+  } catch {
+    named = undefined;
+  }
+  const dir = typeof named === "string" ? named.replace(/^~(?=\/|$)/, homedir()) : "";
+  if (isAbsolute(dir)) return assertOwn(engine, dir);
+  throw new Error(
+    `no state folder for this project: add "state_dir" (an absolute path) to ${config}, or run coldstart, or set AUTONOMOUS_TEAM_STATE_DIR`,
+  );
 }
 
 /** DuckDB metrics store (stats_writer / stats_reader / stats-*.ts RPC modules). */

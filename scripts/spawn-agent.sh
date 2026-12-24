@@ -86,7 +86,7 @@ source "$SCRIPT_DIR/lib/gh-token.sh" || true
 # ── AUTONOMOUS_TEAM_STATE_DIR: read from project.json so telemetry lands in ──
 # the correct database for forked projects (Bug 4a — forked-project handoff).
 # shellcheck source=scripts/lib/state-dir.sh
-source "$SCRIPT_DIR/lib/state-dir.sh" || true
+[[ ! -f "$SCRIPT_DIR/lib/state-dir.sh" ]] || source "$SCRIPT_DIR/lib/state-dir.sh" || exit 1
 
 ROLE=""
 DISCUSSION=""
@@ -724,8 +724,12 @@ PSC_ARGS=(--role "$ROLE" --event-id "$EVENT_ID")
 [[ -n "$NO_REGISTER" ]] && PSC_ARGS+=(--dry-run)
 
 # ── 3. Run pre-spawn-check, capture JSON ──────────────────────────────────────
-PSC_RAW=$("$SCRIPT_DIR/pre-spawn-check.sh" "${PSC_ARGS[@]}" 2>/dev/null)
+# The check's stderr is kept: its ERROR line is the only thing that says why a spawn was refused.
+_PSC_ERR="$(mktemp)" || _PSC_ERR=/dev/null
+PSC_RAW=$("$SCRIPT_DIR/pre-spawn-check.sh" "${PSC_ARGS[@]}" 2>"$_PSC_ERR")
 PSC_EXIT=$?
+grep -E '^(ERROR|NOTE):' "$_PSC_ERR" >&2 || true
+[[ "$_PSC_ERR" == /dev/null ]] || rm -f "$_PSC_ERR"
 
 if [[ $PSC_EXIT -ne 0 ]]; then
   echo "Spawn blocked: pre-spawn-check exited $PSC_EXIT for role=$ROLE discussion=${DISCUSSION:-}" >&2

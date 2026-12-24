@@ -157,6 +157,56 @@ spawn_builder() {
   return "$bad"
 }
 
+# The limit on memory and the cap on agents live in one settings file: in the project's state
+# folder when the engine is in .fulcrumaxe/, in the home folder when it is at the root.
+fleet_home() { (cd "$1" && find . -printf '%p %s %T@\n' | LC_ALL=C sort && cat config.json); }
+spawn_short_of_memory() {
+  local conf want bad=0 state other="$HOME/.autonomous-fleet-state" before="" had_other="" real stub="$WORK/stubmem"
+  local -a executor=(bash "$E/scripts/spawn-agent.sh" --role executor --discussion 1 --task-prompt "walk task" --isolation worktree)
+  local -a manager=(bash "$E/scripts/spawn-agent.sh" --role project-manager --discussion 7 --task-prompt "walk task")
+  state="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["state_dir"])' "$P/.autonomous-team/project.json")" || return 1
+  conf="$(cd "$P" && PYTHONPATH="$E" python3 -c 'from fx_engine.fleet.concurrency import FLEET_CONFIG_PATH as p; print(p)')" || return 1
+  want="$other/config.json"; [ "$L" = 1 ] || want="$state/fleet/config.json"
+  [[ "$conf" == "$want" && "$conf" == "$WORK"/* ]] || { echo "the fleet settings are $conf, not $want"; return 1; }
+  if [ "$L" = 2 ]; then
+    # Another team's settings in the home folder would refuse every spawn, if they were read.
+    [ -e "$other" ] && had_other=1
+    [ -z "$had_other" ] || mv "$other" "$other.walk" || return 1
+    mkdir -p "$other" && printf '{"fleet_cap": 0, "min_free_memory_mb": 1000000000}\n' >"$other/config.json" || return 1
+    before="$(fleet_home "$other")"
+    run "${executor[@]}" || bad=1
+  fi
+  mkdir -p "${conf%/*}" || return 1
+  [[ ! -e "$conf" ]] || cp "$conf" "$conf.walk" || return 1
+  printf '{"min_free_memory_mb": 1000000000}\n' >"$conf"
+  run "${executor[@]}" && bad=1
+  said 'blocked_reason=low_memory' || bad=1
+  # A project manager refused for memory can be started as soon as there is memory.
+  run "${manager[@]}" && bad=1
+  said 'blocked_reason=low_memory' || bad=1
+  printf '{"min_free_memory_mb": 0}\n' >"$conf"
+  run "${manager[@]}" || bad=1
+  # The cap is read from the same file.
+  printf '{"fleet_cap": 0, "min_free_memory_mb": 0}\n' >"$conf"
+  run "${executor[@]}" && bad=1
+  said 'blocked_reason=fleet_cap_exceeded' || bad=1
+  # A memory check that crashes is named, and the spawn goes on.
+  printf '{"min_free_memory_mb": 0}\n' >"$conf"
+  real="$(command -v python3)" && mkdir -p "$stub" || return 1
+  printf '#!/bin/sh\ncase "$*" in *fx_engine.fleet.memory*) exit 1 ;; esac\nexec "%s" "$@"\n' "$real" >"$stub/python3"
+  chmod +x "$stub/python3"
+  run env PATH="$stub:$PATH" "${executor[@]}" || bad=1
+  said 'NOTE: the free-memory check failed' || bad=1
+  rm -f "$conf"
+  [[ ! -e "$conf.walk" ]] || mv "$conf.walk" "$conf"
+  if [ "$L" = 2 ]; then
+    [ "$(fleet_home "$other")" = "$before" ] || { echo "the home folder's fleet records were touched: $(ls "$other")"; bad=1; }
+    rm -rf "$other"
+    [ -z "$had_other" ] || mv "$other.walk" "$other"
+  fi
+  return "$bad"
+}
+
 # A builder started without isolation runs pwd in the project's main checkout;
 # the folder its prompt tells it to stop in must be that one.
 prompt_stops_in_main() {
@@ -375,6 +425,253 @@ uninstall() {
   hook_files_exist
 }
 
+# Layout 2 walks its day next to another project of the same user, with its own
+# install and state folder, and next to the home-folder state of a team that
+# runs from an engine checkout. The day may write to the walked project and its
+# own state folder, nothing else.
+neighbour() {
+  N="$WORK/neighbour"
+  git init -q -b main "$N" && git -C "$N" commit -q --allow-empty -m base || return 1
+  bash "$SRC/loop-bootstrap/bootstrap.sh" --repo other/team --layout 2 "$N" >"$WORK/neighbour.log" 2>&1 \
+    || { tail -25 "$WORK/neighbour.log"; return 1; }
+  local d
+  for d in "$HOME/.gadget-state" "$HOME/.autonomous-forever-state"; do
+    mkdir -p "$d/blackboard"
+    printf '{"repo": "other/team"}\n' > "$d/project.json"
+    printf 'records\n' > "$d/audit.jsonl"; printf 'db\n' > "$d/state.db"
+  done
+  echo "$N" > "$HOME/.gadget-state/owner-project"
+  python3 - "$N/.autonomous-team/project.json" "$HOME/.gadget-state" <<'PY'
+import json, os, sys
+d = json.load(open(sys.argv[1])) if os.path.exists(sys.argv[1]) else {}
+d.update(repo="other/team", state_dir=sys.argv[2])
+json.dump(d, open(sys.argv[1], "w"), indent=2)
+PY
+}
+# Every file, link and folder of the neighbour and of the home folder, the
+# walked project's own state folder aside.
+beside() {
+  (cd "$WORK" && find "neighbour" "home$L" -path "home$L/.widget-state" -prune -o \
+    \( -type f -exec sha256sum {} + \) -o \( -type l -printf '%p -> %l\n' \) -o \( -type d -print \) | LC_ALL=C sort)
+}
+neighbour_untouched() { diff <(cat "$WORK/beside.before") <(beside); }
+name_taken() {
+  local rc=0 before; before="$(beside)"
+  OUT="$(COLDSTART_STATE_ROOT="$HOME" bash "$E/scripts/coldstart.sh" --path "$P" --name gadget --mode existing 2>&1)" || rc=$?
+  printf '%s\n' "$OUT"
+  [ "$rc" -ne 0 ] && said "belongs to $WORK/neighbour" && said "name 'gadget' is taken" \
+    && said 'for example: --name gadget-2' && [ "$before" = "$(beside)" ]
+}
+# Without a configured state folder the morning stops; the home folder is not a fallback.
+no_state_dir() {
+  local rc=0 before
+  cp "$P/.autonomous-team/project.json" "$WORK/project.json.saved"
+  python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); del d["state_dir"]; json.dump(d, open(p,"w"), indent=2)' \
+    "$P/.autonomous-team/project.json" || return 1
+  before="$(beside)"
+  OUT="$(bash "$E/scripts/start-the-day.sh" 2>&1)" || rc=$?
+  printf '%s\n' "$OUT"
+  cp "$WORK/project.json.saved" "$P/.autonomous-team/project.json"
+  [ "$rc" -ne 0 ] && said 'no state folder for this project' && [ "$before" = "$(beside)" ]
+}
+
+# A state folder is one project's. Whatever points a project at another's (a
+# copy of the project, its settings, a link, the variable, an older folder that
+# carries no owner), it stops with a reason and the other folder keeps every byte.
+MINE_NAME=.widget-state
+contents() { (cd "$1" && find . \( -type f -exec sha256sum {} + \) -o \( -type l -printf '%p -> %l\n' \) -o -print | LC_ALL=C sort); }
+point_state_at() {
+  python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d["state_dir"]=sys.argv[2]; json.dump(d, open(p,"w"), indent=2)' \
+    "$P/.autonomous-team/project.json" "$1"
+}
+spawn_at() { bash "$1/.fulcrumaxe/engine/scripts/spawn-agent.sh" --role executor --discussion 1 --task-prompt "walk task" --isolation worktree; }
+# refused <words> <command...>: fails, and says why.
+refused() {
+  local words="$1"; shift
+  if OUT="$("$@" 2>&1)"; then echo "ran, though it must not: $*"; return 1; fi
+  said "$words" || { echo "  command: $*"; tail -4 <<<"$OUT"; return 1; }
+}
+# The guard as Claude Code runs it, on a command it blocks and records.
+hook_record() { printf '{"cwd":"%s","tool_name":"Bash","tool_input":{"command":"gh pr merge 1 --squash"}}' "$1/.claude/worktrees/agent-x" | python3 "$1/.fulcrumaxe/engine/hooks/sandbox.py"; }
+
+other_folder_refused() {
+  local bad=0 named before; before="$(beside)"
+  cp "$P/.autonomous-team/project.json" "$WORK/project.json.saved"
+  ln -sfn "$HOME/.gadget-state" "$WORK/alias-state"
+  for named in "$HOME/.gadget-state" "$WORK/alias-state"; do
+    point_state_at "$named" || bad=1
+    refused "belongs to $WORK/neighbour" spawn_at "$P" || bad=1
+    hook_record "$P" >/dev/null 2>&1
+  done
+  cp "$WORK/project.json.saved" "$P/.autonomous-team/project.json"
+  # The variable left in a shell by the other project, or naming any other folder:
+  # it and the project's settings disagree, and neither is picked silently.
+  export AUTONOMOUS_TEAM_STATE_DIR="$HOME/.gadget-state"
+  for named in spawn_at start-the-day merge-and-hook post-agent-hook; do
+    case "$named" in
+      spawn_at) refused "unset the variable" spawn_at "$P" || bad=1 ;;
+      merge-and-hook) refused "unset the variable" bash "$E/scripts/merge-and-hook.sh" --pr 1 || bad=1 ;;
+      *) refused "unset the variable" bash "$E/scripts/$named.sh" || bad=1 ;;
+    esac
+    said "$HOME/.gadget-state" && said "$HOME/$MINE_NAME" || bad=1
+  done
+  refused "unset the variable" python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from fx_engine import state_paths; state_paths.STATE_DIR' "$E" || bad=1
+  hook_record "$P" >/dev/null 2>&1
+  export AUTONOMOUS_TEAM_STATE_DIR="$WORK/not-configured"
+  refused "unset the variable" spawn_at "$P" || bad=1
+  [ ! -e "$WORK/not-configured" ] || { echo "the refused folder was made"; bad=1; }
+  unset AUTONOMOUS_TEAM_STATE_DIR
+  [ "$before" = "$(beside)" ] || { echo "the other project's folder changed"; bad=1; }
+  return "$bad"
+}
+
+copied_project_refused() {
+  local bad=0 copy="$WORK/copy$L" before; before="$(contents "$HOME/$MINE_NAME")"
+  cp -a "$P" "$copy" || return 1
+  cd "$copy" || return 1   # someone working in the copy
+  refused "belongs to $P," spawn_at "$copy" || bad=1
+  refused "belongs to $P," bash "$copy/.fulcrumaxe/engine/scripts/start-the-day.sh" || bad=1
+  refused "belongs to $P," python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from fx_engine import state_paths; state_paths.STATE_DIR' "$copy/.fulcrumaxe/engine" || bad=1
+  hook_record "$copy" >/dev/null 2>&1
+  [ "$before" = "$(contents "$HOME/$MINE_NAME")" ] || { echo "the copy wrote into the original's folder"; bad=1; }
+  cd "$P" && rm -rf "$copy"
+  return "$bad"
+}
+
+# A second coldstart under another name says why, and leaves no folder behind. A variable
+# saying "a test is running" lets no other folder through either.
+second_name_refused() {
+  local bad=0
+  refused "already uses the state folder $HOME/$MINE_NAME" env COLDSTART_STATE_ROOT="$HOME" bash "$E/scripts/coldstart.sh" --path "$P" --name second --mode existing || bad=1
+  said "unset the variable|is taken" >/dev/null && { echo "misleading advice: $OUT"; bad=1; }
+  [ ! -e "$HOME/.second-state" ] || { echo "a folder was left behind"; bad=1; }
+  refused "unset the variable" env PYTEST_CURRENT_TEST=x AUTONOMOUS_TEAM_STATE_DIR="$WORK/empty-named" bash "$E/scripts/start-the-day.sh" || bad=1
+  [ ! -e "$WORK/empty-named" ] || { echo "the refused folder was made"; bad=1; }
+  return "$bad"
+}
+
+# Records of another repository with no owner file, as an older team has them.
+unmarked_foreign_refused() {
+  local bad=0 before old="$HOME/.autonomous-forever-state"; before="$(beside)"
+  cp "$P/.autonomous-team/project.json" "$WORK/project.json.saved"
+  point_state_at "$old" || return 1
+  refused "holds the records of other/team" spawn_at "$P" || bad=1
+  refused "holds the records of other/team" env COLDSTART_STATE_ROOT="$HOME" bash "$E/scripts/coldstart.sh" --path "$P" --name autonomous-forever --mode existing || bad=1
+  refused "holds the records of other/team" python3 "$E/fx_engine/state_owner.py" claim "$old" || bad=1
+  cp "$WORK/project.json.saved" "$P/.autonomous-team/project.json"
+  [ "$before" = "$(beside)" ] || { echo "the unmarked folder changed"; bad=1; }
+  return "$bad"
+}
+
+# An older install of this project keeps running; a moved one needs one command.
+older_and_moved() {
+  local bad=0 owner="$HOME/$MINE_NAME/owner-project" here; here="$(cd "$P" && pwd -P)"
+  # An older running project has records and no owner. A copy of it has the same
+  # repository and project.json: neither starts until one command says which it is.
+  local copy="$WORK/copy-older" before
+  rm -f "$owner"
+  rm -rf "$copy"; cp -a "$P" "$copy"
+  before="$(cd "$HOME/$MINE_NAME" && find . -type f -exec sha256sum {} + | LC_ALL=C sort)"
+  cd "$copy" || return 1
+  refused "A copy of a project needs its own" spawn_at "$copy" || bad=1
+  refused "A copy of a project needs its own" bash "$copy/.fulcrumaxe/engine/scripts/start-the-day.sh" || bad=1
+  cd "$P" || return 1
+  [ "$before" = "$(cd "$HOME/$MINE_NAME" && find . -type f -exec sha256sum {} + | LC_ALL=C sort)" ] || { echo "the copy wrote into the folder"; bad=1; }
+  refused "no owner yet" spawn_at "$P" || bad=1
+  run python3 "$E/fx_engine/state_owner.py" claim "$HOME/$MINE_NAME" || bad=1
+  [ "$(cat "$owner" 2>/dev/null)" = "$here" ] || { echo "the folder was not marked"; bad=1; }
+  OUT="$(spawn_at "$P" 2>&1)" || { echo "refused after claim: $OUT"; bad=1; }
+  cd "$copy" || return 1
+  refused "belongs to $here" spawn_at "$copy" || bad=1
+  refused "which exists" python3 "$copy/.fulcrumaxe/engine/fx_engine/state_owner.py" claim "$HOME/$MINE_NAME" || bad=1
+  cd "$P" && rm -rf "$copy"
+  echo "$WORK/was-here" > "$owner"
+  refused "which no longer exists" spawn_at "$P" || bad=1
+  said "state_owner.py claim" || bad=1
+  run python3 "$E/fx_engine/state_owner.py" claim "$HOME/$MINE_NAME" || bad=1
+  OUT="$(spawn_at "$P" 2>&1)" || { echo "refused after claim: $OUT"; bad=1; }
+  return "$bad"
+}
+
+# A project set up and used for a day with an earlier engine (before a state folder
+# had a recorded owner), then updated with this one.
+OLD_ENGINE=021ea867a0cfddd20b354b95728c469ff57373dd
+updated_from_earlier() {
+  local old="$WORK/old-engine" owner here E P STUB_ORIGIN HOME
+  rm -rf "$old" "$WORK/u" "$WORK/homeU" "$WORK/originU.git"
+  mkdir -p "$old" "$WORK/u" "$WORK/homeU"
+  git -C "$SRC" cat-file -e "$OLD_ENGINE^{commit}" 2>/dev/null \
+    || git -C "$SRC" fetch -q --depth 1 origin "$OLD_ENGINE" || { echo "the earlier engine $OLD_ENGINE cannot be fetched"; return 1; }
+  git -C "$SRC" archive "$OLD_ENGINE" | tar -x -C "$old" || return 1
+  git init -q -b main "$old" && git -C "$old" add -A && git -C "$old" commit -q -m earlier || return 1
+  export HOME="$WORK/homeU" STUB_ORIGIN="$WORK/originU.git"
+  P="$WORK/u"; E="$P/.fulcrumaxe/engine"
+  git init -q -b main "$P" && git -C "$P" commit -q --allow-empty -m base && cd "$P" || return 1
+  run bash "$old/loop-bootstrap/bootstrap.sh" --repo "$SLUG" --layout 2 "$P" >"$WORK/old.log" || { tail -20 "$WORK/old.log"; return 1; }
+  mkdir -p "$E/.venv/bin" && ln -s "$(command -v python3)" "$E/.venv/bin/python3"
+  git init -q --bare "$STUB_ORIGIN"
+  git -C "$P" remote add origin "git@github.com:$SLUG.git"
+  coldstart >"$WORK/old.log" 2>&1 && set_owner && coldstart >"$WORK/old.log" 2>&1 || { tail -20 "$WORK/old.log"; return 1; }
+  git -C "$P" add -A && git -C "$P" commit -q -m install && git -C "$P" push -q origin main || return 1
+  run bash "$E/scripts/start-the-day.sh" >"$WORK/old.log" || { tail -20 "$WORK/old.log"; return 1; }
+  owner="$HOME/.widget-state/owner-project"; here="$(cd "$P" && pwd -P)"
+  [ ! -e "$owner" ] || { echo "the earlier engine wrote an owner file; this step proves nothing"; return 1; }
+  # Coldstart links the project's records from .autonomous-team/ into its state folder, and
+  # the installer refuses to update over any link that leaves the project: a known limit,
+  # to be fixed on its own. Until then this takes those links (and the walk's own) out.
+  find "$P" -type l -delete; rm -rf "$E/.venv"
+  run bash "$SRC/loop-bootstrap/bootstrap.sh" --repo "$SLUG" --layout 2 "$P" || return 1
+  [ ! -e "$owner" ] || { echo "the update recorded an owner: $(cat "$owner")"; return 1; }
+  said "BEFORE THE NEXT START: .*state_owner.py claim" || return 1
+  # Importing and resolving record nothing.
+  refused "no owner yet" python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import fx_engine.server; from fx_engine import state_paths; print(state_paths.STATE_DIR)' "$E" || return 1
+  [ ! -e "$owner" ] || { echo "importing the engine recorded an owner"; return 1; }
+  # The update's changes are committed, as a person would: start-the-day stops on
+  # uncommitted changes to the agent cards.
+  git -C "$P" add -A && git -C "$P" commit -q -m update && git -C "$P" push -q origin main || return 1
+  # Records and no owner: one command, once. The same repository alone is no proof.
+  refused "state_owner.py claim" bash "$E/scripts/start-the-day.sh" || return 1
+  said "A copy of a project needs its own" || return 1
+  run python3 "$E/fx_engine/state_owner.py" claim "$HOME/.widget-state" || return 1
+  run bash "$E/scripts/start-the-day.sh" || return 1
+  [ "$(cat "$owner" 2>/dev/null)" = "$here" ] || { echo "the project was not recorded: $(cat "$owner" 2>/dev/null)"; return 1; }
+  run spawn_at "$P" || return 1
+  # An update of the now recorded project passes its own import check.
+  find "$P" -type l -delete
+  run bash "$SRC/loop-bootstrap/bootstrap.sh" --repo "$SLUG" --layout 2 "$P" || return 1
+  git -C "$P" add -A && { git -C "$P" diff --cached --quiet || git -C "$P" commit -q -m update; } && git -C "$P" push -q origin main || return 1
+  run bash "$E/scripts/start-the-day.sh" || return 1
+  grep -q '"state_dir": *"'"$HOME"'/.widget-state"' "$P/.autonomous-team/project.json" || { echo "the update changed the state folder setting"; return 1; }
+}
+
+# Moving a COPY of a running root-layout project to layout 2 (to try it out) leaves
+# the running project's records alone.
+migrated_copy() {
+  local P E HOME STUB_ORIGIN copy="$WORK/m-copy" before after
+  rm -rf "$WORK/m" "$copy" "$WORK/homeM" "$WORK/originM.git"; mkdir -p "$WORK/m" "$WORK/homeM"
+  export HOME="$WORK/homeM" STUB_ORIGIN="$WORK/originM.git"
+  P="$WORK/m"; E="$P"
+  git init -q -b main "$P" && git -C "$P" config gc.auto 0 && git -C "$P" commit -q --allow-empty -m base && cd "$P" || return 1
+  run bash "$SRC/loop-bootstrap/bootstrap.sh" --repo "$SLUG" --layout 1 "$P" >"$WORK/m.log" || { tail -20 "$WORK/m.log"; return 1; }
+  mkdir -p "$E/.venv/bin" && ln -s "$(command -v python3)" "$E/.venv/bin/python3"
+  git init -q --bare "$STUB_ORIGIN"
+  git -C "$P" remote add origin "git@github.com:$SLUG.git"
+  coldstart >"$WORK/m.log" 2>&1 && set_owner && coldstart >"$WORK/m.log" 2>&1 || { tail -20 "$WORK/m.log"; return 1; }
+  git -C "$P" add -A && git -C "$P" commit -q -m install && git -C "$P" push -q origin main || return 1
+  rm -f "$HOME/.widget-state/owner-project"   # a root-layout install of today writes none
+  cp -a "$P" "$copy" && cd "$copy" || return 1
+  # The record links in a copy still lead to the running project; the installer refuses them.
+  find "$copy" -type l -delete; rm -rf "$copy/.venv"
+  git -C "$copy" add -A; git -C "$copy" diff --cached --quiet || git -C "$copy" commit -q -m copy
+  before="$(cd "$HOME/.widget-state" && find . -type f -exec sha256sum {} + | LC_ALL=C sort)"
+  run bash "$SRC/loop-bootstrap/bootstrap.sh" --repo "$SLUG" --migrate-layout "$copy" >"$WORK/m.log" || { tail -30 "$WORK/m.log"; return 1; }
+  test -f "$copy/.fulcrumaxe/engine/scripts/start-the-day.sh" || { echo "the copy was not migrated"; return 1; }
+  refused "A copy of a project needs its own" bash "$copy/.fulcrumaxe/engine/scripts/start-the-day.sh" || return 1
+  refused "A copy of a project needs its own" spawn_at "$copy" || return 1
+  after="$(cd "$HOME/.widget-state" && find . -type f -exec sha256sum {} + | LC_ALL=C sort)"
+  [ "$before" = "$after" ] || { echo "the running project's records changed:"; diff <(echo "$before") <(echo "$after"); return 1; }
+}
+
 for L in "${LAYOUTS[@]}"; do
   echo "=== layout $L ==="
   P="$WORK/l$L"; export HOME="$WORK/home$L"; mkdir -p "$P" "$HOME"
@@ -393,6 +690,11 @@ for L in "${LAYOUTS[@]}"; do
   git -C "$P" remote add origin "git@github.com:$SLUG.git"
   git -C "$P" push -q origin main
   engine_files > "$WORK/engine.before"
+  if [ "$L" = 2 ]; then
+    neighbour || { FAIL=$((FAIL + 1)); echo "  FAIL: the neighbour project could not be set up"; continue; }
+    beside > "$WORK/beside.before"
+    step name-taken-refused scripts/coldstart.sh name_taken
+  fi
 
   step coldstart-fresh scripts/coldstart.sh coldstart_fresh
   step coldstart-wiring scripts/coldstart.sh coldstart_wiring
@@ -403,6 +705,16 @@ for L in "${LAYOUTS[@]}"; do
   engine_files > "$WORK/engine.before"   # later steps report their own writes only
   step start-the-day scripts/start-the-day.sh start_the_day
   step spawn-builder scripts/spawn-agent.sh spawn_builder
+  step spawn-short-of-memory scripts/spawn-agent.sh spawn_short_of_memory
+  if [ "$L" = 2 ]; then
+    # No empty-the-script control run for these: without the check they write into
+    # the very folders they protect, and the walk would go on from that damage.
+    step other-folder-refused - other_folder_refused
+    step copied-project-refused - copied_project_refused
+    step unmarked-foreign-refused - unmarked_foreign_refused
+    step older-and-moved - older_and_moved
+    step second-name-refused - second_name_refused
+  fi
   step preflight scripts/preflight-full.sh preflight
   step gate1 scripts/gate1-invoke.sh gate1
   engine_files > "$WORK/engine.before"
@@ -413,6 +725,12 @@ for L in "${LAYOUTS[@]}"; do
   step update-check scripts/update-check.sh update_check
   step update-preview scripts/update-apply.sh update_preview
   step uninstall-preview scripts/uninstall-engine.sh uninstall_preview
+  if [ "$L" = 2 ]; then
+    step neighbour-untouched - neighbour_untouched
+    step update-from-earlier-engine - updated_from_earlier
+    step migrated-copy-leaves-the-original - migrated_copy
+    step no-state-folder-stops scripts/start-the-day.sh no_state_dir
+  fi
   step uninstall scripts/uninstall-engine.sh uninstall
 done
 

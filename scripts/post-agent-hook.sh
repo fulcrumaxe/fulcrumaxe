@@ -42,7 +42,7 @@ source "$SCRIPT_DIR/lib/repo-resolve.sh"
 # nothing actually covered it.
 _REPO="$(_require_code_repo "post-agent-hook")" || exit 1
 # shellcheck source=scripts/lib/state-dir.sh
-source "$SCRIPT_DIR/lib/state-dir.sh" || true
+[[ ! -f "$SCRIPT_DIR/lib/state-dir.sh" ]] || source "$SCRIPT_DIR/lib/state-dir.sh" || exit 1
 
 ROLE=""
 DISCUSSION=""
