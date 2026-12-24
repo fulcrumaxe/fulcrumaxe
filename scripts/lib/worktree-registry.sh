@@ -86,6 +86,9 @@ _WTR_AUDIT_FILE="${_WTR_AUDIT_DIR}/audit.jsonl"
 # sourcing of this file.
 # shellcheck source=scripts/lib/repo-resolve.sh
 source "${_WTR_ENGINE}/scripts/lib/repo-resolve.sh" 2>/dev/null || true
+# shellcheck source=scripts/lib/own-folder.sh
+_WTR_OWN_LIB="$(dirname "${BASH_SOURCE[0]}")/own-folder.sh"
+[ ! -f "$_WTR_OWN_LIB" ] || source "$_WTR_OWN_LIB" || return 1
 
 # D#2097: the register()-time cap check that used to live here (gated by
 # WORKTREE_CAP) was removed -- nothing in production calls `worktree_registry
@@ -811,7 +814,6 @@ _cmd_count_disk() {
 _cmd_reap() {
   local ttl_min="${WORKTREE_TTL_MIN:-60}"
   local dry_run=false
-  local clean_generated_wiki=false
   # D#2001 PR2: the git-tracked-worktree removal path (Step 6 below) is OFF
   # by default in a real (non-dry-run) pass. reap-worktrees.sh is invoked
   # live (no --dry-run) from post-agent-hook.sh after every agent completion
@@ -826,33 +828,26 @@ _cmd_reap() {
     case "$1" in
       --ttl-min)                    ttl_min="$2"; shift 2 ;;
       --dry-run)                    dry_run=true; shift ;;
-      --clean-generated-wiki)       clean_generated_wiki=true; shift ;;
+      --clean-generated-wiki)       shift ;;  # accepted; unrecorded folders are no longer removed
       --enable-git-tracked-removal) enable_git_tracked_removal=true; shift ;;
       *) echo "reap: unknown arg $1" >&2; return 1 ;;
     esac
   done
 
   # D#2001 PR2 AC-13 / D#1917: removals are capped per pass so a single run
-  # cannot delete the whole eligible population in one action. `removal_cap`
-  # and `removed_this_pass` are shared across Step 5 (below) and Step 6 --
-  # one budget for the whole pass, not one per step, so charging Step 5
-  # first (it runs before Step 6) leaves Step 6 whatever remains. A
-  # --dry-run preview is charged the same as a real removal (D#2149), so a
-  # capped preview and a capped real run stop at the same candidate.
+  # cannot delete the whole eligible population in one action. Only Step 6
+  # removes folders. A --dry-run preview is charged the same as a real removal
+  # (D#2149), so a capped preview and a capped real run stop at the same
+  # candidate.
   local removal_cap="${WORKTREE_REAP_MAX_PER_PASS:-25}"
   local removed_this_pass=0
 
   local ttl_sec=$(( ttl_min * 60 ))
   local now_epoch
   now_epoch="$(_wtr_now_epoch)"
-  local today
-  today="$(_wtr_date_ymd)"
 
   # Resolve self-exclusion root once per pass — never per entry.
   _wtr_resolve_self_root
-
-  # Ensure archive dir exists
-  mkdir -p "$_WTR_ARCHIVE_DIR"
 
   _wtr_lock
 
@@ -933,9 +928,25 @@ for e in data:
         continue
       fi
 
+      # Recorded as the engine's, but what is in it may still be nowhere else:
+      # changed or untracked files, or commits no branch or remote would keep.
+      local merged_status merged_alone=""
+      merged_status=$(git -C "$abs_path" status --porcelain 2>/dev/null) || merged_status="git status failed"
+      if ! git -C "$abs_path" symbolic-ref -q HEAD >/dev/null 2>&1; then
+        merged_alone=$(git -C "$abs_path" rev-list HEAD --not --branches --remotes 2>/dev/null) || merged_alone="unreadable"
+      fi
+      if [[ -n "$merged_status" || -n "$merged_alone" ]]; then
+        echo "  kept (uncommitted files or commits found nowhere else): $wid (path=$entry_path)"
+        continue
+      fi
+
       if [[ "$dry_run" == "false" ]]; then
         git -C "$_WTR_REPO_ROOT" worktree unlock "$abs_path" 2>/dev/null || true
-        git -C "$_WTR_REPO_ROOT" worktree remove -f -f "$abs_path" 2>/dev/null || true
+        # No --force: git itself refuses if something would be lost.
+        if ! git -C "$_WTR_REPO_ROOT" worktree remove "$abs_path" 2>/dev/null; then
+          echo "  kept (git would not remove it): $wid (path=$entry_path)"
+          continue
+        fi
         git -C "$_WTR_REPO_ROOT" worktree prune 2>/dev/null || true
         current=$(echo "$current" | python3 -c "
 import json,sys
@@ -961,35 +972,16 @@ print(json.dumps(data, indent=2))
   # count; verified with a before/after dry-run parity diff at removal time.
   # Full code + why/how-to-restore: archive/worktree-registry-heartbeat-half-2026-08-24/
 
-  # After registry orphans are reaped: detect if parent repo is on a non-main [gone] branch
-  # (leaked feature branch from executor checkout). Auto-checkout main when safe.
-  if [[ "$dry_run" == "false" ]]; then
-    local parent_branch
-    parent_branch=$(git -C "$_WTR_REPO_ROOT" branch --show-current 2>/dev/null || echo "")
-    if [[ -n "$parent_branch" && "$parent_branch" != "main" ]]; then
-      local dirty
-      dirty=$(git -C "$_WTR_REPO_ROOT" status --porcelain 2>/dev/null | head -1 || echo "")
-      if [[ -z "$dirty" ]]; then
-        echo "  parent-branch-recovery: parent repo on '${parent_branch}' (not main) — auto-checkout main"
-        git -C "$_WTR_REPO_ROOT" checkout main 2>/dev/null && \
-          echo "  parent-branch-recovery: switched to main" || \
-          echo "  parent-branch-recovery: WARNING — checkout main failed (needs manual fix)"
-      else
-        echo "  parent-branch-recovery: WARNING — parent on '${parent_branch}' with uncommitted changes, cannot auto-checkout main"
-      fi
+  # The project folder's branch: say where it is, never move it.
+  if [[ "$dry_run" == "false" ]] && declare -F own_folder_on_default >/dev/null; then
+    local parent_note
+    if ! parent_note=$(own_folder_on_default "$_WTR_REPO_ROOT"); then
+      echo "  parent-branch: $parent_note"
     fi
   fi
 
-  # Step 5: Back-compat — on-disk worktrees with NO registry entry
-  #
-  # Safety model: a dir is physically removed ONLY when ALL FOUR hold:
-  #   1. absent from the registry (worktrees.json), AND
-  #   2. absent from `git worktree list --porcelain` (resolved absolute path), AND
-  #   3. `git -C <dir> status --porcelain` is EMPTY (no uncommitted tracked changes), AND
-  #   4. `git -C <dir> rev-list HEAD --not --remotes` is EMPTY (fully pushed).
-  # Any dir failing condition 3 or 4 is archived (diff saved) and SKIPPED — never removed.
-  # The rm -rf fallback is path-guarded: refuses to remove anything not strictly under
-  # ${_WTR_WORKTREES_DIR}/ and never removes ${_WTR_WORKTREES_DIR} itself.
+  # Step 5: on-disk folders with NO registry entry and unknown to git. Listed
+  # only: see the note at the candidate below.
 
   # Compute set of git-tracked worktree paths (mirror of health_report._git_worktree_paths())
   # One `git worktree list --porcelain` call, fetched once here and reused by
@@ -1021,8 +1013,7 @@ print('yes' if found else 'no')
     local resolved_abs_path
     resolved_abs_path=$(python3 -c "import os,sys; print(os.path.realpath(sys.argv[1]))" "$abs_path" 2>/dev/null || echo "$abs_path")
 
-    # Self-exclusion guard — covers both removal branches below (dirty/unpushed
-    # archive-then-prune, and clean+pushed remove), which share this abs_path.
+    # Self-exclusion: this pass's own folder is not listed as a leftover.
     # D#2120: already resolved above -- tell _wtr_is_self so it doesn't spawn
     # a second, redundant realpath for the same string.
     if _wtr_is_self "$resolved_abs_path" 1; then
@@ -1063,282 +1054,17 @@ print('no')
       continue
     fi
 
-    # Candidate: absent from registry AND absent from git worktree list.
-    # Now evaluate safety predicates before any removal.
+    # Nobody recorded creating this folder, so it may be the person's own, and
+    # git cannot vouch for what is in it (`git -C` here answers for the project's
+    # repository when the folder is no longer a worktree). List it, keep it.
     step5_candidates=$((step5_candidates + 1))
-
-    # Condition 3: clean working tree (no uncommitted tracked changes)
-    local status_output
-    status_output=$(git -C "$abs_path" status --porcelain 2>/dev/null || true)
-
-    # Condition 4: fully pushed (no commit unreachable from any remote ref)
-    # Use rev-list HEAD --not --remotes — canonical, immune to stale local refs.
-    local unpushed_output
-    unpushed_output=$(git -C "$abs_path" rev-list HEAD --not --remotes 2>/dev/null || true)
-
-    local is_clean=true
-    local is_pushed=true
-    [[ -n "$status_output" ]] && is_clean=false
-    [[ -n "$unpushed_output" ]] && is_pushed=false
-
-    # --clean-generated-wiki rescue: when the flag is set and the dir is an orphan
-    # (already confirmed above: absent from registry AND absent from git worktree list),
-    # attempt to discard ONLY the two named generated wiki reports if — and only if —
-    # ALL of the following hold (AC-1):
-    #   (b) git status --porcelain lists ONLY wiki/Corpus-Drift-Report.md and/or
-    #       wiki/Project-Status.md as modified (M / ' M'), zero other tracked changes,
-    #       zero untracked (??) entries.
-    #   (c) git rev-list HEAD --not --remotes is empty (no unpushed commits).
-    # Any dir failing any condition is left unchanged and falls through to the
-    # existing dirty/unpushed archive+skip branch below.
-    if [[ "$clean_generated_wiki" == "true" && "$is_pushed" == "true" && "$is_clean" == "false" ]]; then
-      # Evaluate the strict predicate using Python (avoids bash portability pitfalls with
-      # multi-line status parsing). Returns "ok" only when ALL conditions in AC-1b hold.
-      local rescue_ok
-      rescue_ok=$(python3 - "$status_output" <<'PYEOF'
-import sys
-
-# AC-1 permitted paths (relative to repo root, no leading slash)
-PERMITTED = {"wiki/Corpus-Drift-Report.md", "wiki/Project-Status.md"}
-
-status_text = sys.argv[1] if len(sys.argv) > 1 else ""
-lines = [l for l in status_text.splitlines() if l]  # drop blank lines
-
-if not lines:
-    # status is empty — should not reach here (is_clean==true), but be safe
-    print("no")
-    sys.exit(0)
-
-changed_paths = set()
-for line in lines:
-    # porcelain v1 format: XY <path>  (2 status chars + space + path)
-    if len(line) < 4:
-        print("no")
-        sys.exit(0)
-    xy = line[:2]
-    path = line[3:]
-    # Untracked files (??) — AC-1b forbids any untracked entries
-    if xy == "??":
-        print("no")
-        sys.exit(0)
-    # Only allow modification status codes: " M" (worktree modified) or "M " (index modified)
-    # In practice these dirs only have " M" (unstaged wiki file changes), but accept "M " too.
-    if xy.strip() not in ("M",):
-        # Only pure 'M' codes (XY where one side is M and the other is space)
-        # Accept: " M" (xy[0]==' ', xy[1]=='M') or "M " (xy[0]=='M', xy[1]==' ')
-        if not ((xy[0] == ' ' and xy[1] == 'M') or (xy[0] == 'M' and xy[1] == ' ')):
-            print("no")
-            sys.exit(0)
-    if path not in PERMITTED:
-        print("no")
-        sys.exit(0)
-    changed_paths.add(path)
-
-# Must be a non-empty subset of the two permitted paths
-if not changed_paths:
-    print("no")
-    sys.exit(0)
-
-print("ok")
-PYEOF
-)
-
-      if [[ "$rescue_ok" == "ok" ]]; then
-        # Predicate holds: discard ONLY the two named generated reports.
-        if [[ "$dry_run" == "true" ]]; then
-          # D#1917: cap check hoisted above the preview (mirrors Step 6's
-          # D#2149 placement) so a --dry-run rescue preview never promises
-          # a removal the shared per-pass budget would refuse.
-          if [[ "$removed_this_pass" -ge "$removal_cap" ]]; then
-            echo "  skipped-cap-reached: $on_disk_id" >&2
-            continue
-          fi
-          echo "  would-clean-generated-wiki: $on_disk_id (would check out 2 named reports, then remove)"
-          reaped=$((reaped + 1))
-          removed_this_pass=$((removed_this_pass + 1))
-          continue
-        fi
-
-        # Surgical checkout — ONLY these two explicit paths, never a wildcard.
-        git -C "$abs_path" checkout -- wiki/Corpus-Drift-Report.md wiki/Project-Status.md 2>/dev/null || true
-
-        # Re-evaluate safety predicates after the checkout.
-        status_output=$(git -C "$abs_path" status --porcelain 2>/dev/null || true)
-        unpushed_output=$(git -C "$abs_path" rev-list HEAD --not --remotes 2>/dev/null || true)
-        is_clean=true
-        is_pushed=true
-        [[ -n "$status_output" ]] && is_clean=false
-        [[ -n "$unpushed_output" ]] && is_pushed=false
-
-        if [[ "$is_clean" == "true" && "$is_pushed" == "true" ]]; then
-          local log_msg="[$(date +%H:%M)] reap-worktrees: cleaned-generated-wiki: $on_disk_id (checked out 2 named reports)"
-          echo "  cleaned-generated-wiki: $on_disk_id (checked out 2 named reports)"
-          bash "${_WTR_ENGINE}/scripts/rotate-team-log.sh" comment "$log_msg" 2>/dev/null || true
-          # Fall through — is_clean and is_pushed are now true, so the safe-remove
-          # path below will handle physical removal.
-        else
-          # Checkout did not fully clean the dir — preserve it unchanged.
-          echo "  skipped-unsafe (post-rescue still dirty/unpushed): $on_disk_id"
-          continue
-        fi
-      fi
-      # If rescue_ok != "ok": fall through to existing skip branch below.
-    fi
-
-    if [[ "$is_clean" == "false" || "$is_pushed" == "false" ]]; then
-      # Has uncommitted or unpushed work — archive the patch first, then prune the dir.
-      # The dir is safe to remove because:
-      #   (1) absent from registry → no running agent owns it
-      #   (2) absent from git worktree list → not a live git-tracked worktree
-      # We only prune AFTER confirming the patch landed on disk (non-empty file).
-
-      # Safety gate: if the worktree has untracked files (git status --porcelain shows
-      # '??' entries), do NOT prune it. git diff HEAD captures only tracked changes, so
-      # untracked files would be silently lost even if the patch file appears non-empty
-      # (the header comments alone make -s return true). Preserve the dir so no
-      # untracked work is ever deleted without being archived first.
-      if echo "$status_output" | grep -qE '^\?\?'; then
-        echo "  skipped-unsafe (has-untracked-files): $on_disk_id" >&2
-        continue
-      fi
-
-      local skip_reason=""
-      if [[ "$is_clean" == "false" && "$is_pushed" == "false" ]]; then
-        skip_reason="dirty+unpushed"
-      elif [[ "$is_clean" == "false" ]]; then
-        skip_reason="dirty"
-      else
-        skip_reason="unpushed"
-      fi
-
-      # D#1917: cap check hoisted above both the real archive-and-remove arm
-      # and the --dry-run preview arm below (mirrors Step 6's D#2149
-      # placement) -- a capped candidate must not be archived-but-kept (that
-      # would leave a patch file implying a removal that never happened), so
-      # this runs before the patch is written, not just before the rm -rf.
-      if [[ "$removed_this_pass" -ge "$removal_cap" ]]; then
-        echo "  skipped-cap-reached: $on_disk_id" >&2
-        continue
-      fi
-
-      local uncommitted
-      uncommitted=$(git -C "$abs_path" diff HEAD 2>/dev/null || true)
-      local unpushed_log
-      unpushed_log=$(git -C "$abs_path" log -p HEAD --not --remotes 2>/dev/null || true)
-
-      if [[ "$dry_run" == "false" ]]; then
-        local patch_file="${_WTR_ARCHIVE_DIR}/${on_disk_id}-${today}.patch"
-        {
-          echo "# Orphan worktree (no-registry, ${skip_reason}): $on_disk_id"
-          echo "# Reason: absent from registry + git worktree list; patch archived before removal"
-          echo "# ===== uncommitted (git diff HEAD) ====="
-          echo "$uncommitted"
-          echo "# ===== unpushed commits (git log -p HEAD --not --remotes) ====="
-          echo "$unpushed_log"
-        } > "$patch_file"
-
-        # Safety gate: only prune the dir when the patch file was written successfully.
-        if [[ -s "$patch_file" ]]; then
-          patches_archived=$((patches_archived + 1))
-          echo "  patch-archived (no-registry+${skip_reason}): $on_disk_id -> archive/orphan-diffs/${on_disk_id}-${today}.patch"
-
-          # Path guard: refuse to rm -rf anything not strictly under ${_WTR_WORKTREES_DIR}/
-          local resolved_worktrees_dir_dirty
-          resolved_worktrees_dir_dirty=$(python3 -c "import os,sys; print(os.path.realpath(sys.argv[1]))" "$_WTR_WORKTREES_DIR" 2>/dev/null || echo "$_WTR_WORKTREES_DIR")
-
-          local path_guard_ok_dirty=false
-          if [[ "$resolved_abs_path" == "${resolved_worktrees_dir_dirty}/"* && \
-                "$resolved_abs_path" != "$resolved_worktrees_dir_dirty" ]]; then
-            path_guard_ok_dirty=true
-          fi
-
-          if [[ "$path_guard_ok_dirty" == "false" ]]; then
-            echo "  path-guard-refused (rm -rf blocked — path not under worktrees dir): $on_disk_id ($resolved_abs_path)" >&2
-            continue
-          fi
-
-          # Prune: attempt git worktree remove, then rm -rf fallback
-          git -C "$_WTR_REPO_ROOT" worktree unlock "$abs_path" 2>/dev/null || true
-          git -C "$_WTR_REPO_ROOT" worktree remove -f "$abs_path" 2>/dev/null || true
-          git -C "$_WTR_REPO_ROOT" worktree prune 2>/dev/null || true
-          if [[ -d "$abs_path" ]]; then
-            rm -rf "$abs_path"
-          fi
-
-          reaped=$((reaped + 1))
-          removed_this_pass=$((removed_this_pass + 1))
-          echo "  pruned-after-archive (no-registry+${skip_reason}): $on_disk_id"
-        else
-          # Patch write failed (empty file) — do NOT remove the dir; preserve for safety.
-          echo "  skipped-unsafe (archive-write-failed): $on_disk_id" >&2
-        fi
-      else
-        # Dry-run: show what would happen
-        echo "  would-archive (no-registry+${skip_reason}): $on_disk_id"
-        echo "  would-prune-after-archive (no-registry+${skip_reason}): $on_disk_id"
-        reaped=$((reaped + 1))
-        removed_this_pass=$((removed_this_pass + 1))
-      fi
-      continue
-    fi
-
-    # All four conditions satisfied — safe to remove.
-    # D#1917: cap check hoisted above the --dry-run preview branch below
-    # (mirrors Step 6's D#2149 placement and the archive-then-prune check
-    # above) so a --dry-run preview never promises a removal the shared
-    # per-pass budget would refuse.
-    if [[ "$removed_this_pass" -ge "$removal_cap" ]]; then
-      echo "  skipped-cap-reached: $on_disk_id" >&2
-      continue
-    fi
-
-    if [[ "$dry_run" == "true" ]]; then
-      echo "  would-remove (no-registry+untracked+clean+pushed): $on_disk_id"
-      reaped=$((reaped + 1))
-      removed_this_pass=$((removed_this_pass + 1))
-      continue
-    fi
-
-    # Path guard: refuse to rm -rf anything not strictly under ${_WTR_WORKTREES_DIR}/
-    local resolved_worktrees_dir
-    resolved_worktrees_dir=$(python3 -c "import os,sys; print(os.path.realpath(sys.argv[1]))" "$_WTR_WORKTREES_DIR" 2>/dev/null || echo "$_WTR_WORKTREES_DIR")
-
-    local path_guard_ok=false
-    # Must start with worktrees_dir + "/" AND not equal worktrees_dir itself
-    if [[ "$resolved_abs_path" == "${resolved_worktrees_dir}/"* && \
-          "$resolved_abs_path" != "$resolved_worktrees_dir" ]]; then
-      path_guard_ok=true
-    fi
-
-    if [[ "$path_guard_ok" == "false" ]]; then
-      echo "  path-guard-refused (rm -rf blocked — path not under worktrees dir): $on_disk_id ($resolved_abs_path)" >&2
-      continue
-    fi
-
-    # Attempt git worktree remove first (best-effort; may no-op for git-untracked dirs)
-    git -C "$_WTR_REPO_ROOT" worktree unlock "$abs_path" 2>/dev/null || true
-    git -C "$_WTR_REPO_ROOT" worktree remove -f "$abs_path" 2>/dev/null || true
-    git -C "$_WTR_REPO_ROOT" worktree prune 2>/dev/null || true
-
-    # Fallback: if dir still exists on disk (git no longer tracks it, so remove no-ops),
-    # perform guarded rm -rf.
-    if [[ -d "$abs_path" ]]; then
-      rm -rf "$abs_path"
-      echo "  physically-removed (rm -rf fallback): $on_disk_id"
-    fi
-
-    reaped=$((reaped + 1))
-    removed_this_pass=$((removed_this_pass + 1))
-    echo "  discarded (no-registry+untracked): $on_disk_id"
+    echo "  kept (not recorded as created by the engine): $on_disk_id"
   done
 
-  # D#1917: Step 5's candidate report -- distinguishes "found nothing to
-  # evaluate" (step5_candidates=0, e.g. every on-disk dir is still
-  # git-tracked and deferred to Step 6) from "evaluated candidates but the
-  # shared cap skipped some or all of them" (step5_candidates>0 with
-  # skipped-cap-reached lines above). Mirrors Step 6's own "enumerated="
-  # report below.
-  echo "step5-candidates=${step5_candidates} (on-disk dirs absent from registry and git worktree list, evaluated for removal)" >&2
+  # D#1917: Step 5's report -- "found nothing" (step5_candidates=0, e.g. every
+  # on-disk dir is still git-tracked and deferred to Step 6) must look different
+  # from "listed some". Mirrors Step 6's own "enumerated=" report below.
+  echo "step5-candidates=${step5_candidates} (on-disk dirs absent from registry and git worktree list, listed and kept)" >&2
 
   # ── Step 6: Enumeration + skip-reason report, now the git-tracked-removal
   #    handler (D#2001 PR1 added the report; PR2 adds the removal) ──────────
@@ -1652,6 +1378,16 @@ for line in sys.stdin:
             continue
           fi
 
+          # Only a tree the registry recorded is the engine's to remove.
+          if ! printf '%s' "$current" | python3 -c "
+import json, sys
+sys.exit(0 if any(e.get('worktree_id') == sys.argv[1] for e in json.load(sys.stdin)) else 1)
+" "$(basename "$_gt_path_i")" 2>/dev/null; then
+            echo "  kept (not recorded as created by the engine): $(basename "$_gt_path_i")" >&2
+            skip_git_tracked=$((skip_git_tracked + 1))
+            continue
+          fi
+
           if _wtr_worktree_has_open_pr "$_gt_branch" "$_gt_head_sha"; then
             skip_open_pr=$((skip_open_pr + 1))
             echo "  skipped-open-pr: $(basename "$_gt_path_i") (branch=${_gt_branch:-<detached>})" >&2
@@ -1681,7 +1417,7 @@ for line in sys.stdin:
           fi
 
           # Real removal -- only reachable here with --enable-git-tracked-removal.
-          if git -C "$_WTR_REPO_ROOT" worktree remove --force "$_gt_path_i" 2>&1 | sed 's/^/  [remove-git-tracked] /'; then
+          if git -C "$_WTR_REPO_ROOT" worktree remove "$_gt_path_i" 2>&1 | sed 's/^/  [remove-git-tracked] /'; then
             local _gt_audit_ts
             _gt_audit_ts="$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date +%Y-%m-%dT%H:%M:%SZ)"
             mkdir -p "$_WTR_AUDIT_DIR" 2>/dev/null || true
@@ -1703,7 +1439,7 @@ print(json.dumps(row))
             removed_this_pass=$((removed_this_pass + 1))
             echo "  removed (git-tracked): $(basename "$_gt_path_i")"
           else
-            echo "  WARN: git worktree remove --force failed for $(basename "$_gt_path_i")" >&2
+            echo "  WARN: git worktree remove failed for $(basename "$_gt_path_i")" >&2
             skip_git_tracked=$((skip_git_tracked + 1))
           fi
           ;;

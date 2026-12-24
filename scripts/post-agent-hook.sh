@@ -613,10 +613,11 @@ if ! hook_event_has_step "team_log"; then
   hook_event_mark_step "team_log"
 fi
 
-# ── 7b. Parent branch contamination recovery ─────────────────────────────────
-# After any agent completes, check whether the parent repo's HEAD was contaminated
-# (e.g. by an executor that ran git checkout inside a worktree). If so, auto-recover
-# to main and log — same self-healing logic as pre-spawn-check.sh.
+# ── 7b. The project folder's branch ──────────────────────────────────────────
+# After any agent completes, check whether the project's main folder is still on
+# its default branch (an executor may have run git checkout there). If not, say
+# so. Nothing is changed: that folder is the person's, and a branch of their own
+# with work in progress looks exactly the same from here.
 #
 # Guard: skip if running from inside a linked worktree (non-main branch is intentional).
 # Two signals, either one is sufficient:
@@ -631,17 +632,15 @@ if [[ -n "${WORKTREE_ID:-}" ]] || [[ -n "$_PAH_GIT_DIR" && -n "$_PAH_GIT_COMMON_
   _PAH_IN_LINKED_WORKTREE=true
 fi
 
-# Only the trusted main checkout is ever reset; a cwd inside an unrelated work tree is left alone.
+# Only the trusted main checkout is looked at; a cwd inside an unrelated work tree is left alone.
 if [[ "$_PAH_IN_LINKED_WORKTREE" == "false" ]] && fx_project_is_trusted_main; then
-  PARENT_BRANCH_HOOK=$(git -C "$PROJECT_ROOT" branch --show-current 2>/dev/null || echo "")
-  if [[ -n "$PARENT_BRANCH_HOOK" && "$PARENT_BRANCH_HOOK" != "main" ]]; then
-    echo "[post-agent-hook] Parent on '$PARENT_BRANCH_HOOK', auto-resetting to main (contamination recovery)" >&2
+  # shellcheck source=scripts/lib/own-folder.sh
+  source "$SCRIPT_DIR/lib/own-folder.sh"
+  if ! _PAH_MSG=$(own_folder_on_default "$PROJECT_ROOT"); then
+    echo "[post-agent-hook] WARNING: $_PAH_MSG" >&2
     bash "$SCRIPT_DIR/rotate-team-log.sh" comment \
-      "[$(date +%H:%M)] post-agent-hook: auto-recovered parent from contaminated branch '$PARENT_BRANCH_HOOK' → main (after $ROLE $VERDICT)" \
+      "[$(date +%H:%M)] post-agent-hook: $_PAH_MSG (after $ROLE $VERDICT)" \
       2>/dev/null || true
-    git -C "$PROJECT_ROOT" symbolic-ref HEAD refs/heads/main 2>/dev/null || true
-    git -C "$PROJECT_ROOT" fetch origin main --quiet 2>/dev/null || true
-    git -C "$PROJECT_ROOT" reset --hard origin/main 2>/dev/null || true
   fi
 fi
 

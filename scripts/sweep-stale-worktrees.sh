@@ -2,8 +2,10 @@
 # scripts/sweep-stale-worktrees.sh — remove safely-eligible stale git worktrees.
 #
 # Predicate for "safe to remove" (ALL must hold):
+#   0. scripts/lib/worktree-registry.sh recorded its creation: any other tree may
+#      be the person's own and is only listed
 #   1. > threshold commits behind origin/main (default 20, see policies.team_lead.claim_gate_stale_commits)
-#   2. zero TRACKED changes (git status --short, ignoring untracked "??" lines)
+#   2. no changes at all, untracked files included (git status --porcelain)
 #   3. not listed active in scripts/lib/worktree-registry.sh
 #   4. directory mtime is at least 1 hour old
 #   5. no commit made INSIDE this worktree that exists on no remote-tracking
@@ -18,7 +20,7 @@
 #   bash scripts/sweep-stale-worktrees.sh --yes       # alias for --apply
 #
 # Dry-run is the default and requires no flag. Real removal is destructive
-# (git worktree remove --force + git branch -D) and requires the explicit
+# (git worktree remove, and the branch when all of it is on a remote) and requires the explicit
 # --apply or --yes opt-in — this default was flipped after an unplanned bulk
 # deletion showed that a wrapped script invoked bare is invisible to the
 # sandbox hook's literal-command pattern matching (see D#1616 security review,
@@ -115,13 +117,21 @@ git fetch origin main --quiet 2>/dev/null || echo "[sweep-stale-worktrees] WARN:
 # ── 3. Load active worktree ids from the registry (fail-closed: if the
 #       registry call errors, treat NOTHING as protected-by-registry so the
 #       mtime guard is the only remaining safety net — never invert this) ───
-# In production, ACTIVE_IDS ends up empty regardless: nothing in this repo
-# calls `worktree_registry register` outside test fixtures, so
-# worktrees.json is always `[]` and this block below is inert on every real
-# run — see scripts/lib/worktree-registry.sh:777-779 ("The registry ... is
-# never populated: nothing in this repo calls `worktree_registry register`"),
-# i.e. no production caller. The dirty/mtime/behind/unpushed guards below are
-# what actually protects a worktree; do not count this block as a guard.
+# Nothing in this repo calls `worktree_registry register` outside test fixtures
+# yet, so in a real install both lists are empty and no tree is removed.
+RECORDED_IDS=""
+if [[ -f "$REPO_ROOT/scripts/lib/worktree-registry.sh" ]]; then
+  RECORDED_IDS=$(bash "$REPO_ROOT/scripts/lib/worktree-registry.sh" list --json 2>/dev/null | python3 -c "
+import json, sys
+try:
+    entries = json.load(sys.stdin)
+except Exception:
+    entries = []
+for e in entries if isinstance(entries, list) else []:
+    if isinstance(e, dict) and e.get('worktree_id'):
+        print(e['worktree_id'])
+" 2>/dev/null || echo "")
+fi
 ACTIVE_IDS=""
 if [[ -x "$REPO_ROOT/scripts/lib/worktree-registry.sh" ]] || [[ -f "$REPO_ROOT/scripts/lib/worktree-registry.sh" ]]; then
   ACTIVE_JSON=$(bash "$REPO_ROOT/scripts/lib/worktree-registry.sh" list --status active --json 2>/dev/null || echo "[]")
@@ -153,6 +163,7 @@ SKIPPED_FRESH=()
 SKIPPED_DIRTY=()
 SKIPPED_DIRTY_DETAIL=()
 SKIPPED_UNPUSHED=()
+SKIPPED_UNRECORDED=()
 
 _wt_path=""
 _wt_branch=""
@@ -188,12 +199,9 @@ _process_worktree() {
     return
   fi
 
-  # Tracked-changes check: ignore "??" untracked lines, only M/A/D/R/C in either column.
+  # Any change counts, untracked files too; a status git cannot give counts as one.
   local tracked
-  tracked=$(git -C "$wt_path" status --short 2>/dev/null | awk '{
-    code=substr($0,1,2)
-    if (code ~ /[MADRC]/) print
-  }')
+  tracked=$(git -C "$wt_path" status --porcelain 2>/dev/null) || tracked="git status failed"
   if [[ -n "$tracked" ]]; then
     SKIPPED_DIRTY+=("$wt_id")
     SKIPPED_DIRTY_DETAIL+=("$wt_id | $wt_path | $(echo "$tracked" | tr '\n' ';' | sed 's/;$//')")
@@ -262,18 +270,30 @@ _process_worktree() {
     return
   fi
 
+  # A tree nobody recorded may be the person's own: list it, never remove it.
+  if ! echo "$RECORDED_IDS" | grep -qxF "$wt_id"; then
+    SKIPPED_UNRECORDED+=("$wt_id")
+    return
+  fi
+
   # Eligible.
   if [[ "$DRY_RUN" == "true" ]]; then
     echo "[dry-run] would remove: $wt_id (behind=$behind, path=$wt_path, branch=$wt_branch)"
     REMOVED+=("$wt_id (behind=$behind)")
   else
-    if git worktree remove --force "$wt_path" 2>&1 | sed "s/^/[remove $wt_id] /"; then
+    if git worktree remove "$wt_path" 2>&1 | sed "s/^/[remove $wt_id] /"; then
       REMOVED+=("$wt_id (behind=$behind)")
       _audit_ts="$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date +%Y-%m-%dT%H:%M:%SZ)"
       mkdir -p "$_AUDIT_DIR" 2>/dev/null || true
       printf '%s\n' "{\"kind\":\"stale_worktree_removed\",\"worktree_id\":\"$wt_id\",\"path\":\"$wt_path\",\"branch\":\"$wt_branch\",\"behind\":$behind,\"reason\":\"stale-worktree-sweep\",\"timestamp\":\"$_audit_ts\"}" >> "$_AUDIT_FILE"
+      # The branch goes only when every commit on it is on a remote.
       if [[ -n "$wt_branch" ]]; then
-        git branch -D "$wt_branch" >/dev/null 2>&1 || true
+        local only_here
+        if only_here=$(git rev-list "refs/heads/$wt_branch" --not --remotes 2>/dev/null) && [[ -z "$only_here" ]]; then
+          git branch -D "$wt_branch" >/dev/null 2>&1 || true
+        else
+          echo "[remove $wt_id] kept branch '$wt_branch': it has commits that are on no remote"
+        fi
       fi
     else
       echo "[sweep-stale-worktrees] WARN: failed to remove $wt_path" >&2
@@ -324,7 +344,11 @@ echo "  removed (or would-remove): ${#REMOVED[@]}"
 echo "  skipped (active/registered): ${#SKIPPED_ACTIVE[@]}"
 echo "  skipped (younger than 1h): ${#SKIPPED_YOUNG[@]}"
 echo "  skipped (fresh, <= threshold behind): ${#SKIPPED_FRESH[@]}"
-echo "  skipped (dirty, tracked changes): ${#SKIPPED_DIRTY[@]}"
+echo "  kept (not recorded as created by the engine): ${#SKIPPED_UNRECORDED[@]}"
+if [[ "${#SKIPPED_UNRECORDED[@]}" -gt 0 ]]; then
+  echo "  unrecorded ids: ${SKIPPED_UNRECORDED[*]}"
+fi
+echo "  skipped (dirty, uncommitted or untracked files): ${#SKIPPED_DIRTY[@]}"
 if [[ "${#SKIPPED_DIRTY[@]}" -gt 0 ]]; then
   echo "  dirty ids: ${SKIPPED_DIRTY[*]}"
 fi

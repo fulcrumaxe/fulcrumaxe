@@ -590,6 +590,22 @@ class PreflightStateTest(unittest.TestCase):
         finally:
             fx.close()
 
+    def test_unpushed_commits_on_the_default_branch_are_kept(self):
+        fx = ApplyFixture()
+        try:
+            fx.commit_initial({"scripts/foo.sh": "echo v1\n"})
+            fx.write_applied("0.1.0", {"scripts/foo.sh": "echo v1\n"})
+            fx.write_upstream("0.2.0", {"scripts/foo.sh": "echo v2\n"})
+            _run(["git", "commit", "-q", "--allow-empty", "-m", "local only"], cwd=fx.target, check=True)
+            head = _run(["git", "rev-parse", "HEAD"], cwd=fx.target).stdout
+
+            result = fx.run_cli()
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(_run(["git", "rev-parse", "HEAD"], cwd=fx.target).stdout, head)
+            self.assertEqual(fx.gh_calls(), [])
+        finally:
+            fx.close()
+
     def test_non_default_clean_branch_is_switched_back(self):
         fx = ApplyFixture()
         try:

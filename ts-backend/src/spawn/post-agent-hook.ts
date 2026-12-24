@@ -55,6 +55,7 @@ import { join } from "node:path";
 import { existsSync } from "node:fs";
 import { completeRun } from "./agent-run-tracker.js";
 import { resolveRepo } from "../config/repo.js";
+import { notOnDefault } from "../git/own-folder.js";
 
 // ---------------------------------------------------------------------------
 // Path resolution (matches bash REPO_ROOT / SCRIPT_DIR logic)
@@ -801,9 +802,9 @@ async function stepTeamLog(args: PostAgentHookArgs): Promise<void> {
 }
 
 /**
- * Step 7b: parent branch contamination recovery.
- * Mirrors bash inline check after team_log step.
- * Non-fatal; only runs when not inside a linked worktree.
+ * Step 7b: say so when the project folder is not on its default branch.
+ * Mirrors bash inline check after team_log step. Changes nothing: that folder
+ * is the person's. Non-fatal; only runs when not inside a linked worktree.
  */
 async function stepBranchContaminationRecovery(args: PostAgentHookArgs): Promise<void> {
   const worktreeId = process.env["WORKTREE_ID"] ?? "";
@@ -829,36 +830,16 @@ async function stepBranchContaminationRecovery(args: PostAgentHookArgs): Promise
     return; // inside a linked worktree
   }
 
-  const branchResult = await runShell(
-    ["git", "-C", root, "branch", "--show-current"],
-    "git branch --show-current"
-  );
-  const branch = branchResult.stdout.trim();
-
-  if (branch && branch !== "main") {
-    process.stderr.write(
-      `[post-agent-hook] Parent on '${branch}', auto-resetting to main (contamination recovery)\n`
-    );
+  const msg = await notOnDefault((a) => runShell(["git", "-C", root, ...a], `git ${a[0]}`));
+  if (msg) {
+    process.stderr.write(`[post-agent-hook] WARNING: ${msg}\n`);
     const hhmm = new Date().toISOString().slice(11, 16);
     await runShell(
       [
         "bash", join(scriptsDir(), "rotate-team-log.sh"), "comment",
-        `[${hhmm}] post-agent-hook: auto-recovered parent from contaminated branch '${branch}' → main ` +
-        `(after ${args.role} ${args.verdict})`,
+        `[${hhmm}] post-agent-hook: ${msg} (after ${args.role} ${args.verdict})`,
       ],
-      "rotate-team-log contamination"
-    );
-    await runShell(
-      ["git", "-C", root, "symbolic-ref", "HEAD", "refs/heads/main"],
-      "git symbolic-ref"
-    );
-    await runShell(
-      ["git", "-C", root, "fetch", "origin", "main", "--quiet"],
-      "git fetch"
-    );
-    await runShell(
-      ["git", "-C", root, "reset", "--hard", "origin/main"],
-      "git reset --hard"
+      "rotate-team-log branch"
     );
   }
 }

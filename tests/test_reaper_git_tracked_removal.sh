@@ -72,6 +72,17 @@ printf '[]\n' > "${AUTONOMOUS_TEAM_DIR}/worktrees.json"
 
 OLD_TS="202001010000"
 
+# The reaper removes only trees the registry recorded.
+_record() {
+  python3 - "${AUTONOMOUS_TEAM_DIR}/worktrees.json" "$1" <<'PY'
+import json, sys
+path, wid = sys.argv[1], sys.argv[2]
+rows = json.load(open(path))
+rows.append({"worktree_id": wid, "status": "orphaned"})
+json.dump(rows, open(path, "w"))
+PY
+}
+
 # _add_wt <id> [extra branch-add args...] -- a real `git worktree add`
 # checked out from the already-pushed main tip, aged past any TTL used
 # below. A fresh branch cut from a pushed commit is "pushed" by
@@ -81,6 +92,7 @@ _add_wt() {
   local id="$1"
   git -C "$REPO" worktree add -q "${WORKTREES_DIR}/${id}" -b "branch-${id}" >/dev/null 2>&1
   touch -t "$OLD_TS" "${WORKTREES_DIR}/${id}"
+  _record "$id"
 }
 
 # _add_detached_wt <id> -- D#2129: a real `git worktree add --detach`
@@ -101,6 +113,7 @@ _add_detached_wt() {
     git -C "$REPO" worktree add -q --detach "${WORKTREES_DIR}/${id}" >/dev/null 2>&1
   fi
   touch -t "$OLD_TS" "${WORKTREES_DIR}/${id}"
+  _record "$id"
 }
 
 source "$REGISTRY_LIB"

@@ -77,6 +77,14 @@ _add_wt() {
   local id="$1"
   git -C "$REPO" worktree add -q "${WORKTREES_DIR}/${id}" -b "branch-${id}" >/dev/null 2>&1
   touch -t "$OLD_TS" "${WORKTREES_DIR}/${id}"
+  # The reaper removes only trees the registry recorded.
+  python3 - "${AUTONOMOUS_TEAM_DIR}/worktrees.json" "$id" <<'PY'
+import json, sys
+path, wid = sys.argv[1], sys.argv[2]
+rows = json.load(open(path))
+rows.append({"worktree_id": wid, "status": "orphaned"})
+json.dump(rows, open(path, "w"))
+PY
 }
 
 source "$REGISTRY_LIB"

@@ -220,10 +220,9 @@ def remote_branch_exists(target_root: Path, branch: str) -> bool:
 def establish_clean_base(target_root: Path, default_branch: str) -> None:
     """Pre-flight state check (Spec item 15): detect a dirty / detached /
     non-default branch (the lafk-demo `studio-note-pulse-animation` case)
-    and explicitly target the sibling's default branch. Only ever discards
-    UNTRACKED-BUT-COMMITTED local divergence by moving the branch pointer
-    to match origin/<default_branch> -- never discards uncommitted work
-    (the dirty-tree check below aborts before any of that is possible)."""
+    and explicitly target the sibling's default branch. Never discards
+    anything: a dirty tree is refused, ignored files are not overwritten,
+    and the default branch only fast-forwards, so commits of its own stay."""
     status = _run(["git", "status", "--porcelain"], target_root, check=False)
     if status.returncode != 0:
         raise ApplyError("could not read sibling git status; refusing to apply")
@@ -237,7 +236,7 @@ def establish_clean_base(target_root: Path, default_branch: str) -> None:
     if fetch.returncode != 0:
         raise ApplyError(f"could not fetch origin/{default_branch}: {fetch.stderr.strip()}")
 
-    switch = _run(["git", "switch", default_branch], target_root, check=False)
+    switch = _run(["git", "switch", "--no-overwrite-ignore", default_branch], target_root, check=False)
     if switch.returncode != 0:
         switch = _run(["git", "switch", "-c", default_branch, f"origin/{default_branch}"], target_root, check=False)
         if switch.returncode != 0:
@@ -246,11 +245,14 @@ def establish_clean_base(target_root: Path, default_branch: str) -> None:
                 f"{switch.stderr.strip()}"
             )
 
-    # Tree is already confirmed clean above, so this only ever moves the
-    # branch pointer -- it cannot discard any uncommitted work.
-    reset = _run(["git", "reset", "--hard", f"origin/{default_branch}"], target_root, check=False)
-    if reset.returncode != 0:
-        raise ApplyError(f"could not reset to origin/{default_branch}: {reset.stderr.strip()}")
+    forward = _run(["git", "merge", "--ff-only", "--no-overwrite-ignore", "--no-autostash",
+                    f"origin/{default_branch}"], target_root, check=False)
+    ahead = _run(["git", "rev-list", "--count", f"origin/{default_branch}..HEAD"], target_root, check=False)
+    if forward.returncode != 0 or ahead.stdout.strip() != "0":
+        raise ApplyError(
+            f"{default_branch} has commits or files that origin/{default_branch} does not; nothing was "
+            f"discarded. Push or move them, then apply again. {forward.stderr.strip()}"
+        )
 
 
 def create_branch(target_root: Path, branch: str, default_branch: str) -> None:

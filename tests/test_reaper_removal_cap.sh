@@ -1,15 +1,9 @@
 #!/usr/bin/env bash
 # test_reaper_removal_cap.sh — D#1917 acceptance tests (items 1-7).
 #
-# D#1917 found that WORKTREE_REAP_MAX_PER_PASS only bounded Step 6
-# (git-tracked removal, opt-in only, off by default). Step 5 -- the
-# no-registry-entry back-compat path that runs live on every invocation
-# (reap-worktrees.sh --quiet, called after every agent completion) -- was
-# uncapped. This file proves Step 5 is now capped by the SAME shared
-# counter/cap as Step 6 (renamed removal_cap / removed_this_pass, was
-# gt_removal_cap / git_tracked_removed_this_pass), and that a run with
-# nothing to evaluate is distinguishable from a run that evaluated
-# candidates and capped them.
+# WORKTREE_REAP_MAX_PER_PASS bounds Step 6, the only step that removes
+# folders (removal_cap / removed_this_pass). Step 5 lists unrecorded folders
+# and keeps them, so they use none of the budget.
 #
 # Every fixture is a throwaway git repo under $TMPDIR -- never this checkout.
 # No item removes a directory the test did not itself create.
@@ -98,6 +92,14 @@ _add_wt() {
   local id="$1"
   git -C "$REPO" worktree add -q "${WORKTREES_DIR}/${id}" -b "branch-${id}" >/dev/null 2>&1
   touch -t "$OLD_TS" "${WORKTREES_DIR}/${id}"
+  # The reaper removes only trees the registry recorded.
+  python3 - "${AUTONOMOUS_TEAM_DIR}/worktrees.json" "$id" <<'PY'
+import json, sys
+path, wid = sys.argv[1], sys.argv[2]
+rows = json.load(open(path))
+rows.append({"worktree_id": wid, "status": "orphaned"})
+json.dump(rows, open(path, "w"))
+PY
 }
 
 # _make_step5_clean <dir> -- a standalone git repo directly under
@@ -118,16 +120,6 @@ _make_step5_clean() {
   git -C "$dir" commit --quiet -m "initial"
   git -C "$dir" push --quiet --force origin "HEAD:refs/heads/step5-$(basename "$dir")" 2>/dev/null || true
   git -C "$dir" fetch --quiet origin 2>/dev/null || true
-}
-
-# _make_step5_dirty <dir> -- same as above, then modifies the one tracked
-# file WITHOUT adding any untracked (??) file, so the untracked-files guard
-# (skipped-unsafe (has-untracked-files)) never fires and the fixture reaches
-# Step 5's archive-then-prune branch instead.
-_make_step5_dirty() {
-  local dir="$1"
-  _make_step5_clean "$dir"
-  echo "dirty modification" >> "${dir}/file.txt"
 }
 
 source "$REGISTRY_LIB"
@@ -166,10 +158,6 @@ _reaped_count() {
   echo "$1" | grep '^worktrees:' | grep -oE '[0-9]+ reaped' | grep -oE '^[0-9]+'
 }
 
-_step5_cap_skip_names() {
-  echo "$1" | grep -E '^  skipped-cap-reached: ' | sed -E 's/^  skipped-cap-reached: //' | sort
-}
-
 _step6_cap_skip_names() {
   echo "$1" | grep -E '^  skipped-cap-reached \(git-tracked\): ' \
     | sed -E 's/^  skipped-cap-reached \(git-tracked\): //' \
@@ -181,56 +169,21 @@ _step6_cap_skip_names() {
 # Item 2: under the cap, Step 5 still removes everything, no cap-skip line.
 # ===========================================================================
 echo ""
-echo "=== Item 2: under the cap, Step 5 removes everything (default cap 25) ==="
+echo "=== Item 2: unrecorded folders are never removed, so they use no budget ==="
 
 for i in 1 2 3; do _make_step5_clean "${WORKTREES_DIR}/item2-${i}"; done
+_add_wt "item2-s6"
 
-OUT2=$(_run_reaper)
+OUT2=$(WORKTREE_REAP_MAX_PER_PASS=1 WTR_OPEN_PR_BRANCHES_OVERRIDE="" _run_reaper --enable-git-tracked-removal)
 RC2=$?
 _assert_exit0 "$RC2" "Item 2: reaper exits 0"
 for i in 1 2 3; do
-  _assert_dir_missing "${WORKTREES_DIR}/item2-${i}" "Item 2: item2-${i} removed"
+  _assert_dir_exists "${WORKTREES_DIR}/item2-${i}" "Item 2: item2-${i} kept"
 done
-_assert_eq "$(_reaped_count "$OUT2")" "3" "Item 2: reaped count is 3"
-_assert_not_contains "$OUT2" "skipped-cap-reached" "Item 2: no cap-skip line under the default cap"
+_assert_dir_missing "${WORKTREES_DIR}/item2-s6" "Item 2: the recorded worktree got the whole budget"
+_assert_eq "$(_reaped_count "$OUT2")" "1" "Item 2: reaped count is 1"
 
-# ===========================================================================
-# Item 3: at the cap, Step 5 stops and names the surviving dirs.
-# ===========================================================================
-echo ""
-echo "=== Item 3: at the cap, Step 5 stops and reports the surviving dirs ==="
-
-for i in 1 2 3 4 5; do _make_step5_clean "${WORKTREES_DIR}/item3-${i}"; done
-
-OUT3=$(WORKTREE_REAP_MAX_PER_PASS=2 _run_reaper)
-RC3=$?
-_assert_exit0 "$RC3" "Item 3: reaper exits 0"
-_assert_eq "$(_reaped_count "$OUT3")" "2" "Item 3: reaped count is exactly 2"
-
-REMOVED3=0
-SURVIVING3=()
-for i in 1 2 3 4 5; do
-  if [[ -d "${WORKTREES_DIR}/item3-${i}" ]]; then
-    SURVIVING3+=("item3-${i}")
-  else
-    REMOVED3=$((REMOVED3 + 1))
-  fi
-done
-_assert_eq "$REMOVED3" "2" "Item 3: exactly 2 dirs removed"
-_assert_eq "${#SURVIVING3[@]}" "3" "Item 3: exactly 3 dirs survive"
-
-CAP_SKIP_COUNT3=$(echo "$OUT3" | grep -cE '^  skipped-cap-reached: ')
-_assert_eq "$CAP_SKIP_COUNT3" "3" "Item 3: exactly 3 cap-skip lines"
-
-for name in "${SURVIVING3[@]}"; do
-  _assert_contains "$OUT3" "skipped-cap-reached: ${name}" "Item 3: surviving dir ${name} named on a cap-skip line"
-done
-
-_assert_not_contains "$OUT3" "skipped-unsafe" "Item 3: cap-skip line distinct from skipped-unsafe"
-_assert_not_contains "$OUT3" "path-guard-refused" "Item 3: cap-skip line distinct from path-guard-refused"
-_assert_not_contains "$OUT3" "self-exclusion-refused" "Item 3: cap-skip line distinct from self-exclusion-refused"
-
-for i in 1 2 3 4 5; do rm -rf "${WORKTREES_DIR}/item3-${i}"; done
+for i in 1 2 3; do rm -rf "${WORKTREES_DIR}/item2-${i}"; done
 
 # ===========================================================================
 # Item 4: zero candidates is distinguishable from capped-at-zero.
@@ -252,116 +205,21 @@ for i in 1 2 3; do
 done
 
 # ===========================================================================
-# Item 5: the archive-then-prune branch is capped too -- a capped candidate
-# is neither archived nor removed (no patch file implying a removal that
-# never happened).
-# ===========================================================================
-echo ""
-echo "=== Item 5: archive-then-prune branch is capped -- no orphan patch for a capped dir ==="
-
-for i in 1 2 3 4; do _make_step5_dirty "${WORKTREES_DIR}/item5-${i}"; done
-
-OUT5=$(WORKTREE_REAP_MAX_PER_PASS=2 _run_reaper)
-RC5=$?
-_assert_exit0 "$RC5" "Item 5: reaper exits 0"
-
-REMOVED5=0
-SURVIVING5=()
-for i in 1 2 3 4; do
-  if [[ -d "${WORKTREES_DIR}/item5-${i}" ]]; then
-    SURVIVING5+=("item5-${i}")
-  else
-    REMOVED5=$((REMOVED5 + 1))
-  fi
-done
-_assert_eq "$REMOVED5" "2" "Item 5: exactly 2 dirs removed"
-_assert_eq "${#SURVIVING5[@]}" "2" "Item 5: exactly 2 dirs survive"
-
-PATCH_COUNT5=$(find "$ARCHIVE_DIR" -maxdepth 1 -name 'item5-*.patch' | wc -l | tr -d ' ')
-_assert_eq "$PATCH_COUNT5" "2" "Item 5: exactly 2 patches archived"
-
-for name in "${SURVIVING5[@]}"; do
-  FOUND5=$(find "$ARCHIVE_DIR" -maxdepth 1 -name "${name}-*.patch" | wc -l | tr -d ' ')
-  _assert_eq "$FOUND5" "0" "Item 5: capped survivor ${name} has no patch file"
-done
-
-for i in 1 2 3 4; do rm -rf "${WORKTREES_DIR}/item5-${i}"; done
-find "$ARCHIVE_DIR" -maxdepth 1 -name 'item5-*.patch' -delete
-
-# ===========================================================================
-# Item 6: one shared budget across both steps -- Step 5 is charged first.
-# ===========================================================================
-echo ""
-echo "=== Item 6: one budget across Step 5 and Step 6, Step 5 charged first ==="
-
-_make_step5_clean "${WORKTREES_DIR}/item6-s5-1"
-_make_step5_clean "${WORKTREES_DIR}/item6-s5-2"
-_add_wt "item6-s6-1"
-_add_wt "item6-s6-2"
-_add_wt "item6-s6-3"
-
-OUT6=$(WORKTREE_REAP_MAX_PER_PASS=3 WTR_OPEN_PR_BRANCHES_OVERRIDE="" _run_reaper --enable-git-tracked-removal)
-RC6=$?
-_assert_exit0 "$RC6" "Item 6: reaper exits 0"
-_assert_eq "$(_reaped_count "$OUT6")" "3" "Item 6: exactly 3 total removals across both steps"
-
-_assert_dir_missing "${WORKTREES_DIR}/item6-s5-1" "Item 6: Step-5 candidate 1 removed"
-_assert_dir_missing "${WORKTREES_DIR}/item6-s5-2" "Item 6: Step-5 candidate 2 removed"
-
-S6_REMOVED=0
-for i in 1 2 3; do
-  [[ -d "${WORKTREES_DIR}/item6-s6-${i}" ]] || S6_REMOVED=$((S6_REMOVED + 1))
-done
-_assert_eq "$S6_REMOVED" "1" "Item 6: exactly 1 of 3 Step-6 candidates removed -- Step 5's 2 were charged first"
-
-for i in 1 2 3; do
-  if [[ -d "${WORKTREES_DIR}/item6-s6-${i}" ]]; then
-    git -C "$REPO" worktree remove --force "${WORKTREES_DIR}/item6-s6-${i}" >/dev/null 2>&1 || true
-  fi
-done
-
-# ===========================================================================
-# Item 7: dry-run parity on the new path -- items 3 and 6's fixtures, run
-# twice each (--dry-run first, then real, so the real run sees the
-# unmutated population dry-run already observed), asserting the set of
-# cap-skipped basenames is identical between the two.
+# Item 7: dry-run and real agree on which recorded candidates are cap-skipped.
 # ===========================================================================
 echo ""
 echo "=== Item 7: dry-run and real agree on which candidates are cap-skipped ==="
 
-for i in 1 2 3 4 5; do _make_step5_clean "${WORKTREES_DIR}/item7a-${i}"; done
+_add_wt "item7-1"
+_add_wt "item7-2"
+_add_wt "item7-3"
 
-OUT7A_DRY=$(WORKTREE_REAP_MAX_PER_PASS=2 _run_reaper --dry-run)
-_assert_dir_exists "${WORKTREES_DIR}/item7a-1" "Item 7a: --dry-run mutated nothing (fixture 1 still present)"
-OUT7A_REAL=$(WORKTREE_REAP_MAX_PER_PASS=2 _run_reaper)
+OUT7_DRY=$(WORKTREE_REAP_MAX_PER_PASS=2 WTR_OPEN_PR_BRANCHES_OVERRIDE="" _run_reaper --dry-run --enable-git-tracked-removal)
+_assert_dir_exists "${WORKTREES_DIR}/item7-1" "Item 7: --dry-run removed nothing"
+OUT7_REAL=$(WORKTREE_REAP_MAX_PER_PASS=2 WTR_OPEN_PR_BRANCHES_OVERRIDE="" _run_reaper --enable-git-tracked-removal)
 
-NAMES7A_DRY=$(_step5_cap_skip_names "$OUT7A_DRY")
-NAMES7A_REAL=$(_step5_cap_skip_names "$OUT7A_REAL")
-_assert_eq "$NAMES7A_DRY" "$NAMES7A_REAL" "Item 7a: item-3-shape fixture — cap-skipped basenames identical, dry-run vs real"
-
-for i in 1 2 3 4 5; do rm -rf "${WORKTREES_DIR}/item7a-${i}"; done
-
-_make_step5_clean "${WORKTREES_DIR}/item7b-s5-1"
-_make_step5_clean "${WORKTREES_DIR}/item7b-s5-2"
-_add_wt "item7b-s6-1"
-_add_wt "item7b-s6-2"
-_add_wt "item7b-s6-3"
-
-OUT7B_DRY=$(WORKTREE_REAP_MAX_PER_PASS=3 WTR_OPEN_PR_BRANCHES_OVERRIDE="" _run_reaper --dry-run --enable-git-tracked-removal)
-_assert_dir_exists "${WORKTREES_DIR}/item7b-s5-1" "Item 7b: --dry-run mutated nothing (Step-5 fixture still present)"
-_assert_dir_exists "${WORKTREES_DIR}/item7b-s6-1" "Item 7b: --dry-run mutated nothing (Step-6 fixture still present)"
-OUT7B_REAL=$(WORKTREE_REAP_MAX_PER_PASS=3 WTR_OPEN_PR_BRANCHES_OVERRIDE="" _run_reaper --enable-git-tracked-removal)
-
-NAMES7B_DRY=$( { _step5_cap_skip_names "$OUT7B_DRY"; _step6_cap_skip_names "$OUT7B_DRY"; } | sort)
-NAMES7B_REAL=$( { _step5_cap_skip_names "$OUT7B_REAL"; _step6_cap_skip_names "$OUT7B_REAL"; } | sort)
-_assert_eq "$NAMES7B_DRY" "$NAMES7B_REAL" "Item 7b: item-6-shape mixed fixture — cap-skipped basenames identical, dry-run vs real"
-
-for i in 1 2; do rm -rf "${WORKTREES_DIR}/item7b-s5-${i}"; done
-for i in 1 2 3; do
-  if [[ -d "${WORKTREES_DIR}/item7b-s6-${i}" ]]; then
-    git -C "$REPO" worktree remove --force "${WORKTREES_DIR}/item7b-s6-${i}" >/dev/null 2>&1 || true
-  fi
-done
+_assert_eq "$(_step6_cap_skip_names "$OUT7_DRY")" "$(_step6_cap_skip_names "$OUT7_REAL")" \
+  "Item 7: cap-skipped basenames identical, dry-run vs real"
 
 # ===========================================================================
 # Summary
