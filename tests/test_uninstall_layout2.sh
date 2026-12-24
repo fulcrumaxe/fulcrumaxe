@@ -94,7 +94,7 @@ check "no hook of the engine is left" bash -c '! grep -q "\.fulcrumaxe/engine" "
 check "the hook with your matcher and timeout is printed as removed" grep -q 'settings.json: removed PreToolUse "Read": .*"timeout": 7' "$W/apply.log"
 check "a copy of the settings was saved as they were" bash -c 'cmp -s "$1" "$2".before-uninstall-*' _ "$W/settings.good" "$S"
 check "the copy's path is printed" grep -q 'copy saved as .claude/settings.json.before-uninstall-' "$W/apply.log"
-check "the ignore lines stay while a .venv they hide stays" grep -q 'FULCRUMAXE' "$A/.gitignore"
+check "the ignore lines stay while a .venv they hide stays" grep -q 'AUTONOMOUS_TEAM_BOOTSTRAP_GITIGNORE_START' "$A/.gitignore"
 check "and the reason is said" grep -q 'because it hides' "$W/apply.log"
 
 # 3. the engine is gone, everything else is there
