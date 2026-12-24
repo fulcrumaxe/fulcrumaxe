@@ -19,20 +19,16 @@ import sys
 from pathlib import Path
 
 try:
-    from fx_engine import state_owner
+    from fx_engine import project_paths, state_owner
 except ImportError:  # run as a file
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-    from fx_engine import state_owner
-
-ENGINE_ROOT = Path(__file__).resolve().parent.parent
+    from fx_engine import project_paths, state_owner
 
 
 def project_root() -> str:
     """The main checkout of the project this engine is installed in, told by where
     its files are: never by the current directory or the environment."""
-    engine = ENGINE_ROOT
-    installed = engine.name == "engine" and engine.parent.name == ".fulcrumaxe"
-    return state_owner.main_checkout(str(engine.parent.parent if installed else engine))
+    return state_owner.main_checkout(str(project_paths.install_root()))
 
 
 def key(project: str | None = None) -> str:
