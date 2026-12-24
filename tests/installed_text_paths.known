@@ -1,0 +1,35 @@
+# Names in installed agent cards, commands and protocol that do not exist there.
+# <layout> <count> <doc> <reason>
+1 1 .claude/agents/acceptance-tester.md names wiki/ pages and scripts/preflight.sh, which are not installed
+1 2 .claude/agents/docs-writer.md names wiki/ pages and scripts/preflight.sh, which are not installed
+1 4 .claude/agents/executor.md names wiki/ pages and scripts/preflight.sh, which are not installed
+1 1 .claude/agents/incident-commander.md names wiki/ pages and scripts/preflight.sh, which are not installed
+1 2 .claude/agents/project-manager.md names wiki/ pages and scripts/preflight.sh, which are not installed
+1 3 .claude/agents/release-manager.md names wiki/ pages and scripts/preflight.sh, which are not installed
+1 6 .claude/agents/runbook-writer.md names wiki/ pages and scripts/preflight.sh, which are not installed
+1 4 .claude/agents/ux-designer.md names wiki/ pages and scripts/preflight.sh, which are not installed
+1 1 .claude/commands/coldstart.md names wiki/ pages and scripts/preflight.sh, which are not installed
+2 14 .claude/agents/fx-acceptance-tester.md names engine files by their layout 1 path or command names without fx-
+2 11 .claude/agents/fx-accessibility-reviewer.md names engine files by their layout 1 path or command names without fx-
+2 1 .claude/agents/fx-analytics-engineer.md names engine files by their layout 1 path or command names without fx-
+2 7 .claude/agents/fx-browser-tester.md names engine files by their layout 1 path or command names without fx-
+2 23 .claude/agents/fx-code-reviewer.md names engine files by their layout 1 path or command names without fx-
+2 1 .claude/agents/fx-debater.md names engine files by their layout 1 path or command names without fx-
+2 18 .claude/agents/fx-docs-writer.md names engine files by their layout 1 path or command names without fx-
+2 17 .claude/agents/fx-executor.md names engine files by their layout 1 path or command names without fx-
+2 5 .claude/agents/fx-feedback-scanner.md names engine files by their layout 1 path or command names without fx-
+2 16 .claude/agents/fx-incident-commander.md names engine files by their layout 1 path or command names without fx-
+2 3 .claude/agents/fx-mission-analyst.md names engine files by their layout 1 path or command names without fx-
+2 19 .claude/agents/fx-project-manager.md names engine files by their layout 1 path or command names without fx-
+2 1 .claude/agents/fx-quality-sweep.md names engine files by their layout 1 path or command names without fx-
+2 17 .claude/agents/fx-release-manager.md names engine files by their layout 1 path or command names without fx-
+2 1 .claude/agents/fx-researcher.md names engine files by their layout 1 path or command names without fx-
+2 14 .claude/agents/fx-run-analyst.md names engine files by their layout 1 path or command names without fx-
+2 19 .claude/agents/fx-runbook-writer.md names engine files by their layout 1 path or command names without fx-
+2 11 .claude/agents/fx-security-reviewer.md names engine files by their layout 1 path or command names without fx-
+2 2 .claude/agents/fx-tui-tester.md names engine files by their layout 1 path or command names without fx-
+2 8 .claude/agents/fx-ux-designer.md names engine files by their layout 1 path or command names without fx-
+2 1 .claude/agents/fx-visual-verifier.md names engine files by their layout 1 path or command names without fx-
+2 8 .claude/commands/fx-coldstart.md names engine files by their layout 1 path or command names without fx-
+2 7 .claude/commands/fx-update.md names engine files by their layout 1 path or command names without fx-
+2 1 .fulcrumaxe/engine/PROTOCOL.md names engine files by their layout 1 path or command names without fx-
