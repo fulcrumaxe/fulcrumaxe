@@ -46,6 +46,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MANIFEST="${COLDSTART_MANIFEST:-$SCRIPT_DIR/questions.json}"
+source "$SCRIPT_DIR/../lib/state-dir-project.sh" || exit 1
 STATE_ROOT="${AUTONOMOUS_TEAM_STATE_DIR:-$HOME/.autonomous-forever-state}"
 
 CORE_TOPIC_IDS=(identity stack deploy autonomy mission)

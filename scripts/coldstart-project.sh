@@ -237,12 +237,14 @@ echo "=== coldstart-project: $PROJECT_NAME ==="
 echo ""
 
 # Create state dir
+coldstart_state_dir_check "$STATE_DIR" "$REPO_ABS" "$PROJECT_NAME" || exit 1
 if [[ ! -d "$STATE_DIR" ]]; then
     mkdir -p "$STATE_DIR"
     echo "[+] Created state dir: $STATE_DIR"
 else
     echo "[=] State dir exists: $STATE_DIR"
 fi
+coldstart_state_dir_claim "$STATE_DIR" "$REPO_ABS"
 
 # Create placeholder files (Python init will populate schemas later)
 for placeholder in state.db audit.jsonl agent-feed.jsonl circuit-breaker-history.jsonl; do

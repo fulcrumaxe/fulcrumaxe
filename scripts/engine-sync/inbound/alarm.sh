@@ -137,6 +137,7 @@
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+[ -n "${ENGINE_SYNC_STATE_DIR:-}" ] || source "$SCRIPT_DIR/../../lib/state-dir-project.sh" || exit 1
 STATE_DIR="${ENGINE_SYNC_STATE_DIR:-${AUTONOMOUS_TEAM_STATE_DIR:-$HOME/.autonomous-forever-state}}"
 STATE_FILE="$STATE_DIR/engine-sync-inbound.json"
 HALT_THRESHOLD="${ENGINE_SYNC_HALT_THRESHOLD:-6}"

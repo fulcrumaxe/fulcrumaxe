@@ -39,6 +39,28 @@ coldstart_state_root() {
     printf '%s' "$root"
 }
 
+# coldstart_state_dir_check <state dir> <project path> <name>
+# Non-zero, saying why and what to type, when the folder is not this project's to
+# use. The rules are fx_engine/state_owner.py's; nothing in the folder is changed.
+coldstart_state_dir_check() {
+    local owner_py
+    owner_py="$(dirname "${BASH_SOURCE[0]}")/../../fx_engine/state_owner.py"
+    local rc=0
+    python3 "$owner_py" coldstart "$1" "$2" || rc=$?
+    [[ "$rc" -ne 0 ]] || return 0
+    [[ "$rc" -ne 3 ]] || return 1   # it said what to do; another name would not help
+    printf "The project name '%s' is taken or its folder is not this project's. To start a separate one, run coldstart again with another name, for example: --name %s-2\n" "$3" "$3" >&2
+    return 1
+}
+
+# Record the project a state dir belongs to (the main checkout of <project path>).
+coldstart_state_dir_claim() {
+    local common
+    common="$(git -C "$2" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || common=""
+    if [[ "$common" == */.git ]]; then common="${common%/.git}"; else common="$2"; fi
+    (cd "$common" && pwd -P) > "$1/owner-project"
+}
+
 # Absolute path of the state dir for a project name.
 coldstart_state_dir() {
     local name="${1:?coldstart_state_dir: project name required}"

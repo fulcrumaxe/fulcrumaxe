@@ -86,6 +86,7 @@ import datetime
 import hashlib
 import json
 import os
+import sys
 from datetime import date
 from pathlib import Path
 
@@ -159,6 +160,23 @@ def build_payload_shape_row(payload: object) -> dict:
     }
 
 
+def default_state_dir(home: str, override: str = "") -> Path | None:
+    """The state folder: the variable's, else the home-folder default; in a
+    project install only one that is this project's (None: write nothing)."""
+    legacy = Path(home) / ".autonomous-forever-state"
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+        try:
+            from fx_engine import state_dir_config
+        except ImportError:  # the hooks copied on their own: no install to check against
+            return Path(override) if override else legacy
+        if override:
+            return state_dir_config.usable(Path(override))
+        return state_dir_config.default(legacy)
+    except Exception:
+        return None
+
+
 def _resolve_state_dir() -> Path | None:
     """Where <state_dir>/audit.jsonl lives, or None to write no audit copy.
 
@@ -190,11 +208,11 @@ def _resolve_state_dir() -> Path | None:
     try:
         env = os.environ.get("AUTONOMOUS_TEAM_STATE_DIR")
         if env is not None:
-            return Path(env) if env.strip() else None
+            return default_state_dir(os.environ.get("HOME") or "", env) if env.strip() else None
         home = os.environ.get("HOME")
         if not home:
             return None
-        return Path(home) / ".autonomous-forever-state"
+        return default_state_dir(home)
     except Exception:
         return None
 

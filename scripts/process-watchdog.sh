@@ -241,8 +241,12 @@ escalate_kill() {
 LOG_ISSUE=""
 resolve_log_issue() {
   [ -n "$LOG_ISSUE" ] && return
-  if command -v gh &>/dev/null; then
-    LOG_ISSUE=$(gh issue list --label team-log --state open --json number \
+  local repo
+  # Named, never the current directory's: that may be another project.
+  # shellcheck disable=SC1091
+  repo="$(source "$REPO_DIR/scripts/lib/repo-resolve.sh" && _resolve_discussion_repo)" || repo=""
+  if [ -n "$repo" ] && command -v gh &>/dev/null; then
+    LOG_ISSUE=$(gh issue list --repo "$repo" --label team-log --state open --json number \
       --jq '.[0].number' 2>/dev/null || true)
   fi
 }

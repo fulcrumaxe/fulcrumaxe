@@ -12,8 +12,10 @@
  * test in tests/loop/snapshot-path.test.ts asserts they agree.
  */
 
-import { homedir } from "node:os";
 import { join } from "node:path";
+import { stateDir } from "../config/state-paths.js";
+
+export { stateDir };
 
 /** Basename of the snapshot file inside the state directory. */
 export const SNAPSHOT_FILENAME = "loop-snapshot.json";
@@ -23,11 +25,6 @@ export const SNAPSHOT_FILENAME = "loop-snapshot.json";
  * Mirrors MAX_AGE_SECONDS in fx_engine/snapshot_path.py.
  */
 export const MAX_AGE_SECONDS = 600;
-
-/** Resolve the state directory (mirrors fx_engine/state_paths.py STATE_DIR). */
-export function stateDir(): string {
-  return process.env["AUTONOMOUS_TEAM_STATE_DIR"] ?? join(homedir(), ".autonomous-forever-state");
-}
 
 /** Resolve the canonical loop-snapshot path. */
 export function resolveSnapshotPath(): string {

@@ -553,7 +553,8 @@ jobs:
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     # Same CI_DISABLED kill switch as the backend job (D#1944).
     if: vars.CI_DISABLED != 'true'
-    timeout-minutes: 25
+    # The suite takes 17 to 20 minutes; a slow hosted runner can take half as long again.
+    timeout-minutes: 35
     steps:
       - name: Checkout
         uses: actions/checkout@v4

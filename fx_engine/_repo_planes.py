@@ -75,6 +75,8 @@ import json
 import os
 from pathlib import Path
 
+from fx_engine import state_dir_config
+
 _PROJECT_JSON = "project.json"
 _DEFAULT_STATE_DIR = ".autonomous-forever-state"
 
@@ -103,11 +105,12 @@ def _state_dir() -> Path:
     ``fx_engine.state_paths``: that module raises under pytest when the variable
     is unset, and repo-slug resolution must stay importable everywhere.
     """
-    return Path(
-        os.environ.get(
-            "AUTONOMOUS_TEAM_STATE_DIR", str(Path.home() / _DEFAULT_STATE_DIR)
-        )
-    )
+    env = os.environ.get("AUTONOMOUS_TEAM_STATE_DIR")
+    if env is not None:
+        return Path(env)
+    # Layout 2 without a configured folder reads none, never another project's.
+    found = state_dir_config.default(Path.home() / _DEFAULT_STATE_DIR)
+    return found if found is not None else Path(os.devnull)
 
 
 def _read_field(path: Path, key: str) -> str | None:
