@@ -218,7 +218,7 @@ run_relative_state_dir() {
     fail "merge-and-hook rc=$rc with relative state_dir"
   fi
   out="$(cd "$p" && env -u AUTONOMOUS_TEAM_REPO -u AUTONOMOUS_TEAM_STATE_DIR -u GATE1_RECEIPT_STATE_DIR \
-    GATE1_RECEIPT_HEAD_SHA_77="$SHA" GATE1_RECEIPT_PR_BODY_77='Gate 1: PASS' \
+    STEP5_TEST_MODE=1 GATE1_RECEIPT_HEAD_SHA_77="$SHA" GATE1_RECEIPT_PR_BODY_77='Gate 1: PASS' \
     bash -c "source '$engine/scripts/lib/gate1-receipt-check.sh'; gate1_receipt_check 77 '$SLUG'; echo \"rc=\$? reason=\$GATE1_RECEIPT_CHECK_REASON\"" 2>&1)" || true
   if grep -q 'rc=1' <<<"$out" && grep -q 'state-dir.sh refused' <<<"$out"; then
     pass "standalone reader fails closed when state-dir.sh refuses"
@@ -233,7 +233,7 @@ run_relative_state_dir() {
 read_with() {
   local p="$1" lib="$2"
   (cd "$p" && env -u AUTONOMOUS_TEAM_REPO -u AUTONOMOUS_TEAM_STATE_DIR -u GATE1_RECEIPT_STATE_DIR \
-    GATE1_RECEIPT_HEAD_SHA_77="$SHA" GATE1_RECEIPT_PR_BODY_77='Gate 1: PASS' \
+    STEP5_TEST_MODE=1 GATE1_RECEIPT_HEAD_SHA_77="$SHA" GATE1_RECEIPT_PR_BODY_77='Gate 1: PASS' \
     bash -c "source '$lib'; gate1_receipt_check 77 '$SLUG'; echo \"reason=\$GATE1_RECEIPT_CHECK_REASON\"" 2>&1)
 }
 run_reader_alone() {

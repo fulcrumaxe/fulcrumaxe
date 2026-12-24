@@ -763,9 +763,18 @@ if [ "$PROJECT_MODE" = "true" ]; then
   _PROJECT_TIMEOUT="${RUN_PR_TESTS_PROJECT_TIMEOUT:-900}"
   _PROJECT_T0=$(date +%s)
   _PROJECT_ENV=(env)
+  # python3 lists the names: not every bash has the completion builtin, and a
+  # list that silently came out empty handed every token to the pull request's
+  # code. No list, no run. This only keeps the variables out of the command's
+  # environment: it runs as the same user and can still read files in the home
+  # folder, so it does not protect a stored login.
+  if ! _PROJECT_NAMES="$(python3 -I -c 'import os; print("\n".join(os.environ))')" || [ -z "$_PROJECT_NAMES" ]; then
+    echo "run-pr-tests: cannot list the environment variables, so the tokens cannot be removed; the project's tests are not run" >&2
+    exit 1
+  fi
   while IFS= read -r _v; do
-    _PROJECT_ENV+=(-u "$_v")
-  done < <(compgen -e | grep -E '(^GH_TOKEN$|^GITHUB_TOKEN$|_TOKEN$)' || true)
+    case "$_v" in *_TOKEN) _PROJECT_ENV+=(-u "$_v") ;; esac
+  done <<<"$_PROJECT_NAMES"
   mkdir -p "$PROJECT_STATE_DIR/gh-empty"
   _PROJECT_ENV+=(GATE1_NO_GH=1 GH_CONFIG_DIR="$PROJECT_STATE_DIR/gh-empty" AUTONOMOUS_TEAM_STATE_DIR="$PROJECT_STATE_DIR")
   _PROJECT_INSTALL_OK=true

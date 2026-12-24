@@ -435,6 +435,7 @@ print(json.dumps({
     AUTONOMOUS_TEAM_STATE_DIR="$tmpdir/state" \
     MERGE_AND_HOOK_LOG_DIR="$tmpdir/logs" \
     CI_STATUS_TEST_MODE=1 \
+    STEP5_TEST_MODE=1 \
     CI_KILL_SWITCH_OVERRIDE="${CI_KILL_SWITCH_OVERRIDE:-HTTP_404}" \
     CI_STATUS_TEST_AUDIT_FILE="$tmpdir/state/audit.jsonl" \
     CI_MERGE_PROBE_ATTEMPTS="${CI_MERGE_PROBE_ATTEMPTS:-1}" \

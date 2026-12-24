@@ -112,6 +112,7 @@ except Exception:
   (
     # shellcheck disable=SC1090
     source "$LIB"
+    export STEP5_TEST_MODE=1
     export "GATE1_RECEIPT_PR_BODY_${pr}=${body}"
     export "GATE1_RECEIPT_HEAD_SHA_${pr}=${head_sha}"
     export "GATE1_RECEIPT_JSON_${pr}=${receipt_json}"

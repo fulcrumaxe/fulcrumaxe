@@ -223,6 +223,14 @@ fi
 _ENV_SCRUB_ALLOWLIST=" CLAUDE_CODE_SSE_PORT  CLAUDECODE  CLAUDE_CODE_MESSAGING_SOCKET  CLAUDE_CODE_MESSAGING_TOKEN  CLAUDE_CODE_BRIDGE_SESSION_ID  CLAUDE_CODE_CHILD_SESSION  CLAUDE_CODE_SESSION_ID  CLAUDE_CODE_ENTRYPOINT  CLAUDE_CODE_EXECPATH  CLAUDE_PID  CLAUDE_EFFORT "
 
 _ENV_SCRUB_VARS=()
+# python3 lists the names: not every bash has the completion builtin, and a list
+# that silently came out empty started the agent with every key and token. No
+# list, no spawn. This only cleans the environment: the agent runs as the same
+# user and can still read files in the home folder.
+if ! _ENV_NAMES="$(python3 -I -c 'import os; print("\n".join(os.environ))')" || [[ -z "$_ENV_NAMES" ]]; then
+  echo "spawn-agent: cannot list the environment variables, so keys and tokens cannot be removed; not spawning" >&2
+  exit 1
+fi
 while IFS= read -r _var; do
   # Match patterns: ANTHROPIC_API_KEY | CLAUDE_* | *_API_KEY | *_TOKEN
   if [[ "$_var" == "ANTHROPIC_API_KEY" ]] \
@@ -235,7 +243,8 @@ while IFS= read -r _var; do
     fi
     _ENV_SCRUB_VARS+=("$_var")
   fi
-done < <(compgen -v)
+done <<<"$_ENV_NAMES"
+unset _ENV_NAMES
 
 _ENV_SCRUB_COUNT="${#_ENV_SCRUB_VARS[@]}"
 
