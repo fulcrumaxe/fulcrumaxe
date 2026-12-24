@@ -12,10 +12,10 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1933 |
-| project | 440 |
-| unclear | 1262 |
-| files | 679 |
+| engine | 1937 |
+| project | 431 |
+| unclear | 1264 |
+| files | 680 |
 
 | File | engine | project | unclear |
 |---|---|---|---|
@@ -299,7 +299,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/lib/telemetry.sh | 3 | 0 | 0 |
 | scripts/lib/trust_id_resolver.py | 1 | 1 | 3 |
 | scripts/lib/worktree-claims.sh | 4 | 1 | 0 |
-| scripts/lib/worktree-registry.sh | 0 | 17 | 14 |
+| scripts/lib/worktree-registry.sh | 0 | 7 | 16 |
 | scripts/lint-spawn-prompt.sh | 2 | 0 | 1 |
 | scripts/loop-health-watchdog.sh | 1 | 0 | 1 |
 | scripts/loop-phased-step5.sh | 19 | 0 | 7 |
@@ -322,7 +322,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/replay-hook-event.sh | 1 | 0 | 0 |
 | scripts/rollback-cutover.sh | 1 | 0 | 0 |
 | scripts/run-checklist.sh | 10 | 1 | 3 |
-| scripts/run-pr-tests.sh | 21 | 5 | 27 |
+| scripts/run-pr-tests.sh | 21 | 5 | 28 |
 | scripts/run-scenarios.sh | 1 | 0 | 1 |
 | scripts/schedule/dispatcher.sh | 5 | 3 | 0 |
 | scripts/schedule/jobs/corpus-drift-audit.sh | 4 | 0 | 0 |
@@ -351,7 +351,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/sweep-label-lane.sh | 1 | 0 | 3 |
 | scripts/sweep-loop-runs.sh | 2 | 0 | 0 |
 | scripts/sweep-premature-closes.py | 1 | 0 | 9 |
-| scripts/sweep-stale-worktrees.sh | 6 | 0 | 2 |
+| scripts/sweep-stale-worktrees.sh | 8 | 0 | 2 |
 | scripts/sweep-stalled-discussions.sh | 1 | 0 | 1 |
 | scripts/sweep-stuck-prs.sh | 1 | 0 | 1 |
 | scripts/tail-agents.sh | 1 | 0 | 1 |
@@ -397,7 +397,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_audit_registered_hooks.sh | 2 | 0 | 0 |
 | tests/test_audit_replay.py | 2 | 0 | 0 |
 | tests/test_audit_repo_plane.py | 3 | 0 | 22 |
-| tests/test_auto_pull_locale_guard.sh | 2 | 0 | 0 |
+| tests/test_auto_pull_locale_guard.sh | 3 | 0 | 0 |
 | tests/test_auto_pull_recover.sh | 2 | 2 | 0 |
 | tests/test_auto_pull_step_repo_pin.sh | 2 | 1 | 0 |
 | tests/test_backend_import_smoke.sh | 2 | 0 | 0 |
@@ -503,7 +503,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_loop_snapshot_interpreter.py | 2 | 0 | 0 |
 | tests/test_memory_triage.sh | 5 | 0 | 1 |
 | tests/test_merge_and_hook.sh | 21 | 0 | 0 |
-| tests/test_merge_and_hook_product_pr.sh | 5 | 0 | 0 |
+| tests/test_merge_and_hook_product_pr.sh | 3 | 0 | 1 |
 | tests/test_merge_gate.sh | 4 | 0 | 17 |
 | tests/test_merge_gate_label_lane.sh | 2 | 0 | 0 |
 | tests/test_metrics.py | 1 | 2 | 0 |
@@ -520,6 +520,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_no_unreproducible_counts.sh | 3 | 1 | 0 |
 | tests/test_openapi.py | 1 | 1 | 1 |
 | tests/test_orphan_worktree_rate.py | 3 | 2 | 0 |
+| tests/test_own_folder_untouched.sh | 0 | 1 | 2 |
 | tests/test_panel_helpers_repo_scope.sh | 3 | 0 | 2 |
 | tests/test_panel_quorum.sh | 3 | 0 | 3 |
 | tests/test_plane_prose_ratchet.py | 1 | 2 | 1 |
@@ -531,14 +532,14 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_pm_spec_frontmatter.py | 3 | 0 | 1 |
 | tests/test_post_agent_hook_complete_run.sh | 3 | 0 | 7 |
 | tests/test_post_agent_hook_pr_verify.sh | 3 | 0 | 0 |
-| tests/test_post_agent_hook_recovery.sh | 3 | 0 | 3 |
+| tests/test_post_agent_hook_recovery.sh | 2 | 0 | 1 |
 | tests/test_post_agent_hook_self_observe.sh | 3 | 0 | 1 |
 | tests/test_post_agent_hook_substrate.sh | 2 | 0 | 0 |
 | tests/test_post_merge_hook.py | 5 | 0 | 0 |
 | tests/test_post_merge_hook_ac_rate.sh | 2 | 0 | 1 |
 | tests/test_post_merge_hook_browser_queue.sh | 2 | 0 | 4 |
 | tests/test_post_merge_hook_parse_iso.py | 2 | 0 | 0 |
-| tests/test_post_merge_hook_pull.sh | 4 | 0 | 0 |
+| tests/test_post_merge_hook_pull.sh | 5 | 0 | 0 |
 | tests/test_post_merge_hook_quality_score.py | 4 | 0 | 4 |
 | tests/test_post_merge_hook_stats_batch_attempt.sh | 2 | 0 | 7 |
 | tests/test_post_merge_hook_unmerged_paths.sh | 2 | 0 | 0 |
@@ -586,7 +587,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_reaper_enumeration_report.sh | 2 | 1 | 3 |
 | tests/test_reaper_git_tracked_removal.sh | 2 | 0 | 18 |
 | tests/test_reaper_removal_cap.sh | 2 | 0 | 2 |
-| tests/test_reaper_safety_gates.sh | 2 | 0 | 6 |
+| tests/test_reaper_safety_gates.sh | 2 | 0 | 2 |
 | tests/test_reconcile_grace.sh | 2 | 1 | 0 |
 | tests/test_refresh_gate_label.sh | 3 | 0 | 0 |
 | tests/test_release_backfill.py | 1 | 0 | 1 |
@@ -655,7 +656,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_start_dashboard_sh.sh | 4 | 0 | 0 |
 | tests/test_start_the_day_auth_guard.sh | 11 | 1 | 0 |
 | tests/test_start_the_day_selfheal.sh | 16 | 1 | 0 |
-| tests/test_start_the_day_sync_block.sh | 3 | 0 | 7 |
+| tests/test_start_the_day_sync_block.sh | 3 | 0 | 9 |
 | tests/test_state_dir_helper.sh | 2 | 0 | 0 |
 | tests/test_state_dir_resolver_guard.sh | 2 | 0 | 0 |
 | tests/test_state_paths.py | 2 | 4 | 3 |
@@ -673,7 +674,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_subshell_mutation_guard.sh | 2 | 0 | 2 |
 | tests/test_sweep_hook_events.sh | 2 | 0 | 0 |
 | tests/test_sweep_label_lane.sh | 3 | 0 | 2 |
-| tests/test_sweep_stale_worktrees.sh | 6 | 0 | 0 |
+| tests/test_sweep_stale_worktrees.sh | 9 | 0 | 0 |
 | tests/test_sweep_stuck_prs.sh | 9 | 0 | 1 |
 | tests/test_sync_wiki_guards.sh | 2 | 0 | 0 |
 | tests/test_team_lead_stats_rpc.py | 2 | 0 | 0 |

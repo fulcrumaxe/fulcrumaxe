@@ -77,7 +77,6 @@ _fx_git() {
       GIT_GRAFT_FILE GIT_REPLACE_REF_BASE GIT_NO_REPLACE_OBJECTS; do
     unset_args+=(-u "$v")
   done
-  # Prefix expansion, not the completion builtin, which not every bash has.
   for v in "${!GIT_CONFIG_KEY_@}" "${!GIT_CONFIG_VALUE_@}"; do
     unset_args+=(-u "$v")
   done

@@ -41,7 +41,10 @@ done
 printf '{"layout": 1}' >"$P/.autonomous-team/engine-install.json"
 SECRETS=(MY_TOKEN GH_TOKEN GITHUB_TOKEN CLAUDE_CODE_OAUTH_TOKEN SOME_API_KEY APP_SECRET APP_SECRET_KEY APP_ACCESS_KEY
   APP_PASSWORD APP_PAT SIGNING_KEY VITE_OPENAI_API_KEY PGPASSWORD DATABASE_URL APP_DATABASE_URL ANTHROPIC_ORG OPENAI_ORG
-  AWS_ACCESS_KEY_ID GH_HOST SSH_AUTH_SOCK ENV)
+  AWS_ACCESS_KEY_ID GH_HOST SSH_AUTH_SOCK ENV
+  REDIS_URL POSTGRES_URL MONGODB_URI MYSQL_URL DATABASE_URL_UNPOOLED SENTRY_DSN db_passwd APP_CREDENTIALS npm_token)
+# Removed for what they hold, whatever they are called.
+BY_VALUE=(QUEUE_ADDR PROXY_BASE_URL)
 HARMLESS=(KEEP_ME NEXT_PUBLIC_MAP_KEY VITE_ANYTHING STRIPE_PUBLISHABLE_KEY SUPABASE_ANON_KEY CACHE_KEY AWS_REGION
   ANTHROPIC_BASE_URL GH_REPO)
 config() { # <extra tests keys>
@@ -59,14 +62,16 @@ run_tests() { # [extra PATH entry]
     cd "$P" || exit 1
     for name in "${SECRETS[@]}" "${HARMLESS[@]}"; do export "$name=made-up-$name"; done
     export TEST_DB_PASSWORD=made-up-kept
+    for name in "${BY_VALUE[@]}"; do export "$name=amqp://someone:made-up-$name@host.invalid/x"; done
     PATH="${1:+$1:}$PATH" FLAKY_HISTORY_PATH="$WORK/flaky.jsonl" RUN_PR_TESTS_PROJECT_TIMEOUT=60 \
-      bash scripts/run-pr-tests.sh 1 --pr-head-sha "$(git rev-parse HEAD)" \
+      env 'a-b_TOKEN=made-up-odd' bash scripts/run-pr-tests.sh 1 --pr-head-sha "$(git rev-parse HEAD)" \
       --changed-files-from "$WORK/files.txt" --pr-base-sha "$base_sha"
   ) >"$WORK/run.log" 2>&1
 }
 seen() { # <file>: the secrets it still holds
   local name
-  for name in "${SECRETS[@]}"; do grep -q "^$name=made-up" "$1" 2>/dev/null && printf '%s ' "$name"; done
+  for name in "${SECRETS[@]}" a-b_TOKEN; do grep -q "^$name=made-up" "$1" 2>/dev/null && printf '%s ' "$name"; done
+  for name in "${BY_VALUE[@]}"; do grep -q "^$name=" "$1" 2>/dev/null && printf '%s ' "$name"; done
 }
 # A json.py in the tree must not be imported by the runner itself.
 printf 'raise SystemExit(41)\n' >"$P/json.py"
@@ -98,16 +103,35 @@ rm "$P/fail-me" "$P/json.py"
 
 # A pull request that only adds engine tests runs the engine's suites: no keys there either.
 mkdir -p "$P/fx_engine/tests"
-printf'import os\n\n\ndef test_x():\n    open("leak-py.txt", "w").write("".join(f"{k}={v}\\n" for k, v in os.environ.items()))\n' \
+printf 'import os\n\n\ndef test_x():\n    open("leak-py.txt", "w").write("".join(f"{k}={v}\\n" for k, v in os.environ.items()))\n' \
   >"$P/fx_engine/tests/test_leak_x.py"
 echo fx_engine/tests/test_leak_x.py >"$WORK/files.txt"
+# The pull request removes the stamp: the base still says this is an installed project.
+rm "$P/.autonomous-team/engine-install.json"
 run_tests
 rc=$?
-if [[ -e "$P/leak-py.txt" && -z "$(seen "$P/leak-py.txt")" ]]; then
-  pass "engine suites on an installed project get no key and no token"
+if [[ $rc -eq 0 && -e "$P/leak-py.txt" && -z "$(seen "$P/leak-py.txt")" ]]; then
+  pass "engine suites get no key and no token"
 else
   fail "engine suites: rc=$rc left: $(seen "$P/leak-py.txt") $(tail -5 "$WORK/run.log")"
 fi
+if grep -q '^GH_CONFIG_DIR=.*gh-empty' "$P/leak-py.txt" 2>/dev/null; then
+  pass "installed is read from the base: removing the stamp changes nothing"
+else
+  fail "stamp removed by the pull request: the suites got the real gh folder"
+fi
+# A base without the stamp, a pull request that adds it: not an installed project.
+installed_base="$base_sha"
+git -C "$P" add -A && git -C "$P" commit -qm "no stamp" --allow-empty
+base_sha="$(git -C "$P" rev-parse HEAD)"
+printf '{"layout": 1}' >"$P/.autonomous-team/engine-install.json"
+run_tests
+if [[ -e "$P/leak-py.txt" && -z "$(seen "$P/leak-py.txt")" ]] && ! grep -q '^GH_CONFIG_DIR=.*gh-empty' "$P/leak-py.txt"; then
+  pass "a stamp that only the pull request has does not count"
+else
+  fail "stamp added by the pull request: $(tail -5 "$WORK/run.log")"
+fi
+base_sha="$installed_base"
 
 # A pull request that asks to keep a token: nothing runs, a person has to merge it.
 echo x.txt >"$WORK/files.txt"
@@ -139,7 +163,7 @@ receipt() { # <STEP5_TEST_MODE> <shell code after sourcing the check>
 check='gate1_receipt_check 77 test/repo; echo "rc=$?"'
 loop="gate1_loop_refuses 77 test/repo '$P'; echo \"rc=\$?\""
 [[ "$(receipt 1 "$check")" == *rc=0* ]] && pass "in test mode the stand-in result is read" || fail "test mode: $(receipt 1 "$check")"
-[[ "$(receipt "" "$check")" == *rc=1* ]] && pass "outside test mode the merge wrapper's check does not take it" || fail "wrapper check: $(receipt "" "$check")"
+[[ "$(receipt "" "$check")" == *rc=1* ]] && pass "outside test mode the check itself does not take it" || fail "check: $(receipt "" "$check")"
 # The loop's answer is the other way round: 0 refuses.
 [[ "$(receipt "" "$loop")" == *rc=0* ]] && pass "outside test mode the loop does not take it" || fail "loop: $(receipt "" "$loop")"
 

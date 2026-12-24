@@ -192,7 +192,20 @@ CI_REQUIRED_CHECKS=("tui" "dashboard" "ts-backend" "backend (import-smoke)" "pub
 #      immediately, no wait.
 # Only github-actions check-runs are read (the trust filter in the evaluator
 # is unchanged), so a protection context supplied by another app reads as absent.
-CI_ENGINE_REPOS=("fulcrumaxe/fulcrumaxe" "autonomous-agent-7/fulcrumaxe")
+# shellcheck source=scripts/lib/engine-identity.sh
+unset FX_ENGINE_REPOS
+_ci_identity="$(dirname "${BASH_SOURCE[0]}")/engine-identity.sh"
+if [ -r "$_ci_identity" ]; then
+  # Written out, so test fixtures that stage sourced libraries find it.
+  source "$(dirname "${BASH_SOURCE[0]}")/engine-identity.sh"
+fi
+if [ -z "${FX_ENGINE_REPOS+x}" ] || [ -z "${FX_ENGINE_REPOS[0]:-}" ]; then
+  # The reason can end up in a PR comment, so it carries no local path.
+  CI_STATUS_FAIL_REASON="scripts/lib/engine-identity.sh is missing or names no repository: the engine is only half installed. Run the update again."
+  echo "ci-status-check: ${CI_STATUS_FAIL_REASON}" >&2
+  return 1 2>/dev/null || exit 1
+fi
+CI_ENGINE_REPOS=("${FX_ENGINE_REPOS[@]}")
 CI_REQUIRED_SOURCE=""
 CI_REQUIRED_SET=()
 
@@ -343,7 +356,7 @@ _ci_pr_workflow_edit() {
     n=$((n + l)); hit=$((hit + h)); bad=$((bad + r))
   done <<< "$listing"
   if [ "$hit" -gt 0 ]; then
-    echo "this PR edits CI workflows on a repo without branch protection; merge needs \`--force-no-ci\` with a logged reason, or add branch protection"
+    echo "this PR edits CI workflows on a repo without branch protection, so its own checks prove nothing about the edit. Add branch protection with required checks to the base branch, or have a person read the change and merge it on GitHub"
     return 1
   fi
   if [ "$bad" -gt 0 ] || [ "$n" -lt "$total" ]; then
@@ -414,7 +427,7 @@ _ci_resolve_required() {
     gwf="$(_ci_pr_workflow_edit "$pr" "$repo")" || {
       case "$gwf" in
         *"edits CI workflows"*)
-          CI_STATUS_FAIL_REASON="base has the engine's generated CI workflow; a PR that edits workflows needs --force-no-ci" ;;
+          CI_STATUS_FAIL_REASON="base has the engine's generated CI workflow; a PR that edits workflows has to be read and merged by a person on GitHub, or add branch protection with required checks" ;;
         *)
           CI_STATUS_FAIL_REASON="base has the engine's generated CI workflow, so workflow edits are checked: ${gwf}" ;;
       esac
@@ -1057,6 +1070,10 @@ _ci_evaluate() {
 }
 
 # ── Public: check_ci_status <pr> <repo> [--wait] ────────────────────────────
+# A caller that merges sets CI_STATUS_PIN to the one commit it is judging, and
+# that commit's checks are read however the branch moves meanwhile. Assigned
+# here so that nothing from the environment stands in for it.
+CI_STATUS_PIN=""
 check_ci_status() {
   local pr="$1" repo="$2" wait_mode="${3:-}"
   CI_STATUS_FAIL_REASON=""
@@ -1092,8 +1109,8 @@ check_ci_status() {
 
   local i
   for (( i = 1; i <= max_iters; i++ )); do
-    local sha
-    sha="$(_ci_fetch_head_sha "$pr" "$repo")"
+    local sha="${CI_STATUS_PIN:-}"
+    [ -n "$sha" ] || sha="$(_ci_fetch_head_sha "$pr" "$repo")"
     if [ -z "$sha" ]; then
       CI_STATUS_STATE="fail"
       CI_STATUS_FAIL_REASON="could not resolve head SHA for PR #$pr (gh pr view failed)"
@@ -1132,7 +1149,7 @@ check_ci_status() {
         echo "[ci-status] ci.allow_no_ci is true — this merge proceeds with no CI signal." >&2
         return 3
       fi
-      CI_STATUS_FAIL_REASON="no CI configured on ${repo} (no workflows, no required checks) and ci.allow_no_ci is false. To merge anyway, set {\"ci\": {\"allow_no_ci\": true}} in .autonomous-team/config.json, or add a workflow, or use --force-no-ci for this one merge (audited)."
+      CI_STATUS_FAIL_REASON="no CI configured on ${repo} (no workflows, no required checks) and ci.allow_no_ci is false. To merge anyway, set {\"ci\": {\"allow_no_ci\": true}} in .autonomous-team/config.json, or add a workflow."
       return 1
     fi
 

@@ -100,6 +100,17 @@
 
 set -euo pipefail
 
+# A variable whose name no shell can hold (a-b_TOKEN, npm's //registry/:_authToken)
+# cannot be unset from here, so it would reach every test. Start over without them.
+mapfile -d '' -t _ODD_ENV < <(python3 -I -c 'import os, re, sys
+for name in os.environ:
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
+        sys.stdout.write("-u\0" + name + "\0")')
+if [ ${#_ODD_ENV[@]} -gt 0 ]; then
+  printf '[run-pr-tests] removed a variable whose name no shell can hold: %q\n' "${_ODD_ENV[@]}" | grep -v -- ': -u$' >&2 || true
+  exec env "${_ODD_ENV[@]}" bash "${BASH_SOURCE[0]}" "$@"
+fi
+
 # JSON-escape a string for embedding as a JSON string literal.
 _json_str() {
   printf '%s' "$1" | python3 -I -c 'import json,sys; print(json.dumps(sys.stdin.read()))'
@@ -368,19 +379,27 @@ if [ -n "$_PROJECT_BASE" ]; then
 fi
 [ -z "$_PROJECT_KEEP" ] || echo "[run-pr-tests] tests.keep_env (base config) leaves these in the test environment: $_PROJECT_KEEP" >&2
 _ENV_REMOVED=()
+# scheme://user:password@host, whatever the variable is called.
+_URL_WITH_PASSWORD='[A-Za-z][A-Za-z0-9+.-]*://[^/?#[:space:]]*:[^/?#[:space:]]*@'
 while IFS= read -r _v; do
   case " $_PROJECT_KEEP " in *" $_v "*) continue ;; esac
-  case "$_v" in
+  # Only a name this shell holds can be read or unset (the others are gone, see the top).
+  [[ "$_v" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] && [ -n "${!_v+set}" ] || continue
+  _drop=false
+  case "${_v^^}" in
     # Secrets by name, also under a public prefix.
-    *_TOKEN | *_API_KEY | *_SECRET | *_SECRET_KEY | *_ACCESS_KEY | *_PASSWORD | *_PAT | PGPASSWORD | DATABASE_URL | *_DATABASE_URL) ;;
+    *_TOKEN | *_API_KEY | *_SECRET | *_SECRET_KEY | *_ACCESS_KEY | *_PASSWORD | *_PASSWD | *_PAT | *_CREDENTIALS | *_DSN | \
+      PGPASSWORD | *DATABASE_URL* | REDIS_URL | POSTGRES_URL | MONGODB_URI | MYSQL_URL) _drop=true ;;
     # Meant to be public, or only says where something is.
-    NEXT_PUBLIC_* | VITE_* | REACT_APP_* | PUBLIC_* | EXPO_PUBLIC_* | NUXT_PUBLIC_* | GATSBY_*) continue ;;
-    *_PUBLIC_KEY | *_PUBLISHABLE_KEY | *_ANON_KEY | CACHE_KEY | SORT_KEY | PARTITION_KEY | IDEMPOTENCY_KEY) continue ;;
-    AWS_REGION | AWS_PROFILE | AWS_ENDPOINT_URL | AWS_CA_BUNDLE | *_BASE_URL | GH_REPO | GH_CONFIG_DIR) continue ;;
+    NEXT_PUBLIC_* | VITE_* | REACT_APP_* | PUBLIC_* | EXPO_PUBLIC_* | NUXT_PUBLIC_* | GATSBY_*) ;;
+    *_PUBLIC_KEY | *_PUBLISHABLE_KEY | *_ANON_KEY | CACHE_KEY | SORT_KEY | PARTITION_KEY | IDEMPOTENCY_KEY) ;;
+    AWS_REGION | AWS_PROFILE | AWS_ENDPOINT_URL | AWS_CA_BUNDLE | *_BASE_URL | GH_REPO | GH_CONFIG_DIR) ;;
     # BASH_ENV and ENV would let a child shell load the exports again.
-    *_KEY | ANTHROPIC_* | OPENAI_* | AWS_* | GH_* | SSH_AUTH_SOCK | BASH_ENV | ENV) ;;
-    *) continue ;;
+    *_KEY | ANTHROPIC_* | OPENAI_* | AWS_* | GH_* | SSH_AUTH_SOCK | BASH_ENV | ENV) _drop=true ;;
   esac
+  if [ "$_drop" = false ] && ! [[ "${!_v}" =~ $_URL_WITH_PASSWORD ]]; then
+    continue
+  fi
   if ! unset -v "$_v" 2>/dev/null; then
     echo "run-pr-tests: cannot remove $_v from the environment; no test is run" >&2
     exit 1
@@ -389,7 +408,19 @@ while IFS= read -r _v; do
 done <<<"$_ENV_NAMES"
 [ ${#_ENV_REMOVED[@]} -eq 0 ] || echo "[run-pr-tests] removed from the environment before any test runs: ${_ENV_REMOVED[*]}" >&2
 # In an installed project the engine's suites get no gh login and no live state either.
-if [ "$_STAMPED" = true ]; then
+# The base says whether it is one, never the pull request's own tree; with no base
+# it counts as one.
+_SUITE_STATE_DIR=""
+if [ -z "$_PROJECT_BASE" ] ||
+   [ "$(python3 -I "$_PTC" "$REPO_ROOT" --base "$_PROJECT_BASE" stamped 2>/dev/null)" != no ]; then
+  # The record of flaky tests stays where it was: it has to outlive this run.
+  if [ -z "${FLAKY_HISTORY_PATH:-}" ]; then
+    FLAKY_HISTORY_PATH="$(python3 -I -c 'import sys
+sys.path.insert(0, sys.argv[1])
+from fx_engine.flaky_sentinel import _history_path
+print(_history_path())' "$SCRIPT_DIR/.." 2>/dev/null)" || FLAKY_HISTORY_PATH=""
+    [ -z "$FLAKY_HISTORY_PATH" ] || export FLAKY_HISTORY_PATH
+  fi
   _SUITE_STATE_DIR=$(mktemp -d)
   mkdir -p "$_SUITE_STATE_DIR/gh-empty"
   export GATE1_NO_GH=1 GH_CONFIG_DIR="$_SUITE_STATE_DIR/gh-empty" AUTONOMOUS_TEAM_STATE_DIR="$_SUITE_STATE_DIR"
@@ -522,7 +553,7 @@ while IFS= read -r f; do
   # run. Keeping this separate also means touching a test file still triggers
   # pytest, as it did before.
   case "$f" in
-    scripts/post-merge-hook.sh|scripts/lib/auto-pull-step.sh|scripts/lib/auto-pull-recover.sh|tests/test_post_merge_hook_pull.sh|tests/test_post_merge_hook_wiring.sh|tests/test_no_heredoc_hook_copies.sh|tests/test_auto_pull_recover.sh|tests/test_post_merge_hook_unmerged_paths.sh|tests/test_post_merge_hook_ac_rate.sh)
+    scripts/post-merge-hook.sh|scripts/lib/auto-pull-step.sh|scripts/lib/auto-pull-recover.sh|scripts/lib/own-folder.sh|tests/test_post_merge_hook_pull.sh|tests/test_post_merge_hook_wiring.sh|tests/test_no_heredoc_hook_copies.sh|tests/test_auto_pull_recover.sh|tests/test_post_merge_hook_unmerged_paths.sh|tests/test_post_merge_hook_ac_rate.sh)
       RUN_POST_MERGE_HOOK=true
       [ -z "$suite" ] && suite="post-merge-hook"
       ;;
@@ -808,8 +839,7 @@ if [ "$PROJECT_MODE" = "true" ]; then
   PROJECT_STATE_DIR=$(mktemp -d)
   _PROJECT_TIMEOUT="${RUN_PR_TESTS_PROJECT_TIMEOUT:-900}"
   _PROJECT_T0=$(date +%s)
-  _PROJECT_ENV=(env)
-  mkdir -p "$PROJECT_STATE_DIR/gh-empty"
+  _PROJECT_ENV=(env)  mkdir -p "$PROJECT_STATE_DIR/gh-empty"
   _PROJECT_ENV+=(GATE1_NO_GH=1 GH_CONFIG_DIR="$PROJECT_STATE_DIR/gh-empty" AUTONOMOUS_TEAM_STATE_DIR="$PROJECT_STATE_DIR")
   _PROJECT_INSTALL_OK=true
   if [ ${#PROJECT_INSTALL_ARGV[@]} -gt 0 ]; then
@@ -1021,7 +1051,8 @@ echo "$_FINAL_MANIFEST"
 _emit_manifest_out "$_FINAL_MANIFEST"
 
 if [ "$AGGREGATE_EXIT" -ne 0 ] && [ ${#_ENV_REMOVED[@]} -gt 0 ]; then
-  echo "[run-pr-tests] These variables were removed before the tests: ${_ENV_REMOVED[*]}. If your tests need one, add its name to tests.keep_env in .autonomous-team/config.json on the base branch. DATABASE_URL, PGPASSWORD and SSH_AUTH_SOCK are removed on purpose: they can reach a real database or server." >&2
+  echo "[run-pr-tests] These variables were removed before the tests: ${_ENV_REMOVED[*]}. If your tests need one, add its name to tests.keep_env in .autonomous-team/config.json on the base branch. Database addresses, passwords and SSH_AUTH_SOCK are removed on purpose: they can reach a real database or server." >&2
 fi
+[ -z "$_SUITE_STATE_DIR" ] || rm -rf "$_SUITE_STATE_DIR"
 
 exit $AGGREGATE_EXIT

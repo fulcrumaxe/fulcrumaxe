@@ -252,7 +252,10 @@ _ENV_SCRUB_COUNT="${#_ENV_SCRUB_VARS[@]}"
 
 # Step 1: Unset in this process (for --dry-run-env-dump verification)
 for _var in "${_ENV_SCRUB_VARS[@]}"; do
-  unset "$_var"
+  if ! unset -v "$_var" || [[ -n "${!_var+set}" ]]; then
+    echo "[env-scrub] ERROR: $_var cannot be cleared. Refusing to spawn." >&2
+    exit 1
+  fi
 done
 unset _var
 

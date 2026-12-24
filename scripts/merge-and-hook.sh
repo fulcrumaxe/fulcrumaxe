@@ -61,8 +61,9 @@
 #    When the repo variable CI_DISABLED is 'true' the gate stands down
 #    (kind: ci_gate_stood_down) and the merge proceeds without a CI signal —
 #    a distinct outcome from both "green" and "overridden" (D#1944).
-# 3. Merges the PR via squash, SHA-pinned to the head that was CI-gate-
-#    evaluated; re-gates once on a 409 head-moved conflict. Deletes the
+# 3. Merges the PR via squash, SHA-pinned to the one head read at the start:
+#    labels, Gate 1 receipt, CI and the merge call are about that commit. A new
+#    commit ends the run; a 409 is retried once, for that commit only. Deletes the
 #    branch unless scripts/lib/pr-dependents.sh finds an open PR still
 #    based on it (D#2020) — deleting a branch an open PR depends on closes
 #    that PR, so the branch is kept instead and a warning is printed
@@ -93,6 +94,37 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+# Test mode is MERGE_GATE_TEST_MODE=1, an ordinary environment variable. It only
+# runs against a `gh` stand-in: FX_TEST_GH names it, it is the `gh` found on PATH
+# (so every script and program called from here gets it too), and it says
+# "fx-test-gh" in its first lines. Without that nothing is merged. This stops a
+# left-over variable or a half set-up test; someone with a shell can always call
+# gh directly.
+if [[ "${MERGE_GATE_TEST_MODE:-}" == "1" ]]; then
+  _fx_gh="$(command -v gh 2>/dev/null || true)"
+  if [[ "$_fx_gh" != /* || -z "${FX_TEST_GH:-}" || ! "$_fx_gh" -ef "$FX_TEST_GH" ]] ||
+     ! head -n 5 "$FX_TEST_GH" 2>/dev/null | grep -q 'fx-test-gh'; then
+    echo "[merge-and-hook] ERROR: MERGE_GATE_TEST_MODE=1, but the gh that would run is not a named test stand-in (FX_TEST_GH). Refusing to merge. Unset MERGE_GATE_TEST_MODE for a real merge." >&2
+    exit 1
+  fi
+  unset _fx_gh
+else
+  # Each of these can stand in for real evidence: the test results, the PR body,
+  # labels' provenance, the CI result, the head, the dependents, the plane and
+  # the merge call itself. Outside test mode none is read from the environment.
+  # "${!PREFIX_@}" is the shell itself: compgen is missing from a bash built
+  # without completion, and the list it printed came out empty there.
+  for _fx_var in "${!GATE1_RECEIPT_@}" "${!TWO_GATE_PR_BODY_@}" "${!CI_STATUS_@}" \
+      "${!CI_PR_FILES_@}" "${!CI_PROVENANCE_BLOCKED_@}" "${!CI_KILL_SWITCH_@}" \
+      "${!PR_DEP_@}" "${!PR_DEPENDENTS_@}" "${!PR_PLANE_@}" \
+      CI_MERGE_MODE CI_ENGINE_REPOS_EXTRA STEP5_TEST_MODE; do
+    if ! unset -v "$_fx_var" || [[ -n "${!_fx_var+set}" ]]; then
+      echo "[merge-and-hook] ERROR: $_fx_var is set in the environment and cannot be cleared. Refusing to merge." >&2
+      exit 1
+    fi
+  done
+  unset _fx_var
+fi
 # shellcheck disable=SC1091  # scripts/lib/project-root.sh
 source "$SCRIPT_DIR/lib/project-root.sh" || exit 1
 PROJECT_ROOT="$(fx_project_root)" || exit 1
@@ -189,6 +221,31 @@ if [[ "$FORCE_NO_BROWSER_TEST" == "true" && -z "${BYPASS_REASON//[[:space:]]/}" 
   echo "[merge-and-hook] Say what you are overriding and why — the audit row is the only record this dashboard PR was never browser-tested." >&2
   exit 1
 fi
+
+# ── One head for the whole run ────────────────────────────────────────────────
+# Read once, here. The labels must be newer than it, and the Gate 1 receipt, the
+# CI checks and the merge call are all about this commit; GitHub refuses the
+# merge too if the branch has moved (--match-head-commit). A push during the run
+# ends it: nothing that was checked says anything about the new commit.
+_HEAD="$(_ci_fetch_head_sha "$PR" "$_PR_REPO" || true)"
+if [[ -z "$_HEAD" ]]; then
+  echo "[merge-and-hook] ERROR: could not resolve current head SHA for PR #$PR." >&2
+  exit 1
+fi
+CI_STATUS_PIN="$_HEAD"
+
+# Ends the run unless the PR's head is still the one the run began with.
+_require_same_head() {
+  local now
+  now="$(_ci_fetch_head_sha "$PR" "$_PR_REPO" || true)"
+  [[ "$now" == "$_HEAD" ]] && return 0
+  if [[ -z "$now" ]]; then
+    echo "[merge-and-hook] ERROR: could not resolve current head SHA for PR #$PR." >&2
+  else
+    echo "[merge-and-hook] ERROR: the pull request got a new commit during the check, start again (PR #$PR: checked $_HEAD, now $now). No merge call was made for the new commit." >&2
+  fi
+  exit 1
+}
 
 # ── Product-PR refusal (D#6 S2-OWN) ───────────────────────────────────────────
 # The product pipeline pushes its work to branches named fx/<run>-g<gen> and
@@ -405,7 +462,7 @@ if [[ "$FORCE_NO_TWO_GATE" == "true" ]]; then
   # decided to proceed — it only makes the audit row honest about whether a
   # receipt existed. gate1_receipt_check is available here because this
   # script sources two-gate-check.sh above, which sources it in turn.
-  gate1_receipt_check "$PR" "$_PR_REPO" >/dev/null 2>&1 || true
+  gate1_receipt_check "$PR" "$_PR_REPO" "$_HEAD" >/dev/null 2>&1 || true
   _GATE1_RECEIPT_STATE="${GATE1_RECEIPT_CHECK_STATE:-unknown}"
   if [[ "$_GATE1_RECEIPT_STATE" == "tests_failed" ]]; then
     echo "[merge-and-hook] WARNING: you are merging over a failed Gate 1: $GATE1_RECEIPT_CHECK_REASON" >&2
@@ -426,7 +483,7 @@ if [[ "$FORCE_NO_TWO_GATE" == "true" ]]; then
   printf '%s\n' "{\"kind\":\"manual_merge_two_gate_bypass\",\"pr\":$PR,\"user\":\"$_AUDIT_USER\",\"timestamp\":\"$_AUDIT_TS\",\"reason\":\"$_AUDIT_REASON\",\"gate1_receipt_absent\":$_GATE1_RECEIPT_ABSENT,\"gate1_receipt_state\":\"$_GATE1_RECEIPT_STATE\"}" >> "$_AUDIT_FILE"
   echo "[merge-and-hook] Audit row written: kind=manual_merge_two_gate_bypass pr=$PR gate1_receipt_state=$_GATE1_RECEIPT_STATE" >&2
 else
-  if ! check_two_gate_markers "$PR" "$_PR_REPO"; then
+  if ! check_two_gate_markers "$PR" "$_PR_REPO" "$_HEAD"; then
     echo "[merge-and-hook] Two-Gate check FAILED for PR #$PR: $TWO_GATE_FAIL_REASON" >&2
     echo "[merge-and-hook] Add Gate 1 and Gate 2 markers to the PR body, or use --force-no-two-gate to bypass." >&2
     exit 1
@@ -610,10 +667,16 @@ elif [[ "$_CI_RC" -ne 0 ]]; then
     ci_write_audit "ci_gate_block" "$PR" "$CI_STATUS_HEAD_SHA" "$CI_STATUS_FAILING_CHECKS" "$CI_STATUS_RUN_URL" "branch conflicts with its base — no check-run can register on a conflicting head"
     exit 1
   fi
+  # A push during the wait cancels the old commit's runs: say that, if so.
+  _require_same_head
   echo "[merge-and-hook] CI-status gate FAILED for PR #$PR: $CI_STATUS_FAIL_REASON" >&2
   [[ -n "$CI_STATUS_FAILING_CHECKS" ]] && echo "[merge-and-hook] failing check(s): $CI_STATUS_FAILING_CHECKS" >&2
   [[ -n "$CI_STATUS_RUN_URL" ]] && echo "[merge-and-hook] run: $CI_STATUS_RUN_URL" >&2
-  echo "[merge-and-hook] Refusing to merge. Use --force-no-ci to override (audited, use sparingly)." >&2
+  if [[ -n "$CI_STATUS_FAILING_CHECKS" || "$CI_STATUS_FAIL_REASON" == *"required check absent:"* ]]; then
+    echo "[merge-and-hook] Refusing to merge. To fix it, get the checks named above to run and pass on this head (re-run the workflow, or push a fix), then run this again. A check that no longer exists has to be taken off the base branch's required checks on GitHub." >&2
+  else
+    echo "[merge-and-hook] Refusing to merge. Fix what the reason above says, then run this again." >&2
+  fi
   ci_write_audit "ci_gate_block" "$PR" "$CI_STATUS_HEAD_SHA" "$CI_STATUS_FAILING_CHECKS" "$CI_STATUS_RUN_URL" "$CI_STATUS_FAIL_REASON"
   exit 1
 else
@@ -622,26 +685,9 @@ else
 fi
 
 # ── Step 1: Merge (SHA-pinned, TOCTOU-safe) ───────────────────────────────────
-# Re-read the current head immediately before merging. If it moved since the
-# CI-gate evaluation, re-run the gate against the new head rather than merging
-# a stale-green result (D#1614 AC-8).
-_CUR_HEAD="$(gh pr view "$PR" --repo "$_PR_REPO" --json headRefOid --jq .headRefOid 2>/dev/null || echo "")"
-if [[ -z "$_CUR_HEAD" ]]; then
-  echo "[merge-and-hook] ERROR: could not resolve current head SHA for PR #$PR." >&2
-  exit 1
-fi
-if [[ -n "$_CI_GREEN_SHA" && "$_CUR_HEAD" != "$_CI_GREEN_SHA" ]]; then
-  echo "[merge-and-hook] head moved since CI check ($_CI_GREEN_SHA -> $_CUR_HEAD) — re-gating before merge." >&2
-  _RG_RC=0
-  check_ci_status "$PR" "$_PR_REPO" || _RG_RC=$?
-  if [[ "$_RG_RC" -ne 0 && "$_RG_RC" -ne 3 ]]; then
-    echo "[merge-and-hook] CI-status gate FAILED after re-gate for PR #$PR: $CI_STATUS_FAIL_REASON" >&2
-    ci_write_audit "ci_gate_block" "$PR" "$CI_STATUS_HEAD_SHA" "$CI_STATUS_FAILING_CHECKS" "$CI_STATUS_RUN_URL" "$CI_STATUS_FAIL_REASON"
-    exit 1
-  fi
-  _CI_GREEN_SHA="$CI_STATUS_HEAD_SHA"
-fi
-_MERGE_SHA="${_CI_GREEN_SHA:-$_CUR_HEAD}"
+# The merge is of the commit that was checked, or of nothing.
+_require_same_head
+_MERGE_SHA="$_HEAD"
 
 # ── Dependents check (D#2020) ────────────────────────────────────────────────
 # Never delete a branch an open PR is still based on — deletion is what
@@ -704,18 +750,18 @@ for _MERGE_ATTEMPT in 1 2; do
     break
   elif [[ "$_MRC" -eq 9 && "$_MERGE_ATTEMPT" -eq 1 ]]; then
     echo "[merge-and-hook] merge returned a head-moved conflict — re-gating once and retrying: $CI_STATUS_FAIL_REASON" >&2
-    _MERGE_SHA="$(gh pr view "$PR" --repo "$_PR_REPO" --json headRefOid --jq .headRefOid 2>/dev/null || echo "")"
+    # The retry is for the same commit only.
+    _require_same_head
     # rc=2 is the CI_DISABLED stand-down, not a block — the merge was already
     # allowed to proceed without a CI signal above, and a head move does not
     # turn CI back on.
     _REGATE_RC=0
     check_ci_status "$PR" "$_PR_REPO" || _REGATE_RC=$?
-    if [[ -z "$_MERGE_SHA" || ( "$_REGATE_RC" -ne 0 && "$_REGATE_RC" -ne 2 && "$_REGATE_RC" -ne 3 ) ]]; then
-      echo "[merge-and-hook] CI-status gate FAILED after 409 re-gate for PR #$PR: ${CI_STATUS_FAIL_REASON:-could not resolve new head}" >&2
-      ci_write_audit "ci_gate_block" "$PR" "${_MERGE_SHA:-}" "$CI_STATUS_FAILING_CHECKS" "$CI_STATUS_RUN_URL" "${CI_STATUS_FAIL_REASON:-head unresolved}"
+    if [[ "$_REGATE_RC" -ne 0 && "$_REGATE_RC" -ne 2 && "$_REGATE_RC" -ne 3 ]]; then
+      echo "[merge-and-hook] CI-status gate FAILED after 409 re-gate for PR #$PR: $CI_STATUS_FAIL_REASON" >&2
+      ci_write_audit "ci_gate_block" "$PR" "$_MERGE_SHA" "$CI_STATUS_FAILING_CHECKS" "$CI_STATUS_RUN_URL" "$CI_STATUS_FAIL_REASON"
       exit 1
     fi
-    _MERGE_SHA="$CI_STATUS_HEAD_SHA"
   else
     echo "[merge-and-hook] ERROR: merge failed for PR #$PR: $CI_STATUS_FAIL_REASON" >&2
     _engine_lane failed

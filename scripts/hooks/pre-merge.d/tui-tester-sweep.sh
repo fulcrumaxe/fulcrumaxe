@@ -45,8 +45,11 @@ if [[ -z "$PR" ]]; then
 fi
 
 # ── 1. Check if this PR touches dashboard_tui/** ──────────────────────────────
-CHANGED_TUI=$(gh pr diff --name-only "$PR" --repo "$CODE_REPO" \
-  2>/dev/null | grep '^dashboard_tui/' || true)
+if ! CHANGED_FILES=$(gh pr diff --name-only "$PR" --repo "$CODE_REPO" 2>/dev/null); then
+  echo "[tui-tester-pre-merge] ERROR: could not read the files of PR #$PR — the check did not run" >&2
+  exit 2
+fi
+CHANGED_TUI=$(grep '^dashboard_tui/' <<<"$CHANGED_FILES" || true)
 
 if [[ -z "$CHANGED_TUI" ]]; then
   echo "[tui-tester-pre-merge] PR #$PR does not touch dashboard_tui — skipping"

@@ -221,6 +221,7 @@ SENTINEL="$WORK/mh/sentinel-gh-ran"
 rm -f "$SENTINEL"
 cat > "$WORK/mh/bin/gh" <<GHEOF2
 #!/usr/bin/env bash
+# fx-test-gh
 touch "$SENTINEL"
 echo "GH SHOULD NEVER HAVE RUN: \$*" >&2
 exit 0
@@ -231,6 +232,7 @@ AC8_OUT=$(env PATH="$WORK/mh/bin:$PATH" \
   AUTONOMOUS_TEAM_REPO="autonomous-agent-7/fulcrumaxe" \
   AUTONOMOUS_TEAM_STATE_DIR="$WORK/mh/state" \
   MERGE_AND_HOOK_LOG_DIR="$WORK/mh/logs" \
+  MERGE_GATE_TEST_MODE=1 FX_TEST_GH="$WORK/mh/bin/gh" \
   PR_PLANE_RESOLVE_OVERRIDE_NAME="code" \
   PR_PLANE_RESOLVE_OVERRIDE_REPO="" \
   bash "$WORK/mh/scripts/merge-and-hook.sh" --pr 999999 2>&1)

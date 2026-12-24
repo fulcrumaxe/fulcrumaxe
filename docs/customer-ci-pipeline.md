@@ -75,9 +75,14 @@ When the merge gate runs tests on your own computer, they are the pull
 request's code, so it first removes keys and tokens from the environment, and
 prints the names it removed:
 
-- always: names ending in `_TOKEN`, `_API_KEY`, `_SECRET`, `_SECRET_KEY`,
-  `_ACCESS_KEY`, `_PASSWORD` or `_PAT`, `PGPASSWORD`, `DATABASE_URL` and
-  `*_DATABASE_URL` (they could point to a real database);
+- always (upper or lower case): names ending in `_TOKEN`, `_API_KEY`,
+  `_SECRET`, `_SECRET_KEY`, `_ACCESS_KEY`, `_PASSWORD`, `_PASSWD`, `_PAT`,
+  `_CREDENTIALS` or `_DSN`; names containing `DATABASE_URL`; `PGPASSWORD`,
+  `REDIS_URL`, `POSTGRES_URL`, `MONGODB_URI` and `MYSQL_URL` (they could point
+  to a real database);
+- any variable, whatever its name, whose value is an address with a user and
+  password in it (`scheme://user:password@host`), and any variable whose name a
+  shell cannot hold (`a-b_TOKEN`);
 - kept: public names (`NEXT_PUBLIC_*`, `VITE_*`, `REACT_APP_*`, `PUBLIC_*`,
   `EXPO_PUBLIC_*`, `NUXT_PUBLIC_*`, `GATSBY_*`, `*_PUBLIC_KEY`,
   `*_PUBLISHABLE_KEY`, `*_ANON_KEY`), `CACHE_KEY`, `SORT_KEY`,

@@ -66,6 +66,7 @@ _run_check() {
   (
     source "$TWO_GATE_LIB"
     export "TWO_GATE_PR_BODY_${pr}=${body}"
+    export MERGE_GATE_TEST_MODE=1
     if check_two_gate_markers "$pr" "test-owner/test-repo"; then
       echo "REASON:"
       exit 0
@@ -283,6 +284,18 @@ assert_contains "TG-14: fail reason mentions gate1-invoke.sh" "gate1-invoke.sh" 
 # Summary
 # -----------------------------------------------------------------------
 echo ""
+echo ""
+echo "=== Outside test mode TWO_GATE_PR_BODY_<PR> is not read ==="
+(
+  unset MERGE_GATE_TEST_MODE STEP5_TEST_MODE
+  source "$TWO_GATE_LIB"
+  gh() { return 1; }
+  export "TWO_GATE_PR_BODY_4242=Gate 1: PASS
+Gate 2: PASS"
+  ! check_two_gate_markers 4242 "test-owner/test-repo" && [[ "$TWO_GATE_FAIL_REASON" == *"could not fetch PR body"* ]]
+)
+assert_exit_0 "handed-in PR body ignored without a test flag" "$?"
+
 echo "================================"
 echo "Results: $PASS passed, $FAIL failed"
 echo "================================"

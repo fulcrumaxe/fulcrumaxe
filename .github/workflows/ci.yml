@@ -483,6 +483,16 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash tests/test_bash_without_compgen.sh
 
+      # The project folder is the person's: every step that runs against it is
+      # run in throwaway repositories and must leave it byte for byte.
+      - name: The project folder is never changed under the person
+        if: ${{ !cancelled() }}
+        run: |
+          bash tests/test_own_folder_untouched.sh
+          bash tests/test_post_merge_hook_pull.sh
+          bash tests/test_post_agent_hook_recovery.sh
+          bash tests/test_start_the_day_sync_block.sh
+
       # D#1987: tests/test_ci_status_check.sh drives the real
       # scripts/lib/ci-status-check.sh — the CI-status merge gate itself —
       # through its own CI_STATUS_OVERRIDE_<pr> / CI_KILL_SWITCH_OVERRIDE mock
@@ -598,7 +608,7 @@ jobs:
     name: install-layouts (both layouts)
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     if: vars.CI_DISABLED != 'true'
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -655,6 +665,15 @@ jobs:
 
       - name: An owner login that is not set yet trusts nobody extra
         run: bash tests/test_unset_owner_trust.sh
+
+      # The wrapper as a person runs it: an installed project, a real receipt
+      # and nothing set that the merge suites set. Here, not in the backend
+      # job: each layout takes about three minutes.
+      - name: Merge with nothing set (installed project, stand-in gh)
+        if: ${{ !cancelled() }}
+        run: |
+          bash tests/test_merge_real_user.sh
+          FX_TEST_LAYOUT=2 bash tests/test_merge_real_user.sh
 
   # Runs the always-on preflight gates in CI itself (D#2271/D#2289 PR-b).
   # Before this job existed, no CI job invoked preflight at all — an

@@ -338,6 +338,11 @@ def main(argv):
             for p in owned(base):
                 sys.stdout.write(p + "\0")
             return 0
+        if field == "stamped":
+            # "no" only for a base that can be read and has no stamp.
+            known = base.files and not base.has(".autonomous-team/engine-install.json")
+            sys.stdout.write("no" if known else "yes")
+            return 0
         if field == "keep-env":
             sys.stdout.write(" ".join(keep_env(base)))
             return 0
