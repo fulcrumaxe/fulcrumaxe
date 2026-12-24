@@ -108,8 +108,9 @@ _AUDIT_FILE="$_AUDIT_DIR/audit.jsonl"
 
 echo "[sweep-stale-worktrees] threshold=${STALE_THRESHOLD} commits behind origin/main, min-age=${MIN_AGE_SECONDS}s, dry_run=${DRY_RUN}"
 
-# ── 1. Prune dead registrations first ────────────────────────────────────────
-git worktree prune 2>&1 | sed 's/^/[prune] /' || true
+# No `git worktree prune`: a folder that is only missing for the moment (disk not
+# mounted, folder moved) would lose its HEAD and index at once. git expires stale
+# entries by itself.
 
 # ── 2. Refresh origin/main so rev-list counts are accurate ───────────────────
 git fetch origin main --quiet 2>/dev/null || echo "[sweep-stale-worktrees] WARN: fetch origin main failed (using local ref)" >&2
@@ -119,18 +120,9 @@ git fetch origin main --quiet 2>/dev/null || echo "[sweep-stale-worktrees] WARN:
 #       mtime guard is the only remaining safety net — never invert this) ───
 # Nothing in this repo calls `worktree_registry register` outside test fixtures
 # yet, so in a real install both lists are empty and no tree is removed.
-RECORDED_IDS=""
+RECORDED_JSON="[]"
 if [[ -f "$REPO_ROOT/scripts/lib/worktree-registry.sh" ]]; then
-  RECORDED_IDS=$(bash "$REPO_ROOT/scripts/lib/worktree-registry.sh" list --json 2>/dev/null | python3 -c "
-import json, sys
-try:
-    entries = json.load(sys.stdin)
-except Exception:
-    entries = []
-for e in entries if isinstance(entries, list) else []:
-    if isinstance(e, dict) and e.get('worktree_id'):
-        print(e['worktree_id'])
-" 2>/dev/null || echo "")
+  RECORDED_JSON=$(bash "$REPO_ROOT/scripts/lib/worktree-registry.sh" list --json 2>/dev/null) || RECORDED_JSON="[]"
 fi
 ACTIVE_IDS=""
 if [[ -x "$REPO_ROOT/scripts/lib/worktree-registry.sh" ]] || [[ -f "$REPO_ROOT/scripts/lib/worktree-registry.sh" ]]; then
@@ -201,7 +193,8 @@ _process_worktree() {
 
   # Any change counts, untracked files too; a status git cannot give counts as one.
   local tracked
-  tracked=$(git -C "$wt_path" status --porcelain 2>/dev/null) || tracked="git status failed"
+  # --untracked-files: a project's status.showUntrackedFiles=no must not hide them.
+  tracked=$(_fx_git -C "$wt_path" status --porcelain --untracked-files=normal 2>/dev/null) || tracked="git status failed"
   if [[ -n "$tracked" ]]; then
     SKIPPED_DIRTY+=("$wt_id")
     SKIPPED_DIRTY_DETAIL+=("$wt_id | $wt_path | $(echo "$tracked" | tr '\n' ';' | sed 's/;$//')")
@@ -271,8 +264,14 @@ _process_worktree() {
   fi
 
   # A tree nobody recorded may be the person's own: list it, never remove it.
-  if ! echo "$RECORDED_IDS" | grep -qxF "$wt_id"; then
+  if ! printf '%s' "$RECORDED_JSON" | own_folder_recorded "$MAIN_ROOT" "$wt_path"; then
     SKIPPED_UNRECORDED+=("$wt_id")
+    return
+  fi
+
+  local ignored
+  if ! ignored=$(own_folder_ignored_extras "$wt_path"); then
+    echo "kept (ignored files that removing would delete): $wt_id — $ignored"
     return
   fi
 
@@ -281,7 +280,7 @@ _process_worktree() {
     echo "[dry-run] would remove: $wt_id (behind=$behind, path=$wt_path, branch=$wt_branch)"
     REMOVED+=("$wt_id (behind=$behind)")
   else
-    if git worktree remove "$wt_path" 2>&1 | sed "s/^/[remove $wt_id] /"; then
+    if _fx_git -c status.showUntrackedFiles=normal worktree remove "$wt_path" 2>&1 | sed "s/^/[remove $wt_id] /"; then
       REMOVED+=("$wt_id (behind=$behind)")
       _audit_ts="$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date +%Y-%m-%dT%H:%M:%SZ)"
       mkdir -p "$_AUDIT_DIR" 2>/dev/null || true

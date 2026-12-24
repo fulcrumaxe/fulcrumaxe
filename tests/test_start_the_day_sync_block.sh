@@ -166,12 +166,12 @@ git clone -q "$FX/origin.git" "$FX/seed"
   build_new_sync_script scripts/sync-new.sh
   build_old_sync_script scripts/sync-old.sh
   cp "$REAL_RESOLVER" scripts/lib/repo-root-resolve.sh
-  cp "$REAL_REPO_ROOT/scripts/lib/own-folder.sh" scripts/lib/own-folder.sh
+  cp "$REAL_REPO_ROOT"/scripts/lib/{own-folder,project-root,fx-paths}.sh scripts/lib/
   # scripts/ is a repo_divergence.py "critical path" — the upstream bump
   # below touches this too so the stale-tier assertion has something real
   # to key on (root-level FILE.txt/OTHER.txt intentionally are not critical).
   echo "critical-v1" > scripts/CRITICAL.txt
-  git add FILE.txt OTHER.txt scripts/sync-new.sh scripts/sync-old.sh scripts/lib/repo-root-resolve.sh scripts/lib/own-folder.sh scripts/CRITICAL.txt
+  git add FILE.txt OTHER.txt scripts/sync-new.sh scripts/sync-old.sh scripts/lib/repo-root-resolve.sh scripts/lib/own-folder.sh scripts/lib/project-root.sh scripts/lib/fx-paths.sh scripts/CRITICAL.txt
   git commit -q -m seed
   git push -q origin main
 )

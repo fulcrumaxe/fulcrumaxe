@@ -527,6 +527,38 @@ test_unpushed_guard_fails_closed_on_missing_reflog() {
 # ── Test 9: what --apply must never take ────────────────────────────────────
 # A tree nobody recorded (the person's own), a recorded tree with only an
 # untracked file, and a branch holding commits found on no remote.
+# `git worktree remove` deletes ignored files, so a recorded tree holding one
+# that cannot be rebuilt stays; node_modules alone does not keep it.
+test_ignored_files_keep_a_recorded_tree() {
+  local t; t=$(mktemp -d)
+  git init -q -b main "$t"
+  git -C "$t" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
+  printf '.env\nnode_modules/\n' >> "$t/.git/info/exclude"
+  mkdir -p "$t/node_modules"; echo x > "$t/node_modules/a"
+  if ! bash -c "source '$REPO_ROOT/scripts/lib/own-folder.sh'; own_folder_ignored_extras '$t'" >/dev/null; then
+    fail "node_modules alone kept the tree"
+  fi
+  echo SECRET > "$t/.env"
+  local out rc=0
+  out=$(bash -c "source '$REPO_ROOT/scripts/lib/own-folder.sh'; own_folder_ignored_extras '$t'") || rc=$?
+  rm -rf "$t"
+  if [[ $rc -eq 1 && "$out" == ".env" ]]; then pass "an ignored .env is reported, node_modules is not"
+  else fail ".env not reported (rc=$rc out=$out)"; fi
+}
+
+# Recorded means this very folder, not one that happens to have the same name.
+test_a_record_matches_the_full_path_not_the_name() {
+  local t; t=$(mktemp -d)
+  mkdir -p "$t/.claude/worktrees/wt-a" "$t/elsewhere/wt-a"
+  local rec='[{"worktree_id":"wt-a","status":"merged","path":".claude/worktrees/wt-a"}]'
+  local lib="$REPO_ROOT/scripts/lib/own-folder.sh" rc_own=0 rc_other=0
+  printf '%s' "$rec" | bash -c "source '$lib'; own_folder_recorded '$t' '$t/.claude/worktrees/wt-a'" || rc_own=$?
+  printf '%s' "$rec" | bash -c "source '$lib'; own_folder_recorded '$t' '$t/elsewhere/wt-a'" || rc_other=$?
+  rm -rf "$t"
+  if [[ $rc_own -eq 0 && $rc_other -ne 0 ]]; then pass "a record names one folder, not every folder with that name"
+  else fail "record matched by name (own=$rc_own other=$rc_other)"; fi
+}
+
 test_apply_keeps_unrecorded_untracked_and_local_branch_commits() {
   local base; base=$(mktemp -d)
   _build_fixture "$base"
@@ -546,6 +578,8 @@ test_apply_keeps_unrecorded_untracked_and_local_branch_commits() {
   )
   local branch_sha; branch_sha=$(git -C "$repo" rev-parse branchwork)
   echo "notes" > "$repo/.claude/worktrees/wt-untracked/notes.txt"
+  # A project that hides untracked files must not get them deleted for that.
+  git -C "$repo" config status.showUntrackedFiles no
   touch -d "2 hours ago" "$repo/.claude/worktrees/wt-person" \
     "$repo/.claude/worktrees/wt-untracked" "$repo/.claude/worktrees/wt-branchwork"
 
@@ -583,6 +617,8 @@ test_self_exclusion_refuses_running_worktree
 test_unpushed_guard_and_related_buckets
 test_unpushed_guard_fails_closed_on_missing_reflog
 test_apply_keeps_unrecorded_untracked_and_local_branch_commits
+test_ignored_files_keep_a_recorded_tree
+test_a_record_matches_the_full_path_not_the_name
 
 echo ""
 echo "Results: $PASS passed, $FAIL failed"

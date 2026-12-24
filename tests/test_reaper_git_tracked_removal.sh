@@ -48,6 +48,8 @@ _assert_dir_exists()   { [[ -d "$1" ]] && _pass "$2" || _fail "$2 (missing dir: 
 _assert_dir_missing()  { [[ ! -d "$1" ]] && _pass "$2" || _fail "$2 (should not exist: $1)"; }
 
 TMPDIR_ROOT=$(mktemp -d /tmp/test-wtr-git-tracked-removal-XXXXXX)
+# The mutated copies of the library below look for their sibling next to them.
+cp "$(dirname "$REGISTRY_LIB")"/{own-folder,project-root,fx-paths}.sh "$TMPDIR_ROOT/"
 trap 'rm -rf "$TMPDIR_ROOT"' EXIT
 
 ORIGIN="$TMPDIR_ROOT/origin.git"
@@ -74,11 +76,11 @@ OLD_TS="202001010000"
 
 # The reaper removes only trees the registry recorded.
 _record() {
-  python3 - "${AUTONOMOUS_TEAM_DIR}/worktrees.json" "$1" <<'PY'
+  python3 - "${AUTONOMOUS_TEAM_DIR}/worktrees.json" "$1" "${2:-.claude/worktrees/$1}" <<'PY'
 import json, sys
-path, wid = sys.argv[1], sys.argv[2]
+path, wid, tree = sys.argv[1], sys.argv[2], sys.argv[3]
 rows = json.load(open(path))
-rows.append({"worktree_id": wid, "status": "orphaned"})
+rows.append({"worktree_id": wid, "status": "orphaned", "path": tree})
 json.dump(rows, open(path, "w"))
 PY
 }
@@ -417,6 +419,8 @@ echo "=== Test 10: worktree outside the worktrees dir is refused by the path gua
 OUTSIDE_T10_DIR="${TMPDIR_ROOT}/outside-worktrees-t10"
 git -C "$REPO" worktree add -q "$OUTSIDE_T10_DIR" -b branch-outside-t10 >/dev/null 2>&1
 touch -t "$OLD_TS" "$OUTSIDE_T10_DIR"
+# Recorded, so that only the path guard stands in the way.
+_record outside-worktrees-t10 "$OUTSIDE_T10_DIR"
 
 # D#2149: opt-in added so this dry-run reaches the path guard at all (see
 # the T1 note above).
@@ -901,6 +905,7 @@ git -C "$REPO" worktree prune >/dev/null 2>&1 || true
 OUTSIDE_MUT_DIR="${TMPDIR_ROOT}/outside-worktrees-mut"
 git -C "$REPO" worktree add -q "$OUTSIDE_MUT_DIR" -b branch-outside-mut >/dev/null 2>&1
 touch -t "$OLD_TS" "$OUTSIDE_MUT_DIR"
+_record outside-worktrees-mut "$OUTSIDE_MUT_DIR"
 
 MUTATED_LIB6="${TMPDIR_ROOT}/worktree-registry.mutated6.sh"
 cp "$REGISTRY_LIB" "$MUTATED_LIB6"

@@ -97,7 +97,7 @@ _add_wt() {
 import json, sys
 path, wid = sys.argv[1], sys.argv[2]
 rows = json.load(open(path))
-rows.append({"worktree_id": wid, "status": "orphaned"})
+rows.append({"worktree_id": wid, "status": "orphaned", "path": ".claude/worktrees/" + wid})
 json.dump(rows, open(path, "w"))
 PY
 }

@@ -69,7 +69,7 @@ import { join, dirname } from "node:path";
 import { DuckDBInstance } from "@duckdb/node-api";
 import { resolveCodeRepo, resolveRepo } from "../config/repo.js";
 import { stateDir as sharedStateDir } from "../config/state-paths.js";
-import { defaultBranch, fastForward, notOnDefault, type GitRun } from "../git/own-folder.js";
+import { cleanGit, defaultBranch, fastForward, notOnDefault, type GitRun } from "../git/own-folder.js";
 
 // ---------------------------------------------------------------------------
 // Path resolution (mirrors bash REPO_ROOT / SCRIPT_DIR logic)
@@ -901,7 +901,7 @@ async function stepAutoPull(pr: string): Promise<void> {
   const repo = resolveRepo();
   const stateDirectory = stateDir();
 
-  const git: GitRun = async (a) => runShellNonFatal(["git", "-C", root, ...a], `auto_pull git ${a[0]}`);
+  const git: GitRun = async (a) => runShellNonFatal(cleanGit(root, a), `auto_pull git ${a[0]}`);
   const elsewhere = await notOnDefault(git);
   if (elsewhere) {
     const hhmm = new Date().toTimeString().slice(0, 5);
@@ -915,28 +915,16 @@ async function stepAutoPull(pr: string): Promise<void> {
   const want = await defaultBranch(git);
 
   {
-    // Prune stale worktree entries
-    runShellNonFatal(["git", "-C", root, "worktree", "prune"], "auto_pull worktree prune");
-
     // Fetch
-    const fetchResult = runShellNonFatal(
-      ["git", "-C", root, "fetch", "origin", want],
-      "auto_pull fetch"
-    );
+    const fetchResult = await git(["fetch", "origin", want]);
     if (fetchResult.exitCode !== 0) {
       process.stderr.write(
         `[post-merge-hook] Warning: fetch origin ${want} returned error (non-fatal): ${fetchResult.stderr}\n`
       );
     }
 
-    const localResult = runShellNonFatal(
-      ["git", "-C", root, "rev-parse", "HEAD"],
-      "auto_pull local rev"
-    );
-    const remoteResult = runShellNonFatal(
-      ["git", "-C", root, "rev-parse", `origin/${want}`],
-      "auto_pull remote rev"
-    );
+    const localResult = await git(["rev-parse", "HEAD"]);
+    const remoteResult = await git(["rev-parse", `origin/${want}`]);
     const local = localResult.stdout.trim();
     const remote = remoteResult.stdout.trim();
 

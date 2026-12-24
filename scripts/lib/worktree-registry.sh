@@ -928,10 +928,20 @@ for e in data:
         continue
       fi
 
+      # Before anything is touched: the recorded path must really lie below
+      # .claude/worktrees, whatever the entry says and wherever links lead.
+      if ! python3 -I -c '
+import os, sys
+sys.exit(0 if os.path.realpath(sys.argv[1]).startswith(os.path.realpath(sys.argv[2]) + os.sep) else 1)
+' "$abs_path" "$_WTR_WORKTREES_DIR"; then
+        echo "  path-guard-refused (outside worktrees dir): $wid (path=$entry_path)" >&2
+        continue
+      fi
+
       # Recorded as the engine's, but what is in it may still be nowhere else:
       # changed or untracked files, or commits no branch or remote would keep.
       local merged_status merged_alone=""
-      merged_status=$(git -C "$abs_path" status --porcelain 2>/dev/null) || merged_status="git status failed"
+      merged_status=$(git -C "$abs_path" status --porcelain --untracked-files=normal 2>/dev/null) || merged_status="git status failed"
       if ! git -C "$abs_path" symbolic-ref -q HEAD >/dev/null 2>&1; then
         merged_alone=$(git -C "$abs_path" rev-list HEAD --not --branches --remotes 2>/dev/null) || merged_alone="unreadable"
       fi
@@ -940,14 +950,19 @@ for e in data:
         continue
       fi
 
+      local merged_ignored
+      if ! merged_ignored=$(own_folder_ignored_extras "$abs_path"); then
+        echo "  kept (ignored files that removing would delete): $wid (path=$entry_path) — $merged_ignored"
+        continue
+      fi
+
       if [[ "$dry_run" == "false" ]]; then
         git -C "$_WTR_REPO_ROOT" worktree unlock "$abs_path" 2>/dev/null || true
         # No --force: git itself refuses if something would be lost.
-        if ! git -C "$_WTR_REPO_ROOT" worktree remove "$abs_path" 2>/dev/null; then
+        if ! git -C "$_WTR_REPO_ROOT" -c status.showUntrackedFiles=normal worktree remove "$abs_path" 2>/dev/null; then
           echo "  kept (git would not remove it): $wid (path=$entry_path)"
           continue
         fi
-        git -C "$_WTR_REPO_ROOT" worktree prune 2>/dev/null || true
         current=$(echo "$current" | python3 -c "
 import json,sys
 data=json.load(sys.stdin)
@@ -1259,7 +1274,7 @@ for line in sys.stdin:
       # gone), the `-r` check below still routes to "unknown", the same
       # fail-closed contract the old mktemp-failure branch gave us.
       local status_err="${outfile}.status.err"
-      status_out=$(git -C "$path" status --porcelain 2>"$status_err")
+      status_out=$(git -C "$path" status --porcelain --untracked-files=normal 2>"$status_err")
       status_rc=$?
 
       if [[ ! -r "$status_err" ]]; then
@@ -1379,10 +1394,7 @@ for line in sys.stdin:
           fi
 
           # Only a tree the registry recorded is the engine's to remove.
-          if ! printf '%s' "$current" | python3 -c "
-import json, sys
-sys.exit(0 if any(e.get('worktree_id') == sys.argv[1] for e in json.load(sys.stdin)) else 1)
-" "$(basename "$_gt_path_i")" 2>/dev/null; then
+          if ! printf '%s' "$current" | own_folder_recorded "$_WTR_REPO_ROOT" "$_gt_path_i"; then
             echo "  kept (not recorded as created by the engine): $(basename "$_gt_path_i")" >&2
             skip_git_tracked=$((skip_git_tracked + 1))
             continue
@@ -1391,6 +1403,13 @@ sys.exit(0 if any(e.get('worktree_id') == sys.argv[1] for e in json.load(sys.std
           if _wtr_worktree_has_open_pr "$_gt_branch" "$_gt_head_sha"; then
             skip_open_pr=$((skip_open_pr + 1))
             echo "  skipped-open-pr: $(basename "$_gt_path_i") (branch=${_gt_branch:-<detached>})" >&2
+            continue
+          fi
+
+          local _gt_ignored
+          if ! _gt_ignored=$(own_folder_ignored_extras "$_gt_path_i"); then
+            skip_dirty=$((skip_dirty + 1))
+            echo "  kept (ignored files that removing would delete): $(basename "$_gt_path_i") — $_gt_ignored" >&2
             continue
           fi
 
@@ -1417,7 +1436,7 @@ sys.exit(0 if any(e.get('worktree_id') == sys.argv[1] for e in json.load(sys.std
           fi
 
           # Real removal -- only reachable here with --enable-git-tracked-removal.
-          if git -C "$_WTR_REPO_ROOT" worktree remove "$_gt_path_i" 2>&1 | sed 's/^/  [remove-git-tracked] /'; then
+          if git -C "$_WTR_REPO_ROOT" -c status.showUntrackedFiles=normal worktree remove "$_gt_path_i" 2>&1 | sed 's/^/  [remove-git-tracked] /'; then
             local _gt_audit_ts
             _gt_audit_ts="$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date +%Y-%m-%dT%H:%M:%SZ)"
             mkdir -p "$_WTR_AUDIT_DIR" 2>/dev/null || true

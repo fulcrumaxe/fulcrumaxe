@@ -55,7 +55,7 @@ import { join } from "node:path";
 import { existsSync } from "node:fs";
 import { completeRun } from "./agent-run-tracker.js";
 import { resolveRepo } from "../config/repo.js";
-import { notOnDefault } from "../git/own-folder.js";
+import { cleanGit, notOnDefault } from "../git/own-folder.js";
 
 // ---------------------------------------------------------------------------
 // Path resolution (matches bash REPO_ROOT / SCRIPT_DIR logic)
@@ -830,7 +830,7 @@ async function stepBranchContaminationRecovery(args: PostAgentHookArgs): Promise
     return; // inside a linked worktree
   }
 
-  const msg = await notOnDefault((a) => runShell(["git", "-C", root, ...a], `git ${a[0]}`));
+  const msg = await notOnDefault((a) => runShell(cleanGit(root, a), `git ${a[0]}`));
   if (msg) {
     process.stderr.write(`[post-agent-hook] WARNING: ${msg}\n`);
     const hhmm = new Date().toISOString().slice(11, 16);

@@ -20,7 +20,7 @@ fail() { echo "  FAIL: $1"; FAIL=$((FAIL + 1)); }
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/scripts/lib"
-cp "$REPO_ROOT/scripts/lib/own-folder.sh" "$TMP/scripts/lib/"
+cp "$REPO_ROOT"/scripts/lib/{own-folder,project-root,fx-paths}.sh "$TMP/scripts/lib/"
 printf '#!/usr/bin/env bash\necho "$*" >> "%s/teamlog"\n' "$TMP" > "$TMP/scripts/rotate-team-log.sh"
 
 {

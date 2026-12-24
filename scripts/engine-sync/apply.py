@@ -44,11 +44,16 @@ Subcommands:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import re
+import shutil
+import signal
 import subprocess
 import sys
+import tempfile
+import threading
 from pathlib import Path
 
 _THIS_DIR = Path(__file__).resolve().parent
@@ -194,15 +199,28 @@ def branch_name_for(engine_version: str | None, seed: bool = False) -> str:
 # stay untouched for anything af itself still needs to do).
 _AF_CREDENTIAL_ENV_VARS = ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GH_HOST")
 
+# Keep in step with _fx_git in scripts/lib/project-root.sh: an inherited GIT_DIR
+# or the like must not send a git call to another repository.
+_GIT_DISCOVERY_VARS = (
+    "GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_PREFIX", "GIT_CEILING_DIRECTORIES",
+    "GIT_DISCOVERY_ACROSS_FILESYSTEM", "GIT_CONFIG", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM",
+    "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS", "GIT_SHALLOW_FILE",
+    "GIT_GRAFT_FILE", "GIT_REPLACE_REF_BASE", "GIT_NO_REPLACE_OBJECTS",
+)
+
 
 def _sibling_env() -> dict:
     """A copy of the current environment with af's own gh/git credential
-    vars removed, safe to pass to any subprocess that touches the
-    sibling's checkout."""
-    env = dict(os.environ)
-    for var in _AF_CREDENTIAL_ENV_VARS:
-        env.pop(var, None)
-    return env
+    vars and git's discovery overrides removed, safe to pass to any
+    subprocess that touches the sibling's checkout."""
+    return {
+        name: value
+        for name, value in os.environ.items()
+        if name not in _AF_CREDENTIAL_ENV_VARS
+        and name not in _GIT_DISCOVERY_VARS
+        and not name.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"))
+    }
 
 
 def _run(cmd: list[str], cwd: Path, check: bool = True) -> subprocess.CompletedProcess:
@@ -218,11 +236,10 @@ def remote_branch_exists(target_root: Path, branch: str) -> bool:
 
 
 def establish_clean_base(target_root: Path, default_branch: str) -> None:
-    """Pre-flight state check (Spec item 15): detect a dirty / detached /
-    non-default branch (the lafk-demo `studio-note-pulse-animation` case)
-    and explicitly target the sibling's default branch. Never discards
-    anything: a dirty tree is refused, ignored files are not overwritten,
-    and the default branch only fast-forwards, so commits of its own stay."""
+    """Pre-flight state check (Spec item 15): refuse a dirty tree, a detached
+    HEAD, a branch other than the default one, or unpushed commits on it.
+    The folder is only read: it is never switched, reset or written to (the
+    work happens in scratch_checkout)."""
     status = _run(["git", "status", "--porcelain"], target_root, check=False)
     if status.returncode != 0:
         raise ApplyError("could not read sibling git status; refusing to apply")
@@ -232,31 +249,56 @@ def establish_clean_base(target_root: Path, default_branch: str) -> None:
             "apply onto an unclean base"
         )
 
+    current = _run(["git", "branch", "--show-current"], target_root, check=False).stdout.strip()
+    if current != default_branch:
+        where = f"on branch {current!r}" if current else "on a detached HEAD"
+        raise ApplyError(
+            f"the folder is {where}, not {default_branch!r}; nothing was changed. Save your work, "
+            f"run `git switch {default_branch}`, then apply again"
+        )
+
     fetch = _run(["git", "fetch", "origin", default_branch], target_root, check=False)
     if fetch.returncode != 0:
         raise ApplyError(f"could not fetch origin/{default_branch}: {fetch.stderr.strip()}")
 
-    switch = _run(["git", "switch", "--no-overwrite-ignore", default_branch], target_root, check=False)
-    if switch.returncode != 0:
-        switch = _run(["git", "switch", "-c", default_branch, f"origin/{default_branch}"], target_root, check=False)
-        if switch.returncode != 0:
-            raise ApplyError(
-                f"could not establish a clean base on default branch {default_branch!r}: "
-                f"{switch.stderr.strip()}"
-            )
-
-    forward = _run(["git", "merge", "--ff-only", "--no-overwrite-ignore", "--no-autostash",
-                    f"origin/{default_branch}"], target_root, check=False)
     ahead = _run(["git", "rev-list", "--count", f"origin/{default_branch}..HEAD"], target_root, check=False)
-    if forward.returncode != 0 or ahead.stdout.strip() != "0":
+    if ahead.stdout.strip() != "0":
         raise ApplyError(
-            f"{default_branch} has commits or files that origin/{default_branch} does not; nothing was "
-            f"discarded. Push or move them, then apply again. {forward.stderr.strip()}"
+            f"{default_branch} has commits that origin/{default_branch} does not; nothing was "
+            f"changed. Push or move them, then apply again"
         )
 
 
+@contextlib.contextmanager
+def scratch_checkout(target_root: Path, default_branch: str):
+    """A checkout of origin/<default_branch> that this run creates and removes,
+    so that writing and committing never happen in the sibling's own folder.
+    It is removed on failure and on SIGTERM/SIGHUP too; nothing this run did
+    not create is ever removed."""
+
+    def _stop(signum, _frame):
+        raise SystemExit(128 + signum)
+
+    previous = {}
+    if threading.current_thread() is threading.main_thread():
+        for signum in (signal.SIGTERM, signal.SIGHUP):
+            previous[signum] = signal.signal(signum, _stop)
+    holder = Path(tempfile.mkdtemp(prefix="engine-sync-")).resolve()
+    tree = holder / "tree"
+    try:
+        _run(["git", "worktree", "add", "--quiet", "--detach", str(tree), f"origin/{default_branch}"], target_root)
+        yield tree
+    finally:
+        # .git exists only once `worktree add` made this tree.
+        if (tree / ".git").exists():
+            _run(["git", "worktree", "remove", "--force", str(tree)], target_root, check=False)
+        shutil.rmtree(holder, ignore_errors=True)
+        for signum, handler in previous.items():
+            signal.signal(signum, handler)
+
+
 def create_branch(target_root: Path, branch: str, default_branch: str) -> None:
-    _run(["git", "switch", "-c", branch, default_branch], target_root)
+    _run(["git", "switch", "--no-track", "-c", branch, f"origin/{default_branch}"], target_root)
 
 
 def commit_and_push(target_root: Path, branch: str, relpaths: list[str], message: str) -> None:
@@ -555,7 +597,13 @@ def run_apply(target: Path, fetch_out: Path, default_branch: str) -> int:
         raise ApplyError(f"no target/ tree under --fetch-out: {manifest_dir}")
 
     establish_clean_base(target_root, default_branch)
+    with scratch_checkout(target_root, default_branch) as tree:
+        return _apply_in(tree, default_branch, manifest_dir, target_tag, engine_version)
 
+
+def _apply_in(
+    target_root: Path, default_branch: str, manifest_dir: Path, target_tag: str, engine_version: str
+) -> int:
     applied_path = target_root / "engine" / "applied.json"
     applied = load_applied(applied_path)
 

@@ -606,7 +606,7 @@ class PreflightStateTest(unittest.TestCase):
         finally:
             fx.close()
 
-    def test_non_default_clean_branch_is_switched_back(self):
+    def test_non_default_branch_is_refused_and_not_switched(self):
         fx = ApplyFixture()
         try:
             fx.commit_initial({"scripts/foo.sh": "echo v1\n"})
@@ -616,23 +616,84 @@ class PreflightStateTest(unittest.TestCase):
             _run(["git", "switch", "-c", "some-feature-branch"], cwd=fx.target, check=True)
 
             result = fx.run_cli()
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(len(fx.gh_calls()), 1)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("some-feature-branch", result.stderr)
+            self.assertEqual(fx.gh_calls(), [])
+            current = _run(["git", "branch", "--show-current"], cwd=fx.target).stdout.strip()
+            self.assertEqual(current, "some-feature-branch")
+        finally:
+            fx.close()
 
-            # apply.py establishes the base on the default branch BEFORE
-            # branching off it, then leaves the new engine-sync/<ver> branch
-            # checked out (the successful-apply post-state) -- verify it
-            # branched from the default branch, not from the stale feature
-            # branch it started on.
-            current = _run(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=fx.target).stdout.strip()
-            self.assertEqual(current, "engine-sync/0.2.0")
-            merge_base = _run(
-                ["git", "merge-base", "--is-ancestor", f"origin/{fx.default_branch}", "HEAD"], cwd=fx.target
+    def _assert_refused_and_unchanged(self, fx):
+        def state():
+            return (
+                _run(["git", "rev-parse", "HEAD"], cwd=fx.target).stdout,
+                _run(["git", "branch", "--show-current"], cwd=fx.target).stdout,
+                _run(["git", "status", "--porcelain"], cwd=fx.target).stdout,
+                _run(["git", "for-each-ref", "refs/heads"], cwd=fx.target).stdout,
+                (fx.target / "scripts" / "foo.sh").read_text(),
             )
-            self.assertEqual(merge_base.returncode, 0, "engine-sync branch must be based on the default branch")
 
-            branches = _run(["git", "branch", "--list", "some-feature-branch"], cwd=fx.target).stdout
-            self.assertIn("some-feature-branch", branches)  # untouched, just no longer checked out
+        before = state()
+        result = fx.run_cli()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(fx.gh_calls(), [])
+        self.assertEqual(state(), before)
+
+    def _fixture_with_update(self):
+        fx = ApplyFixture()
+        fx.commit_initial({"scripts/foo.sh": "echo v1\n"})
+        fx.write_applied("0.1.0", {"scripts/foo.sh": "echo v1\n"})
+        fx.write_upstream("0.2.0", {"scripts/foo.sh": "echo v2\n"})
+        return fx
+
+    def _commit_own_work(self, fx):
+        (fx.target / "mine.txt").write_text("mine\n")
+        _run(["git", "add", "mine.txt"], cwd=fx.target, check=True)
+        _run(["git", "commit", "-m", "own work"], cwd=fx.target, check=True)
+
+    def test_detached_head_with_an_own_commit_is_left_where_it_is(self):
+        fx = self._fixture_with_update()
+        try:
+            _run(["git", "switch", "--detach"], cwd=fx.target, check=True)
+            self._commit_own_work(fx)
+            self._assert_refused_and_unchanged(fx)
+        finally:
+            fx.close()
+
+    def test_feature_branch_with_unpushed_main_is_left_where_it_is(self):
+        fx = self._fixture_with_update()
+        try:
+            self._commit_own_work(fx)
+            _run(["git", "switch", "-c", "some-feature-branch"], cwd=fx.target, check=True)
+            self._assert_refused_and_unchanged(fx)
+        finally:
+            fx.close()
+
+    def test_clean_feature_branch_is_left_where_it_is(self):
+        fx = self._fixture_with_update()
+        try:
+            _run(["git", "switch", "-c", "some-feature-branch"], cwd=fx.target, check=True)
+            self._assert_refused_and_unchanged(fx)
+        finally:
+            fx.close()
+
+    def test_apply_never_switches_or_writes_the_folder(self):
+        fx = ApplyFixture()
+        try:
+            fx.commit_initial({"scripts/foo.sh": "echo v1\n"})
+            fx.write_applied("0.1.0", {"scripts/foo.sh": "echo v1\n"})
+            fx.write_upstream("0.2.0", {"scripts/foo.sh": "echo v2\n"})
+            head = _run(["git", "rev-parse", "HEAD"], cwd=fx.target).stdout
+
+            result = fx.run_cli()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(_run(["git", "branch", "--show-current"], cwd=fx.target).stdout.strip(), "main")
+            self.assertEqual(_run(["git", "rev-parse", "HEAD"], cwd=fx.target).stdout, head)
+            self.assertEqual(_run(["git", "status", "--porcelain"], cwd=fx.target).stdout, "")
+            self.assertEqual((fx.target / "scripts" / "foo.sh").read_text(), "echo v1\n")
+            worktrees = _run(["git", "worktree", "list", "--porcelain"], cwd=fx.target).stdout
+            self.assertEqual(worktrees.count("worktree "), 1, "the temporary checkout must be removed")
         finally:
             fx.close()
 

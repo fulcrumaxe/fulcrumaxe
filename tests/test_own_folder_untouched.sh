@@ -28,7 +28,8 @@ export GIT_AUTHOR_NAME=T GIT_AUTHOR_EMAIL=t@t.com GIT_COMMITTER_NAME=T GIT_COMMI
 # The scripts each step needs, committed into the project like an install.
 SEED="$TMP/seed"
 mkdir -p "$SEED/scripts/lib"
-cp "$REAL/scripts/lib/own-folder.sh" "$REAL/scripts/lib/repo-root-resolve.sh" "$SEED/scripts/lib/"
+cp "$REAL/scripts/lib/own-folder.sh" "$REAL/scripts/lib/repo-root-resolve.sh" \
+  "$REAL/scripts/lib/project-root.sh" "$REAL/scripts/lib/fx-paths.sh" "$SEED/scripts/lib/"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$SEED/scripts/rotate-team-log.sh"
 STD="$REAL/scripts/start-the-day.sh"
 {
@@ -127,6 +128,49 @@ check "main with an unpushed commit" "$P"
 
 new_project main; git -C "$P" worktree add -q "$TMP/linked$N" -b side; commit_locally "$TMP/linked$N"; uncommitted "$TMP/linked$N"
 check "linked worktree" "$TMP/linked$N"
+
+# A rebase that stopped on a conflict: HEAD is detached and work is half applied.
+new_project main
+echo mine > "$P/file.txt"; git -C "$P" commit -qam mine
+echo theirs > "$TMP/origin$N/file.txt"; git -C "$TMP/origin$N" commit -qam theirs
+git -C "$P" fetch -q origin
+git -C "$P" rebase origin/main >/dev/null 2>&1
+[[ -d "$P/.git/rebase-merge" ]] || fail "setup: no rebase in progress"
+check "rebase in progress" "$P"
+
+# The two ways a plain fast-forward would still take something from the folder.
+forward() { bash -c "source '$REAL/scripts/lib/own-folder.sh'; own_folder_fast_forward '$1'" > "$TMP/out" 2>&1; }
+
+new_project main
+echo '.env' >> "$P/.git/info/exclude"; echo SECRET > "$P/.env"
+echo upstream > "$TMP/origin$N/.env"
+git -C "$TMP/origin$N" add -f .env; git -C "$TMP/origin$N" commit -qm env
+if ! forward "$P" && [[ "$(cat "$P/.env")" == SECRET ]]; then
+  pass "behind main: an ignored .env is not replaced by upstream's"
+else
+  fail "behind main: the ignored .env was replaced"; cat "$TMP/out"
+fi
+
+new_project main
+git -C "$P" config merge.autostash true
+echo upstream > "$TMP/origin$N/file.txt"; git -C "$TMP/origin$N" commit -qam upstream2
+echo 'my edit' > "$P/file.txt"
+before="$(snapshot "$P")"
+if ! forward "$P" && [[ "$(snapshot "$P")" == "$before" ]]; then
+  pass "merge.autostash set: nothing is stashed"
+else
+  fail "merge.autostash set: the folder changed"; cat "$TMP/out"
+fi
+
+# An inherited GIT_DIR must not send the check to another repository.
+new_project main; git -C "$P" switch -qc elsewhere
+if GIT_DIR="$TMP/origin$N/.git" bash -c "source '$REAL/scripts/lib/own-folder.sh'; own_folder_on_default '$P'" > "$TMP/out"; then
+  fail "GIT_DIR sent the branch check to another repository"
+elif grep -q "branch 'elsewhere'" "$TMP/out"; then
+  pass "GIT_DIR does not move the branch check"
+else
+  fail "GIT_DIR: unexpected message"; cat "$TMP/out"
+fi
 
 echo ""
 echo "Results: $PASS passed, $FAIL failed"

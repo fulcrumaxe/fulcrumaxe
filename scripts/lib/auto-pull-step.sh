@@ -124,16 +124,13 @@ auto_pull_step() {
   fi
   DEFAULT_BRANCH=$(own_folder_default_branch "$repo_root")
 
-  # Prune stale worktree entries before pulling — prevents "already used by worktree" errors
-  git -C "$repo_root" worktree prune 2>/dev/null || true
-
-  FETCH_OUT=$(git -C "$repo_root" fetch origin "$DEFAULT_BRANCH" 2>&1) && FETCH_RC=0 || FETCH_RC=$?
+  FETCH_OUT=$(_fx_git -C "$repo_root" fetch origin "$DEFAULT_BRANCH" 2>&1) && FETCH_RC=0 || FETCH_RC=$?
   if [[ $FETCH_RC -ne 0 ]]; then
     echo "[post-merge-hook] Warning: fetch origin $DEFAULT_BRANCH returned error (non-fatal): $FETCH_OUT" >&2
   fi
 
-  LOCAL=$(git -C "$repo_root" rev-parse HEAD 2>/dev/null || echo "")
-  REMOTE=$(git -C "$repo_root" rev-parse "origin/$DEFAULT_BRANCH" 2>/dev/null || echo "")
+  LOCAL=$(_fx_git -C "$repo_root" rev-parse HEAD 2>/dev/null || echo "")
+  REMOTE=$(_fx_git -C "$repo_root" rev-parse "origin/$DEFAULT_BRANCH" 2>/dev/null || echo "")
 
   if [[ -n "$LOCAL" && "$LOCAL" == "$REMOTE" ]]; then
     AUTO_PULL_SUCCESS=1 # Already up to date — silent no-op

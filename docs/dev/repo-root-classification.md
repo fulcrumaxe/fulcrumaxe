@@ -13,8 +13,8 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | Class | Uses |
 |---|---|
 | engine | 1938 |
-| project | 432 |
-| unclear | 1258 |
+| project | 431 |
+| unclear | 1261 |
 | files | 680 |
 
 | File | engine | project | unclear |
@@ -299,7 +299,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/lib/telemetry.sh | 3 | 0 | 0 |
 | scripts/lib/trust_id_resolver.py | 1 | 1 | 3 |
 | scripts/lib/worktree-claims.sh | 4 | 1 | 0 |
-| scripts/lib/worktree-registry.sh | 0 | 8 | 15 |
+| scripts/lib/worktree-registry.sh | 0 | 7 | 16 |
 | scripts/lint-spawn-prompt.sh | 2 | 0 | 1 |
 | scripts/loop-health-watchdog.sh | 1 | 0 | 1 |
 | scripts/loop-phased-step5.sh | 19 | 0 | 7 |
@@ -532,7 +532,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_pm_spec_frontmatter.py | 3 | 0 | 1 |
 | tests/test_post_agent_hook_complete_run.sh | 3 | 0 | 7 |
 | tests/test_post_agent_hook_pr_verify.sh | 3 | 0 | 0 |
-| tests/test_post_agent_hook_recovery.sh | 3 | 0 | 0 |
+| tests/test_post_agent_hook_recovery.sh | 2 | 0 | 1 |
 | tests/test_post_agent_hook_self_observe.sh | 3 | 0 | 1 |
 | tests/test_post_agent_hook_substrate.sh | 2 | 0 | 0 |
 | tests/test_post_merge_hook.py | 5 | 0 | 0 |
@@ -656,7 +656,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_start_dashboard_sh.sh | 4 | 0 | 0 |
 | tests/test_start_the_day_auth_guard.sh | 11 | 1 | 0 |
 | tests/test_start_the_day_selfheal.sh | 16 | 1 | 0 |
-| tests/test_start_the_day_sync_block.sh | 4 | 0 | 8 |
+| tests/test_start_the_day_sync_block.sh | 3 | 0 | 9 |
 | tests/test_state_dir_helper.sh | 2 | 0 | 0 |
 | tests/test_state_dir_resolver_guard.sh | 2 | 0 | 0 |
 | tests/test_state_paths.py | 2 | 4 | 3 |
@@ -674,7 +674,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_subshell_mutation_guard.sh | 2 | 0 | 2 |
 | tests/test_sweep_hook_events.sh | 2 | 0 | 0 |
 | tests/test_sweep_label_lane.sh | 3 | 0 | 2 |
-| tests/test_sweep_stale_worktrees.sh | 6 | 0 | 0 |
+| tests/test_sweep_stale_worktrees.sh | 8 | 0 | 0 |
 | tests/test_sweep_stuck_prs.sh | 9 | 0 | 1 |
 | tests/test_sync_wiki_guards.sh | 2 | 0 | 0 |
 | tests/test_team_lead_stats_rpc.py | 2 | 0 | 0 |
