@@ -32,18 +32,15 @@
  */
 
 import { spawnSync } from "node:child_process";
-import { join, dirname } from "node:path";
+import { engineRoot } from "../config/repo-root.js";
 
 // ---------------------------------------------------------------------------
 // Path helpers
 // ---------------------------------------------------------------------------
 
+/** Where the preflight's scripts are run from: the engine, unless AF_REPO_ROOT names a tree. */
 function _repoRoot(): string {
-  if (process.env["AF_REPO_ROOT"]) return process.env["AF_REPO_ROOT"]!;
-  // This file: ts-backend/src/loop/loop-preflight.ts
-  // → ts-backend/src/loop → ts-backend/src → ts-backend → repo_root
-  const here = dirname(new URL(import.meta.url).pathname);
-  return join(here, "..", "..", "..", "..");
+  return process.env["AF_REPO_ROOT"] || engineRoot();
 }
 
 // ---------------------------------------------------------------------------

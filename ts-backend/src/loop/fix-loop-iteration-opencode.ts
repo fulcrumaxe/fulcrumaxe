@@ -31,6 +31,7 @@
  */
 
 import { join } from "node:path";
+import { repoRoot as checkoutRoot } from "../config/repo-root.js";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { runSpawnAgent } from "../spawn/spawn-agent.js";
@@ -158,8 +159,7 @@ export interface FixLoopIterationResult {
 function defaultRepoRoot(): string {
   // This file: ts-backend/src/loop/fix-loop-iteration-opencode.ts
   // Walk up: loop → src → ts-backend → repo_root
-  const here = new URL(import.meta.url).pathname;
-  return join(here, "..", "..", "..", "..", "..");
+  return checkoutRoot();
 }
 
 /** Ensure dir is a valid git repo with an initial commit. */

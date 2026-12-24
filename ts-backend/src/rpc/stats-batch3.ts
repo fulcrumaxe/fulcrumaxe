@@ -38,6 +38,7 @@
 
 import { readFileSync, existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { repoRoot as checkoutRoot } from "../config/repo-root.js";
 import { execFileSync } from "node:child_process";
 import { openReadConn, closeConn, queryDicts } from "../duckdb-helpers.js";
 import { stateDir as sharedStateDir } from "../config/state-paths.js";
@@ -64,18 +65,14 @@ function dbPath(): string {
 
 /**
  * Resolve the repo root.
- * Priority: AF_REPO_ROOT → AUTONOMOUS_TEAM_DIR/.. → walk-up from import.meta.url.
- * This file lives at: ts-backend/src/rpc/stats-batch3.ts (4 levels below repo root).
- * In a git worktree the walk-up gives the worktree dir, not the main repo.
- * Set AF_REPO_ROOT or AUTONOMOUS_TEAM_DIR in production to avoid that.
+ * Priority: AF_REPO_ROOT → AUTONOMOUS_TEAM_DIR/.. → the checkout.
+ * In a git worktree the checkout is the worktree, not the main repo.
  */
 function repoRoot(): string {
   if (process.env.AF_REPO_ROOT) return process.env.AF_REPO_ROOT;
   // AUTONOMOUS_TEAM_DIR = <repo_root>/.autonomous-team → parent is repo root
   if (process.env.AUTONOMOUS_TEAM_DIR) return join(process.env.AUTONOMOUS_TEAM_DIR, "..");
-  // Fallback: 4 levels up from this file — correct in main repo, may be wrong in worktrees
-  const thisFile = new URL(import.meta.url).pathname;
-  return join(thisFile, "..", "..", "..", "..", "..");
+  return checkoutRoot();
 }
 
 /**

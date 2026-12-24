@@ -22,20 +22,9 @@
 config/repo-root.ts 1
 
 config/repo.ts 1
-loop/discussion-driven-iteration.ts 1
-loop/fix-loop-iteration-opencode.ts 1
-loop/loop-phased-step5.ts 1
-loop/loop-preflight.ts 1
-routes/rpc.ts 1
-rpc/loop.ts 1
-rpc/misc-batch5.ts 1
-rpc/stats-batch3.ts 1
-rpc/stats-dora.ts 1
-rpc/stats.ts 3
 spawn/budget.ts 3
 spawn/circuit-breaker.ts 1
 spawn/claude-spawn-tracker.ts 1
-spawn/control-plane.ts 1
 spawn/cost-tracker.ts 1
 spawn/discussion-cache.ts 1
 spawn/discussion-status.ts 1

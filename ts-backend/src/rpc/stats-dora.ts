@@ -45,6 +45,7 @@
 
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { repoRoot as checkoutRoot } from "../config/repo-root.js";
 import { execFileSync } from "node:child_process";
 import { resolveCodeRepo, resolveRepo } from "../config/repo.js";
 import {
@@ -59,14 +60,13 @@ import {
 
 /**
  * Repo root.
- * Priority: AF_REPO_ROOT → AUTONOMOUS_TEAM_DIR/.. → 5 levels up from this file.
+ * Priority: AF_REPO_ROOT → AUTONOMOUS_TEAM_DIR/.. → the checkout.
  */
 function repoRoot(): string {
   if (process.env.AF_REPO_ROOT) return process.env.AF_REPO_ROOT;
   if (process.env.AUTONOMOUS_TEAM_DIR)
     return join(process.env.AUTONOMOUS_TEAM_DIR, "..");
-  const thisFile = new URL(import.meta.url).pathname;
-  return join(thisFile, "..", "..", "..", "..", "..");
+  return checkoutRoot();
 }
 
 /** Autonomous team dir — mirrors Python _REPO_ROOT / ".autonomous-team". */

@@ -81,24 +81,21 @@
 
 import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
-import { join, dirname } from "node:path";
+import { join } from "node:path";
 import { resolveCodeRepo, resolveRepo } from "../config/repo.js";
-import { engineRoot } from "../config/repo-root.js";
+import { _internal as checkout, engineRoot, repoRoot } from "../config/repo-root.js";
 import { isSnapshotStale, resolveSnapshotPath } from "./snapshot-path.js";
 
 // ---------------------------------------------------------------------------
 // Path helpers
 // ---------------------------------------------------------------------------
 
-function _repoRoot(): string {
-  if (process.env["AF_REPO_ROOT"]) return process.env["AF_REPO_ROOT"]!;
-  // ts-backend/src/loop/loop-phased-step5.ts → ... → repo_root
-  const here = dirname(new URL(import.meta.url).pathname);
-  return join(here, "..", "..", "..", "..");
-}
-
-const REPO_ROOT = _repoRoot();
-const SCRIPTS_DIR = join(REPO_ROOT, "scripts");
+// Two places: the engine's own files, and the project's .autonomous-team. They
+// are one checkout unless the engine sits in a folder of the project.
+// AF_REPO_ROOT names a tree that stands for both.
+const ENGINE_ROOT = process.env["AF_REPO_ROOT"] || engineRoot();
+const PROJECT_ROOT = process.env["AF_REPO_ROOT"] || repoRoot();
+const SCRIPTS_DIR = join(ENGINE_ROOT, "scripts");
 
 // Canonical snapshot path — resolved by snapshot-path.ts, which mirrors
 // fx_engine/snapshot_path.py. SNAPSHOT_PATH in the environment still wins.
@@ -395,7 +392,7 @@ export function parsePrStateEntry(entriesJson: string): PrStateEntry | null {
 function _getGate(gateName: string): boolean {
   const r = spawnSync(
     "python3",
-    [join(REPO_ROOT, "fx_engine", "control_plane.py"), "get", `gates.${gateName}`],
+    [join(ENGINE_ROOT, "fx_engine", "control_plane.py"), "get", `gates.${gateName}`],
     { timeout: 10_000, encoding: "utf-8" }
   );
   const out = (r.stdout ?? "").trim().replace(/"/g, "");
@@ -435,12 +432,12 @@ function _writeMergeAudit(pr: number, passedNackCheck: boolean): void {
   }
 
   // Production: write to state audit log
-  let auditPath = join(REPO_ROOT, ".autonomous-team", "audit.jsonl");
+  let auditPath = join(PROJECT_ROOT, ".autonomous-team", "audit.jsonl");
   try {
     const r = spawnSync(
       "python3",
       ["-c",
-        `import sys; sys.path.insert(0,'${REPO_ROOT}'); from fx_engine.state_paths import AUDIT_LOG; print(str(AUDIT_LOG))`],
+        `import sys; sys.path.insert(0,'${ENGINE_ROOT}'); from fx_engine.state_paths import AUDIT_LOG; print(str(AUDIT_LOG))`],
       { timeout: 8_000, encoding: "utf-8" }
     );
     const resolved = (r.stdout ?? "").trim();
@@ -490,7 +487,8 @@ const _OPERATE_ON_RE = /"operate"[ \t\r\n]*:[ \t\r\n]*(true|"|[^f \t\r\n])/;
 
 // Resolved per call (not at import) so a test can point it at a throwaway tree.
 function _gateRoot(): string {
-  return process.env["AF_REPO_ROOT"] ?? REPO_ROOT;
+  // The main checkout, told by where the engine is, as the shell's gate does it.
+  return process.env["AF_REPO_ROOT"] || checkout._mainRepoRootFrom(engineRoot());
 }
 
 /** True when config.json asks for the cloud gate (operate present and not plainly false). */
@@ -505,7 +503,7 @@ export function cloudOperateOn(): boolean {
 /** Ask the cloud whether this PR's head may be merged. Never throws; anything unusable is 5. */
 export function cloudMergeGate(pr: number, sha: string, discNum?: number): number {
   const root = _gateRoot();
-  const helper = join(root, "scripts", "lib", "cloud-merge-gate.sh");
+  const helper = join(SCRIPTS_DIR, "lib", "cloud-merge-gate.sh");
   if (!existsSync(helper)) {
     // The helper is missing but the config asks for the gate: refuse rather than skip it.
     return cloudOperateOn() ? 5 : 0;
@@ -702,7 +700,7 @@ function _debaterAlreadyRan(pr: number): boolean {
   }
   const r = spawnSync(
     "python3",
-    [join(REPO_ROOT, "fx_engine", "pr_state.py"), "get", String(pr)],
+    [join(ENGINE_ROOT, "fx_engine", "pr_state.py"), "get", String(pr)],
     { timeout: 10_000, encoding: "utf-8" }
   );
   try {
@@ -724,7 +722,7 @@ function _latestDebaterEnvelope(pr: number): { verdict: string } | null {
     if (v) return { verdict: v };
     return null;
   }
-  const feed = join(REPO_ROOT, ".autonomous-team", "agent-feed.jsonl");
+  const feed = join(PROJECT_ROOT, ".autonomous-team", "agent-feed.jsonl");
   if (!existsSync(feed)) return null;
   try {
     const lines = readFileSync(feed, "utf-8").split("\n").filter(Boolean);
@@ -774,7 +772,7 @@ function _processDebaterEnvelope(pr: number, disc: number): boolean {
 function _advancePrState(pr: number, toPhase: string): void {
   spawnSync(
     "python3",
-    [join(REPO_ROOT, "fx_engine", "pr_state.py"), "advance", String(pr), "--to", toPhase],
+    [join(ENGINE_ROOT, "fx_engine", "pr_state.py"), "advance", String(pr), "--to", toPhase],
     { timeout: 10_000, encoding: "utf-8" }
   );
 }
@@ -786,7 +784,7 @@ function _advancePrState(pr: number, toPhase: string): void {
 function _discussionEntryCount(discNum: number): number {
   const r = spawnSync(
     "python3",
-    [join(REPO_ROOT, "fx_engine", "pr_state.py"), "list", "--discussion", String(discNum)],
+    [join(ENGINE_ROOT, "fx_engine", "pr_state.py"), "list", "--discussion", String(discNum)],
     { timeout: 10_000, encoding: "utf-8" }
   );
   try {
@@ -804,7 +802,7 @@ function _discussionEntryCount(discNum: number): number {
 function _getPrStateList(discNum: number): string {
   const r = spawnSync(
     "python3",
-    [join(REPO_ROOT, "fx_engine", "pr_state.py"), "list", "--discussion", String(discNum)],
+    [join(ENGINE_ROOT, "fx_engine", "pr_state.py"), "list", "--discussion", String(discNum)],
     { timeout: 10_000, encoding: "utf-8" }
   );
   return (r.stdout ?? "[]").trim() || "[]";
@@ -865,7 +863,7 @@ End your final message with this AGENT_OUTPUT envelope and nothing else:
     spawnSync(
       "python3",
       ["-c",
-        `import sys; sys.path.insert(0,'${REPO_ROOT}')
+        `import sys; sys.path.insert(0,'${ENGINE_ROOT}')
 from fx_engine.pr_state import get_entry, set_fields
 from fx_engine.blackboard import Blackboard
 bb = Blackboard()
@@ -1063,7 +1061,7 @@ function _detectPanelNeeded(title: string): boolean {
 function _getPanelSpecialists(discTitle: string): string[] {
   const r = spawnSync(
     "python3",
-    [join(REPO_ROOT, "fx_engine", "consensus_panel.py"), "get-panel", "--title", discTitle],
+    [join(ENGINE_ROOT, "fx_engine", "consensus_panel.py"), "get-panel", "--title", discTitle],
     { timeout: 10_000, encoding: "utf-8" }
   );
   try {
@@ -1190,7 +1188,7 @@ HARD RULES:
         const expected = (() => {
           const r = spawnSync(
             "python3",
-            [join(REPO_ROOT, "fx_engine", "consensus_panel.py"), "get-panel", "--title", discTitle],
+            [join(ENGINE_ROOT, "fx_engine", "consensus_panel.py"), "get-panel", "--title", discTitle],
             { timeout: 10_000, encoding: "utf-8" }
           );
           try {
@@ -1316,12 +1314,12 @@ function _phaseB_specReady(codeReviewGate: boolean): void {
 
             // Audit entry
             const ts = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
-            let auditPath = join(REPO_ROOT, ".autonomous-team", "audit.jsonl");
+            let auditPath = join(PROJECT_ROOT, ".autonomous-team", "audit.jsonl");
             try {
               const r2 = spawnSync(
                 "python3",
                 ["-c",
-                  `import sys; sys.path.insert(0,'${REPO_ROOT}'); from fx_engine.state_paths import AUDIT_LOG; print(str(AUDIT_LOG))`],
+                  `import sys; sys.path.insert(0,'${ENGINE_ROOT}'); from fx_engine.state_paths import AUDIT_LOG; print(str(AUDIT_LOG))`],
                 { timeout: 8_000, encoding: "utf-8" }
               );
               const resolved = (r2.stdout ?? "").trim();

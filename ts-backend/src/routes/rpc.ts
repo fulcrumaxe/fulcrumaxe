@@ -40,8 +40,8 @@
 import type { Context } from "hono";
 import { timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { join, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
+import { repoRoot as checkoutRoot } from "../config/repo-root.js";
 import { openReadConn, closeConn, queryDicts } from "../duckdb-helpers.js";
 import { bigIntToExact } from "../normalizer.js";
 import {
@@ -103,30 +103,18 @@ import { handleDora } from "../rpc/stats-dora.js";
 
 function repoRoot(): string {
   // AF_REPO_ROOT env var: set this to the repo root in production / when running
-  // the TS backend from a git worktree. Falls back to walking up from __dirname.
+  // the TS backend from a git worktree. Falls back to the checkout.
   if (process.env.AF_REPO_ROOT) {
     return process.env.AF_REPO_ROOT;
   }
 
-  // Walk up from the current file looking for the .autonomous-team directory.
-  // This works in both the main repo and in a git worktree, because either:
-  //   - main repo: .autonomous-team is at the repo root (same as ts-backend/../)
-  //   - worktree: .autonomous-team doesn't exist in the worktree subtree,
-  //     so we fall back to the Python backend's AUTONOMOUS_TEAM_DIR env.
   const autonomousTeamDir = process.env.AUTONOMOUS_TEAM_DIR;
   if (autonomousTeamDir) {
     // AUTONOMOUS_TEAM_DIR = <repo_root>/.autonomous-team → parent is repo root
     return join(autonomousTeamDir, "..");
   }
 
-  // Fallback: go up 4 directories from ts-backend/src/routes/rpc.ts.
-  // This is correct in the main repo layout. In a worktree, the caller should
-  // set AF_REPO_ROOT or AUTONOMOUS_TEAM_DIR to avoid misresolution.
-  const thisFile =
-    typeof __filename !== "undefined"
-      ? __filename
-      : fileURLToPath(import.meta.url);
-  return join(dirname(thisFile), "..", "..", "..", "..");
+  return checkoutRoot();
 }
 
 function tokenPath(): string {
