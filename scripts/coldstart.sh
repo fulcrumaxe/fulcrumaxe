@@ -451,6 +451,7 @@ if [[ "$RESUME" -eq 0 ]]; then
   # Two-repo mode: both repos, before anything is written here or on GitHub.
   if [[ -n "$CODE_REPO_ARG" ]]; then
     coldstart_code_plane_precheck "$COLDSTART_REPO_SLUG" "$CODE_REPO_ARG" "$CODE_BRANCH_ARG" || exit 1
+    coldstart_code_plane_remote_check "$REPO_PATH" "$CODE_REPO_ARG" || exit 1
   fi
 fi
 
@@ -493,6 +494,7 @@ echo ""
 if [[ -n "$CODE_REPO_ARG" ]]; then
   echo "=== coldstart.sh: code plane ==="
   coldstart_code_plane_apply "$REPO_PATH" "$CODE_REPO_ARG" "$CODE_BRANCH_ARG" "$STATE_DIR" || exit 1
+  coldstart_code_plane_remote_add "$REPO_PATH" "$CODE_REPO_ARG" || exit 1
   echo ""
 fi
 

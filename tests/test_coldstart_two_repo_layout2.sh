@@ -42,7 +42,12 @@ fresh() { # case name
   git -C "$D/repo" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m init
   git -C "$D/repo" remote add origin https://github.com/acme/plans.git
   : > "$D/gh.log"
+  # The fetch of the code remote goes to a local repo instead of github.com.
+  git init -q --bare "$D/code.git"
+  git -C "$D/repo" push -q "$D/code.git" HEAD:refs/heads/trunk
+  printf '[url "%s"]\n\tinsteadOf = https://github.com/acme/code.git\n' "$D/code.git" > "$D/home/.gitconfig"
 }
+remote() { git -C "$D/repo" config --get remote.code-plane.url 2>/dev/null || echo none; }
 run() { # script args...
   local script="$1"; shift
   (
@@ -70,6 +75,9 @@ while read -r f; do
 done < <(files)
 grep -q 'label.*acme/code' "$D/gh.log" && ok "labels asked for on the code repo" || bad "no label call for the code repo"
 
+check "code-plane remote added" https://github.com/acme/code.git "$(remote)"
+git -C "$D/repo" rev-parse -q --verify refs/remotes/code-plane/trunk >/dev/null && ok "and fetched" || bad "code-plane/trunk not fetched"
+
 echo "--- second run changes nothing ---"
 before="$(files | xargs sha256sum)"
 unified --code-repo acme/code --code-default-branch trunk
@@ -91,6 +99,10 @@ fresh norepo; refused "code repo missing" --code-default-branch main
 fresh nobranch; refused "branch missing" --code-repo acme/code
 fresh gone; refused "code repo not reachable" --code-repo acme/nothere --code-default-branch main
 fresh ro; refused "no push access to the code repo" --code-repo acme/readonly --code-default-branch main
+
+fresh other; git -C "$D/repo" remote add code-plane https://github.com/acme/elsewhere.git
+refused "a code-plane remote that points elsewhere" --code-repo acme/code --code-default-branch main
+check "and it is left as it was" https://github.com/acme/elsewhere.git "$(remote)"
 
 echo "--- coldstart.sh on its own refuses the same way ---"
 fresh direct

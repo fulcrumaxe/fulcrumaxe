@@ -148,6 +148,7 @@ if [[ -n "$CODE_REPO_ARG" || -n "$CODE_BRANCH_ARG" ]]; then
     coldstart_code_plane_validate "$CODE_REPO_ARG" "$CODE_BRANCH_ARG" || exit 1
   else
     coldstart_code_plane_precheck "$TARGET_REPO" "$CODE_REPO_ARG" "$CODE_BRANCH_ARG" || exit 1
+    coldstart_code_plane_remote_check "$TARGET_PATH" "$CODE_REPO_ARG" || exit 1
   fi
   CODE_PLANE_ARGS=(--code-repo "$CODE_REPO_ARG" --code-default-branch "$CODE_BRANCH_ARG")
 fi

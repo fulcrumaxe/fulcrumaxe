@@ -74,6 +74,39 @@ coldstart_code_plane_validate() {
   return 0
 }
 
+# The engine reads and pushes code through the remote named code-plane.
+# check: 0 when there is none yet or it already points at CODE_REPO.
+coldstart_code_plane_remote_check() {
+  local repo_path="$1" code="${2,,}" url seen=""
+  git -C "$repo_path" config --get remote.code-plane.url >/dev/null 2>&1 || return 0
+  for url in "$(git -C "$repo_path" config --get remote.code-plane.url)" \
+             "$(git -C "$repo_path" config --get remote.code-plane.pushurl)"; do
+    [[ -n "$url" ]] || continue
+    seen="${url,,}"; seen="${seen%/}"; seen="${seen%.git}"
+    if [[ "$seen" != *github.com[:/]"$code" ]]; then
+      echo "ERROR: the git remote code-plane already points at $url, not at $2. Nothing was changed; rename or remove that remote and run again." >&2
+      return 1
+    fi
+  done
+}
+
+# add: creates the remote (ssh when origin uses ssh) unless it exists, then fetches it.
+coldstart_code_plane_remote_add() {
+  local repo_path="$1" code="$2" url
+  coldstart_code_plane_remote_check "$repo_path" "$code" || return 1
+  if ! git -C "$repo_path" config --get remote.code-plane.url >/dev/null 2>&1; then
+    url="https://github.com/$code.git"
+    case "$(git -C "$repo_path" config --get remote.origin.url)" in
+      git@*|ssh://*) url="git@github.com:$code.git" ;;
+    esac
+    git -C "$repo_path" remote add code-plane "$url" || return 1
+  fi
+  if ! git -C "$repo_path" fetch --quiet code-plane; then
+    echo "ERROR: could not fetch the git remote code-plane ($code). Fix the access and run again." >&2
+    return 1
+  fi
+}
+
 coldstart_code_plane_apply() {
   local repo_path="$1" code_repo="$2" code_branch="$3" state_dir="${4:-}"
   python3 -I - "$repo_path/.autonomous-team" "$code_repo" "$code_branch" "$state_dir" <<'PYEOF'

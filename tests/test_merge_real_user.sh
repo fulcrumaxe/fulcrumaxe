@@ -115,7 +115,7 @@ CLEAN=(env -i "HOME=$WORK/home" "PATH=$WORK/bin:$PATH" "TMPDIR=$WORK/tmp" "GH_CO
   "LANG=C.UTF-8" "LC_ALL=C.UTF-8" "GIT_SSH_COMMAND=$WORK/bin/ssh-stub" "GIT_SSH_VARIANT=simple")
 
 # A bash built without completion, as in a nix dev shell.
-echo 'enable -n compgen' > "$WORK/no-compgen.sh"
+echo 'enable -n compgen 2>/dev/null; true' > "$WORK/no-compgen.sh"
 
 PASS=0; FAIL=0
 pass() { PASS=$((PASS + 1)); echo "  PASS: $1"; }
