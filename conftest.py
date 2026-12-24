@@ -39,7 +39,12 @@ _REAL_CLAUDE = {os.path.realpath(found) for found in
 # The whole run has a home of its own, so that a child script that puts
 # ~/.local/bin back on PATH finds the stand-in below, not the installed claude.
 os.environ.setdefault("PYTHONUSERBASE", site.getuserbase())  # pip --user packages stay importable
-_HOME = tempfile.mkdtemp(prefix="fx-test-home-")
+# It sits in the real home, not in /tmp: the safety hook lets every write under
+# /tmp through, so a home there would change what the hook's tests see.
+try:
+    _HOME = tempfile.mkdtemp(prefix=".fx-test-home-", dir=os.path.expanduser("~"))
+except OSError:  # no home to write in
+    _HOME = tempfile.mkdtemp(prefix="fx-test-home-")
 os.environ["HOME"] = _HOME
 os.environ.pop("XDG_CONFIG_HOME", None)
 _STAND_IN = os.path.join(_HOME, ".local", "bin", "claude")
