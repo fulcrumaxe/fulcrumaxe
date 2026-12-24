@@ -182,7 +182,7 @@ with tempfile.TemporaryDirectory() as state, tempfile.TemporaryDirectory() as fo
     check("the login is in config.json", after.get("boss_github_username") == "octo-person",
           repr(after.get("boss_github_username")))
     check("every other key is as before", not lost(INSTALLED, after), ", ".join(lost(INSTALLED, after)))
-    check("a ceiling someone set still binds", after["dials"]["agent.spawn"]["level"] == 2,
+    check("Enter does not raise a level that was set", after["dials"]["agent.spawn"]["level"] == 1,
           repr(after["dials"]["agent.spawn"]))
     check("and it is said on screen", "your answers are now in" in out, out[-600:])
 
@@ -289,7 +289,9 @@ with tempfile.TemporaryDirectory() as state, tempfile.TemporaryDirectory() as fo
     check("the flow ends with 0 and says stopped", rc == 0 and "stopped" in out, "rc %s: %s" % (rc, out[-500:]))
     check("config.json is byte for byte the same", read(path) == before)
     check("the real owner is offered, not a placeholder", "[acme]" in out and "[your-org]" not in out, out[-500:])
-    rc, out, left = on_terminal(state, FLOW_RUN, [folder], lambda qid: [""], ASKED[2:])
+    rc, out, left = on_terminal(
+        state, FLOW_RUN, [folder],
+        lambda qid: ["octo-person" if qid == "boss_github_username" else ""], ASKED[2:])
     after = json.loads(read(path))
     check("going on asks only what is open", rc == 0 and left == 0
           and "What is the project's name?" not in out and "GitHub org/user" in out,
@@ -302,6 +304,25 @@ with tempfile.TemporaryDirectory() as state, tempfile.TemporaryDirectory() as fo
     check("no placeholder reaches the config", project_keys.get("repo_owner") == "acme"
           and not {"my-project", "your-org", "A software project.", "general software"}
           & set(project_keys.values()), repr(project_keys))
+
+print("letters outside ASCII are no GitHub login, in a UTF-8 locale too")
+have = subprocess.run(["locale", "-a"], capture_output=True, text=True).stdout.split()
+utf8 = next((n for n in have if n.lower().replace("-", "") == "en_us.utf8"), None)
+if utf8 is None:
+    print("  SKIP: this machine has no en_US.utf8 locale")
+else:
+    saved = {k: os.environ.get(k) for k in ("LANG", "LC_ALL")}
+    os.environ.update(LANG=utf8, LC_ALL=utf8)
+    wide = "\uff4f\uff43\uff54\uff4f"
+    rc, out, topics, left = interview(
+        lambda qid: ["j\u00fcrgen", "\u00e9", "stra\u00df", wide, "octo-person"]
+        if qid == "boss_github_username" else [""])
+    for k, v in saved.items():
+        os.environ.pop(k) if v is None else os.environ.__setitem__(k, v)
+    check("each one was refused", out.count("That is not a GitHub login") == 4,
+          str(out.count("That is not a GitHub login")))
+    check("the ASCII login is stored", topics.get("identity", {}).get("boss_github_username") == "octo-person",
+          repr(topics.get("identity", {}).get("boss_github_username")))
 
 print("FAILED: %d" % len(FAILED) if FAILED else "all passed")
 sys.exit(1 if FAILED else 0)

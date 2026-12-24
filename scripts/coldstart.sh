@@ -321,7 +321,7 @@ fi
 # so "../../../tmp/pwn" or "/etc/passwd"-shaped input would otherwise escape
 # $HOME entirely. Restrict to a safe filesystem-slug charset before it's
 # used in any path.
-if [[ ! "$PROJECT_NAME" =~ ^[A-Za-z0-9._-]+$ ]]; then
+if ! (LC_ALL=C; [[ "$PROJECT_NAME" =~ ^[A-Za-z0-9._-]+$ ]]); then
   echo "ERROR: --name must match ^[A-Za-z0-9._-]+\$ (got: $PROJECT_NAME)" >&2
   exit 1
 fi

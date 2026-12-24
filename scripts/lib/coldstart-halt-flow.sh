@@ -137,7 +137,7 @@ _coldstart_halt_interview_handoff() {
   cat <<EOF
 
 HANDOFF:
-  protocol:        wiki/Coldstart-Interview-Protocol.md
+  protocol:        this block; the topics to cover are in scripts/coldstart-interview/questions.json
   repo_signals:     bash scripts/coldstart-interview/repo-signals.sh --repo-path "$repo_path"
   session:          $session
   state_dir:        $state_dir
@@ -500,7 +500,7 @@ coldstart_halt_self_test() {
     # Agent-driven mode: the interview beat hands off instead of recording
     # topics itself, so check for the HANDOFF block and the ABSENCE of the
     # per-question read-loop prompts, not for a populated answers.json.
-    if grep -q "^HANDOFF:" "$interview_log" && grep -q "Coldstart-Interview-Protocol.md" "$interview_log"; then
+    if grep -q "^HANDOFF:" "$interview_log" && grep -q "coldstart-interview/questions.json" "$interview_log"; then
       echo "[self-test] agent-driven handoff block present OK"
     else
       echo "[self-test] FAIL: agent-driven mode did not print the HANDOFF/protocol pointer" >&2
