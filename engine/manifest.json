@@ -340,7 +340,7 @@
     "scripts/tui-local.sh": "a3f051c50a882663911eb1c4e47a71f1abee1d216cb59058d108351ba4d8b7c3",
     "scripts/tui-tester/tmux-sweep.sh": "e48fc98b759a736d5e8da685998e3ab6c4639890e2ab421b605624abc217394e",
     "scripts/uninstall-engine.sh": "77d28641e52a6229d018c662092958ce6e7549dae981195c431208b2cea4e214",
-    "scripts/update-apply.sh": "c9a7ea220a3e4dba3e07c0d697b2985a4917ee730728b925a310c6e7dc7f292a",
+    "scripts/update-apply.sh": "800c2e771a398b99fab4822afe41861e67c7b4c451ef769e8d3d47ccf35d732f",
     "scripts/update-check.sh": "71b6c58373194485869b78b116ebc8b890cce03def3f9a72ab10e95c898b1e63",
     "scripts/validate-agent-result.sh": "2936a431c12006526a58eef1c5a22ea976c27d1e37f96abf5a750fb779206c26",
     "scripts/visual-verify.sh": "b1da26f9fc0a03dc458a4973419ac511b48a1d561c19ab9b9c451823e807a008",
