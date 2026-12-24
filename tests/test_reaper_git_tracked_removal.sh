@@ -863,6 +863,11 @@ marker = '      if [[ "$status_rc" -ne 0 || -n "$status_stderr" ]]; then\n'
 replacement = '      if false; then  # MUTATED: rc/stderr check disabled\n'
 assert marker in text, "blocking-1 mutation anchor not found -- source shape changed"
 text = text.replace(marker, replacement, 1)
+# The check for ignored files runs git status too and keeps a tree it cannot
+# read, so it is switched off as well; alone it would hide what is proved here.
+second = 'if ! _gt_ignored=$(own_folder_ignored_extras "$_gt_path_i"); then\n'
+assert second in text, "blocking-1 second mutation anchor not found -- source shape changed"
+text = text.replace(second, 'if false; then  # MUTATED\n', 1)
 with open(path, "w") as f:
     f.write(text)
 PYEOF
