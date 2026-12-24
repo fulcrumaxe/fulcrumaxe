@@ -100,6 +100,8 @@ env HOME="$D/home" GIT_CONFIG_NOSYSTEM=1 GIT_ALLOW_PROTOCOL=file \
   python3 -I "$D/repo/.fulcrumaxe/engine/scripts/lib/code_copy.py" "$D/repo" > "$D/copy.log" 2>&1
 check "the installed engine copies" 0 "$?"
 check "the code arrived" app "$(git -C "$D/plans.git" show main:app.txt 2>/dev/null)"
+check "and the list of what is never published" 1 \
+  "$(git -C "$D/plans.git" show main:.autonomous-team/plane-overlay.txt 2>/dev/null | grep -cx '/CLAUDE.md')"
 
 echo "--- second run changes nothing ---"
 before="$(files | xargs sha256sum)"

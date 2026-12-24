@@ -13,10 +13,14 @@ Without PROJECT it is the project this engine is installed in.
 Git plumbing only: nothing in the checkout, its index or HEAD is touched. A
 symbolic link is copied as a link. It writes only when the config names a
 `code_repo` and says `"code_copy": true`, as the two-repository install does.
+
+The same commit keeps `.autonomous-team/plane-overlay.txt` naming the plans
+repository's own files, so that publishing one of them is refused.
 """
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -27,6 +31,9 @@ OWN_FILES = (b"CLAUDE.md", b".gitignore")
 # Workflows too: a copy of them would run the builds a second time, in private.
 OWN_DIRS = (b".autonomous-team/", b".fulcrumaxe/", b".claude/", b".github/workflows/")
 NO_OBJECT = "0" * 40
+# What code-plane-pr.sh refuses to publish. It goes into the copy commit, so every worktree has it.
+OVERLAY = b".autonomous-team/plane-overlay.txt"
+ALWAYS_PRIVATE = (b".autonomous-team", b".fulcrumaxe", b".claude", b"CLAUDE.md", b".gitignore")
 
 
 class CopyError(Exception):
@@ -116,7 +123,51 @@ def refused(old, new, have):
     return sorted(paths)
 
 
+def check_addresses(root):
+    """Stop when origin is not the plans repository or code-plane is not the code repository."""
+    with open(os.path.join(root, ".autonomous-team", "config.json"), encoding="utf-8") as handle:
+        config = json.load(handle)
+    for remote, key in (("origin", "repo"), ("code-plane", "code_repo")):
+        urls = []
+        for name in ("url", "pushurl"):
+            try:
+                urls += git(root, "config", "--get-all", f"remote.{remote}.{name}").decode().splitlines()
+            except CopyError:
+                pass  # not set
+        want = str(config.get(key) or "").lower()
+        for url in urls or [""]:
+            parts = re.split(r"[/:]", url.lower().rstrip("/").removesuffix(".git"))
+            if "/".join(parts[-2:]) != want:
+                # The address itself is not printed: it can carry a token.
+                raise CopyError(
+                    f'nothing was copied. An address of the git remote {remote} is not the repository '
+                    f'that "{key}" names in .autonomous-team/config.json ({want or "not set"}). '
+                    f"Check it with `git remote -v`."
+                )
+
+
+def overlay_entry(root, plans, have, plans_only):
+    """The tree line for the overlay list with what is missing added, or None."""
+    text = git(root, "cat-file", "blob", f"{plans}:{OVERLAY.decode()}") if OVERLAY in have else b""
+    listed = {line.strip() for line in text.splitlines()}
+    wanted = [b"/" + p for p in ALWAYS_PRIVATE]
+    wanted += [
+        b"/" + p
+        for p in sorted(plans_only)
+        if p.split(b"/")[0] not in ALWAYS_PRIVATE and b"\n" not in p and b"\r" not in p
+    ]
+    missing = [entry for entry in wanted if entry not in listed]
+    if not missing:
+        return None
+    if not text:
+        text = b"# Never published to the code repository. The copy adds lines; yours stay.\n"
+    text = text.rstrip(b"\n") + b"\n" + b"".join(entry + b"\n" for entry in missing)
+    sha = git(root, "hash-object", "-w", "--stdin", data=text).strip()
+    return b"100644 " + sha + b"\t" + OVERLAY
+
+
 def copy_once(root, code_branch, plans_branch):
+    check_addresses(root)
     plans = fetch(root, "origin", plans_branch)
     code = fetch(root, "code-plane", code_branch)
     previous = last_copied(root, plans)
@@ -138,6 +189,8 @@ def copy_once(root, code_branch, plans_branch):
 
     lines = [f"0 {NO_OBJECT}\t".encode() + p for p in sorted(set(old) - set(new)) if p in have]
     lines += [new[p] + b"\t" + p for p in sorted(new) if have.get(p) != new[p]]
+    overlay = overlay_entry(root, plans, have, set(have) - set(old) - set(new))
+    lines += [overlay] if overlay else []
     if previous == code and not lines:
         print("code copy: the plans repository's copy is up to date")
         return
