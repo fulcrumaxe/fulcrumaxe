@@ -1065,7 +1065,8 @@ preflight_scan() {
   if [[ -f "$req" ]]; then
     if [[ "$LAYOUT" == "2" ]]; then
       _pf_candidate "$req" "requirements.txt"
-    elif [[ -f "$TARGET/requirements.txt" ]] && ! cmp -s "$req" "$TARGET/requirements.txt"; then
+    # A link there is not a changed file: root_files_precheck refuses it (exit 4).
+    elif [[ -f "$TARGET/requirements.txt" && ! -L "$TARGET/requirements-fulcrumaxe.txt" ]] && ! cmp -s "$req" "$TARGET/requirements.txt"; then
       _pf_candidate "$req" "requirements-fulcrumaxe.txt"
     fi
   fi
