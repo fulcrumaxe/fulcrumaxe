@@ -2310,6 +2310,12 @@ fi
 D="$RUN_TMP/ud-6"; pf_make_fixture "$D"
 ud_run --adopt "$D"
 ud_un "$D" --apply
+# Only a run's folder is offered for restoring, never the .gitignore beside them.
+if [[ -f "$D/.autonomous-team/adopted-originals/.gitignore" ]] && ! grep -q 'adopted-originals/\.gitignore' "$RUN_TMP/ud-un.out"; then
+  pass "uninstall: the restore commands name run folders only"
+else
+  fail "uninstall: a restore command names something that is not a run folder"
+fi
 if [[ "$PF_RC" -eq 0 ]] && grep -q "cp -a .autonomous-team/adopted-originals/" "$RUN_TMP/ud-un.out" && [[ ! -e "$D/scripts/setup-dev.sh" ]]; then
   UD_HINT="$(grep -o 'cp -a .autonomous-team/adopted-originals/[^ ]*/\. \.' "$RUN_TMP/ud-un.out" | head -1)"
   (cd "$D" && eval "$UD_HINT")
