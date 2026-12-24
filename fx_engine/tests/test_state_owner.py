@@ -81,6 +81,16 @@ def test_an_existing_project_with_a_space_in_its_path_keeps_its_records(tmp_path
     assert "which exists" in state_owner.claim(str(state), copy)
 
 
+def test_a_layout_1_start_records_its_folder_but_never_a_copys(tmp_path):
+    state = _records(tmp_path, "acme/widget")
+    original, copy = _project(tmp_path, "original"), _project(tmp_path, "copy")
+    (state / "loop-snapshot.json").write_text(json.dumps({"w": f"{original}/.autonomous-team/lib failed"}))
+    state_owner.record_first_use(str(state), copy)
+    assert not (state / "owner-project").exists()
+    state_owner.record_first_use(str(state), original)
+    assert (state / "owner-project").read_text().strip() == os.path.realpath(original)
+
+
 def test_a_second_project_is_given_no_way_to_take_the_folder(tmp_path):
     state = _records(tmp_path, "acme/widget")
     assert state_owner.claim(str(state), _project(tmp_path, "first")) is None

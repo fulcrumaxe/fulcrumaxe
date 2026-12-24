@@ -187,6 +187,17 @@ def mark(state: str, project: str) -> str | None:
     return found
 
 
+def record_first_use(state: str, project: str) -> None:
+    """Layout 1 has no owner checks, but an update keeps the record links only in the
+    recorded project. So a day's start records an unmarked folder, unless its records
+    say it is someone else's; then nothing is written and nothing is refused."""
+    if os.path.isdir(state) and not _owner(state):
+        try:
+            claim(state, project)
+        except OSError:
+            pass
+
+
 def claim(state: str, project: str) -> str | None:
     """Record *project* as the owner: for a moved project, or records that do not say whose."""
     owner = _owner(state)
@@ -270,7 +281,11 @@ def main(argv: list[str]) -> int:
     if command == "check" and len(args) == 1:
         found = check(args[0], _this_project()) if state_dir_config.installed_in_project() else None
     elif command == "mark" and len(args) == 1:
-        found = mark(args[0], _this_project()) if state_dir_config.installed_in_project() else None
+        if state_dir_config.installed_in_project():
+            found = mark(args[0], _this_project())
+        else:
+            record_first_use(args[0], _this_project())
+            found = None
     elif command == "own-links" and len(args) == 1:
         for link in own_links(args[0]):
             print(link)

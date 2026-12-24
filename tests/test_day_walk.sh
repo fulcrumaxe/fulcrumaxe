@@ -612,6 +612,11 @@ updated_from_earlier() {
   local links_before link moved="$WORK/u-link"
   links_before="$(links_of "$P")"
   [ "$(grep -c " $HOME/.widget-state/" <<<"$links_before")" -ge 3 ] || { echo "coldstart made no record links: $links_before"; return 1; }
+  # With no owner recorded a copy would read the same, so the record links are not
+  # kept. This project's engine predates the record: the person writes it.
+  refused "owner-project" bash "$SRC/loop-bootstrap/bootstrap.sh" --repo "$SLUG" --layout 2 "$P" || return 1
+  [ ! -e "$owner" ] || { echo "a refused update recorded an owner"; return 1; }
+  printf '%s\n' "$here" >"$owner"
   ln -s "$WORK/elsewhere" "$P/.autonomous-team/notes" || return 1
   refused "notes -> $WORK/elsewhere" bash "$SRC/loop-bootstrap/bootstrap.sh" --repo "$SLUG" --layout 2 "$P" || return 1
   said "Look at where each one leads" || return 1
@@ -622,11 +627,6 @@ updated_from_earlier() {
   mv "$link" "$moved" && ln -s "$WORK/elsewhere/${link##*/}" "$link" || return 1
   refused "${link##*/} -> $WORK/elsewhere" bash "$SRC/loop-bootstrap/bootstrap.sh" --repo "$SLUG" --layout 2 "$P" || return 1
   mv -f "$moved" "$link" || return 1
-  # With no owner recorded a copy would read the same, so the record links are not
-  # kept. This project's engine predates the record: the person writes it.
-  refused "owner-project" bash "$SRC/loop-bootstrap/bootstrap.sh" --repo "$SLUG" --layout 2 "$P" || return 1
-  [ ! -e "$owner" ] || { echo "a refused update recorded an owner"; return 1; }
-  printf '%s\n' "$here" >"$owner"
   run bash "$SRC/loop-bootstrap/bootstrap.sh" --repo "$SLUG" --layout 2 "$P" || return 1
   # Without the links, records with no owner: the update says what the next start stops on.
   mkdir -p "$moved.d" || return 1
