@@ -135,7 +135,7 @@ Options:
                          Falls back to $FULCRUMAXE_ENGINE_ROOT when omitted.
                          Never guessed by searching the filesystem (D#2214).
   --repo OWNER/NAME      Target repo slug passed to bootstrap. Defaults to
-                         the slug in the project's own config
+                         the slug resolved from .autonomous-team/config.json
                          (scripts/lib/repo-resolve.sh).
   --dry-run              Preview and stop, even if a preview was already
                          shown for this engine commit.
@@ -420,15 +420,14 @@ else
   # it is: the records are this project's, and every command it prints must name it,
   # not a folder that is deleted on exit.
   PREVIEW_ARGS=()
-  OWN_PROJECT=""
+  OBJECTS=""
   # shellcheck source=scripts/lib/project-root.sh
   if source "$(dirname "${BASH_SOURCE[0]}")/lib/project-root.sh" 2>/dev/null; then
-    OWN_PROJECT="$(fx_own_project_root)"
+    OBJECTS="$(fx_own_git_objects)"
   fi
-  OBJECTS="$(git -C "$OWN_PROJECT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)/objects"
-  if [[ -n "$OWN_PROJECT" && -d "$OBJECTS" ]] && grep -q -- '--preview-of' "$ENGINE_ROOT/loop-bootstrap/bootstrap.sh"; then
+  if [[ -d "$OBJECTS" ]] && grep -q -- '--preview-of' "$ENGINE_ROOT/loop-bootstrap/bootstrap.sh"; then
     printf '%s\n' "$OBJECTS" > "$MIRROR/.git/objects/info/alternates"
-    PREVIEW_ARGS=(--preview-of "$OWN_PROJECT")
+    PREVIEW_ARGS=(--preview-of "$REPO_ROOT")
   fi
 
   MIRROR_LOG="$MIRROR_PARENT/bootstrap.log"

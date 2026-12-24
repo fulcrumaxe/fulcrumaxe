@@ -47,6 +47,14 @@ fx_project_root() {
   fi
 }
 
+# The object store of that project's git repository (shared by its worktrees).
+# Nothing is printed when it is not a repository.
+fx_own_git_objects() {
+  local common
+  common="$(git -C "$(fx_own_project_root)" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 0
+  printf '%s/objects\n' "$common"
+}
+
 # The project this engine is installed in, whatever the cwd or the environment
 # say: in layout 2 the folder holding .fulcrumaxe/engine, in layout 1 the engine
 # tree itself. For scripts that pull, install hooks or write state, where another
