@@ -11,7 +11,6 @@
 1 fx_engine/analyst_bug_filer.py names project data without the resolver; not moved yet
 1 fx_engine/api.py opens a path relative to the working directory; not moved yet
 1 fx_engine/api_routes.py names project data without the resolver; not moved yet
-1 fx_engine/config_watcher.py names project data without the resolver; not moved yet
 1 fx_engine/control_plane.py right in layout 2: the path is joined onto the project root where it is used
 1 fx_engine/corpus_drift/report.py names project data without the resolver; not moved yet
 2 fx_engine/cost_tracker.py names project data without the resolver; not moved yet; also reaches above its own folder
