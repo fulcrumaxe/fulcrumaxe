@@ -6,6 +6,7 @@ folder asks here first, so a copied project, or a ``state_dir`` (or AUTONOMOUS_T
 that names another project's folder, stops instead of writing into the other project's records.
 
     python3 state_owner.py check <state dir>            # this engine's project may use it?
+    python3 state_owner.py mark <state dir>             # and record it, if nobody has
     python3 state_owner.py claim [<state dir>]          # it was moved here; record that
     python3 state_owner.py coldstart <state dir> <project>
 """
@@ -25,6 +26,7 @@ except ImportError:  # run as a file
     from fx_engine import state_dir_config
 
 OWNER = "owner-project"
+STAGE = os.sep + "fx-install-stage."  # loop-bootstrap/bootstrap.sh builds an install there
 
 
 def _git(project: str, *args: str) -> str:
@@ -89,6 +91,9 @@ def problem(state: str, project: str) -> str | None:
             return None
         if os.path.isdir(owner):
             return f"state folder {state} belongs to {owner}, not to {project}; {own_it}"
+        if STAGE in owner:
+            return (f"state folder {state} is recorded for {owner}, an installer's temporary folder that is gone; "
+                    f"if these are this project's records, run: {_claim_command()} {state}")
         return (f"state folder {state} is recorded for {owner}, which no longer exists; if this project "
                 f"was moved from there to {project}, run: {_claim_command()} {state}")
     if not _has_records(state):
@@ -104,6 +109,8 @@ def problem(state: str, project: str) -> str | None:
 
 
 def _write_owner(state: str, project: str) -> None:
+    if STAGE in os.path.realpath(project):
+        return  # the installer's working copy is not a project
     tmp = os.path.join(state, f".{OWNER}.{os.getpid()}")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as f:
@@ -123,9 +130,16 @@ def _disagreement(state: str) -> str | None:
             "unset the variable (and take it out of your shell profile), or make the two the same")
 
 
-def use(state: str, project: str) -> str | None:
-    """Why this project must not use *state*, or None; then an unmarked folder is marked as its own."""
-    found = _disagreement(state) or problem(state, project)
+def check(state: str, project: str) -> str | None:
+    """Why this project must not use *state*, or None. Writes nothing: resolving a folder, or
+    importing the engine, never records an owner."""
+    return _disagreement(state) or problem(state, project)
+
+
+def mark(state: str, project: str) -> str | None:
+    """``check``, then record an unmarked folder as this project's. For a deliberate first use
+    (start-the-day; coldstart has its own writer) only."""
+    found = check(state, project)
     if found is None and not _owner(state):
         try:
             os.makedirs(state, exist_ok=True)
@@ -140,7 +154,8 @@ def claim(state: str, project: str) -> str | None:
     owner = _owner(state)
     if owner and os.path.isdir(owner) and os.path.realpath(owner) != os.path.realpath(project):
         return f"state folder {state} belongs to {owner}, which exists; not claimed"
-    if not owner:
+    # A mark left by an installer says nothing about whose records these are.
+    if not owner or STAGE in owner:
         theirs, mine = _repo_named_in(os.path.join(state, "project.json")), _project_repo(project)
         if theirs and mine and theirs != mine:
             return f"state folder {state} holds the records of {theirs}, this project is {mine}; not claimed"
@@ -159,7 +174,9 @@ def main(argv: list[str]) -> int:
     command, args = (argv[0], argv[1:]) if argv else ("", [])
     found: str | None
     if command == "check" and len(args) == 1:
-        found = use(args[0], _this_project()) if state_dir_config.installed_in_project() else None
+        found = check(args[0], _this_project()) if state_dir_config.installed_in_project() else None
+    elif command == "mark" and len(args) == 1:
+        found = mark(args[0], _this_project()) if state_dir_config.installed_in_project() else None
     elif command == "claim" and len(args) <= 1:
         project = _this_project()
         state = args[0] if args else str(state_dir_config.configured() or "")

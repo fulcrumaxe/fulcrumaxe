@@ -55,7 +55,7 @@ def verified(path: Path) -> Path:
     if installed_in_project():
         from fx_engine import project_paths, state_owner
 
-        problem = state_owner.use(str(path), project_paths.trusted_main_root())
+        problem = state_owner.check(str(path),project_paths.trusted_main_root())
         if problem:
             raise NoStateDirError(problem)
     return path

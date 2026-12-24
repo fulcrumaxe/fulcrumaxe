@@ -33,9 +33,9 @@ def _snapshot(state):
 def test_an_empty_or_missing_folder_is_marked_on_first_use(tmp_path):
     project = _project(tmp_path, "a")
     state = tmp_path / "state"
-    assert state_owner.use(str(state), project) is None
+    assert state_owner.mark(str(state), project) is None
     assert (state / "owner-project").read_text().strip() == os.path.realpath(project)
-    assert "belongs to" in state_owner.use(str(state), _project(tmp_path, "b"))
+    assert "belongs to" in state_owner.mark(str(state), _project(tmp_path, "b"))
 
 
 @pytest.mark.parametrize("theirs,refused", [("other/team", "holds the records of other/team"),
@@ -43,13 +43,13 @@ def test_an_empty_or_missing_folder_is_marked_on_first_use(tmp_path):
 def test_unmarked_records_that_are_not_shown_to_be_ours_stay_untouched(tmp_path, theirs, refused):
     state = _records(tmp_path, theirs)
     before = _snapshot(state)
-    assert refused in state_owner.use(str(state), _project(tmp_path, "a"))
+    assert refused in state_owner.mark(str(state), _project(tmp_path, "a"))
     assert _snapshot(state) == before
 
 
 def test_unmarked_records_of_the_same_repository_are_marked(tmp_path):
     state = _records(tmp_path, "Acme/Widget")
-    assert state_owner.use(str(state), _project(tmp_path, "a")) is None
+    assert state_owner.mark(str(state), _project(tmp_path, "a")) is None
     assert (state / "owner-project").exists()
 
 
@@ -70,8 +70,28 @@ def test_claim_takes_a_moved_project_but_never_one_that_exists(tmp_path):
 def test_links_are_resolved_before_comparing(tmp_path):
     project = _project(tmp_path, "a")
     state = tmp_path / "state"
-    state_owner.use(str(state), project)
+    state_owner.mark(str(state), project)
     os.symlink(project, tmp_path / "link")
     assert state_owner.problem(str(state), str(tmp_path / "link")) is None
     os.symlink(state, tmp_path / "state-link")
     assert "belongs to" in state_owner.problem(str(tmp_path / "state-link"), _project(tmp_path, "b"))
+
+
+def test_checking_a_folder_records_nothing(tmp_path):
+    state = tmp_path / "state"
+    assert state_owner.check(str(state), _project(tmp_path, "a")) is None
+    assert not state.exists()
+
+
+def test_an_installers_folder_is_never_recorded_and_a_gone_one_takes_the_claim_command(tmp_path):
+    stage = _project(tmp_path, "fx-install-stage.abc123")
+    state = tmp_path / "state"
+    assert state_owner.mark(str(state), stage) is None
+    assert not (state / "owner-project").exists()
+    (tmp_path / "kept").mkdir()
+    records = _records(tmp_path / "kept", "acme/widget")
+    (records / "owner-project").write_text(str(tmp_path / "gone" / "fx-install-stage.x" / "tree") + "\n")
+    found = state_owner.check(str(records), _project(tmp_path, "real"))
+    assert "installer's temporary folder" in found and "state_owner.py claim" in found
+    assert "not claimed" in state_owner.claim(str(records), _project(tmp_path, "other", "other/team"))
+    assert state_owner.claim(str(records), str(tmp_path / "real")) is None

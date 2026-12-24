@@ -55,6 +55,10 @@ CODE_REPO="$(_require_code_repo "start-the-day")" || exit 1
 # not have (D#2598).
 # shellcheck source=scripts/lib/state-dir.sh
 source "$SCRIPT_DIR/lib/state-dir.sh" || exit 1
+# A day's start records whose folder this is, if nobody has; resolving it never does.
+if [[ -f "$SCRIPT_DIR/../fx_engine/state_owner.py" && -n "${AUTONOMOUS_TEAM_STATE_DIR:-}" ]]; then
+  python3 "$SCRIPT_DIR/../fx_engine/state_owner.py" mark "$AUTONOMOUS_TEAM_STATE_DIR" || exit 1
+fi
 
 SKIP_SWEEPS=false
 MUSE_MODE=false

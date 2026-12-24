@@ -2521,6 +2521,25 @@ if [[ "$DRY_RUN" != "true" ]]; then
   SMOKE_ENV=()
   # Layout 2: say where the project and the engine are, since the stage is no git repo.
   [[ "$LAYOUT" == "2" ]] && SMOKE_ENV=(FX_PROJECT_ROOT="$TARGET" FX_LAYOUT=2 FX_ENGINE_DIR="$TARGET/$ENGINE_REL")
+  # An update's project.json names the project's real state folder. The check must not
+  # touch it (and the stage is not its owner), so for the check it names a scratch one.
+  SMOKE_PJ="$TARGET/.autonomous-team/project.json"
+  SMOKE_STATE="${FX_STAGE_BASE:-}/state"
+  if [[ "$LAYOUT" == "2" && -n "$FX_STAGE_BASE" && -f "$SMOKE_PJ" && ! -L "$SMOKE_PJ" ]]; then
+    cp -p "$SMOKE_PJ" "$FX_STAGE_BASE/project.json.saved"
+    python3 -c '
+import json, sys
+path, state = sys.argv[1:]
+try:
+    doc = json.load(open(path))
+    if "state_dir" in doc:
+        doc["state_dir"] = state
+        json.dump(doc, open(path, "w"))
+except (OSError, ValueError, TypeError):
+    pass
+' "$SMOKE_PJ" "$SMOKE_STATE"
+  fi
+  [[ "$LAYOUT" == "2" && -n "$FX_STAGE_BASE" ]] && SMOKE_ENV+=(AUTONOMOUS_TEAM_STATE_DIR="$SMOKE_STATE")
   if IMPORT_ERR=$(cd "$(fx_eng)" && env ${SMOKE_ENV[@]+"${SMOKE_ENV[@]}"} PYTHONDONTWRITEBYTECODE=1 python3 -c "import fx_engine.server" 2>&1 >/dev/null); then
     echo "OK: fx_engine.server imports cleanly in the installed target."
   else
@@ -2529,6 +2548,7 @@ if [[ "$DRY_RUN" != "true" ]]; then
     echo "Bootstrap did NOT complete successfully." >&2
     exit 1
   fi
+  [[ ! -f "${FX_STAGE_BASE:-/nonexistent}/project.json.saved" ]] || cp -p "$FX_STAGE_BASE/project.json.saved" "$SMOKE_PJ"
 fi
 
 # Commit: the smoke test passed on the stage, so move the changed files into

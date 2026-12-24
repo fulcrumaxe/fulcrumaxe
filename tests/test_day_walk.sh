@@ -495,6 +495,8 @@ older_and_moved() {
   local bad=0 owner="$HOME/$MINE_NAME/owner-project" here; here="$(cd "$P" && pwd -P)"
   rm -f "$owner"
   OUT="$(spawn_at "$P" 2>&1)" || { echo "an older install was refused: $OUT"; bad=1; }
+  [ ! -e "$owner" ] || { echo "a spawn recorded an owner"; bad=1; }
+  run bash "$E/scripts/start-the-day.sh" >/dev/null || bad=1
   [ "$(cat "$owner" 2>/dev/null)" = "$here" ] || { echo "the folder was not marked"; bad=1; }
   echo "$WORK/was-here" > "$owner"
   refused "which no longer exists" spawn_at "$P" || bad=1
@@ -502,6 +504,48 @@ older_and_moved() {
   run python3 "$E/fx_engine/state_owner.py" claim "$HOME/$MINE_NAME" || bad=1
   OUT="$(spawn_at "$P" 2>&1)" || { echo "refused after claim: $OUT"; bad=1; }
   return "$bad"
+}
+
+# A project set up and used for a day with an earlier engine (before a state folder
+# had a recorded owner), then updated with this one.
+OLD_ENGINE=021ea867a0cfddd20b354b95728c469ff57373dd
+updated_from_earlier() {
+  local old="$WORK/old-engine" owner here E P STUB_ORIGIN HOME
+  rm -rf "$old" "$WORK/u" "$WORK/homeU" "$WORK/originU.git"
+  mkdir -p "$old" "$WORK/u" "$WORK/homeU"
+  git -C "$SRC" cat-file -e "$OLD_ENGINE^{commit}" 2>/dev/null \
+    || git -C "$SRC" fetch -q --depth 1 origin "$OLD_ENGINE" || { echo "the earlier engine $OLD_ENGINE cannot be fetched"; return 1; }
+  git -C "$SRC" archive "$OLD_ENGINE" | tar -x -C "$old" || return 1
+  git init -q -b main "$old" && git -C "$old" add -A && git -C "$old" commit -q -m earlier || return 1
+  export HOME="$WORK/homeU" STUB_ORIGIN="$WORK/originU.git"
+  P="$WORK/u"; E="$P/.fulcrumaxe/engine"
+  git init -q -b main "$P" && git -C "$P" commit -q --allow-empty -m base && cd "$P" || return 1
+  run bash "$old/loop-bootstrap/bootstrap.sh" --repo "$SLUG" --layout 2 "$P" >"$WORK/old.log" || { tail -20 "$WORK/old.log"; return 1; }
+  mkdir -p "$E/.venv/bin" && ln -s "$(command -v python3)" "$E/.venv/bin/python3"
+  git init -q --bare "$STUB_ORIGIN"
+  git -C "$P" remote add origin "git@github.com:$SLUG.git"
+  coldstart >"$WORK/old.log" 2>&1 && set_owner && coldstart >"$WORK/old.log" 2>&1 || { tail -20 "$WORK/old.log"; return 1; }
+  git -C "$P" add -A && git -C "$P" commit -q -m install && git -C "$P" push -q origin main || return 1
+  run bash "$E/scripts/start-the-day.sh" >"$WORK/old.log" || { tail -20 "$WORK/old.log"; return 1; }
+  owner="$HOME/.widget-state/owner-project"; here="$(cd "$P" && pwd -P)"
+  [ ! -e "$owner" ] || { echo "the earlier engine wrote an owner file; this step proves nothing"; return 1; }
+  # Coldstart links the project's records from .autonomous-team/ into its state folder, and
+  # the installer refuses to update over any link that leaves the project: a known limit,
+  # to be fixed on its own. Until then this takes those links (and the walk's own) out.
+  find "$P" -type l -delete; rm -rf "$E/.venv"
+  run bash "$SRC/loop-bootstrap/bootstrap.sh" --repo "$SLUG" --layout 2 "$P" || return 1
+  [ ! -e "$owner" ] || { echo "the update recorded an owner: $(cat "$owner")"; return 1; }
+  # Importing and resolving record nothing.
+  run python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import fx_engine.server; from fx_engine import state_paths; print(state_paths.STATE_DIR)' "$E" || return 1
+  [ ! -e "$owner" ] || { echo "importing the engine recorded an owner"; return 1; }
+  run bash "$E/scripts/start-the-day.sh" || return 1
+  [ "$(cat "$owner" 2>/dev/null)" = "$here" ] || { echo "start-the-day did not record the project: $(cat "$owner" 2>/dev/null)"; return 1; }
+  run spawn_at "$P" || return 1
+  # An update of the now recorded project passes its own import check.
+  find "$P" -type l -delete
+  run bash "$SRC/loop-bootstrap/bootstrap.sh" --repo "$SLUG" --layout 2 "$P" || return 1
+  run bash "$E/scripts/start-the-day.sh" || return 1
+  grep -q '"state_dir": *"'"$HOME"'/.widget-state"' "$P/.autonomous-team/project.json" || { echo "the update changed the state folder setting"; return 1; }
 }
 
 for L in "${LAYOUTS[@]}"; do
@@ -557,6 +601,7 @@ for L in "${LAYOUTS[@]}"; do
   step uninstall-preview scripts/uninstall-engine.sh uninstall_preview
   if [ "$L" = 2 ]; then
     step neighbour-untouched - neighbour_untouched
+    step update-from-earlier-engine - updated_from_earlier
     step no-state-folder-stops scripts/start-the-day.sh no_state_dir
   fi
 done
