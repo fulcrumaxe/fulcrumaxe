@@ -2,7 +2,7 @@
 # inject-context.sh — emit project context block for agent prompts.
 #
 # Calls `python fx_engine/context_manager.py prompt`, caches the result for 5
-# minutes in /tmp/af-project-context.txt, and prints the block to stdout.
+# minutes in the project's runtime folder, and prints the block to stdout.
 # Exits 0 even when context_manager.py fails — context injection is best-effort.
 #
 # Usage: CONTEXT=$(bash scripts/inject-context.sh)
@@ -13,7 +13,13 @@ REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=scripts/lib/platform-compat.sh
 source "$REPO_DIR/scripts/lib/platform-compat.sh" || exit 1
 
-CACHE=/tmp/af-project-context.txt
+# One cache per project: the text goes into agent prompts. No key, no cache.
+# shellcheck source=scripts/lib/project-key.sh
+if source "$REPO_DIR/scripts/lib/project-key.sh" && FX_DIR="$(fx_runtime_dir)"; then
+  CACHE="$FX_DIR/project-context.txt"
+else
+  CACHE=/dev/null
+fi
 TTL=300  # 5 minutes
 
 # Serve from cache if fresh. If the cache's mtime can't be read at all,

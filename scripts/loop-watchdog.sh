@@ -23,7 +23,7 @@
 #   REPO_ROOT                  Override repo root detection
 #   LOOP_WATCHDOG_DISABLED     Set to "1" to disable firing (kill switch)
 #   WATCHDOG_COOLDOWN_MINUTES  Minimum minutes between trigger fires (default: 15)
-#   WATCHDOG_LOCK_FILE         Override default flock path (default: /tmp/loop-watchdog.lock) —
+#   WATCHDOG_LOCK_FILE         Override default flock path (default: loop-watchdog.lock in the project's runtime folder) —
 #                              lets tests exercise the concurrency guard without racing a
 #                              concurrently-running copy of this script on the real lock (D#2254)
 #
@@ -55,7 +55,10 @@ STALE_MINUTES="${STALE_MINUTES:-30}"
 COOLDOWN_MINUTES="${WATCHDOG_COOLDOWN_MINUTES:-15}"
 LAST_FIRE_FILE="$PROJECT_ROOT/.autonomous-team/loop-watchdog.last-fire"
 FIRE_COUNT_FILE="$PROJECT_ROOT/.autonomous-team/loop-watchdog.fire-count"
-LOCK_FILE="${WATCHDOG_LOCK_FILE:-/tmp/loop-watchdog.lock}"
+# shellcheck disable=SC1091  # scripts/lib/project-key.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/project-key.sh" || exit 1
+FX_DIR="$(fx_runtime_dir)" || exit 1
+LOCK_FILE="${WATCHDOG_LOCK_FILE:-$FX_DIR/loop-watchdog.lock}"   # one watchdog per project
 DRY_RUN=false
 
 # ── Arg parsing ───────────────────────────────────────────────────────────
