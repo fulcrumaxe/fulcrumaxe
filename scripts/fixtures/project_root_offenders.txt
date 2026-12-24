@@ -184,6 +184,6 @@
 1 scripts/triage-orphan-diffs.sh opens a path relative to the working directory; not moved yet
 1 scripts/tui-local.sh uses its own location as the project; not moved yet
 1 scripts/uninstall-engine.sh names project data without the resolver; not moved yet
-6 scripts/update-apply.sh uses its own location as the project; gate, merge or update path, not moved yet
+5 scripts/update-apply.sh uses its own location as the project; gate, merge or update path, not moved yet
 3 scripts/update-check.sh uses its own location as the project; gate, merge or update path, not moved yet
 2 scripts/wiki-linkcheck.sh uses its own location as the project; not moved yet

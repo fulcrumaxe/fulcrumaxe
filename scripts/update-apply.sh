@@ -420,10 +420,15 @@ else
   # it is: the records are this project's, and every command it prints must name it,
   # not a folder that is deleted on exit.
   PREVIEW_ARGS=()
-  OBJECTS="$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)/objects"
-  if [[ -d "$OBJECTS" ]] && grep -q -- '--preview-of' "$ENGINE_ROOT/loop-bootstrap/bootstrap.sh"; then
+  OWN_PROJECT=""
+  # shellcheck source=scripts/lib/project-root.sh
+  if source "$(dirname "${BASH_SOURCE[0]}")/lib/project-root.sh" 2>/dev/null; then
+    OWN_PROJECT="$(fx_own_project_root)"
+  fi
+  OBJECTS="$(git -C "$OWN_PROJECT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)/objects"
+  if [[ -n "$OWN_PROJECT" && -d "$OBJECTS" ]] && grep -q -- '--preview-of' "$ENGINE_ROOT/loop-bootstrap/bootstrap.sh"; then
     printf '%s\n' "$OBJECTS" > "$MIRROR/.git/objects/info/alternates"
-    PREVIEW_ARGS=(--preview-of "$REPO_ROOT")
+    PREVIEW_ARGS=(--preview-of "$OWN_PROJECT")
   fi
 
   MIRROR_LOG="$MIRROR_PARENT/bootstrap.log"
