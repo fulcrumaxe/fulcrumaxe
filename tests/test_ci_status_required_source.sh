@@ -207,7 +207,7 @@ OUT="$(run acme/widgets)"
 expect_eq "workflow file changed: blocked" "$(field "$OUT" RC)" "1"
 expect_eq "workflow file changed: fail state" "$(field "$OUT" STATE)" "fail"
 expect_contains "workflow file changed: tells the boss how to proceed" "$(field "$OUT" REASON)" "Add branch protection"
-expect_contains "workflow file changed: mentions branch protection" "$(field "$OUT" REASON)" "add branch protection"
+expect_contains "workflow file changed: says a person can merge it" "$(field "$OUT" REASON)" "have a person read the change and merge it on GitHub"
 set_files 1 '[{"filename":".github/workflows/test.yml","status":"removed"}]'
 OUT="$(run acme/widgets)"
 expect_eq "workflow file deleted: blocked" "$(field "$OUT" STATE)" "fail"
