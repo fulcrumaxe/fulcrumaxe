@@ -479,6 +479,12 @@ jobs:
           bash tests/test_merge_and_hook_product_pr.sh
           bash tests/test_product_item_skip.sh
 
+      # The wrapper as a person runs it: an installed project, a real receipt
+      # and nothing set that the suites above set.
+      - name: Merge with nothing set (installed project, stand-in gh)
+        if: ${{ !cancelled() }}
+        run: bash tests/test_merge_real_user.sh
+
       # D#1987: tests/test_ci_status_check.sh drives the real
       # scripts/lib/ci-status-check.sh — the CI-status merge gate itself —
       # through its own CI_STATUS_OVERRIDE_<pr> / CI_KILL_SWITCH_OVERRIDE mock

@@ -1057,6 +1057,10 @@ _ci_evaluate() {
 }
 
 # ── Public: check_ci_status <pr> <repo> [--wait] ────────────────────────────
+# A caller that merges sets CI_STATUS_PIN to the one commit it is judging, and
+# that commit's checks are read however the branch moves meanwhile. Assigned
+# here so that nothing from the environment stands in for it.
+CI_STATUS_PIN=""
 check_ci_status() {
   local pr="$1" repo="$2" wait_mode="${3:-}"
   CI_STATUS_FAIL_REASON=""
@@ -1092,8 +1096,8 @@ check_ci_status() {
 
   local i
   for (( i = 1; i <= max_iters; i++ )); do
-    local sha
-    sha="$(_ci_fetch_head_sha "$pr" "$repo")"
+    local sha="${CI_STATUS_PIN:-}"
+    [ -n "$sha" ] || sha="$(_ci_fetch_head_sha "$pr" "$repo")"
     if [ -z "$sha" ]; then
       CI_STATUS_STATE="fail"
       CI_STATUS_FAIL_REASON="could not resolve head SHA for PR #$pr (gh pr view failed)"

@@ -461,10 +461,16 @@ PYEOF
 gate1_receipt_check() {
   GATE1_RECEIPT_CHECK_REASON=""
   GATE1_RECEIPT_CHECK_STATE=""
-  local pr="$1" repo="$2"
+  local pr="$1" repo="$2" pinned="${3:-}"
 
-  local head_sha body
-  head_sha="$(_g1rc_head_sha "$pr" "$repo")"
+  # A caller that merges passes the one commit it is judging. The test-mode
+  # stand-in still wins; outside test mode it has been cleared.
+  local head_sha body head_mock="GATE1_RECEIPT_HEAD_SHA_$1"
+  if [ -n "$pinned" ] && [ -z "${!head_mock:-}" ]; then
+    head_sha="$pinned"
+  else
+    head_sha="$(_g1rc_head_sha "$pr" "$repo")"
+  fi
   body="$(_g1rc_pr_body "$pr" "$repo")"
   GATE1_RECEIPT_CHECK_HEAD="$head_sha"  # the commit this verdict is about
 
