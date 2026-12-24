@@ -14,7 +14,7 @@ check() { # name want got
 }
 export HOME="$T/home" AUTONOMOUS_TEAM_STATE_DIR="$T/state" GIT_CEILING_DIRECTORIES="$T"
 mkdir -p "$HOME" "$AUTONOMOUS_TEAM_STATE_DIR"
-unset FX_LAYOUT FX_PROJECT_ROOT FX_ENGINE_DIR PERSONA_DIR
+unset FX_LAYOUT FX_PROJECT_ROOT FX_ENGINE_DIR PERSONA_DIR AUTONOMOUS_TEAM_REPO
 
 P="$T/project"; E="$P/.fulcrumaxe/engine"
 mkdir -p "$P/.autonomous-team" "$P/.claude" "$P/sub" "$E/scripts/lib" "$E/fx_engine"
