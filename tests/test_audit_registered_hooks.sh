@@ -242,6 +242,18 @@ fi
 
 [ "$RC_E" -eq 0 ] && ok "case (e): exits 0" || fail_test "case (e): exits 0" "got $RC_E"
 
+# A quoted path, as the installer writes it, is still the project's own.
+FIXTURE_Q="$T/fixture_q.json"
+cat > "$FIXTURE_Q" <<'JSON'
+{"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/hooks/sandbox.py\""}]}]}}
+JSON
+OUT_Q=$(run_audit "$FIXTURE_Q")
+if echo "$OUT_Q" | grep -q "project IN-REPO event=PreToolUse"; then
+  ok "a quoted in-repo path is reported as IN-REPO"
+else
+  fail_test "a quoted in-repo path is reported as IN-REPO" "$OUT_Q"
+fi
+
 # -----------------------------------------------------------------------
 # Fixture (f): no absolute-path token at all -> UNRESOLVED
 # -----------------------------------------------------------------------
