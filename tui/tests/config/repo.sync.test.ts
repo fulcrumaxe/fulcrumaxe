@@ -2,15 +2,9 @@
  * Anti-drift test for the deliberate second copy of the precedence chain in
  * tui/src/config/repo.ts (see that file's docstring). Imports both resolvers
  * directly — no build-time link between the two packages is required, only
- * a test-time one — and asserts they agree on the shared part of the chain
- * (config.json "repo" field, GH_REPO, _REPO, and the DEFAULT_REPO constant).
- * The origin-remote step is tui-only (D#2380) and is not compared here.
- *
- * The "agree on the shared precedence steps" block below only ever exercised
- * non-empty inputs, so it could not catch a divergence in *emptiness*
- * handling — exactly the shape of bug D#2520 found: ts-backend's resolveRepo()
- * returned "" for a defined-but-empty GH_REPO while tui's already treated it
- * as absent. The "agree on emptiness handling" block closes that gap.
+ * a test-time one — and asserts that the same project files give the same
+ * answer in both, and that both refuse when the files name no repository.
+ * Emptiness is part of that (D#2520).
  *
  * The "bash and Python also treat whitespace-only as absent" block (D#2536)
  * extends the same property past the two TypeScript copies. Neither bash's
@@ -34,15 +28,12 @@ import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DEFAULT_REPO as TUI_DEFAULT_REPO, resolveRepo as tuiResolveRepo } from '../../src/config/repo.js';
-import {
-  DEFAULT_REPO as TS_BACKEND_DEFAULT_REPO,
-  resolveRepo as tsBackendResolveRepo,
-} from '../../../ts-backend/src/config/repo.ts';
+import { resolveRepo as tuiResolveRepo } from '../../src/config/repo.js';
+import { resolveRepo as tsBackendResolveRepo } from '../../../ts-backend/src/config/repo.ts';
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 
-const ENV_KEYS = ['AF_REPO_ROOT', 'GH_REPO', '_REPO'] as const;
+const ENV_KEYS = ['AUTONOMOUS_TEAM_REPO_ROOT', 'AF_REPO_ROOT', 'GH_REPO', '_REPO'] as const;
 let savedEnv: Record<string, string | undefined>;
 let scratchDirs: string[];
 
@@ -67,84 +58,44 @@ function makeRoot(): string {
   return dir;
 }
 
-it('DEFAULT_REPO is identical in both copies', () => {
-  expect(TUI_DEFAULT_REPO).toBe(TS_BACKEND_DEFAULT_REPO);
-});
+/** A project whose .autonomous-team/ holds *files* (name -> content). */
+function project(files: Record<string, string>): void {
+  const root = makeRoot();
+  mkdirSync(join(root, '.autonomous-team'), { recursive: true });
+  for (const [name, content] of Object.entries(files)) writeFileSync(join(root, '.autonomous-team', name), content);
+  process.env['AF_REPO_ROOT'] = root;
+}
 
-describe('the two resolvers agree on the shared precedence steps', () => {
-  it('config.json "repo" field', () => {
-    const root = makeRoot();
-    mkdirSync(join(root, '.autonomous-team'), { recursive: true });
-    writeFileSync(join(root, '.autonomous-team', 'config.json'), JSON.stringify({ repo: 'acme/widgets' }));
-    process.env['AF_REPO_ROOT'] = root;
-    expect(tuiResolveRepo()).toBe(tsBackendResolveRepo());
-    expect(tuiResolveRepo()).toBe('acme/widgets');
-  });
+const named = (repo: string): string => JSON.stringify({ repo });
 
-  it('GH_REPO env var', () => {
-    const root = makeRoot();
-    process.env['AF_REPO_ROOT'] = root;
-    process.env['GH_REPO'] = 'ghrepo/target';
-    expect(tuiResolveRepo()).toBe(tsBackendResolveRepo());
-  });
-
-  it('_REPO env var', () => {
-    const root = makeRoot();
-    process.env['AF_REPO_ROOT'] = root;
-    process.env['_REPO'] = 'underscore/target';
-    expect(tuiResolveRepo()).toBe(tsBackendResolveRepo());
+describe('the two resolvers give the same answer for the same project files', () => {
+  const cases: Array<[string, Record<string, string>, string]> = [
+    ['config.json', { 'config.json': named('acme/widgets') }, 'acme/widgets'],
+    ['project.json only', { 'project.json': named('acme/gadgets') }, 'acme/gadgets'],
+    ['config.json before project.json', { 'config.json': named('a/one'), 'project.json': named('b/two') }, 'a/one'],
+    ['an empty field falls through', { 'config.json': named(''), 'project.json': named('b/two') }, 'b/two'],
+    ['a blank field falls through', { 'config.json': named('   '), 'project.json': named('b/two') }, 'b/two'],
+  ];
+  it.each(cases)('%s', (_name, files, expected) => {
+    project(files);
+    process.env['GH_REPO'] = 'environment/must-not-win';
+    expect(tuiResolveRepo()).toBe(expected);
+    expect(tsBackendResolveRepo()).toBe(expected);
   });
 });
 
-describe('the two resolvers agree on emptiness handling (D#2520)', () => {
-  it('GH_REPO="" is treated as absent by both, not as a literal empty repo', () => {
-    const root = makeRoot();
-    process.env['AF_REPO_ROOT'] = root;
-    process.env['GH_REPO'] = '';
-    process.env['_REPO'] = 'underscore/target';
-    expect(tuiResolveRepo()).toBe(tsBackendResolveRepo());
-    expect(tuiResolveRepo()).toBe('underscore/target');
-  });
-
-  it('a whitespace-only GH_REPO is treated as absent by both', () => {
-    const root = makeRoot();
-    process.env['AF_REPO_ROOT'] = root;
-    process.env['GH_REPO'] = '   ';
-    process.env['_REPO'] = 'underscore/target';
-    expect(tuiResolveRepo()).toBe(tsBackendResolveRepo());
-    expect(tuiResolveRepo()).toBe('underscore/target');
-  });
-
-  it('an empty config.json "repo" field is treated as absent by both', () => {
-    const root = makeRoot();
-    mkdirSync(join(root, '.autonomous-team'), { recursive: true });
-    writeFileSync(join(root, '.autonomous-team', 'config.json'), JSON.stringify({ repo: '' }));
-    process.env['AF_REPO_ROOT'] = root;
-    process.env['GH_REPO'] = 'ghrepo/target';
-    expect(tuiResolveRepo()).toBe(tsBackendResolveRepo());
-    expect(tuiResolveRepo()).toBe('ghrepo/target');
-  });
-
-  it('a whitespace-only config.json "repo" field is treated as absent by both', () => {
-    const root = makeRoot();
-    mkdirSync(join(root, '.autonomous-team'), { recursive: true });
-    writeFileSync(join(root, '.autonomous-team', 'config.json'), JSON.stringify({ repo: '   ' }));
-    process.env['AF_REPO_ROOT'] = root;
-    process.env['GH_REPO'] = 'ghrepo/target';
-    expect(tuiResolveRepo()).toBe(tsBackendResolveRepo());
-    expect(tuiResolveRepo()).toBe('ghrepo/target');
-  });
-
-  it('the all-empty terminal case resolves to DEFAULT_REPO on both sides, never ""', () => {
-    const root = makeRoot();
-    process.env['AF_REPO_ROOT'] = root;
-    process.env['GH_REPO'] = '';
-    process.env['_REPO'] = '';
-    const tuiRepo = tuiResolveRepo();
-    const tsBackendRepo = tsBackendResolveRepo();
-    expect(tuiRepo).not.toBe('');
-    expect(tsBackendRepo).not.toBe('');
-    expect(tuiRepo).toBe(tsBackendRepo);
+describe('both resolvers refuse when the project files name no repository', () => {
+  const cases: Array<[string, Record<string, string>]> = [
+    ['no files', {}],
+    ['only blank fields', { 'config.json': named(''), 'project.json': named('  ') }],
+    ['a file that is not a JSON object', { 'config.json': '[', 'project.json': named('b/two') }],
+  ];
+  it.each(cases)('%s', (_name, files) => {
+    project(files);
+    process.env['GH_REPO'] = 'environment/must-not-win';
+    process.env['_REPO'] = 'environment/must-not-win';
+    expect(() => tuiResolveRepo()).toThrow(/repository/);
+    expect(() => tsBackendResolveRepo()).toThrow(/repository/);
   });
 });
 

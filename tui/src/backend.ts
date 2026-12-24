@@ -16,6 +16,16 @@ interface SessionData {
   iteration_count: number;
 }
 
+/** GH_REPO for the server. Left out when the project names no repository: the server still starts. */
+function _repoEnv(): { GH_REPO?: string } {
+  try {
+    return { GH_REPO: resolveRepo() };
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : err);
+    return {};
+  }
+}
+
 /** Read session.json and return the session_id if valid, otherwise null. */
 function _readSessionId(): string | null {
   try {
@@ -73,7 +83,7 @@ export class BackendClient extends EventEmitter {
         AF_PROVIDER: process.env['AF_PROVIDER'],
         AF_MODEL: process.env['AF_MODEL'],
         AF_BASE_URL: process.env['AF_BASE_URL'],
-        GH_REPO: resolveRepo(),
+        ..._repoEnv(),
         AF_REQUEST_TIMEOUT: '0',
       },
       stdio: ['pipe', 'pipe', 'pipe'],

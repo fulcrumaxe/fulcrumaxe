@@ -24,7 +24,7 @@ vi.mock('child_process', () => ({ exec: execMock }));
 
 const { buildDiscussionsQueryCommand, readQueueCountsAsync } = await import('../src/discussionsQuery.js');
 
-const ENV_KEYS = ['AF_REPO_ROOT', 'GH_REPO', '_REPO'] as const;
+const ENV_KEYS = ['AUTONOMOUS_TEAM_REPO_ROOT', 'AF_REPO_ROOT', 'GH_REPO', '_REPO'] as const;
 let savedEnv: Record<string, string | undefined>;
 let scratchDirs: string[];
 
@@ -44,10 +44,14 @@ afterEach(() => {
   for (const dir of scratchDirs) rmSync(dir, { recursive: true, force: true });
 });
 
-function makeRoot(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'discussions-query-test-'));
-  scratchDirs.push(dir);
-  return dir;
+function makeProject(repo?: string): void {
+  const root = mkdtempSync(join(tmpdir(), 'discussions-query-test-'));
+  scratchDirs.push(root);
+  if (repo !== undefined) {
+    mkdirSync(join(root, '.autonomous-team'), { recursive: true });
+    writeFileSync(join(root, '.autonomous-team', 'config.json'), JSON.stringify({ repo }));
+  }
+  process.env['AF_REPO_ROOT'] = root;
 }
 
 describe('buildDiscussionsQueryCommand', () => {
@@ -61,10 +65,7 @@ describe('buildDiscussionsQueryCommand', () => {
 
 describe('readQueueCountsAsync — the real query path (BINDING, Spec item 1 and 3)', () => {
   it('composes the exec command from .autonomous-team/config.json, not a hardcoded slug', async () => {
-    const root = makeRoot();
-    mkdirSync(join(root, '.autonomous-team'), { recursive: true });
-    writeFileSync(join(root, '.autonomous-team', 'config.json'), JSON.stringify({ repo: 'configured/target' }));
-    process.env['AF_REPO_ROOT'] = root;
+    makeProject('configured/target');
 
     await readQueueCountsAsync();
 
@@ -73,69 +74,16 @@ describe('readQueueCountsAsync — the real query path (BINDING, Spec item 1 and
     expect(command).toContain('--repo configured/target');
     expect(command).toContain('owner:"configured"');
     expect(command).toContain('name:"target"');
-    expect(command).not.toContain('autonomous-forever');
   });
 });
 
-describe('readQueueCountsAsync never composes an empty --repo / owner: / name: (D#2380 code review)', () => {
-  it('GH_REPO="" falls through instead of composing an empty --repo', async () => {
-    const root = makeRoot();
-    process.env['AF_REPO_ROOT'] = root;
-    process.env['GH_REPO'] = '';
+describe('readQueueCountsAsync asks no repository when the project names none', () => {
+  it.each([undefined, '', '   '])('repo %j: no gh call, no counts', async (repo) => {
+    makeProject(repo);
+    process.env['GH_REPO'] = 'environment/must-not-win';
 
-    await readQueueCountsAsync();
+    await expect(readQueueCountsAsync()).resolves.toBeNull();
 
-    expect(execMock).toHaveBeenCalledTimes(1);
-    const command = execMock.mock.calls[0]?.[0] as string;
-    expect(command).not.toContain('--repo  '); // empty slug leaves a double space before -f
-    expect(command).not.toContain('owner:""');
-    expect(command).not.toContain('name:""');
-    expect(command).toContain('--repo autonomous-agent-7/fulcrumaxe');
-  });
-
-  it('_REPO="" falls through instead of composing an empty --repo', async () => {
-    const root = makeRoot();
-    process.env['AF_REPO_ROOT'] = root;
-    process.env['_REPO'] = '';
-
-    await readQueueCountsAsync();
-
-    expect(execMock).toHaveBeenCalledTimes(1);
-    const command = execMock.mock.calls[0]?.[0] as string;
-    expect(command).not.toContain('owner:""');
-    expect(command).not.toContain('name:""');
-    expect(command).toContain('--repo autonomous-agent-7/fulcrumaxe');
-  });
-
-  it('a whitespace-only GH_REPO falls through instead of composing a blank slug', async () => {
-    const root = makeRoot();
-    process.env['AF_REPO_ROOT'] = root;
-    process.env['GH_REPO'] = '   ';
-
-    await readQueueCountsAsync();
-
-    expect(execMock).toHaveBeenCalledTimes(1);
-    const command = execMock.mock.calls[0]?.[0] as string;
-    expect(command).not.toContain('owner:""');
-    expect(command).not.toContain('name:""');
-    expect(command).toContain('--repo autonomous-agent-7/fulcrumaxe');
-  });
-
-  it('all-sources-empty terminal case: config, GH_REPO, and _REPO all empty strings, no origin remote — still composes DEFAULT_REPO, never an empty slug', async () => {
-    const root = makeRoot();
-    mkdirSync(join(root, '.autonomous-team'), { recursive: true });
-    writeFileSync(join(root, '.autonomous-team', 'config.json'), JSON.stringify({ repo: '' }));
-    process.env['AF_REPO_ROOT'] = root;
-    process.env['GH_REPO'] = '';
-    process.env['_REPO'] = '';
-
-    await readQueueCountsAsync();
-
-    expect(execMock).toHaveBeenCalledTimes(1);
-    const command = execMock.mock.calls[0]?.[0] as string;
-    expect(command).not.toContain('--repo  ');
-    expect(command).not.toContain('owner:""');
-    expect(command).not.toContain('name:""');
-    expect(command).toContain('--repo autonomous-agent-7/fulcrumaxe');
+    expect(execMock).not.toHaveBeenCalled();
   });
 });
