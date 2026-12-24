@@ -193,7 +193,18 @@ CI_REQUIRED_CHECKS=("tui" "dashboard" "ts-backend" "backend (import-smoke)" "pub
 # Only github-actions check-runs are read (the trust filter in the evaluator
 # is unchanged), so a protection context supplied by another app reads as absent.
 # shellcheck source=scripts/lib/engine-identity.sh
-source "$(dirname "${BASH_SOURCE[0]}")/engine-identity.sh" || { return 1 2>/dev/null || exit 1; }
+unset FX_ENGINE_REPOS
+_ci_identity="$(dirname "${BASH_SOURCE[0]}")/engine-identity.sh"
+if [ -r "$_ci_identity" ]; then
+  # Written out, so test fixtures that stage sourced libraries find it.
+  source "$(dirname "${BASH_SOURCE[0]}")/engine-identity.sh"
+fi
+if [ -z "${FX_ENGINE_REPOS+x}" ] || [ -z "${FX_ENGINE_REPOS[0]:-}" ]; then
+  # The reason can end up in a PR comment, so it carries no local path.
+  CI_STATUS_FAIL_REASON="scripts/lib/engine-identity.sh is missing or names no repository: the engine is only half installed. Run the update again."
+  echo "ci-status-check: ${CI_STATUS_FAIL_REASON}" >&2
+  return 1 2>/dev/null || exit 1
+fi
 CI_ENGINE_REPOS=("${FX_ENGINE_REPOS[@]}")
 CI_REQUIRED_SOURCE=""
 CI_REQUIRED_SET=()

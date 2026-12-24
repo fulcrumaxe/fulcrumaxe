@@ -461,6 +461,20 @@ expect_contains "wait timeout: Actions disabled" "$(field "$OUT" REASON)" "GitHu
 expect_contains "wait timeout: out of minutes" "$(field "$OUT" REASON)" "out of Actions minutes"
 expect_contains "wait timeout: workflow file missing on the head" "$(field "$OUT" REASON)" "missing on the PR head"
 
+echo "=== the list of engine repositories ==="
+reset_stub
+printf 'build\n' > "$STUB/protection.txt"
+OUT="$(run fulcrumaxe/fulcrumaxe-x)"
+expect_eq "a similar name is not the engine" "$(field "$OUT" SOURCE)" "protection"
+HALF="$WORK/half"; mkdir -p "$HALF"; cp "$(dirname "$CI_LIB")"/*.sh "$HALF/"
+load_half() { ( export FX_ENGINE_REPOS=from-the-environment; source "$HALF/ci-status-check.sh" 2>&1; echo "RC:$? REASON:${CI_STATUS_FAIL_REASON:-}" ); }
+: > "$HALF/engine-identity.sh"
+expect_contains "empty file: refused" "$(load_half)" "RC:1 REASON:scripts/lib/engine-identity.sh is missing or names no repository"
+printf 'FX_ENGINE_REPOS=()\n' > "$HALF/engine-identity.sh"
+expect_contains "list with no entry: refused" "$(load_half)" "half installed"
+mv "$HALF/engine-identity.sh" "$HALF/engine-identity.moved"
+expect_contains "missing file: refused, and says to update" "$(load_half)" "Run the update again."
+
 echo ""
 echo "Results: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

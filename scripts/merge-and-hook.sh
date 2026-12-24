@@ -672,7 +672,11 @@ elif [[ "$_CI_RC" -ne 0 ]]; then
   echo "[merge-and-hook] CI-status gate FAILED for PR #$PR: $CI_STATUS_FAIL_REASON" >&2
   [[ -n "$CI_STATUS_FAILING_CHECKS" ]] && echo "[merge-and-hook] failing check(s): $CI_STATUS_FAILING_CHECKS" >&2
   [[ -n "$CI_STATUS_RUN_URL" ]] && echo "[merge-and-hook] run: $CI_STATUS_RUN_URL" >&2
-  echo "[merge-and-hook] Refusing to merge. To fix it, get the checks named above to run and pass on this head (re-run the workflow, or push a fix), then run this again. A check that no longer exists has to be taken off the base branch's required checks on GitHub." >&2
+  if [[ -n "$CI_STATUS_FAILING_CHECKS" || "$CI_STATUS_FAIL_REASON" == *"required check absent:"* ]]; then
+    echo "[merge-and-hook] Refusing to merge. To fix it, get the checks named above to run and pass on this head (re-run the workflow, or push a fix), then run this again. A check that no longer exists has to be taken off the base branch's required checks on GitHub." >&2
+  else
+    echo "[merge-and-hook] Refusing to merge. Fix what the reason above says, then run this again." >&2
+  fi
   ci_write_audit "ci_gate_block" "$PR" "$CI_STATUS_HEAD_SHA" "$CI_STATUS_FAILING_CHECKS" "$CI_STATUS_RUN_URL" "$CI_STATUS_FAIL_REASON"
   exit 1
 else
