@@ -870,10 +870,9 @@ assert_exit "MF-3: exits 1 after the bounded retry (not 9)" 1 "$RC_MF3"
 assert_contains "MF-3: announces the head-moved retry" "head-moved conflict" "$OUT_MF3"
 assert_contains "MF-3: reports the final failure" "ERROR: merge failed for PR #999" "$OUT_MF3"
 # Attempt count. TWO headRefOid lookups happen before the merge loop is ever
-# entered — check_ci_status --wait, then the _CUR_HEAD TOCTOU re-read — so an
-# unpatched wrapper that aborts on attempt 1 still logs 2. Only the retry
-# branch's own re-resolve pushes it to 3+, which is what proves attempt 2 ran.
-# Measured: T0 (unpatched, rc=9) = 2 lookups; T1 (patched, rc=1) = 4.
+# entered — the one head read at the start, then the re-read before the merge —
+# so a wrapper that aborts on attempt 1 still logs 2. Only the retry branch's
+# own re-read pushes it to 3+, which is what proves attempt 2 ran.
 # Counting `pr merge` calls is NOT an alternative here: CI_MERGE_MODE=conflict
 # returns 9 before gh is reached, so that count is 0 on both sides.
 HEADREF_CALLS=$(grep -c 'headRefOid' "$STUB_CALL_LOG" 2>/dev/null || true)

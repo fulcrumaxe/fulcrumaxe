@@ -16,16 +16,13 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { _internal, ENV_AF_REPO_ROOT, ENV_REPO_ROOT } from "./repo-root.js";
+import { _internal, rootOverride } from "./repo-root.js";
 
 let derivedRoot: string | null = null;
 
 // The overrides are read on every call; only the derived folder is kept.
 function teamFile(name: string): string {
-  const root =
-    process.env[ENV_REPO_ROOT] ||
-    process.env[ENV_AF_REPO_ROOT] ||
-    (derivedRoot ??= _internal._deriveRepoRoot());
+  const root = rootOverride() ?? (derivedRoot ??= _internal._deriveRepoRoot());
   return join(root, ".autonomous-team", name);
 }
 

@@ -5,7 +5,9 @@
 #   source "$(dirname "${BASH_SOURCE[0]}")/repo-resolve.sh"
 #   REPO="$(_resolve_repo)"
 #
-# Resolution order (matches ts-backend/src/config/repo.ts's resolveRepo()):
+# Resolution order. Steps 1 and 2 are those of ts-backend/src/config/repo.ts and
+# the TUI, which read the project's files and nothing else; step 3 is still
+# accepted here and in no TypeScript reader:
 #   1. .autonomous-team/config.json "repo" field (of the PROJECT root: the
 #      engine's grandparent on a layout 2 install, see _repo_project_root)
 #   2. .autonomous-team/project.json "repo" field (same root)
