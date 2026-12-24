@@ -186,9 +186,12 @@ def _migrate_legacy_db_path() -> None:
         return
     if not _legacy_db_is_ours():
         _log(
-            f"An older session database is at {_LEGACY_DB_PATH} and nothing shows it is this "
-            f"project's, so it was left there; starting a new one at {db_path}. If it is this "
-            "project's, stop the server and copy it over the new one."
+            f"An older session database is at {_LEGACY_DB_PATH} and nothing shows yet that it is "
+            f"this project's, so it was left there; a new one is started at {db_path}. If it is "
+            "this project's: stop the server, claim the state folder "
+            f"({_state_owner._claim_command()} {_state_paths.STATE_DIR}), move the new database "
+            "aside and start again; if the folder is not the old default one, copy the old "
+            "database over the new one instead. Do not delete the old one."
         )
         return
     db_path.parent.mkdir(parents=True, exist_ok=True)

@@ -109,6 +109,35 @@ def test_each_project_installs_and_removes_only_its_own_timer(world, layouts):
     assert f"disable --now {a.name()}.timer" not in world.calls()
 
 
+@pytest.mark.parametrize("name, path_tail", [
+    ("x\nExecStartPre=true", ""), ("x\ry", ""), ("x\ty", ""), ("alpha", ":/x\nExecStartPre=true")])
+def test_a_control_character_in_a_folder_name_or_path_gets_no_unit(world, name, path_tail):
+    a = world.project(name, 1)
+    path = f"{world.base / 'stubs'}{os.pathsep}{os.environ['PATH']}{path_tail}"
+    done = world.run(["bash", str(a.engine / "scripts" / "install-snapshot-timer.sh")], {**a.extra, "PATH": path})
+    assert done.returncode != 0 and "control character" in done.stderr, done.stdout + done.stderr
+    assert not world.installed() and "enable" not in world.calls()
+
+
+def test_a_dollar_in_a_folder_name_is_not_expanded(world):
+    a = world.project("pay$HOME", 1)
+    a.timer()
+    line = next(x for x in world.installed()[f"{a.name()}.service"].splitlines() if x.startswith("ExecStart="))
+    assert "pay$$HOME/scripts/refresh-loop-snapshot.sh" in line
+
+
+def test_install_does_not_write_through_a_link_at_its_own_name(world):
+    a = world.project("alpha", 1)
+    kept = world.base / "someones-file"
+    kept.write_text("keep me\n")
+    world.units.mkdir(parents=True)
+    unit = world.units / f"{a.name()}.service"
+    unit.symlink_to(kept)
+    a.timer()
+    assert kept.read_text() == "keep me\n"
+    assert not unit.is_symlink() and "fx-project=" in unit.read_text()
+
+
 def old_unit(world, script):
     world.units.mkdir(parents=True, exist_ok=True)
     (world.units / f"{NAMES}.service").write_text(f"[Service]\nExecStart=/usr/bin/env bash {script}\n")

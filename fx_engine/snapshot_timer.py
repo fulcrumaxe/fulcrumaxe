@@ -21,11 +21,11 @@ if __package__ in (None, ""):
     # Run as a file: this engine's own modules, whatever a PYTHONPATH names.
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from fx_engine import project_key, state_owner  # noqa: E402
+from fx_engine import project_key, state_dir_config, state_owner  # noqa: E402
 
 STEM = "loop-snapshot-refresh"
 SCRIPT = "scripts/refresh-loop-snapshot.sh"
-ENGINE = Path(__file__).resolve().parent.parent  # <project>/.fulcrumaxe/engine, or the project itself
+ENGINE = state_dir_config.ENGINE_ROOT  # the engine's own folder, not the project's
 
 
 def name() -> str:
@@ -107,19 +107,29 @@ def units() -> tuple[str, str]:
 
     root = project_key.project_root()
     script = os.path.join(str(ENGINE), SCRIPT)
-    env = [f"Environment={_quoted('PATH=' + os.environ.get('PATH', os.defpath))}"]
-    if os.environ.get("AUTONOMOUS_TEAM_STATE_DIR"):
-        env.append(f"Environment={_quoted('AUTONOMOUS_TEAM_STATE_DIR=' + os.environ['AUTONOMOUS_TEAM_STATE_DIR'])}")
+    path = os.environ.get("PATH", os.defpath)
+    state = str(state_paths.STATE_DIR)
+    # A line break in any of these would add lines of its own to the unit.
+    for what, value in (("the project folder", root), ("the engine folder", str(ENGINE)),
+                        ("the state folder", state), ("PATH", path)):
+        if any(c < " " or "\x7f" <= c <= "\x9f" for c in value):
+            sys.exit(f"install-snapshot-timer: {what} holds a line break or another control character "
+                     f"({value!r}), so no timer is written")
+    env = [f"Environment={_quoted('PATH=' + path)}"]
+    # Pinned only when it is not the folder the refresh would find by itself.
+    usual = state_dir_config.default(Path.home() / ".autonomous-forever-state")
+    if usual is None or os.path.realpath(usual) != os.path.realpath(state):
+        env.append(f"Environment={_quoted('AUTONOMOUS_TEAM_STATE_DIR=' + state)}")
     service = "\n".join([
         f"# fx-project={root}",
-        f"# fx-state={state_paths.STATE_DIR}",
+        f"# fx-state={state}",
         "[Unit]",
         f"Description=Refresh the loop snapshot of {root.replace('%', '%%')}",
         "",
         "[Service]",
         "Type=oneshot",
         *env,
-        f"ExecStart=/usr/bin/env bash {_quoted(script)}",
+        f"ExecStart=/usr/bin/env bash {_quoted(script).replace('$', '$$')}",  # systemd expands $ here
         "",
     ])
     timer = "\n".join([
@@ -137,14 +147,23 @@ def units() -> tuple[str, str]:
     return service, timer
 
 
+def _write(path: Path, text: str) -> None:
+    """A new file renamed into place: a link under this name is replaced, never written through."""
+    tmp = path.with_name(f".{path.name}.{os.getpid()}")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(text)
+    os.replace(tmp, path)
+
+
 def install() -> None:
     mine = name()
     service, timer = units()  # before anything is removed: a stop here leaves the old timer running
     _sweep(keep=mine)
     dest = unit_dir()
     dest.mkdir(parents=True, exist_ok=True)
-    (dest / f"{mine}.service").write_text(service, encoding="utf-8")
-    (dest / f"{mine}.timer").write_text(timer, encoding="utf-8")
+    _write(dest / f"{mine}.service", service)
+    _write(dest / f"{mine}.timer", timer)
     _systemctl("daemon-reload")
     _systemctl("enable", "--now", f"{mine}.timer")
     print(f"install-snapshot-timer: {mine}.timer installed and active")
