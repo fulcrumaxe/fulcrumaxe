@@ -39,6 +39,10 @@ PARSE_HELPER="$SCRIPT_DIR/parse_jobs.py"
 # shellcheck source=scripts/lib/project-key.sh
 source "$SCRIPT_DIR/../lib/project-key.sh" || exit 1
 FX_DIR="$(fx_runtime_dir)" || exit 1
+# Run records belong to the project; REPO_ROOT stays the engine's own folder.
+# shellcheck source=scripts/lib/project-root.sh
+source "$SCRIPT_DIR/../lib/project-root.sh" || exit 1
+DATA_ROOT="$(fx_project_root)" || exit 1
 LOCK_BASE="$FX_DIR/locks"
 BREAKER_BASE="$FX_DIR/breaker"
 # LOG_BASE/RUN_LOG (but deliberately not AUDIT_LOG -- see D#2283) honor
@@ -47,9 +51,9 @@ BREAKER_BASE="$FX_DIR/breaker"
 # no-op (default unchanged); a caller (a test, or a delegated per-project
 # wrapper) that sets it gets these two run-artifact paths redirected there
 # instead of the checked-out .autonomous-team/ tree (D#2267).
-LOG_BASE="${AUTONOMOUS_TEAM_STATE_DIR:-$REPO_ROOT/.autonomous-team}/scheduled-jobs/logs"
+LOG_BASE="${AUTONOMOUS_TEAM_STATE_DIR:-$DATA_ROOT/.autonomous-team}/scheduled-jobs/logs"
 AUDIT_LOG="$REPO_ROOT/.autonomous-team/audit.jsonl"
-RUN_LOG="${AUTONOMOUS_TEAM_STATE_DIR:-$REPO_ROOT/.autonomous-team}/scheduled-jobs/runs.jsonl"
+RUN_LOG="${AUTONOMOUS_TEAM_STATE_DIR:-$DATA_ROOT/.autonomous-team}/scheduled-jobs/runs.jsonl"
 
 # Manifest content-hash cache file — stores the last-seen `cksum` of the
 # manifest, plus a separate cache of the validated job list keyed off it.

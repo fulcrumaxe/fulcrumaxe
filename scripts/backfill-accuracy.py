@@ -58,7 +58,11 @@ def _load_repo() -> str:
     env var, or a usable origin remote gets an actionable error instead of
     silently inheriting this project's own repo slug (D#1870).
     """
-    repo_root = Path(__file__).resolve().parent.parent
+    engine_root = Path(__file__).resolve().parent.parent
+    sys.path.insert(0, str(engine_root))
+    from fx_engine import project_paths  # noqa: PLC0415
+
+    repo_root = Path(project_paths.root())  # config.json and origin are the project's
     cj = repo_root / ".autonomous-team" / "config.json"
     try:
         data = _json.load(cj.open())
@@ -74,7 +78,6 @@ def _load_repo() -> str:
     # The origin remote — the only step that works in an agent worktree or a
     # plain `git clone` of the open-source export, neither of which ships
     # .autonomous-team/. Never raises and never shells out.
-    sys.path.insert(0, str(repo_root))
     from fx_engine._repo_remote import repo_slug_from_git_config  # noqa: PLC0415
 
     repo = repo_slug_from_git_config(repo_root)

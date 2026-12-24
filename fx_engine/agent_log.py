@@ -17,11 +17,12 @@ import os
 import sys
 from datetime import datetime, timezone
 
-FEED_FILE = os.path.join(
-    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-    ".autonomous-team",
-    "agent-feed.jsonl",
-)
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from fx_engine import project_paths  # noqa: E402
+
+# The project's feed, which in an install is not under the engine folder.
+FEED_FILE = os.path.join(project_paths.root(), ".autonomous-team", "agent-feed.jsonl")
 
 MAX_LINES = 500
 KEEP_LINES = 200

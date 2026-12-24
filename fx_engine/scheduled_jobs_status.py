@@ -21,7 +21,7 @@ from pathlib import Path
 # Allow running as script from repo root
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from fx_engine import project_key  # noqa: E402
+from fx_engine import project_key, project_paths  # noqa: E402
 
 
 # ── Path helpers ──────────────────────────────────────────────────────────────
@@ -31,7 +31,8 @@ def _repo_root() -> Path:
 
 
 def _run_log_path() -> Path:
-    return _repo_root() / ".autonomous-team" / "scheduled-jobs" / "runs.jsonl"
+    # Where dispatcher.sh writes it under cron.
+    return Path(project_paths.root()) / ".autonomous-team" / "scheduled-jobs" / "runs.jsonl"
 
 
 def _breaker_path(job_name: str) -> Path:

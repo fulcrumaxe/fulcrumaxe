@@ -100,13 +100,13 @@ fi
 # ── 3. Compute scan_to_spawn_ratio over last 24h ──────────────────────────
 # Definition: (iterations_with_scan_no_spawn) / (total_iterations)
 # When actionable_count is 0, ratio is 1.0 (no-op iteration is healthy).
-SCAN_TO_SPAWN_RATIO=$(python3 - <<'PYEOF' 2>/dev/null
+SCAN_TO_SPAWN_RATIO=$(PROJECT_ROOT="$PROJECT_ROOT" python3 - <<'PYEOF' 2>/dev/null
 import json, sys
 from pathlib import Path
 from datetime import datetime, timezone, timedelta
 import os
 
-metrics_file = Path(os.environ.get('REPO_ROOT', '.')) / '.autonomous-team' / 'loop-metrics.jsonl'
+metrics_file = Path(os.environ['PROJECT_ROOT']) / '.autonomous-team' / 'loop-metrics.jsonl'
 if not metrics_file.exists():
     print('null')
     sys.exit(0)

@@ -189,7 +189,16 @@ def has_open_done_marker(body: str, done_value: str = "DONE") -> bool:
     return bool(m and m.group(1) == done_value)
 
 
-def _resolve_repo(repo_root: Path = REPO_ROOT) -> Optional[str]:
+def _project_root() -> Path:
+    """The project's folder, where config.json is; in an install not REPO_ROOT."""
+    if str(REPO_ROOT) not in sys.path:
+        sys.path.insert(0, str(REPO_ROOT))
+    from fx_engine import project_paths  # noqa: PLC0415
+
+    return Path(project_paths.root())
+
+
+def _resolve_repo(repo_root: Path) -> Optional[str]:
     """Mirror scripts/lib/repo-resolve.sh's resolution order: config.json
     "repo" field, then AUTONOMOUS_TEAM_REPO env var. Returns None (never
     raises) if neither resolves — callers treat that as "skip the live
@@ -280,8 +289,8 @@ def run_sweep(
     default None, log scanning resolves through resolve_log_root() (the main
     checkout, not necessarily where this file happens to live — see that
     function's docstring for why those differ inside a worktree) while
-    repo-slug resolution keeps using REPO_ROOT, since .autonomous-team/
-    config.json is a tracked file identical in both.
+    repo-slug resolution uses the project's folder (_project_root()), where
+    .autonomous-team/config.json is.
 
     *fetch_closed_fn* is an injection point for tests: a callable returning
     {discussion_number: {"body": str, "closed": bool}}. Production callers
@@ -293,7 +302,7 @@ def run_sweep(
     """
     if repo_root is None:
         log_root = resolve_log_root(fallback=REPO_ROOT)
-        slug_root = REPO_ROOT
+        slug_root = _project_root()
     else:
         log_root = repo_root
         slug_root = repo_root

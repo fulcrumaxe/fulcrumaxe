@@ -85,6 +85,15 @@ self_observe_gate_block() {
   # Strip a trailing slash so the slug and interpolated paths below are clean.
   repo_root="${repo_root%/}"
 
+  # Where the engine sits inside a checkout of the project: nowhere special in
+  # the engine's own repo, .fulcrumaxe/engine/ in an install.
+  local engine_sub=""
+  case "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." 2>/dev/null && pwd -P)" in
+    */.fulcrumaxe/engine) engine_sub=".fulcrumaxe/engine/" ;;
+  esac
+  local from_path='$AGENT_REPO_ROOT/fx_engine'
+  local to_path="\$AGENT_REPO_ROOT/${engine_sub}fx_engine"
+
   # Claude Code encodes a project's absolute repo path as a directory slug under
   # ~/.claude/projects/ by replacing every "/" with "-" (see fx_engine/_repo.py's
   # _project_transcript_slug(), which this mirrors for the shell context — same
@@ -107,6 +116,7 @@ worktrees — this uses $HOME directly instead (D#856):
 ```bash
 AGENT_ID=$(basename "$WORKTREE_PATH" | sed 's/^agent-//')
 AGENT_REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+[ -d "$AGENT_REPO_ROOT/fx_engine" ] || echo "self-observe: no engine in this checkout, nothing will be recorded" >&2
 TRANSCRIPT=$(ls -t "$HOME/.claude/projects/__TRANSCRIPT_SLUG__"/*/subagents/agent-${AGENT_ID}.jsonl 2>/dev/null | head -1)
 [ -r "$TRANSCRIPT" ] || TRANSCRIPT=""
 if [ -z "$TRANSCRIPT" ]; then
@@ -151,6 +161,7 @@ SHADOW_GATE
 )"
     block="${block//__TRANSCRIPT_SLUG__/$slug}"
     block="${block//__REPO_ROOT__/$repo_root}"
+    block="${block//"$from_path"/"$to_path"}"
     printf '%s\n' "$block"
   else
     local block
@@ -166,6 +177,7 @@ worktrees — this uses $HOME directly instead (D#856):
 ```bash
 AGENT_ID=$(basename "$WORKTREE_PATH" | sed 's/^agent-//')
 AGENT_REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+[ -d "$AGENT_REPO_ROOT/fx_engine" ] || echo "self-observe: no engine in this checkout, nothing will be recorded" >&2
 TRANSCRIPT=$(ls -t "$HOME/.claude/projects/__TRANSCRIPT_SLUG__"/*/subagents/agent-${AGENT_ID}.jsonl 2>/dev/null | head -1)
 [ -r "$TRANSCRIPT" ] || TRANSCRIPT=""
 if [ -z "$TRANSCRIPT" ]; then
@@ -216,6 +228,7 @@ ACTIVE_GATE
 )"
     block="${block//__TRANSCRIPT_SLUG__/$slug}"
     block="${block//__REPO_ROOT__/$repo_root}"
+    block="${block//"$from_path"/"$to_path"}"
     printf '%s\n' "$block"
   fi
 }

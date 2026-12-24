@@ -451,12 +451,13 @@ def mcp_merge(path, template):
         return "unchanged" if servers else "none"
     for k in added:
         have[k] = servers[k]
+    saved = _save_original(path, text)
     if had_comments:
-        saved = _save_original(path, text)
         print(f"{path}: comments removed (the file had // comment lines from an older engine template); "
               f"original saved to {saved}", file=sys.stderr)
         write_json_like(path, _strip_full_line_comments(text), data)
     else:
+        print(f"{path}: the engine added a server to it; original saved to {saved}", file=sys.stderr)
         write_json_like(path, text, data)
     return "merged"
 

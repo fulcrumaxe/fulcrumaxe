@@ -19,6 +19,10 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from fx_engine import project_paths  # noqa: E402
+
 
 # ---------------------------------------------------------------------------
 # Paths
@@ -27,8 +31,7 @@ from pathlib import Path
 def _runs_dir(repo_root: Path | None = None) -> Path:
     """Return .autonomous-team/loop-runs/ dir, creating it if needed."""
     if repo_root is None:
-        # Derive from this file's location: fx_engine/ → repo root
-        repo_root = Path(__file__).resolve().parent.parent
+        repo_root = Path(project_paths.root())
     d = repo_root / ".autonomous-team" / "loop-runs"
     d.mkdir(parents=True, exist_ok=True)
     return d
