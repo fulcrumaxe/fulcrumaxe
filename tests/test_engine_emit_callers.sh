@@ -123,7 +123,7 @@ grep -q 'engine-emit.sh" merged --pr "\$PR"' "$REPO_ROOT/scripts/post-merge-hook
   && pass "post-merge-hook emits merged" || fail "post-merge-hook emits merged"
 awk '/engine-emit.sh" merged/,/hook_event_mark_step "agent_feed"/' "$REPO_ROOT/scripts/post-merge-hook.sh" | grep -q '|| true' \
   && pass "the merged emit cannot fail the hook" || fail "the merged emit cannot fail the hook"
-grep -q 'engine-plan-snapshot.py" --root "\$REPO_ROOT" --plan-date "\$TODAY" 2>&1 >/dev/null)" && SNAP_RC=0 || SNAP_RC=\$?' "$REPO_ROOT/scripts/start-the-day.sh" \
+grep -q 'engine-plan-snapshot.py" --root "\$OWN_ROOT" --plan-date "\$TODAY" 2>&1 >/dev/null)" && SNAP_RC=0 || SNAP_RC=\$?' "$REPO_ROOT/scripts/start-the-day.sh" \
   && grep -q '🔴 Engine event emit failed' "$REPO_ROOT/scripts/start-the-day.sh" \
   && pass "start-the-day sends the plan snapshot, reports a failure RED, and cannot fail on it" || fail "start-the-day sends the plan snapshot"
 for f in post-merge-hook.sh start-the-day.sh merge-and-hook.sh gate1-invoke.sh loop-phased-step5.sh append-loop-metrics.sh lib/gh-label.sh lib/gate1-receipt.sh engine-emit.sh; do

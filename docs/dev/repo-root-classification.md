@@ -12,8 +12,8 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1911 |
-| project | 449 |
+| engine | 1927 |
+| project | 445 |
 | unclear | 1251 |
 | files | 675 |
 
@@ -169,7 +169,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/archive-test-spawned-metrics.sh | 1 | 1 | 1 |
 | scripts/audit-dashboard-tiles.py | 12 | 0 | 5 |
 | scripts/audit-project-scoping.py | 4 | 0 | 3 |
-| scripts/audit-registered-hooks.sh | 1 | 1 | 2 |
+| scripts/audit-registered-hooks.sh | 0 | 1 | 3 |
 | scripts/audit-replay.sh | 1 | 0 | 1 |
 | scripts/audit_repo_plane.py | 2 | 0 | 8 |
 | scripts/auto-plan.sh | 1 | 0 | 1 |
@@ -264,9 +264,9 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/import-epic-tasks.py | 1 | 0 | 1 |
 | scripts/incident-detector.sh | 1 | 2 | 0 |
 | scripts/install-bash-retry-warn-hook.sh | 1 | 0 | 1 |
-| scripts/install-enforcement-hooks.sh | 1 | 1 | 1 |
-| scripts/install-pre-push-guard.sh | 1 | 3 | 2 |
-| scripts/install-sandbox-hook.sh | 3 | 2 | 1 |
+| scripts/install-enforcement-hooks.sh | 1 | 0 | 1 |
+| scripts/install-pre-push-guard.sh | 0 | 3 | 3 |
+| scripts/install-sandbox-hook.sh | 4 | 0 | 0 |
 | scripts/install-snapshot-timer.sh | 1 | 0 | 2 |
 | scripts/interactive-metrics-tick.sh | 1 | 1 | 3 |
 | scripts/lib/ci-status-check.sh | 1 | 3 | 2 |
@@ -330,7 +330,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/schedule/jobs/tui-tester-pilot-sweep.sh | 4 | 0 | 0 |
 | scripts/set-ci-kill-switch.sh | 0 | 0 | 1 |
 | scripts/setup-dev.sh | 1 | 1 | 0 |
-| scripts/setup-state-dir.sh | 1 | 1 | 3 |
+| scripts/setup-state-dir.sh | 0 | 1 | 4 |
 | scripts/smoke-test.sh | 1 | 3 | 0 |
 | scripts/spawn-agent.sh | 20 | 0 | 13 |
 | scripts/spawn-browser-tester.sh | 4 | 0 | 3 |
@@ -340,7 +340,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/spec-context-oracle.py | 1 | 0 | 1 |
 | scripts/start-dashboard.sh | 6 | 0 | 3 |
 | scripts/start-live-analyst.sh | 3 | 0 | 0 |
-| scripts/start-the-day.sh | 16 | 1 | 5 |
+| scripts/start-the-day.sh | 31 | 0 | 2 |
 | scripts/stop-dashboard.sh | 1 | 0 | 0 |
 | scripts/stop-live-analyst.sh | 1 | 0 | 0 |
 | scripts/subagent-stop-hook.sh | 1 | 0 | 3 |
@@ -619,7 +619,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_security_trigger_diagnostic.sh | 2 | 0 | 0 |
 | tests/test_seed_memories.sh | 4 | 0 | 1 |
 | tests/test_self_observe_transcript_discovery.sh | 9 | 0 | 20 |
-| tests/test_selfheal_leaves_tracked_config_clean.sh | 6 | 2 | 3 |
+| tests/test_selfheal_leaves_tracked_config_clean.sh | 9 | 2 | 4 |
 | tests/test_set_ci_kill_switch.sh | 2 | 0 | 0 |
 | tests/test_shipped_dir_inventory.sh | 2 | 0 | 0 |
 | tests/test_shipped_extensions.sh | 2 | 0 | 0 |

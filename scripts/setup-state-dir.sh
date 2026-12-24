@@ -32,7 +32,9 @@ if [[ -n "${SETUP_STATE_REPO_ROOT:-}" ]]; then
 elif git_root=$(git rev-parse --show-toplevel 2>/dev/null); then
   REPO_ROOT="$git_root"
 else
-  REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+  # shellcheck source=scripts/lib/project-root.sh
+  source "$(dirname "${BASH_SOURCE[0]}")/lib/project-root.sh" || exit 1
+  REPO_ROOT="$(fx_own_project_root)" || exit 1
 fi
 
 # ---------------------------------------------------------------------------
@@ -51,6 +53,13 @@ warn()  { echo "[setup-state-dir] WARN: $*" >&2; }
 # ---------------------------------------------------------------------------
 # Guard: manifest must exist
 # ---------------------------------------------------------------------------
+# An installed project ships no manifest: it has no state files inside the
+# repository to move out, so the state directory is all there is to make.
+if [[ ! -f "$MANIFEST" && -f "$TEAM_DIR/engine-install.json" ]]; then
+  mkdir -p "$STATE_DIR/blackboard"
+  info "State dir  : $STATE_DIR (no in-repository state files to move)"
+  exit 0
+fi
 if [[ ! -f "$MANIFEST" ]]; then
   warn "Manifest not found at $MANIFEST — cannot determine which paths to symlink."
   warn "Expected file: .autonomous-team/state-symlinks.json"

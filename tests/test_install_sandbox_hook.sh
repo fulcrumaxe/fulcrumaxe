@@ -61,6 +61,7 @@ mkdir -p "$FAKE_HOME"
 for P in projA projB; do
   mkdir -p "$T/$P/scripts" "$T/$P/hooks"
   cp "$INSTALLER_SRC" "$T/$P/scripts/install-sandbox-hook.sh"
+  mkdir -p "$T/$P/scripts/lib"; cp "$(dirname "$INSTALLER_SRC")/lib/project-root.sh" "$(dirname "$INSTALLER_SRC")/lib/fx-paths.sh" "$T/$P/scripts/lib/"
   : > "$T/$P/hooks/sandbox.py"                    # installer only checks existence
   : > "$T/$P/hooks/subagent_stop_dial_audit.py"
 done
@@ -228,6 +229,7 @@ fi
 LEGACY_PROJ="$T/projC"
 mkdir -p "$LEGACY_PROJ/scripts" "$LEGACY_PROJ/hooks" "$LEGACY_PROJ/.claude"
 cp "$INSTALLER_SRC" "$LEGACY_PROJ/scripts/install-sandbox-hook.sh"
+mkdir -p "$LEGACY_PROJ/scripts/lib"; cp "$(dirname "$INSTALLER_SRC")/lib/project-root.sh" "$(dirname "$INSTALLER_SRC")/lib/fx-paths.sh" "$LEGACY_PROJ/scripts/lib/"
 : > "$LEGACY_PROJ/hooks/sandbox.py"
 : > "$LEGACY_PROJ/hooks/subagent_stop_dial_audit.py"
 
@@ -275,6 +277,7 @@ FOREIGN_PROJ="$T/projD"
 mkdir -p "$FOREIGN_PROJ/scripts" "$FOREIGN_PROJ/hooks" "$FOREIGN_PROJ/.claude"
 mkdir -p "$T/unrelated-tool/hooks"
 cp "$INSTALLER_SRC" "$FOREIGN_PROJ/scripts/install-sandbox-hook.sh"
+mkdir -p "$FOREIGN_PROJ/scripts/lib"; cp "$(dirname "$INSTALLER_SRC")/lib/project-root.sh" "$(dirname "$INSTALLER_SRC")/lib/fx-paths.sh" "$FOREIGN_PROJ/scripts/lib/"
 : > "$FOREIGN_PROJ/hooks/sandbox.py"
 : > "$FOREIGN_PROJ/hooks/subagent_stop_dial_audit.py"
 : > "$T/unrelated-tool/hooks/sandbox.py"

@@ -12,13 +12,24 @@ that uses a root derived from the file's own location as the project (joins a
 project path onto it, `git -C`, `cd`, `cwd=`, --repo-root) counts 1, whether or
 not the file also calls the resolver.
 
+A file that does call the resolver stays listed while it still reaches the
+project another way: cd or pushd above its own folder, dirname of its own
+folder, two-step os.path.dirname, or a cwd-relative .autonomous-team/.claude path.
+
 A line that really means the engine's own file says so, with a reason:
     ... # fx-engine-owned: ships with the engine
+A line that only names a project folder in text shown to a person says:
+    ... # fx-message-only: help text
+The first is still followed when it assigns a root; the second only stops the
+line from counting as a use of project data.
 
 Known offenders are listed in scripts/fixtures/project_root_offenders.txt as
 `<count> <path> <reason>`. More than listed fails, and fewer fails too, so a
 fixed file has to come off. In a pull request (GITHUB_BASE_REF, or --base REF)
-no list in LISTS may grow compared with the base branch.
+no list in LISTS may grow compared with the base branch, and neither may the
+number of markers. A moved file (git mv) keeps its entry. When the guard itself
+starts seeing more, raise N in the list's `# rebaseline N: <why>` line: that
+change, and only that one, may grow the offender list and the markers.
 
     python3 scripts/ci/project-root-guard.py [--base REF | --list]
 """
@@ -33,6 +44,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 BASELINE = "scripts/fixtures/project_root_offenders.txt"
+MARKER_ERE = r"#[[:space:]]*fx-(engine-owned|message-only)"
 # Shrink-only lists and how many leading fields are (key..., count) in each.
 LISTS = {
     BASELINE: lambda f: (f[1], int(f[0])),
@@ -50,14 +62,25 @@ RESOLVERS = {
 
 PROJECT = r"(?:\.autonomous-team|\.claude|CLAUDE\.md|epics|\.github|\.gitignore|\.git)(?![A-Za-z0-9_-])"
 NAMES_DATA = re.compile(r"\.autonomous-team(?![\w-])|\.claude(?![\w-])|CLAUDE\.md|\.fulcrumaxe(?![\w-])")
-SH_RESOLVER = re.compile(r"\b(?:fx_project_root|fx_main_root|fx_trusted_main_root|fx_require_project_root|FX_PROJECT_ROOT)\b")
+SH_RESOLVER = re.compile(r"\b(?:fx_project_root|fx_main_root|fx_trusted_main_root|fx_require_project_root|fx_own_project_root|FX_PROJECT_ROOT)\b")
 PY_RESOLVER = re.compile(r"\b(?:project_paths|fx_paths)\b")
-MARKER = re.compile(r"#\s*fx-engine-owned\b(.*)$")
+MARKER = re.compile(r"#\s*fx-(?:engine-owned|message-only)\b(.*)$")
+MESSAGE_ONLY = re.compile(r"#\s*fx-message-only\b")
+REBASELINE = re.compile(r"^#\s*rebaseline\s+(\d+):\s*\S.{7,}$", re.M)
 
 SH_ASSIGN = re.compile(r"^\s*(?:(?:local|export|readonly)\s+)?([A-Za-z_]\w*)=(.*)$")
 SH_SELF = re.compile(r"BASH_SOURCE|\$0\b|\$\{0\}|SCRIPT_DIR|_LIB_DIR|HOOK_DIR|_SELF_DIR")
 PY_ASSIGN = re.compile(r"^\s*([A-Za-z_]\w*)\s*(?::\s*[\w\[\]. ]+)?=(?!=)\s*(.*)$")
-PY_SELF = re.compile(r"__file__.*(?:\.parent|\.parents\[|dirname\(.*dirname)")
+PY_SELF = re.compile(r"__file__.*(?:\.parent|\.parents\[)|dirname\(.*dirname\(.*__file__")
+_DOT = r"(?:\./)?\.(?:autonomous-team|claude)"
+# A project path opened relative to wherever the process happens to be.
+PY_RELATIVE = re.compile(
+    r"(?:\bopen|\bPath|\bexists|\bisfile|\bisdir|\blistdir|\bmakedirs|\bglob)\(\s*f?[\"']" + _DOT + r"(?![\w-])"
+    r"|^\s*[A-Za-z_]\w*\s*=\s*f?[\"']" + _DOT + "/")
+SH_RELATIVE = re.compile(r"(?:^|[\s=<>])[\"']?" + _DOT + "/")
+SH_MESSAGE = re.compile(r"^\s*(?:echo|printf|info|warn|log|die|fail)\b(?!.*>\s*[\"']?" + _DOT + ")")
+# The shell file moved into the project, so its relative paths are the project's.
+SH_IN_PROJECT = re.compile(r"\bcd\s+[\"']?\$\(?\{?(?:fx_\w*root|FX_PROJECT_ROOT|OWN_ROOT|PROJECT_ROOT)\b")
 
 
 def code_lines(rel: str, text: str) -> list[str]:
@@ -72,7 +95,14 @@ def code_lines(rel: str, text: str) -> list[str]:
             if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
                 for i in range(node.lineno - 1, node.end_lineno):
                     lines[i] = ""
-    return ["" if line.lstrip().startswith("#") or MARKER.search(line) else line for line in lines]
+    return ["" if line.lstrip().startswith("#") else line for line in lines]
+
+
+# dirname of the script's own folder, or twice over: a folder above the script.
+SH_PARENT = re.compile(r"dirname\s+[\"']?\$\{?(?:SCRIPT_DIR|_LIB_DIR|HOOK_DIR|_SELF_DIR)\b|dirname .*dirname .*(?:BASH_SOURCE|\$0\b)")
+# cd or pushd above the script's folder that stays in effect (not inside $( )).
+SH_CD_UP = (r"(?:^\s*|;\s*|&&\s*|\|\|\s*|(?<!\$)\(\s*)(?:cd|pushd)\s+[^;&|]*"
+            r"(?:(?:BASH_SOURCE|SCRIPT_DIR|_LIB_DIR)[^;&|]*\.\.|dirname\s+[\"']?\$\{?(?:SCRIPT_DIR|_LIB_DIR)\b)")
 
 
 def sh_violations(lines: list[str]) -> list[int]:
@@ -82,17 +112,17 @@ def sh_violations(lines: list[str]) -> list[int]:
         if not m:
             continue
         name, value = m.group(1), m.group(2)
-        if ".." in value and SH_SELF.search(value):
+        if (".." in value and SH_SELF.search(value)) or SH_PARENT.search(value):
             roots.add(name)
         elif any(re.fullmatch(r'["\']?\$\{?%s\}?["\']?' % r, value.strip()) for r in roots):
             roots.add(name)
-    pattern = r"(?:BASH_SOURCE|SCRIPT_DIR|_LIB_DIR|\$0\b)[^ ]*/\.\./[\"']?" + PROJECT
+    pattern = r"(?:BASH_SOURCE|SCRIPT_DIR|_LIB_DIR|\$0\b)[^ ]*/\.\./[\"']?" + PROJECT + "|" + SH_CD_UP
     if roots:
         v = r"\$\{?(?:%s)\b\}?" % "|".join(sorted(roots))
         pattern += (
             r'|%(v)s["\']?/["\']?%(p)s'
             r'|git\s+-C\s+["\']?%(v)s'
-            r'|(?:^|[;&|(]\s*)cd\s+["\']?%(v)s["\']?\s*(?:$|[;&|)])'
+            r'|(?:^|[;&|(]\s*)(?:cd|pushd)\s+["\']?%(v)s["\']?\s*(?:$|[;&|)])'
             r'|--(?:repo-root|repo-path|root|project-root|path)[ =]["\']?%(v)s["\']?(?:\s|$|\))'
             % {"v": v, "p": PROJECT}
         )
@@ -102,10 +132,18 @@ def sh_violations(lines: list[str]) -> list[int]:
 
 def py_violations(lines: list[str]) -> list[int]:
     roots: set[str] = set()
+    own: set[str] = set()  # names holding the file's own path or folder
     for line in lines:
         m = PY_ASSIGN.match(line)
-        if m and PY_SELF.search(m.group(2)):
-            roots.add(m.group(1))
+        if not m:
+            continue
+        name, value = m.group(1), m.group(2)
+        if PY_SELF.search(value):
+            roots.add(name)
+        elif own and re.search(r"(?:dirname\(\s*(?:%(o)s)\b|(?<![\w.])(?:%(o)s)\.parents?\b)" % {"o": "|".join(own)}, value):
+            roots.add(name)
+        if "__file__" in value:
+            own.add(name)
     # A project path joined straight onto a __file__ expression, no variable.
     pattern = r"__file__.*(?:\.parent|dirname).*[\"']" + PROJECT
     if roots:
@@ -124,10 +162,21 @@ def py_violations(lines: list[str]) -> list[int]:
 def offences(rel: str, text: str) -> list[str]:
     lines = code_lines(rel, text)
     shell = rel.endswith(".sh")
-    out = [f"line {i}: self-derived root used as the project" for i in (sh_violations if shell else py_violations)(lines)]
-    named = [i for i, line in enumerate(lines, 1) if NAMES_DATA.search(line)]
-    if named and not any((SH_RESOLVER if shell else PY_RESOLVER).search(line) for line in lines):
+    marked = {i for i, line in enumerate(lines, 1) if MARKER.search(line)}
+    message = {i for i in marked if MESSAGE_ONLY.search(lines[i - 1])}
+    # Roots are collected from every line; a marker only excuses its own line.
+    out = [f"line {i}: self-derived root used as the project"
+           for i in (sh_violations if shell else py_violations)(lines) if i not in marked - message]
+    named = [i for i, line in enumerate(lines, 1) if i not in marked and NAMES_DATA.search(line)]
+    if not named:
+        return out
+    if not any((SH_RESOLVER if shell else PY_RESOLVER).search(line) for line in lines):
         out.append(f"line {named[0]}: names project data and never calls the resolver")
+    elif not (shell and any(SH_IN_PROJECT.search(line) for line in lines)):
+        relative = [i for i in named if (SH_RELATIVE.search(lines[i - 1]) and not SH_MESSAGE.search(lines[i - 1])
+                                         if shell else PY_RELATIVE.search(lines[i - 1]))]
+        if relative:
+            out.append(f"line {relative[0]}: opens a project path relative to the working directory")
     return out
 
 
@@ -135,7 +184,7 @@ def scan() -> tuple[dict[str, list[str]], int]:
     out = subprocess.run(
         ["git", "-C", str(ROOT), "ls-files", "-z", "--", *SCOPE], check=True, capture_output=True
     ).stdout.decode("utf-8", "surrogateescape")
-    files = [f for f in out.split("\0") if f.endswith((".sh", ".py")) and not SKIP.search(f) and f not in RESOLVERS]
+    files = [f for f in out.split("\0") if scanned(f)]
     if not files:
         sys.exit("project-root-guard: found no files to scan")
     found, markers = {}, 0
@@ -145,7 +194,7 @@ def scan() -> tuple[dict[str, list[str]], int]:
             m = MARKER.search(line)
             if m:
                 if len(m.group(1).strip(" :-")) < 8:
-                    sys.exit(f"project-root-guard: {rel}:{n}: fx-engine-owned needs a reason")
+                    sys.exit(f"project-root-guard: {rel}:{n}: an fx- marker needs a reason")
                 markers += 1
         hits = offences(rel, text)
         if hits:
@@ -173,20 +222,44 @@ def git(*args: str) -> subprocess.CompletedProcess:
     return subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True, text=True)
 
 
-def grown(base: str) -> list[str]:
-    """Entries that are new or larger than on `base`. A list absent there is new."""
+def scanned(rel: str) -> bool:
+    return rel.endswith((".sh", ".py")) and not SKIP.search(rel) and rel not in RESOLVERS
+
+
+def rebaseline(text: str) -> int:
+    return max((int(n) for n in REBASELINE.findall(text)), default=0)
+
+
+def grown(base: str, markers: int) -> list[str]:
+    """What is new or larger than on `base`. A list absent there is new."""
     if git("rev-parse", "--verify", "--quiet", f"{base}^{{commit}}").returncode != 0:
         sys.exit(f"project-root-guard: cannot read the base ref {base}")
     out = []
+    allowed = False
+    moved = {}  # new path -> the path it had on the base
+    for row in git("diff", "--name-status", "-M", base, "--", *SCOPE).stdout.splitlines():
+        fields = row.split("\t")
+        if fields[0].startswith("R") and len(fields) == 3:
+            moved[fields[2]] = fields[1]
     for name in LISTS:
         before = git("show", f"{base}:{name}")
         now = ROOT / name
         if before.returncode != 0 or not now.is_file():
             continue
         old = parse_list(name, before.stdout)
-        for key, count in parse_list(name, now.read_text(encoding="utf-8")).items():
-            if count > old.get(key, 0):
+        text = now.read_text(encoding="utf-8")
+        if name == BASELINE and rebaseline(text) > rebaseline(before.stdout):
+            allowed = True
+            print(f"project-root-guard: rebaseline {rebaseline(text)}: {name} and the markers may grow once")
+            continue
+        for key, count in parse_list(name, text).items():
+            if count > old.get(key, old.get(moved.get(key), 0)):
                 out.append(f"{name}: '{key}' grew from {old.get(key, 0)} to {count}; these lists only shrink")
+    if not allowed and git("cat-file", "-e", f"{base}:{BASELINE}").returncode == 0:
+        before = git("grep", "-E", MARKER_ERE, base, "--", *SCOPE).stdout.splitlines()
+        had = sum(1 for row in before if scanned(row.split(":", 2)[1]))
+        if markers > had:
+            out.append(f"fx- markers grew from {had} to {markers}; fix the line, or rebaseline with the reason")
     return out
 
 
@@ -220,12 +293,12 @@ def main(argv: list[str]) -> int:
             failed.append(f"{rel}: listed with {listed}, has {have}. Lower or remove its line in {BASELINE}.")
     base = base_ref(argv)
     if base:
-        failed += grown(base)
+        failed += grown(base, markers)
     for msg in failed:
         print(f"FAIL: {msg}")
     total = sum(len(h) for h in found.values())
     print(f"project-root-guard: {'FAIL' if failed else 'OK'} ({total} known offence(s) in {len(found)} file(s), "
-          f"{markers} engine-owned marker(s), {'compared with ' + base if base else 'no base to compare'})")
+          f"{markers} marker(s), {'compared with ' + base if base else 'no base to compare'})")
     return 1 if failed else 0
 
 

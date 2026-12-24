@@ -15,7 +15,12 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-SETTINGS_FILE="$REPO_ROOT/.claude/settings.local.json"
+# The hooks are the engine's files; the settings are the project's.
+# shellcheck source=scripts/lib/project-root.sh
+source "$SCRIPT_DIR/lib/project-root.sh" || exit 1
+OWN_ROOT="$(fx_own_project_root)" || exit 1
+SETTINGS_FILE="$OWN_ROOT/.claude/settings.local.json"
+mkdir -p "$OWN_ROOT/.claude"
 
 if [[ ! -f "$SETTINGS_FILE" ]]; then
   echo '{}' > "$SETTINGS_FILE"

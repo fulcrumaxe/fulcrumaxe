@@ -27,7 +27,10 @@
 
 set -euo pipefail
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# The repository being guarded is the project the engine is installed in.
+# shellcheck source=scripts/lib/project-root.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/project-root.sh" || exit 1
+REPO_ROOT="$(fx_own_project_root)" || exit 1
 
 if ! git -C "$REPO_ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   echo "ERROR: $REPO_ROOT is not a git working tree — nothing to install into" >&2

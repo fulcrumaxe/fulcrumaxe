@@ -24,7 +24,10 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$(dirname "${BASH_SOURCE[0]}")/lib/project-root.sh" || exit 1
 PROJECT_ROOT="$(fx_project_root)" || exit 1
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-cd "$REPO_ROOT"
+# REPO_ROOT is the engine's tree: its code is run from there. OWN_ROOT is the
+# project it is installed in, where the day happens. They differ on layout 2.
+OWN_ROOT="$(fx_own_project_root)" || exit 1
+cd "$OWN_ROOT"
 # Seed the engine's lessons into the user's Claude project memory for THIS
 # checkout path (adds only what is missing). Covers an install made at a
 # temporary path and moved afterwards. Best effort; never blocks the morning.
@@ -226,7 +229,7 @@ source "$SCRIPT_DIR/lib/repo-root-resolve.sh"
 # still happens even if the starting point was spoofed.
 _SYNC_MAIN_ROOT="$(_resolve_main_repo_root)"
 _SYNC_AMBIENT_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)"
-: "${_SYNC_AMBIENT_ROOT:=$REPO_ROOT}"
+: "${_SYNC_AMBIENT_ROOT:=$OWN_ROOT}"
 
 if [[ "$MUSE_MODE" == "true" ]]; then
   # Muse mode: the operator works on a branch (e.g. `muse`), possibly from a
@@ -318,7 +321,7 @@ fi # end muse-mode else (main path above unchanged)
 # running it before the sync would silently stop catching this cause at all.
 echo ""
 echo "## 1b. Working-tree divergence check"
-DIVERGENCE_JSON=$(python3 fx_engine/repo_divergence.py check --repo-root "$REPO_ROOT")
+DIVERGENCE_JSON=$(python3 "$REPO_ROOT/fx_engine/repo_divergence.py" check --repo-root "$OWN_ROOT")
 DIVERGENCE_RC=$?
 echo "$DIVERGENCE_JSON"
 if [[ $DIVERGENCE_RC -ne 0 ]]; then
@@ -382,7 +385,7 @@ echo "## Self-heal checks"
 SELFHEAL_WARNS=()
 
 # 1. State directory — idempotent, creates external dir + symlinks if missing
-if bash scripts/setup-state-dir.sh >/dev/null 2>&1; then
+if bash "$REPO_ROOT/scripts/setup-state-dir.sh" >/dev/null 2>&1; then
   echo "  [OK] State dir"
 else
   SELFHEAL_WARNS+=("setup-state-dir failed")
@@ -400,7 +403,7 @@ fi
 # global settings file at all.
 SANDBOX_REINSTALLED=false
 echo "  Hook registration audit (D#2344):"
-HOOK_AUDIT_OUTPUT=$(bash scripts/audit-registered-hooks.sh 2>&1)
+HOOK_AUDIT_OUTPUT=$(bash "$REPO_ROOT/scripts/audit-registered-hooks.sh" 2>&1)
 echo "$HOOK_AUDIT_OUTPUT" | sed 's/^/    /'
 # B30: the self-heal registers into the gitignored .claude/settings.local.json
 # (--local), never the tracked .claude/settings.json. Editing the tracked file
@@ -412,11 +415,11 @@ echo "$HOOK_AUDIT_OUTPUT" | sed 's/^/    /'
 # other in-repo PreToolUse hook does not count.
 if ! echo "$HOOK_AUDIT_OUTPUT" | grep -q '^sandbox-hook: REGISTERED'; then
   echo "  [FIX] Sandbox hook missing for some tools or its script is absent — installing into .claude/settings.local.json..."
-  if bash scripts/install-sandbox-hook.sh --local >/dev/null 2>&1; then
+  if bash "$REPO_ROOT/scripts/install-sandbox-hook.sh" --local >/dev/null 2>&1; then
     SANDBOX_REINSTALLED=true
     # Do not trust the installer's exit code alone: audit again and call it
     # installed only when the audit now says REGISTERED.
-    if bash scripts/audit-registered-hooks.sh 2>&1 | grep -q '^sandbox-hook: REGISTERED'; then
+    if bash "$REPO_ROOT/scripts/audit-registered-hooks.sh" 2>&1 | grep -q '^sandbox-hook: REGISTERED'; then
       echo "  [OK] Sandbox hook installed"
     else
       SELFHEAL_WARNS+=("sandbox hook still not registered after install")
@@ -436,7 +439,7 @@ if echo "$HOOK_AUDIT_OUTPUT" | grep -q '\[WARN\] disableAllHooks is true'; then
 fi
 # Smoke test: send a block-worthy command; hook must exit 2
 SANDBOX_TEST_RESULT=$(echo '{"tool_name":"Bash","tool_input":{"command":"git checkout main"},"cwd":"/tmp/wt-fake"}' \
-  | python3 hooks/sandbox.py 2>/dev/null; echo $?)
+  | python3 "$REPO_ROOT/hooks/sandbox.py" 2>/dev/null; echo $?)
 if [ "$SANDBOX_TEST_RESULT" -eq 2 ]; then
   echo "  [OK] Sandbox blocks correctly"
 else
@@ -452,9 +455,9 @@ fi
 # when it is neither the control_plane default nor a plain committed false
 # (an unreadable or non-boolean value); default-off and committed-false gates
 # are an info line, since they are deliberate.
-GATE_REPORT=$(python3 - <<'PYEOF' 2>/dev/null
+GATE_REPORT=$(python3 - "$REPO_ROOT/fx_engine" <<'PYEOF' 2>/dev/null
 import json, sys
-sys.path.insert(0, "fx_engine")
+sys.path.insert(0, sys.argv[1])
 import control_plane as cp
 c = cp.ControlPlane()
 # load() swallows a bad config.json and returns defaults; look at the file
@@ -515,7 +518,7 @@ if [[ ! -f "$REPO_ROOT/dashboard/server.py" ]]; then
 else
   # shellcheck source=scripts/lib/dashboard-ports.sh
   source "$SCRIPT_DIR/lib/dashboard-ports.sh"
-  resolve_dashboard_ports "$REPO_ROOT"
+  resolve_dashboard_ports "$OWN_ROOT"
   PORTS_DOWN=()
   for port in "$VITE_PORT" "$API_PORT" "$RPC_PORT" "$SSE_PORT"; do
     if ! ss -tlnp 2>/dev/null | grep -q ":$port "; then
@@ -524,7 +527,7 @@ else
   done
   if [ "${#PORTS_DOWN[@]}" -gt 0 ]; then
     echo "  [FIX] Dashboard ports not bound (${PORTS_DOWN[*]}) — starting dashboard in background..."
-    bash scripts/start-dashboard.sh >/dev/null 2>&1 &
+    bash "$REPO_ROOT/scripts/start-dashboard.sh" >/dev/null 2>&1 &
     sleep 5
     STILL_DOWN=()
     for port in "${PORTS_DOWN[@]}"; do
@@ -680,27 +683,27 @@ if [[ "$SKIP_SWEEPS" == "true" ]]; then
 else
   echo ""
   echo "  Budget:"
-  python3 fx_engine/budget.py status 2>/dev/null \
+  python3 "$REPO_ROOT/fx_engine/budget.py" status 2>/dev/null \
     | python3 -c "import json,sys; d=json.load(sys.stdin); print(f'    spent: {d.get(\"spent\")} / {d.get(\"ceiling\")} ({len(d.get(\"agents\",[]))} agents)')" \
     2>/dev/null || echo "    (budget.py failed)"
 
   echo ""
   echo "  Subscription:"
-  python3 fx_engine/subscription_usage.py 2>/dev/null | sed 's/^/    /' || echo "    (subscription_usage.py failed)"
-  python3 fx_engine/subscription_usage.py --weekly 2>/dev/null | head -3 | sed 's/^/    /' || true
+  python3 "$REPO_ROOT/fx_engine/subscription_usage.py" 2>/dev/null | sed 's/^/    /' || echo "    (subscription_usage.py failed)"
+  python3 "$REPO_ROOT/fx_engine/subscription_usage.py" --weekly 2>/dev/null | head -3 | sed 's/^/    /' || true
 
   echo ""
   echo "  Self-observe gate:"
-  echo -n "    "; python3 fx_engine/control_plane.py get gates.self_observe_enforcement 2>/dev/null || echo "(unset)"
+  echo -n "    "; python3 "$REPO_ROOT/fx_engine/control_plane.py" get gates.self_observe_enforcement 2>/dev/null || echo "(unset)"
 
   echo ""
   echo "  Path A gates:"
-  echo -n "    phased_orchestration: "; python3 fx_engine/control_plane.py get gates.phased_orchestration 2>/dev/null || echo "(unset)"
-  echo -n "    phased_code_review: "; python3 fx_engine/control_plane.py get gates.phased_code_review 2>/dev/null || echo "(unset)"
+  echo -n "    phased_orchestration: "; python3 "$REPO_ROOT/fx_engine/control_plane.py" get gates.phased_orchestration 2>/dev/null || echo "(unset)"
+  echo -n "    phased_code_review: "; python3 "$REPO_ROOT/fx_engine/control_plane.py" get gates.phased_code_review 2>/dev/null || echo "(unset)"
 
   # D#2271: CI-gate-decline streak — merges since the last verified CI pass.
   # Silent when 0 (nothing to say); fx_engine/gate_streak.py owns the logic.
-  GATE_STREAK_LINE=$(python3 fx_engine/gate_streak.py --render 2>/dev/null || true)
+  GATE_STREAK_LINE=$(python3 "$REPO_ROOT/fx_engine/gate_streak.py" --render 2>/dev/null || true)
   if [ -n "$GATE_STREAK_LINE" ]; then
     echo ""
     echo "$GATE_STREAK_LINE"
@@ -833,7 +836,7 @@ PLAN_TODAY=".autonomous-team/PLAN-${TODAY}.md"
 # Engine bridge: today's plan and the roadmap as a closed-shape snapshot. Never blocks the ritual.
 # A failure here used to vanish (>/dev/null || true), so an install missing schemas/
 # emitted nothing for weeks. Report it RED; still never stop the ritual.
-SNAP_ERR="$(timeout 10 python3 "$REPO_ROOT/scripts/engine-plan-snapshot.py" --root "$REPO_ROOT" --plan-date "$TODAY" 2>&1 >/dev/null)" && SNAP_RC=0 || SNAP_RC=$?
+SNAP_ERR="$(timeout 10 python3 "$REPO_ROOT/scripts/engine-plan-snapshot.py" --root "$OWN_ROOT" --plan-date "$TODAY" 2>&1 >/dev/null)" && SNAP_RC=0 || SNAP_RC=$?
 if [[ "$SNAP_RC" -ne 0 ]]; then
   echo "  🔴 Engine event emit failed (exit $SNAP_RC) — engine-events.jsonl is not being written"
   printf '%s\n' "$SNAP_ERR" | tail -n 2 | cut -c1-200 | sed 's/^/      /'

@@ -96,7 +96,10 @@
 
 set -uo pipefail
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# The settings are the project's (two levels above the engine in layout 2).
+# shellcheck source=scripts/lib/project-root.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/project-root.sh" || exit 1
+REPO_ROOT="$(fx_own_project_root)" || exit 1
 PROJECT_SETTINGS="$REPO_ROOT/.claude/settings.json"
 GLOBAL_SETTINGS="$HOME/.claude/settings.json"
 # Gitignored machine-local overlay Claude Code merges over settings.json.
@@ -295,11 +298,15 @@ report("global", global_path, repo_root)
 # (sha256 None). The project and project-local files are read together because
 # Claude Code merges them. Matchers may be alternations ("Agent|Task").
 SANDBOX_MATCHERS = ("Agent", "Bash", "Edit", "Write", "EnterWorktree")
-sandbox_script = os.path.realpath(os.path.join(repo_root, "hooks", "sandbox.py"))
+# Where the engine sits inside the project: "" (layout 1) or the layout 2 folder.
+engine_rel = ".fulcrumaxe/engine/" if os.path.isdir(os.path.join(repo_root, ".fulcrumaxe", "engine")) else ""
+sandbox_script = os.path.realpath(os.path.join(repo_root, engine_rel + "hooks/sandbox.py"))
 
 
 _MATCHER_OK = re.compile(r"^[A-Za-z0-9_, |-]+$")
-_SANDBOX_CMD = "python3 $CLAUDE_PROJECT_DIR/hooks/sandbox.py"
+# The installer's form and bootstrap.sh's quoted one.
+_SANDBOX_CMDS = (f"python3 $CLAUDE_PROJECT_DIR/{engine_rel}hooks/sandbox.py",
+                 f'python3 "$CLAUDE_PROJECT_DIR/{engine_rel}hooks/sandbox.py"')
 
 
 def split_matcher(matcher):
@@ -319,7 +326,7 @@ def is_our_sandbox_command(cmd):
     '...sandbox.py || true' never runs the hook and does not count."""
     if not isinstance(cmd, str):
         return False
-    if cmd == _SANDBOX_CMD:
+    if cmd in _SANDBOX_CMDS:
         return True
     if not cmd.startswith("python3 ") or not cmd.endswith("/hooks/sandbox.py"):
         return False
