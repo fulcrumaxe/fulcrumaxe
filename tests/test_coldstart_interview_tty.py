@@ -67,7 +67,9 @@ def on_terminal(state, script, args, lines_for, todo):
                 left = True
                 break
             pending = list(lines_for(todo.pop(0)[1]["id"]))
-        os.write(master, pending.pop(0).encode() + b"\r")
+        line = pending.pop(0)
+        # Ctrl-D is a key of its own, without Enter.
+        os.write(master, line.encode() + (b"" if line == "\x04" else b"\r"))
     if proc.poll() is None:
         try:
             proc.wait(timeout=0 if left else 20)
@@ -115,7 +117,8 @@ print("Enter on every question")
 rc, out, topics, left = interview(lambda qid: [""])
 check("the interview ends with 0", rc == 0, "rc %s: %s" % (rc, out[-400:]))
 check("every question was asked", left == 0, "%d never asked" % left)
-compare("answers.json holds the defaults", topics, lambda q: str(q.get("default", "")))
+compare("answers.json holds the defaults", topics,
+        lambda q: "proj" if q["id"] == "project_name" else str(q.get("default", "")))
 
 print("answers that are refused are asked again")
 bad = {
@@ -203,6 +206,64 @@ with tempfile.TemporaryDirectory() as state, tempfile.TemporaryDirectory() as fo
     check("a file it cannot read stops it, and stays", done.returncode != 0 and read(path) == "{broken"
           and "cannot read" in done.stderr, done.stderr)
 
+# Everything the interview speaks to, set more strictly than its defaults.
+STRICT = dict(
+    INSTALLED,
+    boss_github_username="octo-person",
+    project={"name": "kept-name"},
+    gates={"security_review": True, "human_approval_before_merge": True},
+    dials={"agent.spawn": {"level": 1, "ceiling": 5, "directives": []},
+           "merge.fast-path": {"level": 1, "ceiling": 5, "directives": []}},
+    active_roles=["executor"],
+)
+
+
+def looser_answers(qid):
+    return [{"agent_spawn_level": "5", "security_review_required": "no"}.get(qid, "")]
+
+
+print("Enter on every question loosens nothing that is already set")
+with tempfile.TemporaryDirectory() as state, tempfile.TemporaryDirectory() as folder:
+    path = project(folder, STRICT)
+    rc, out, left = on_terminal(state, FLOW_RUN, [folder], lambda qid: [""], ASKED)
+    after = json.loads(read(path))
+    check("the flow ends with 0", rc == 0 and left == 0, "rc %s: %s" % (rc, out[-600:]))
+    check("gates, levels, roles and name stay",
+          after["gates"] == STRICT["gates"] and after["active_roles"] == ["executor"]
+          and after["project"]["name"] == "kept-name"
+          and [after["dials"][d]["level"] for d in ("agent.spawn", "merge.fast-path")] == [1, 1],
+          json.dumps(after))
+    check("what was not set yet is written, and listed",
+          after["dials"]["intent.generate"]["level"] == 1 and "dials.intent.generate = 1" in out, out[-900:])
+
+print("a looser answer on purpose is kept back and named, with the command")
+with tempfile.TemporaryDirectory() as state, tempfile.TemporaryDirectory() as folder:
+    path = project(folder, STRICT)
+    rc, out, left = on_terminal(state, FLOW_RUN, [folder], looser_answers, ASKED)
+    after = json.loads(read(path))
+    check("the values stay", after["gates"]["security_review"] is True
+          and after["dials"]["agent.spawn"]["level"] == 1, json.dumps(after))
+    check("both are named", "gates.security_review stays true" in out
+          and "dials.agent.spawn stays 1" in out, out[-900:])
+    commands = [line.strip() for line in out.splitlines() if "--allow-looser gates.security_review" in line]
+    check("with one command each", len(commands) == 1, out[-900:])
+    done = subprocess.run(commands[0] if commands else "false", shell=True, capture_output=True, text=True)
+    after = json.loads(read(path))
+    check("which changes that one value only", done.returncode == 0
+          and after["gates"]["security_review"] is False and after["dials"]["agent.spawn"]["level"] == 1
+          and after["gates"]["human_approval_before_merge"] is True, done.stderr + json.dumps(after))
+
+print("on a fresh install the answers apply")
+with tempfile.TemporaryDirectory() as state, tempfile.TemporaryDirectory() as folder:
+    path = project(folder, {"repo": "acme/plans"})
+    rc, out, left = on_terminal(
+        state, FLOW_RUN, [folder],
+        lambda qid: ["octo-person"] if qid == "boss_github_username" else looser_answers(qid), ASKED)
+    after = json.loads(read(path))
+    check("the looser answers are simply written", rc == 0 and after["gates"]["security_review"] is False
+          and after["dials"]["agent.spawn"]["level"] == 5 and "Kept as they were" not in out,
+          json.dumps(after))
+
 print("stopping in the middle and coming back")
 with tempfile.TemporaryDirectory() as state, tempfile.TemporaryDirectory() as folder:
     path = project(folder, INSTALLED)
@@ -217,6 +278,30 @@ with tempfile.TemporaryDirectory() as state, tempfile.TemporaryDirectory() as fo
           and stored(state, sessions[0]).get("identity", {}).get("project_name") == typed("project_name"),
           repr(sessions))
     check("and they reach the config", json.loads(read(path)).get("boss_github_username") == "octo-person")
+
+print("Ctrl-D after the second question stops; nothing goes into the config")
+with tempfile.TemporaryDirectory() as state, tempfile.TemporaryDirectory() as folder:
+    path = project(folder, INSTALLED)
+    before = read(path)
+    rc, out, left = on_terminal(
+        state, FLOW_RUN, [folder],
+        lambda qid: ["\x04"] if qid == "repo_owner" else [typed(qid)], ASKED[:3])
+    check("the flow ends with 0 and says stopped", rc == 0 and "stopped" in out, "rc %s: %s" % (rc, out[-500:]))
+    check("config.json is byte for byte the same", read(path) == before)
+    check("the real owner is offered, not a placeholder", "[acme]" in out and "[your-org]" not in out, out[-500:])
+    rc, out, left = on_terminal(state, FLOW_RUN, [folder], lambda qid: [""], ASKED[2:])
+    after = json.loads(read(path))
+    check("going on asks only what is open", rc == 0 and left == 0
+          and "What is the project's name?" not in out and "GitHub org/user" in out,
+          "rc %s, %d left: %s" % (rc, left, out[:600]))
+    sessions = [n for n in os.listdir(os.path.join(state, "coldstart")) if n.startswith("cs-")]
+    identity = stored(state, sessions[0]).get("identity", {})
+    check("the typed answers are still there", len(sessions) == 1
+          and identity.get("project_name") == typed("project_name"), repr(identity))
+    project_keys = after.get("project", {})
+    check("no placeholder reaches the config", project_keys.get("repo_owner") == "acme"
+          and not {"my-project", "your-org", "A software project.", "general software"}
+          & set(project_keys.values()), repr(project_keys))
 
 print("FAILED: %d" % len(FAILED) if FAILED else "all passed")
 sys.exit(1 if FAILED else 0)

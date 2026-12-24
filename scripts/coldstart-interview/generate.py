@@ -15,7 +15,10 @@ Writes exactly two files into --out:
 
 A config.json already there is merged, not replaced: only the keys the answers
 speak to change, and every other key (the repositories, the tests block, the
-rest of the gates) is kept. One that cannot be read stops the run.
+rest of the gates) is kept. One that cannot be read stops the run. Applying
+never loosens: a value already there stays when the question was left at its
+default, and when the answer would turn a gate off, raise an autonomy level or
+add roles, unless --allow-looser names its key. What was written is listed.
 
 Never writes to any engine-sync [include] path (scripts/*.sh, hooks/*.py,
 .claude/agents/*.md) or to the canonical CLAUDE.md body -- see
@@ -33,6 +36,7 @@ import argparse
 import json
 import os
 import re
+import shlex
 import sys
 import tempfile
 from pathlib import Path
@@ -372,28 +376,114 @@ def read_existing_config(path: Path) -> dict:
     )
 
 
-def merge_config(existing: dict, new: dict) -> dict:
-    """`existing` with the values the answers speak to taken from `new`."""
+# Which questions stand behind a config key. All left at their default means the
+# person gave no answer for it.
+QUESTIONS_BEHIND = {
+    "boss_github_username": [("identity", "boss_github_username")],
+    "project_mode": [("mode", "project_kind")],
+    "project.name": [("identity", "project_name")],
+    "project.description": [("identity", "project_description")],
+    "project.repo_owner": [("identity", "repo_owner")],
+    "project.primary_domain": [("identity", "primary_domain")],
+    "project.primary_language": [("stack", "primary_language")],
+    "project.deploy_target": [("deploy", "deploy_target")],
+    "gates.human_approval_before_merge": [("autonomy", "human_approval_before_merge")],
+    "gates.security_review": [("autonomy", "security_review_required")],
+    "active_roles": [("stack", "has_frontend"), ("deploy", "deploy_target")],
+    **{f"dials.{dial}": [("autonomy", qid)] for qid, dial in AUTONOMY_QUESTION_TO_DIAL.items()},
+}
+
+
+# The manifest defaults that stand for "somebody's value goes here". Never applied.
+PLACEHOLDERS = {
+    "project.name": "my-project",
+    "project.description": "A software project.",
+    "project.repo_owner": "your-org",
+    "project.primary_domain": "general software",
+}
+
+
+def unreached_keys(answers: dict) -> set:
+    """Keys whose topics the interview never got to."""
+    reached = set(answers.get("topics", {}))
+    return {key for key, questions in QUESTIONS_BEHIND.items() if not any(t in reached for t, _ in questions)}
+
+
+def unanswered_keys(manifest: dict, resolved: dict) -> set:
+    defaults = {
+        (topic["id"], q["id"]): str(q.get("default", ""))
+        for topic in manifest.get("topics", [])
+        for q in topic.get("questions", [])
+    }
+    return {
+        key
+        for key, questions in QUESTIONS_BEHIND.items()
+        if all(str(resolved.get(t, {}).get(q, "")) == defaults.get((t, q), "") for t, q in questions)
+    }
+
+
+def _looser(key: str, old: object, new: object) -> bool:
+    """True when `new` allows more than `old` does."""
+    if key.startswith("gates."):
+        return new is False and old is not False
+    if key.startswith("dials."):
+        return new > old
+    if key == "active_roles":
+        return not isinstance(old, list) or bool(set(new) - set(old))
+    return False
+
+
+def merge_config(existing: dict, new: dict, unanswered: set = frozenset(), allow: set = frozenset(),
+                 unreached: set = frozenset()):
+    """`existing` with the values the answers speak to taken from `new`.
+
+    A value already there stays when the person gave no answer, and when the
+    answer would loosen it and its key is not in `allow`. Returns
+    (merged, written, kept): written is [(key, value)], kept [(key, old, new)].
+    """
     merged = dict(existing)
+    written, kept = [], []
+
+    def settle(key, have, old, value) -> bool:
+        if have and old == value:
+            return False
+        if PLACEHOLDERS.get(key) == value or (existing and key in unreached):
+            return False
+        if have and key in unanswered and key not in allow:
+            return False
+        if have and key not in allow and _looser(key, old, value):
+            kept.append((key, old, value))
+            return False
+        written.append((key, value))
+        return True
+
     for key, value in new.items():
         old = existing.get(key)
-        if key in ("project", "gates") and isinstance(old, dict):
-            merged[key] = {**old, **value}
-        elif key == "dials" and isinstance(old, dict):
-            dials = dict(old)
+        if key in ("project", "gates"):
+            section = dict(old) if isinstance(old, dict) else {}
+            for name, item in value.items():
+                if settle(f"{key}.{name}", name in section, section.get(name), item):
+                    section[name] = item
+            merged[key] = section
+        elif key == "dials":
+            dials = dict(old) if isinstance(old, dict) else {}
             for name, dial in value.items():
-                have = old.get(name)
-                if isinstance(have, dict):
-                    # Directives and a ceiling someone set stay; the level obeys that ceiling.
-                    dial = {**dial, **{k: v for k, v in have.items() if k != "level"}}
-                    level = value[name]["level"]
-                    ceiling = dial.get("ceiling")
-                    dial["level"] = min(level, ceiling) if isinstance(ceiling, int) else level
-                dials[name] = dial
+                have = dials.get(name)
+                if existing and f"dials.{name}" in unreached:
+                    continue
+                if not isinstance(have, dict):
+                    dials[name] = dial
+                    written.append((f"dials.{name}", dial["level"]))
+                    continue
+                # Directives and a ceiling someone set stay; the level obeys that ceiling.
+                ceiling = have.get("ceiling", dial["ceiling"])
+                level = min(dial["level"], ceiling) if isinstance(ceiling, int) else dial["level"]
+                if settle(f"dials.{name}", isinstance(have.get("level"), int), have.get("level"), level):
+                    dials[name] = {**dial, **have, "level": level}
             merged[key] = dials
-        else:
+        elif settle(key, key in existing and old not in (None, ""), old, value):
             merged[key] = value
-    return merged
+    return merged, written, kept
 
 
 def write_atomically(path: Path, text: str) -> None:
@@ -414,7 +504,9 @@ def generate(
     out_dir: Path,
     manifest_path: Path = DEFAULT_MANIFEST,
     roles_map_path: Path = DEFAULT_ROLES_MAP,
-) -> None:
+    allow_looser: set = frozenset(),
+):
+    """Returns (written, kept) as merge_config does."""
     manifest = load_manifest(manifest_path)
     answers = load_answers(answers_path)
     resolved = resolve_answers(manifest, answers)
@@ -432,11 +524,41 @@ def generate(
     # output dir on a rejected login would be worse than no output at all.
     _validate_boss_github_username(config["boss_github_username"])
     config["active_roles"] = build_active_roles(resolved, roles_map)
+    merged, written, kept = merge_config(existing, config, unanswered_keys(manifest, resolved), allow_looser,
+                                         unreached_keys(answers))
+    # The overlay states what is in force, not an answer that was not applied.
+    for question, gate in (("human_approval_before_merge", "human_approval_before_merge"),
+                           ("security_review_required", "security_review")):
+        resolved.setdefault("autonomy", {})[question] = "no" if merged["gates"].get(gate) is False else "yes"
+    for key, placeholder in PLACEHOLDERS.items():
+        section, name = key.split(".")
+        question = QUESTIONS_BEHIND[key][0][1]
+        if resolved.get("identity", {}).get(question) == placeholder:
+            resolved["identity"][question] = merged.get(section, {}).get(name) or "(not set)"
     overlay = build_claude_overlay(resolved)
 
     out_dir.mkdir(parents=True, exist_ok=True)
-    write_atomically(config_path, json.dumps(merge_config(existing, config), indent=2, sort_keys=True) + "\n")
+    write_atomically(config_path, json.dumps(merged, indent=2, sort_keys=True) + "\n")
     write_atomically(overlay_path, overlay)
+    return written, kept
+
+
+def report(written: list, kept: list, args) -> None:
+    config = args.out / "config.json"
+    if written:
+        print(f"Written to {config}:")
+        for key, value in written:
+            print(f"  {key} = {json.dumps(value)}")
+    else:
+        print(f"Nothing in {config} needed changing.")
+    if not kept:
+        return
+    print("Kept as they were, because the answer would allow more:")
+    again = [sys.executable or "python3", "-I", os.path.abspath(__file__),
+             "--answers", os.path.abspath(args.answers), "--out", os.path.abspath(args.out)]
+    for key, old, new in kept:
+        print(f"  {key} stays {json.dumps(old)} (your answer: {json.dumps(new)}). To change it:")
+        print(f"    {shlex.join([*again, '--allow-looser', key])}")
 
 
 def main(argv=None) -> int:
@@ -455,10 +577,19 @@ def main(argv=None) -> int:
         default=DEFAULT_ROLES_MAP,
         help="Path to roles-map.json (defaults to the map next to this script)",
     )
+    parser.add_argument(
+        "--allow-looser",
+        action="append",
+        default=[],
+        choices=sorted(QUESTIONS_BEHIND),
+        metavar="KEY",
+        help="Apply the answer for this key although it allows more than the value in config.json",
+    )
     args = parser.parse_args(argv)
 
     try:
-        generate(args.answers, args.out, args.manifest, args.roles_map)
+        written, kept = generate(args.answers, args.out, args.manifest, args.roles_map, set(args.allow_looser))
+        report(written, kept, args)
     except ConfigGenerationError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
