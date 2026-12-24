@@ -9,6 +9,11 @@
 
 set -uo pipefail
 
+# The project's own slug, or nothing runs: no repository is built in.
+# shellcheck source=lib/repo-resolve.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/repo-resolve.sh"
+REPO="$(_resolve_repo)" || exit 1
+
 PASS=0
 FAIL=0
 
@@ -69,7 +74,7 @@ declare -a DISCUSSIONS=()
 if [[ -n "\$DISCUSSION" ]]; then
   DISCUSSIONS=("\$DISCUSSION")
 else
-  PR_BODY=\$(gh pr view "\$PR" --repo ${REPO:-autonomous-agent-7/autonomous-forever} --json body \\
+  PR_BODY=\$(gh pr view "\$PR" --repo $REPO --json body \\
     --jq '.body' 2>/dev/null || echo "")
 
   RAW_NUMS=\$(echo "\$PR_BODY" \\
@@ -79,7 +84,7 @@ else
 
   for CAND in \$RAW_NUMS; do
     DISC_VALID=\$(gh api graphql \\
-      -f query="query { repository(owner:\"autonomous-agent-7\", name:\"autonomous-forever\") { discussion(number:\$CAND) { id } } }" \\
+      -f query="query { repository(owner:\"${REPO%/*}\", name:\"${REPO#*/}\") { discussion(number:\$CAND) { id } } }" \\
       --jq '.data.repository.discussion.id' 2>/dev/null || echo "")
     if [[ -n "\$DISC_VALID" && "\$DISC_VALID" != "null" ]]; then
       DISCUSSIONS+=("\$CAND")

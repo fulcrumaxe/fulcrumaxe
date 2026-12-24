@@ -32,6 +32,9 @@ def dc(tmp_path, monkeypatch):
     attribute patching needed to get isolation.
     """
     monkeypatch.setenv("AUTONOMOUS_TEAM_STATE_DIR", str(tmp_path))
+    (tmp_path / ".autonomous-team").mkdir()
+    (tmp_path / ".autonomous-team" / "config.json").write_text('{"repo": "acme/widget"}')
+    monkeypatch.setenv("AUTONOMOUS_TEAM_REPO_ROOT", str(tmp_path))
 
     import fx_engine.discussion_cache as _dc
     yield _dc
@@ -52,9 +55,9 @@ def _seed(dc, number: int, body: str, cached_at: str = "2000-01-01T00:00:00Z") -
     with dc._conn() as con:
         con.execute(
             "INSERT OR REPLACE INTO discussion_cache"
-            "(number, body, title, labels, updated_at, cached_at) "
-            "VALUES(?,?,?,?,?,?)",
-            (number, body, "T", "[]", "", cached_at),
+            "(number, body, title, labels, updated_at, cached_at, fx_stamp) "
+            "VALUES(?,?,?,?,?,?,?)",
+            (number, body, "T", "[]", "", cached_at, f"acme/widget {cached_at}"),
         )
 
 

@@ -14,8 +14,8 @@ or mixes both). Rules are in the script. `--list` prints every use.
 |---|---|
 | engine | 1937 |
 | project | 431 |
-| unclear | 1264 |
-| files | 680 |
+| unclear | 1270 |
+| files | 682 |
 
 | File | engine | project | unclear |
 |---|---|---|---|
@@ -29,6 +29,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | fx_engine/cli.py | 1 | 0 | 2 |
 | fx_engine/cloud_ceiling.py | 2 | 0 | 2 |
 | fx_engine/codex_run_backfill.py | 1 | 0 | 2 |
+| fx_engine/discussion_cache.py | 0 | 0 | 1 |
 | fx_engine/engine_text.py | 0 | 0 | 1 |
 | fx_engine/envelope_check.py | 2 | 0 | 2 |
 | fx_engine/loop_metrics_path.py | 1 | 0 | 3 |
@@ -54,7 +55,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | fx_engine/stats_reader.py | 1 | 0 | 2 |
 | fx_engine/test_api.py | 1 | 0 | 1 |
 | fx_engine/test_audit_trail_search.py | 1 | 4 | 0 |
-| fx_engine/test_discussion_cache.py | 1 | 0 | 1 |
+| fx_engine/test_discussion_cache.py | 1 | 0 | 2 |
 | fx_engine/test_server.py | 1 | 0 | 1 |
 | fx_engine/test_status_page.py | 1 | 0 | 2 |
 | fx_engine/tests/test_a2a_broker.py | 1 | 0 | 1 |
@@ -75,8 +76,8 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | fx_engine/tests/test_cost_pricing.py | 1 | 0 | 2 |
 | fx_engine/tests/test_dep_graph.py | 1 | 0 | 2 |
 | fx_engine/tests/test_dial_control_rpc.py | 1 | 1 | 0 |
-| fx_engine/tests/test_discussion_cache.py | 1 | 0 | 2 |
-| fx_engine/tests/test_discussion_cache_cli.py | 2 | 1 | 0 |
+| fx_engine/tests/test_discussion_cache.py | 1 | 0 | 3 |
+| fx_engine/tests/test_discussion_cache_cli.py | 2 | 1 | 1 |
 | fx_engine/tests/test_discussion_status_set.py | 3 | 0 | 0 |
 | fx_engine/tests/test_duckdb_writers.py | 1 | 0 | 1 |
 | fx_engine/tests/test_duckdb_writers_proc.py | 1 | 0 | 1 |
@@ -450,6 +451,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_dial_bypass_coverage.sh | 2 | 2 | 4 |
 | tests/test_dial_e2e.sh | 1 | 1 | 0 |
 | tests/test_dial_state_summary_job.sh | 2 | 0 | 1 |
+| tests/test_discussion_cache.py | 0 | 0 | 1 |
 | tests/test_discussion_close_guard.sh | 2 | 0 | 0 |
 | tests/test_discussion_merge_count.sh | 7 | 0 | 1 |
 | tests/test_dispatcher_manifest_change.sh | 2 | 0 | 0 |
@@ -632,7 +634,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_spawn_agent_dry_run_worktree_path.sh | 7 | 0 | 0 |
 | tests/test_spawn_agent_file_scope.sh | 2 | 0 | 3 |
 | tests/test_spawn_agent_hook_event_id.sh | 2 | 0 | 2 |
-| tests/test_spawn_agent_includes_template_body.sh | 4 | 0 | 3 |
+| tests/test_spawn_agent_includes_template_body.sh | 4 | 0 | 4 |
 | tests/test_spawn_agent_pr_amend_e2e.sh | 4 | 0 | 0 |
 | tests/test_spawn_agent_pr_branch_validation.sh | 2 | 0 | 4 |
 | tests/test_spawn_agent_readonly_claims.sh | 9 | 1 | 2 |

@@ -10,7 +10,7 @@
  */
 import { exec } from 'child_process';
 import { promisify } from 'util';
-import { resolveRepo, repoName, repoOwner } from './config/repo.js';
+import { resolveDiscussionRepo, repoName, repoOwner } from './config/repo.js';
 
 const execAsync = promisify(exec);
 
@@ -27,7 +27,9 @@ export function buildDiscussionsQueryCommand(repo: string): string {
 
 export async function readQueueCountsAsync(): Promise<{ active: number; ready: number } | null> {
   try {
-    const { stdout } = await execAsync(buildDiscussionsQueryCommand(resolveRepo()), { timeout: 15000 });
+    const repo = resolveDiscussionRepo();
+    if (!repo) return null;
+    const { stdout } = await execAsync(buildDiscussionsQueryCommand(repo), { timeout: 15000 });
     const result = JSON.parse(stdout) as {
       data?: { repository?: { discussions?: { nodes?: Array<{ body: string }> } } };
     };

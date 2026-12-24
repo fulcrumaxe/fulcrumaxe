@@ -43,16 +43,31 @@ function readTeamFile(path: string): Record<string, unknown> | null {
   throw new Error(`Cannot tell which repository to use: ${path} cannot be read as a JSON object. Repair it.`);
 }
 
+/** A non-empty string under *key*, from config.json before project.json. */
+function projectField(key: string): string | null {
+  for (const name of ['config.json', 'project.json']) {
+    const value = readTeamFile(teamFile(name))?.[key];
+    if (typeof value === 'string' && value.trim()) return value;
+  }
+  return null;
+}
+
+/**
+ * The repo that holds Discussions and Issues, or "" when the project names
+ * none. Same order as ts-backend's resolveDiscussionRepo().
+ */
+export function resolveDiscussionRepo(): string {
+  return projectField('discussion_repo') ?? projectField('repo') ?? '';
+}
+
 /**
  * The project's repo slug ("owner/name"). Throws when its files name none.
  * Empty and whitespace-only count as absent: `gh --repo ""` exits 0 and takes
  * the repo from the checkout's git remote.
  */
 export function resolveRepo(): string {
-  for (const name of ['config.json', 'project.json']) {
-    const repo = readTeamFile(teamFile(name))?.['repo'];
-    if (typeof repo === 'string' && repo.trim()) return repo;
-  }
+  const repo = projectField('repo');
+  if (repo) return repo;
   throw new Error(
     `No repository is set for this project: add "repo": "owner/name" to ${teamFile('config.json')} ` +
       `or ${teamFile('project.json')}.`

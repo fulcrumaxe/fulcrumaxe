@@ -77,6 +77,22 @@ describe('readQueueCountsAsync — the real query path (BINDING, Spec item 1 and
   });
 });
 
+describe('readQueueCountsAsync and a separate Discussion repository', () => {
+  it('asks "discussion_repo", not "repo"', async () => {
+    makeProject('configured/code');
+    writeFileSync(
+      join(process.env['AF_REPO_ROOT'] as string, '.autonomous-team', 'project.json'),
+      JSON.stringify({ discussion_repo: 'configured/talk' }),
+    );
+
+    await readQueueCountsAsync();
+
+    const command = execMock.mock.calls[0]?.[0] as string;
+    expect(command).toContain('--repo configured/talk');
+    expect(command).not.toContain('configured/code');
+  });
+});
+
 describe('readQueueCountsAsync asks no repository when the project names none', () => {
   it.each([undefined, '', '   '])('repo %j: no gh call, no counts', async (repo) => {
     makeProject(repo);

@@ -635,6 +635,50 @@ describe("parity: discussion-cache CLI stats", () => {
   });
 });
 
+describe("parity: one cache file, two projects", () => {
+  beforeEach(setupTempState);
+  afterEach(teardownTempState);
+
+  /** A PATH whose only gh answers discussion 500 with *body*. */
+  function withGh(body: string): string {
+    const bin = join(tempDir, "bin");
+    mkdirSync(bin, { recursive: true });
+    const answer = { data: { repository: { discussion: { title: "t", body, updatedAt: "", labels: { nodes: [] } } } } };
+    writeFileSync(join(bin, "gh"), `#!/bin/sh\ncat <<'EOF'\n${JSON.stringify(answer)}\nEOF\n`, { mode: 0o755 });
+    return `${bin}:${process.env["PATH"]}`;
+  }
+
+  function noGh<T>(run: () => T): T {
+    const path = process.env["PATH"];
+    process.env["PATH"] = tempDir;
+    try {
+      return run();
+    } finally {
+      process.env["PATH"] = path;
+    }
+  }
+
+  it("what TypeScript cached for one project, Python does not show another", () => {
+    seedRow({ number: 500, title: "t", body: "from acme", labels: [], updated_at: "" }, nowIso());
+    expect(runPython("discussion_cache.py", ["get-body", "500"]).stdout).toBe("from acme");
+    nameRepo("other/project");
+    const failing = join(tempDir, "failing");
+    mkdirSync(failing, { recursive: true });
+    writeFileSync(join(failing, "gh"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    const other = runPython("discussion_cache.py", ["get-body", "500"], { PATH: `${failing}:${process.env["PATH"]}` });
+    expect(other.stdout).toBe("");
+    expect(other.status).toBe(1);
+  });
+
+  it("what Python cached for one project, TypeScript does not show another", () => {
+    const filled = runPython("discussion_cache.py", ["get-body", "500"], { PATH: withGh("from acme") });
+    expect(filled.stdout).toBe("from acme");
+    expect(noGh(() => getBody(500))).toBe("from acme");
+    nameRepo("other/project");
+    expect(noGh(() => getBody(500))).toBe("");
+  });
+});
+
 describe("parity: discussion-cache CLI invalidate", () => {
   beforeEach(setupTempState);
   afterEach(teardownTempState);

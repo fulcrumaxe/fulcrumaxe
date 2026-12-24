@@ -1,9 +1,6 @@
 """
-Tests for fx_engine/discussion_cache.py repo resolution.
-
-The old _load_repo() / _FALLBACK_REPO dead code was removed — repo resolution
-is now handled entirely by fx_engine._repo (imported as _REPO at module load time).
-These tests verify that _REPO is a valid slug.
+Tests for fx_engine/discussion_cache.py repo resolution: the slug comes from the
+project's own files only.
 
 Run with:
     python -m pytest fx_engine/test_discussion_cache.py -v
@@ -16,15 +13,34 @@ from pathlib import Path
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_REPO_ROOT))
 
-from fx_engine.discussion_cache import _REPO  # noqa: E402
+from fx_engine import discussion_cache as dc  # noqa: E402
 
 
-def test_repo_constant_is_string():
-    """_REPO (from fx_engine._repo) is a non-empty string with a slash."""
-    assert isinstance(_REPO, str)
-    assert "/" in _REPO
+def _project(tmp_path: Path, monkeypatch, **files: str) -> None:
+    (tmp_path / ".autonomous-team").mkdir()
+    for name, content in files.items():
+        (tmp_path / ".autonomous-team" / f"{name}.json").write_text(content)
+    monkeypatch.setenv("AUTONOMOUS_TEAM_REPO_ROOT", str(tmp_path))
+    monkeypatch.setenv("AUTONOMOUS_TEAM_REPO", "environment/must-not-win")
 
 
-def test_repo_constant_non_empty():
-    """_REPO is not empty."""
-    assert _REPO
+def test_discussion_repo_wins_over_repo(tmp_path, monkeypatch):
+    _project(tmp_path, monkeypatch, config='{"repo": "a/code"}', project='{"discussion_repo": "a/talk"}')
+    assert dc._discussion_repo() == "a/talk"
+
+
+def test_no_file_no_repo(tmp_path, monkeypatch, capsys):
+    _project(tmp_path, monkeypatch)
+    assert dc._discussion_repo() is None
+    assert "No Discussions are read" in capsys.readouterr().err
+
+
+def test_an_unreadable_file_refuses_even_if_the_other_names_a_repo(tmp_path, monkeypatch, capsys):
+    _project(tmp_path, monkeypatch, config="[", project='{"repo": "a/code"}')
+    assert dc._discussion_repo() is None
+    assert "Repair it" in capsys.readouterr().err
+
+
+def test_something_that_is_not_a_slug_never_reaches_the_query(tmp_path, monkeypatch):
+    _project(tmp_path, monkeypatch, config='{"repo": "a/b\\") { viewer { login } } #"}')
+    assert dc._discussion_repo() is None

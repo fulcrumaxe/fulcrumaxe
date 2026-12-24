@@ -28,8 +28,11 @@ import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { resolveRepo as tuiResolveRepo } from '../../src/config/repo.js';
-import { resolveRepo as tsBackendResolveRepo } from '../../../ts-backend/src/config/repo.ts';
+import { resolveDiscussionRepo as tuiDiscussionRepo, resolveRepo as tuiResolveRepo } from '../../src/config/repo.js';
+import {
+  resolveDiscussionRepo as tsBackendDiscussionRepo,
+  resolveRepo as tsBackendResolveRepo,
+} from '../../../ts-backend/src/config/repo.ts';
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 
@@ -81,6 +84,21 @@ describe('the two resolvers give the same answer for the same project files', ()
     process.env['GH_REPO'] = 'environment/must-not-win';
     expect(tuiResolveRepo()).toBe(expected);
     expect(tsBackendResolveRepo()).toBe(expected);
+  });
+});
+
+describe('the two resolvers agree on the Discussion repository', () => {
+  const both = JSON.stringify({ repo: 'a/code', discussion_repo: 'a/talk' });
+  const cases: Array<[string, Record<string, string>, string]> = [
+    ['its own key', { 'config.json': both }, 'a/talk'],
+    ['its own key in project.json', { 'config.json': named('a/code'), 'project.json': JSON.stringify({ discussion_repo: 'b/talk' }) }, 'b/talk'],
+    ['falls back to "repo"', { 'config.json': named('a/code') }, 'a/code'],
+    ['nothing named', {}, ''],
+  ];
+  it.each(cases)('%s', (_name, files, expected) => {
+    project(files);
+    expect(tuiDiscussionRepo()).toBe(expected);
+    expect(tsBackendDiscussionRepo()).toBe(expected);
   });
 });
 
