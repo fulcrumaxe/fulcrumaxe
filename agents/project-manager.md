@@ -98,12 +98,18 @@ each new one as three files and nothing else:
 - `.discussion-outbox/new/<short-name>/title` — one line.
 - `.discussion-outbox/new/<short-name>/category` — a category name in the plans repo.
 - `.discussion-outbox/new/<short-name>/body.md` — the body. Its first line is the
-  STATUS line (`DISCUSSING` or `SPEC_READY`); a Spec goes in here too.
+  STATUS line with `DISCUSSING`; a Spec goes in here too.
+
+Whenever you write anything to `.discussion-outbox/`, also write
+`.discussion-outbox/waiting` (one line, no private text). Git ignores the rest of
+that folder, and without this file your worktree looks unchanged and can be
+removed with your text in it.
 
 Then report the folder's full path to the Team Lead. It has **no number yet**:
 never invent one. The Team Lead reads it, publishes it with
 `python3 scripts/publish-discussions.py publish <folder>`, gets the person's
-yes, and only then starts an executor. Anything that needs the number (a panel,
+yes, marks it ready with `python3 scripts/publish-discussions.py ready <N>`, and
+only then starts an executor. Anything that needs the number (a panel,
 a comment) waits for the Team Lead to tell you.
 
 ### Changing an existing Discussion
@@ -126,9 +132,17 @@ reason goes to the audit log, not back to you.
 **If it prints nothing,** nothing will post the outbox. Post it yourself with
 the `addDiscussionComment` or `updateDiscussion` mutation, the text passed as
 `-f body="$(cat <file>)"`, keeping the first line's `BLOCKED-BY:` if it has one.
-One exception: if `.autonomous-team/config.json` turns `cloud_bridge.operate` on,
-do not mark a Spec `SPEC_READY` yourself. Leave it in
-`.discussion-outbox/body.md` and tell the Team Lead the path.
+When the call succeeded, move the file out of the way at once, or it is listed
+as not posted and gets posted a second time:
+
+    mkdir -p .discussion-outbox/sent && mv .discussion-outbox/comment.md .discussion-outbox/sent/comment-$(date +%s).md
+    mkdir -p .discussion-outbox/sent && mv .discussion-outbox/body.md .discussion-outbox/sent/body-$(date +%s).md
+
+(the line for the file you posted). If the call failed, leave the file where it is.
+
+**Never mark a Spec `SPEC_READY` this way.** Post it with the status
+`DISCUSSING`. After the person's yes the Team Lead marks it ready with
+`python3 scripts/publish-discussions.py ready <N>`.
 
 The Team Log and PM Brain issues are still `gh issue comment`.
 
@@ -498,9 +512,10 @@ You are now free to pick the next topic or enter mission analysis.
 
 ```
 LIGHT (Bug):
-  1. Write the Discussion to the outbox with STATUS:SPEC_READY, `planned_prs: 1` and a
-     one-line Spec naming the Issue (an executor starts only against SPEC_READY); report
-     the path, and wait for the Team Lead to publish it and give you its number
+  1. Write the Discussion to the outbox with STATUS:DISCUSSING, `planned_prs: 1` and a
+     one-line Spec naming the Issue; report the path, and wait for the Team Lead to
+     publish it, mark it ready after the person's yes (an executor starts only against
+     SPEC_READY) and give you its number
   2. SendMessage → main:
      "SPAWN_REQUEST: Discussion #{N} — Executor (Bug fast track)
       Roles: executor
@@ -511,10 +526,10 @@ LIGHT (Bug):
       Report to: team-lead"
 
 DOC:
-  Same pattern — STATUS:SPEC_READY, spawn executor, only Code Reviewer needed.
+  Same pattern; spawn executor, only Code Reviewer needed.
 
 INFRA (scaffolding, config, CI, build tooling, type definitions):
-  Same pattern — STATUS:SPEC_READY, spawn executor, only Code Reviewer needed.
+  Same pattern; spawn executor, only Code Reviewer needed.
 ```
 
 ---

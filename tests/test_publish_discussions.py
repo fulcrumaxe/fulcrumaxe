@@ -22,6 +22,9 @@ with open(os.environ["GH_LOG"], "a") as log:
     log.write(json.dumps(sys.argv[1:]) + "\\n")
 if any(a.startswith("query=mutation") for a in sys.argv):
     print(json.dumps({{"data": {{"createDiscussion": {{"discussion": {{"number": 12, "url": "u/12"}}}}}}}}))
+elif any("discussion(number:12)" in a for a in sys.argv):
+    print(json.dumps({{"data": {{"repository": {{"discussion": {{
+        "id": "D_12", "url": "u/12", "body": os.environ["GH_BODY"]}}}}}}}}))
 else:
     print(json.dumps({{"data": {{"repository": {{"id": "R_1",
         "discussionCategories": {{"nodes": [{{"id": "C_1", "name": "General"}}]}},
@@ -89,7 +92,9 @@ def test_publishes_to_the_plans_repo_with_the_text_unchanged(world):
     assert "D#12 in acme/plans" in done.stdout
     assert "name=plans" in calls(log)[0] and "owner=acme" in calls(log)[0]
     (mutation,) = created(log)
-    assert f"title={TITLE}" in mutation and f"body={BODY}" in mutation
+    # The file said SPEC_READY; nothing is published as ready.
+    assert f"title={TITLE}" in mutation
+    assert f"body={BODY.replace('STATUS:SPEC_READY', 'STATUS:DISCUSSING')}" in mutation
     assert "-F" not in mutation
     assert not folder.exists()
     assert list((project / ".discussion-outbox" / "sent").iterdir())
@@ -143,12 +148,55 @@ def test_refuses_a_link_a_duplicate_title_and_a_bad_status(world):
     assert not created(log)
 
 
-def test_a_ready_spec_is_not_published_past_the_cloud_gate(world):
+SHOWN = "<!-- STATUS:DISCUSSING SINCE:2026-01-01T00:00:00Z BLOCKED-BY:#4 -->\n\nthe Spec\n"
+
+
+def test_ready_notes_the_yes_and_then_sets_the_status(world):
     project, env, log = world
-    write_config(project, {"repo": "acme/plans", "cloud_bridge": {"operate": True}})
-    done = run(env, project, "publish", str(new_folder(project)))
-    assert done.returncode == 1 and "cloud_bridge.operate" in done.stderr
+    done = run(dict(env, GH_BODY=SHOWN), project, "ready", "12")
+    assert done.returncode == 0, done.stderr
+    comment, update = created(log)
+    assert any("addDiscussionComment" in a for a in comment)
+    assert any(a.startswith("body=The person agreed to this Spec.") for a in comment)
+    assert any("updateDiscussion" in a for a in update)
+    (body,) = [a for a in update if a.startswith("body=")]
+    assert "STATUS:SPEC_READY" in body and "BLOCKED-BY:#4" in body and body.endswith("the Spec\n")
+
+
+@pytest.mark.parametrize("why, config, body", [
+    ("cloud_bridge.operate", {"repo": "acme/plans", "cloud_bridge": {"operate": True}}, SHOWN),
+    ("has status", {"repo": "acme/plans"}, SHOWN.replace("DISCUSSING", "DONE")),
+    ("has status", {"repo": "acme/plans"}, "no status line\n"),
+])
+def test_ready_is_refused(world, why, config, body):
+    project, env, log = world
+    write_config(project, config)
+    done = run(dict(env, GH_BODY=body), project, "ready", "12")
+    assert done.returncode == 1 and why in done.stderr
     assert not created(log)
+
+
+def test_an_agent_in_a_worktree_cannot_mark_ready(world):
+    project, env, log = world
+    worktree = project.parent / "agent"
+    git("worktree", "add", "-q", "--detach", str(worktree), cwd=project)
+    done = run(dict(env, GH_BODY=SHOWN), worktree, "ready", "12")
+    assert done.returncode == 1 and "main checkout" in done.stderr
+    assert not calls(log)
+
+
+@pytest.mark.parametrize("ignore_file", [".gitignore", "loop-bootstrap/templates/.gitignore.template"])
+def test_private_text_is_ignored_but_the_worktree_is_not_unchanged(world, ignore_file):
+    project, _, _ = world
+    (project / ".gitignore").write_text((ENGINE / ignore_file).read_text(encoding="utf-8"))
+    git("add", ".gitignore", cwd=project)
+    git("commit", "-q", "-m", "ignore", cwd=project)
+    new_folder(project)
+    (project / ".discussion-outbox" / "body.md").write_text("private")
+    (project / ".discussion-outbox" / "waiting").write_text("text waits here\n")
+    out = subprocess.run(["git", "status", "--porcelain", "--untracked-files=all", "--", ".discussion-outbox"],
+                         cwd=project, check=True, capture_output=True, text=True).stdout
+    assert out.split("\n") == ["?? .discussion-outbox/waiting", ""]
 
 
 def test_list_names_every_unposted_file(world):
@@ -163,12 +211,15 @@ def test_list_names_every_unposted_file(world):
     out = run(env, project, "list").stdout
     assert str(folder) in out and str(worktree / ".discussion-outbox" / "body.md") in out
     assert "old.md" not in out
+    # What the project-manager card does after posting a file itself.
+    (worktree / ".discussion-outbox" / "body.md").rename(worktree / ".discussion-outbox" / "sent" / "body-1.md")
+    assert "body" not in run(env, project, "list").stdout
 
 
 RULE = ("**A new idea gets a Spec first.** A new idea goes to `project-manager`, which writes the "
         "Discussion and the Spec. Publish it if it is new, show it to the person and wait for their "
-        "yes. Only then start an `executor`, with `--discussion <N>`. Never write the Spec yourself "
-        "in an executor's brief.")
+        "yes. After their yes, mark it ready (`publish-discussions.py ready <N>`), and only then start "
+        "an `executor`, with `--discussion <N>`. Never write the Spec yourself in an executor's brief.")
 
 
 @pytest.mark.parametrize("path", [

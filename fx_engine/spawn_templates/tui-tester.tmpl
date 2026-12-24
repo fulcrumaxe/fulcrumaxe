@@ -150,7 +150,7 @@ filed_paths = []
 for index, finding in enumerate(to_file):
     title = f"[Bug] TUI: {finding['check_name']} failure on tab {finding['tab']}"
     body  = format_bug_body(finding)   # evidence in fenced blocks — safe
-    # You cannot create a Discussion. Write it for the Team Lead to publish:
+    # You cannot create a Discussion in {{REPO}}. Write it for the Team Lead to publish:
     folder = pathlib.Path(".discussion-outbox/new") / f"tui-bug-{index}"
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "title").write_text(title + "\n")

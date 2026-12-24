@@ -11,9 +11,15 @@ The Team Lead reads them and publishes from the project's main checkout:
 
     python3 scripts/publish-discussions.py list              every unposted outbox file
     python3 scripts/publish-discussions.py publish <folder>  create that one Discussion
+    python3 scripts/publish-discussions.py ready <number>    after the person's yes
 
-The repository is always the plans repo named by the project's config
-(discussion_repo, else repo), never the code repo or an environment variable.
+A new Discussion is always published as DISCUSSING, whatever the file says. `ready`
+is the separate step that records the yes in the Discussion and sets SPEC_READY.
+The spawn gate reads the status line and cannot tell who set it.
+
+The repository is always the plans repo named in the project's config files
+(discussion_repo, else repo), never the code repo. The project is found the way
+every engine script finds it, so FX_PROJECT_ROOT applies.
 The text reaches gh as arguments read from the files; no shell sees it.
 """
 from __future__ import annotations
@@ -22,12 +28,14 @@ import json
 import subprocess
 import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 ENGINE_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ENGINE_ROOT))
 
 from fx_engine import fx_paths  # noqa: E402
+from fx_engine.discussion_status import extract_status_anchored, set_status_anchored  # noqa: E402
 from fx_engine.discussion_outbox import (  # noqa: E402
     MAX_BYTES,
     OUTBOX_DIRNAME,
@@ -39,6 +47,7 @@ from fx_engine.discussion_outbox import (  # noqa: E402
 NEW_DIRNAME = "new"
 NEW_FILES = ("title", "category", "body.md")
 NEW_PHASES = ("DISCUSSING", "SPEC_READY")
+WAITING_MARKER = "waiting"  # not ignored by git, so a worktree holding private text is not "unchanged"
 
 _LOOKUP = (
     "query($owner:String!,$name:String!){repository(owner:$owner,name:$name){id "
@@ -49,6 +58,11 @@ _CREATE = (
     "mutation($repoId:ID!,$catId:ID!,$title:String!,$body:String!){createDiscussion(input:"
     "{repositoryId:$repoId,categoryId:$catId,title:$title,body:$body}){discussion{number url}}}"
 )
+_ONE = "query($owner:String!,$name:String!){repository(owner:$owner,name:$name){discussion(number:%d){id body url}}}"
+_COMMENT = (
+    "mutation($id:ID!,$body:String!){addDiscussionComment(input:{discussionId:$id,body:$body}){comment{url}}}"
+)
+_UPDATE = "mutation($id:ID!,$body:String!){updateDiscussion(input:{discussionId:$id,body:$body}){discussion{url}}}"
 
 
 class Refused(Exception):
@@ -79,7 +93,7 @@ def unposted(root: Path) -> tuple[list[Path], list[Path]]:
         if not outbox.is_dir():
             continue
         for entry in sorted(outbox.iterdir()):
-            if entry.name == SENT_DIRNAME:
+            if entry.name in (SENT_DIRNAME, WAITING_MARKER):
                 continue
             if entry.name == NEW_DIRNAME and entry.is_dir() and not entry.is_symlink():
                 for folder in sorted(entry.iterdir()):
@@ -142,11 +156,40 @@ def _graphql(query: str, **variables: str) -> dict:
     return data["data"]
 
 
-def publish(root: Path, folder_arg: str) -> None:
+def _require_main_checkout() -> None:
     here = Path.cwd()
     if _git(here, "rev-parse", "--absolute-git-dir").strip() != \
             _git(here, "rev-parse", "--path-format=absolute", "--git-common-dir").strip():
-        raise Refused("publishing is the Team Lead's step: run it from the project's main checkout, not a worktree")
+        raise Refused("this is the Team Lead's step: run it from the project's main checkout, not a worktree")
+
+
+def mark_ready(root: Path, number_arg: str) -> None:
+    """The person said yes: note that in the Discussion, then set SPEC_READY."""
+    _require_main_checkout()
+    if not (number_arg.isascii() and number_arg.isdigit()):
+        raise Refused(f"{number_arg!r} is not a Discussion number")
+    if _operate_maybe_on(root):
+        raise Refused("cloud_bridge.operate is on: a Spec is marked ready through the cloud, not here")
+    repo = plans_repo(root)
+    owner, name = repo.split("/")
+    found = (_graphql(_ONE % int(number_arg), owner=owner, name=name).get("repository") or {}).get("discussion")
+    if not found:
+        raise Refused(f"cannot see D#{number_arg} in {repo}")
+    status = extract_status_anchored(found["body"])
+    if status == "SPEC_READY":
+        print(f"D#{number_arg} is already SPEC_READY. Nothing changed.")
+        return
+    if status != "DISCUSSING":
+        raise Refused(f"D#{number_arg} has status {status}; only a DISCUSSING one can be marked ready")
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    note = f"The person agreed to this Spec. Marked ready by the Team Lead at {now}."
+    _graphql(_COMMENT, id=found["id"], body=note)  # first: no ready status without the record
+    _graphql(_UPDATE, id=found["id"], body=set_status_anchored(found["body"], "SPEC_READY", now_iso=now))
+    print(f"D#{number_arg} is SPEC_READY: {found['url']}")
+
+
+def publish(root: Path, folder_arg: str) -> None:
+    _require_main_checkout()
 
     folder = Path(folder_arg)
     if folder.is_symlink():
@@ -164,9 +207,11 @@ def publish(root: Path, folder_arg: str) -> None:
     if phase not in NEW_PHASES:
         raise Refused(f"the first line of {folder / 'body.md'} must be <!-- STATUS:... SINCE:... --> "
                       f"with one of {', '.join(NEW_PHASES)}")
-    if phase != "DISCUSSING" and _operate_maybe_on(root):
-        raise Refused("cloud_bridge.operate is on, so a Spec is not published as ready: publish it as "
-                      "DISCUSSING and have the project-manager mark it SPEC_READY through the cloud")
+    # Never ready on publish: the person has not seen it yet.
+    first, newline, rest = body.partition("\n")
+    body = first.replace("STATUS:SPEC_READY", "STATUS:DISCUSSING", 1) + newline + rest
+    if extract_status_anchored(body) != "DISCUSSING":
+        raise Refused(f"cannot publish {folder / 'body.md'} as DISCUSSING; fix its first line")
 
     repo = plans_repo(root)
     owner, name = repo.split("/")
@@ -184,7 +229,8 @@ def publish(root: Path, folder_arg: str) -> None:
     made = _graphql(_CREATE, repoId=found["id"], catId=categories[category.lower()],
                     title=title, body=body)["createDiscussion"]["discussion"]
     print(f"Published D#{made['number']} in {repo}: {made['url']}")
-    print("Show it to the person and wait for their yes before starting an executor.")
+    print("It is DISCUSSING. Show it to the person. After their yes: "
+          f"python3 {Path(__file__).resolve()} ready {made['number']}")
     sent = folder.parent.parent / SENT_DIRNAME
     try:
         sent.mkdir(exist_ok=True)
@@ -202,9 +248,9 @@ def show(root: Path) -> None:
         return
     print(f"Unposted Discussion text ({len(new) + len(other)}):")
     for folder in new:
-        print(f"  new Discussion, waiting for you to read and publish: {folder}")
+        print(f"  new Discussion, waiting for you to read and publish: {str(folder)!r}")
     for path in other:
-        print(f"  NOT POSTED (for an existing Discussion): {path}")
+        print(f"  NOT POSTED (for an existing Discussion): {str(path)!r}")
 
 
 def main(argv: list[str]) -> int:
@@ -214,11 +260,13 @@ def main(argv: list[str]) -> int:
             show(root)
         elif len(argv) == 2 and argv[0] == "publish":
             publish(root, argv[1])
+        elif len(argv) == 2 and argv[0] == "ready":
+            mark_ready(root, argv[1])
         else:
-            print("usage: publish-discussions.py list | publish <folder>", file=sys.stderr)
+            print("usage: publish-discussions.py list | publish <folder> | ready <number>", file=sys.stderr)
             return 2
     except Refused as exc:
-        print(f"Not published: {exc}", file=sys.stderr)
+        print(f"Refused: {exc}", file=sys.stderr)
         return 1
     except Exception as exc:  # noqa: BLE001 — say what broke, never pass as published
         print(f"publish-discussions failed: {type(exc).__name__}: {exc}", file=sys.stderr)
