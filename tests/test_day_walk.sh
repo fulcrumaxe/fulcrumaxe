@@ -578,6 +578,9 @@ updated_from_earlier() {
   # Importing and resolving record nothing.
   refused "no owner yet" python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import fx_engine.server; from fx_engine import state_paths; print(state_paths.STATE_DIR)' "$E" || return 1
   [ ! -e "$owner" ] || { echo "importing the engine recorded an owner"; return 1; }
+  # The update's changes are committed, as a person would: start-the-day stops on
+  # uncommitted changes to the agent cards.
+  git -C "$P" add -A && git -C "$P" commit -q -m update && git -C "$P" push -q origin main || return 1
   # Records and no owner: one command, once. The same repository alone is no proof.
   refused "state_owner.py claim" bash "$E/scripts/start-the-day.sh" || return 1
   said "A copy of a project needs its own" || return 1
@@ -589,6 +592,7 @@ updated_from_earlier() {
   # An update of the now recorded project passes its own import check.
   run bash "$SRC/loop-bootstrap/bootstrap.sh" --repo "$SLUG" --layout 2 "$P" || return 1
   [ "$(links_of "$P")" = "$links_before" ] || { echo "the second update changed a link"; return 1; }
+  git -C "$P" add -A && { git -C "$P" diff --cached --quiet || git -C "$P" commit -q -m update; } && git -C "$P" push -q origin main || return 1
   # A later engine that installs a file under one of those names is refused, not written
   # over the link or through it.
   local newer="$WORK/newer-engine" records="$HOME/.widget-state/stats.duckdb" sum
