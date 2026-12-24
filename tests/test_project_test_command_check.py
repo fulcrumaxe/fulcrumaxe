@@ -1,4 +1,5 @@
 """`project_test_command.py ROOT check`: what a person is told about their tests."""
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -70,3 +71,18 @@ def test_a_form_the_gate_cannot_read_is_one_message_and_exit_2(tmp_path, config)
 def test_a_usable_command_is_silent(tmp_path, config, files):
     p = check(tmp_path, config, files)
     assert (p.returncode, p.stdout, p.stderr) == (0, "", "")
+
+
+def _run_verb(root, command):
+    check(root, json.dumps({"tests": {"command": command}}))
+    return subprocess.run([sys.executable, str(SCRIPT), str(root), "run"],
+                          capture_output=True, text=True)
+
+
+def test_run_fails_when_the_projects_tests_fail(tmp_path):
+    assert _run_verb(tmp_path, ["sh", "-c", "exit 3"]).returncode == 1
+
+
+def test_run_runs_the_command_in_the_project(tmp_path):
+    assert _run_verb(tmp_path, ["sh", "-c", "touch ran-here"]).returncode == 0
+    assert (tmp_path / "ran-here").exists()

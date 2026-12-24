@@ -22,7 +22,8 @@ Detection order, first match wins:
   5. none     nothing declared
 
 ``project_test_command.py ROOT check`` reads the files on disk instead and says
-what is missing or malformed (used by coldstart and start-the-day).
+what is missing or malformed (used by coldstart and start-the-day);
+``ROOT run`` runs those commands (preflight in an installed project).
 
 FIELD: gate | arm | install | test | owned | json.
   gate   "off" (no install stamp at BASE: not a customer repo),
@@ -239,30 +240,60 @@ def check(root):
     return 0
 
 
-def required(root):
-    """True when a merge needs a recorded test run: tests.command is set, or an
-    installed project has a test command of its own. Unsure counts as True."""
+def test_command_state(root):
+    """"none" for an installed project with no test command, neither set nor
+    detected: the loop does not merge there. "yes" when there is one (unsure
+    counts as yes), "no" for a tree the engine was not installed into."""
     if config_problem(root):
-        return True
+        return "yes"
+    state = "no"
     # What is on disk and what is committed: neither alone can switch it off.
     for src in (WorkTreeSource(root), GitSource(root, "HEAD")):
         cfg = src.json(CONFIG)
         tests = cfg.get("tests") if cfg else None
         if tests is not None and (not isinstance(tests, dict) or "command" in tests):
-            return True
+            return "yes"
         try:
-            if src.has(STAMP) and detect(src)["arm"] != "none":
-                return True
+            if src.has(STAMP):
+                if detect(src)["arm"] != "none":
+                    return "yes"
+                state = "none"
         except ValueError:
-            return True
-    return False
+            return "yes"
+    return state
+
+
+def run(root):
+    """Run the project's install and test commands on the files as they are."""
+    try:
+        d = detect(WorkTreeSource(root))
+    except ValueError as e:
+        print("[tests] %s" % e, file=sys.stderr)
+        return 2
+    if d["arm"] == "none":
+        print("[WARN] %s" % NO_TESTS)
+        return 0
+    for argv in (d["install"], d["test"]):
+        if not argv:
+            continue
+        print("[tests] %s" % " ".join(argv), flush=True)
+        try:
+            rc = subprocess.call(argv, cwd=root)
+        except OSError as e:
+            print("[tests] cannot run %s: %s" % (argv[0], e.strerror), file=sys.stderr)
+            return 1
+        if rc:
+            return 1
+    return 0
 
 
 def main(argv):
     args = argv[1:]
-    if len(args) == 2 and args[1] == "required":
-        print("yes" if required(args[0]) else "no")
+    if len(args) == 2 and args[1] == "state":
+        print(test_command_state(args[0]))
         return 0
+    if len(args) == 2 and args[1] == "run":
+        return run(args[0])
     if len(args) == 2 and args[1] == "check":
         return check(args[0])
     if len(args) == 2 and args[1] == "config":

@@ -519,46 +519,43 @@ export function cloudMergeGate(pr: number, sha: string, discNum?: number): numbe
 }
 
 /**
- * False when Gate 1 refuses this head: failed tests, a last run that left no result, no run
- * at all although the project has a test command, or a check that cannot be made. Same
- * check as the bash step5, through the same helper.
+ * The commit Gate 1 lets this PR be merged at, or "" when it refuses: no passing test
+ * result for the current head, a project with no test command, or a check that cannot be
+ * made. Same check as the bash step5, through the same helper.
  */
-function _gate1TestsOk(prNum: number): boolean {
+function _gate1Head(prNum: number): string {
   // The engine's own copy. A missing file exits 2, which refuses.
   const helper = join(engineRoot(), "scripts", "lib", "gate1-receipt-check.sh");
   const r = spawnSync(
     "bash",
     [
       "-c",
-      'source "$1" || { echo "Gate 1: no receipt check at $1, not merging" >&2; exit 2; }; if gate1_loop_refuses "$2" "$3"; then echo "$GATE1_RECEIPT_CHECK_REASON" >&2; exit 1; fi',
+      'source "$1" || { echo "Gate 1: no receipt check at $1, not merging" >&2; exit 2; }; if gate1_loop_refuses "$2" "$3"; then echo "$GATE1_RECEIPT_CHECK_REASON" >&2; exit 1; fi; printf %s "$GATE1_LOOP_HEAD"',
       "_",
       helper,
       String(prNum),
       _CODE_REPO,
     ],
-    { timeout: 45_000, encoding: "utf-8", stdio: "inherit", env: process.env }
+    { timeout: 45_000, encoding: "utf-8", stdio: ["ignore", "pipe", "inherit"], env: process.env }
   );
-  return r.status === 0;
+  const head = r.status === 0 ? (r.stdout ?? "").trim() : "";
+  return /^[0-9a-f]{40}$/.test(head) ? head : "";
 }
 
 /**
- * The merging phase's merge: Gate 1, then the cloud gate, then gh pr merge. With operate
- * on, the decision is made on the live head and the merge is pinned to that same head
- * (--match-head-commit), as the bash step5 does. Returns the merge exit code, or 6 when
- * Gate 1 refused, or the gate's (3/4/5) when the cloud refused; in both cases gh pr merge
- * is never run, and the cloud is not asked about a merge Gate 1 refused.
+ * The merging phase's merge: Gate 1, then the cloud gate, then gh pr merge, pinned
+ * (--match-head-commit) to the commit Gate 1 checked, as the bash step5 does. Returns the
+ * merge exit code, or 6 when Gate 1 refused, or the gate's (3/4/5) when the cloud refused;
+ * in both cases gh pr merge is never run, and the cloud is not asked about a merge Gate 1
+ * refused.
  */
 export function mergeGated(prNum: number, discNum: number): number {
-  if (!_gate1TestsOk(prNum)) {
+  const sha = _gate1Head(prNum);
+  if (!sha) {
     _log(`D#${discNum} PR#${prNum}: Gate 1 refused — not merging (exit 6)`);
     return 6;
   }
-  const args = [String(prNum), "--squash", "--delete-branch", "--repo", _CODE_REPO];
-  let sha = "";
-  if (cloudOperateOn()) {
-    sha = _prHeadSha(prNum);
-    if (sha) args.push("--match-head-commit", sha);
-  }
+  const args = [String(prNum), "--squash", "--delete-branch", "--repo", _CODE_REPO, "--match-head-commit", sha];
   const gateRc = cloudMergeGate(prNum, sha, discNum);
   if (gateRc !== 0) {
     _log(`D#${discNum} PR#${prNum}: cloud decide refused the merge (exit ${gateRc}: 3 ask, 4 halted, 5 unusable) — stays in merging; next iteration asks again`);

@@ -368,6 +368,9 @@ _run_site2() {
     "HAS_LABEL_${pr}_acceptance_passed=yes"
     REPO_ROOT="$REPO_ROOT"
   )
+  source "$REPO_ROOT/tests/lib/gate1-receipt-fixture.sh"
+  gate1_test_env "$pr" autonomous-agent-7/fulcrumaxe
+  env_args+=("${GATE1_TEST_ENV[@]}")
   if [ "$hooks_disabled" = "1" ]; then
     env_args+=(HOOKS_DISABLED=1)
   fi

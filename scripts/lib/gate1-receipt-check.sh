@@ -93,6 +93,8 @@ source "$_G1RC_SCRIPT_DIR/gate1-receipt.sh"
 
 GATE1_RECEIPT_CHECK_REASON=""
 GATE1_RECEIPT_CHECK_STATE=""
+GATE1_RECEIPT_CHECK_HEAD=""
+GATE1_LOOP_HEAD=""
 
 _g1rc_state_dir() {
   # Same source of truth as gate1-invoke.sh's writer: project.json's state_dir.
@@ -463,6 +465,7 @@ gate1_receipt_check() {
   local head_sha body
   head_sha="$(_g1rc_head_sha "$pr" "$repo")"
   body="$(_g1rc_pr_body "$pr" "$repo")"
+  GATE1_RECEIPT_CHECK_HEAD="$head_sha"  # the commit this verdict is about
 
   if [ -z "$head_sha" ]; then
     GATE1_RECEIPT_CHECK_STATE="absent"
@@ -522,60 +525,43 @@ gate1_receipt_check() {
   return 1
 }
 
-# _g1rc_test_command_set <project_root> — 0 unless the project surely has no
-# test command. An unresolved project or a failing lookup counts as set.
-_g1rc_test_command_set() {
+# _g1rc_no_test_command <project_root> — 0 for an installed project that has no
+# test command, neither set nor detected. An unresolved project is not that.
+_g1rc_no_test_command() {
   local lib root="$1"
   lib="$(dirname "${BASH_SOURCE[0]}")"
   if [ -z "$root" ]; then
     root="$(unset FX_ENGINE_DIR FX_PROJECT_ROOT FX_LAYOUT; source "$lib/project-root.sh" 2>/dev/null && fx_trusted_main_root 2>/dev/null)" || root=""
   fi
-  [ -n "$root" ] || return 0
-  [ "$(python3 -I "$lib/project_test_command.py" "$root" required 2>/dev/null)" != "no" ]
+  [ -n "$root" ] || return 1
+  [ "$(python3 -I "$lib/project_test_command.py" "$root" state 2>/dev/null)" = "none" ]
 }
 
 # gate1_loop_refuses <pr> <repo> [project_root] — for the loop's merge paths,
 # which otherwise take a PR on its labels. Returns 0 to refuse, with the reason
-# in GATE1_RECEIPT_CHECK_REASON, and 1 to let the merge go on:
-#   - a receipt for the current head records that tests did not pass;
-#   - the last run for this head left no receipt (an older one was set aside);
-#   - the project has a test command and no receipt exists for this head.
+# in GATE1_RECEIPT_CHECK_REASON. Returns 1 to let the merge go on, with the
+# commit that was checked in GATE1_LOOP_HEAD: the merge must be pinned to it.
+# The receipt is judged by gate1_receipt_check, the same check the merge
+# wrapper makes. Not to be called in a subshell.
 gate1_loop_refuses() {
   GATE1_RECEIPT_CHECK_REASON=""
-  local pr="$1" repo="$2" root="${3:-}" head state_dir dir f any="" need="" zero="0000000000000000000000000000000000000000"
-  local invoke
+  GATE1_LOOP_HEAD=""
+  local pr="$1" repo="$2" root="${3:-}" invoke
   invoke="$(dirname "$(dirname "${BASH_SOURCE[0]}")")/gate1-invoke.sh"
-  if ! state_dir="$(_g1rc_state_dir)"; then
-    GATE1_RECEIPT_CHECK_REASON="Gate 1: the project's state folder cannot be resolved, so recorded test results cannot be read"
+  if _g1rc_no_test_command "$root"; then
+    GATE1_RECEIPT_CHECK_REASON='Gate 1: this project has no test command, so nothing is merged automatically. Add "tests": {"command": ["npm", "test"]} (your own command) to config.json in the project'\''s .autonomous-team folder and commit it'
     return 0
   fi
-  _g1rc_test_command_set "$root" && need=1
-  # The folder name is the user's and may hold [ ] * ?: only the * is a pattern.
-  dir="$(gate1_receipt_dir "$state_dir" "$repo")"
-  for f in "$dir/$pr-"*.json*; do
-    [ -e "$f" ] && { any=1; break; }
-  done
-  # Nothing recorded and nothing required: no need to ask GitHub.
-  [ -n "$any$need" ] || return 1
-  head="$(_g1rc_head_sha "$pr" "$repo")"
-  if ! gate1_receipt_validate_sha "$head"; then
-    GATE1_RECEIPT_CHECK_REASON="Gate 1: the PR's current head cannot be read, so its recorded test results cannot be checked"
+  if ! gate1_receipt_check "$pr" "$repo"; then
+    if [ "$GATE1_RECEIPT_CHECK_STATE" = "absent" ] && gate1_receipt_validate_sha "$GATE1_RECEIPT_CHECK_HEAD"; then
+      GATE1_RECEIPT_CHECK_REASON="Gate 1: no test run is recorded for this commit. Run: bash $invoke --pr $pr --tree <a checkout of $GATE1_RECEIPT_CHECK_HEAD>"
+    fi
     return 0
   fi
-  f="$(gate1_receipt_path "$state_dir" "$repo" "$pr" "$head")"
-  if [ ! -f "$f" ]; then
-    for f in "$dir/$pr-$head.json.earlier-"*; do
-      [ -e "$f" ] || break
-      GATE1_RECEIPT_CHECK_REASON="Gate 1: the last test run for this commit left no result. Run: bash $invoke --pr $pr --tree <a checkout of $head>"
-      return 0
-    done
-    [ -n "$need" ] || return 1
-    GATE1_RECEIPT_CHECK_REASON="Gate 1: no test run is recorded for this commit. Run: bash $invoke --pr $pr --tree <a checkout of $head>"
+  if ! gate1_receipt_validate_sha "$GATE1_RECEIPT_CHECK_HEAD"; then
+    GATE1_RECEIPT_CHECK_REASON="Gate 1: the PR's current head cannot be read, so the merge cannot be tied to the tested commit"
     return 0
   fi
-  if GATE1_RECEIPT_CHECK_REASON="$(_g1rc_test_results "$(cat "$f")")"; then
-    return 1
-  fi
-  GATE1_RECEIPT_CHECK_REASON="${GATE1_RECEIPT_CHECK_REASON:-Gate 1: the recorded test results could not be checked}"
-  return 0
+  GATE1_LOOP_HEAD="$GATE1_RECEIPT_CHECK_HEAD"
+  return 1
 }

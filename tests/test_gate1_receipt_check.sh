@@ -424,35 +424,42 @@ _tests_refused "tests: none run" '[]' 'none was run'
 # The loop's merge paths take a PR on its labels; they ask this instead.
 STATE_T="$(mktemp -d)"
 _recorded() {
-  GATE1_RECEIPT_STATE_DIR="$STATE_T" GATE1_RECEIPT_HEAD_SHA_20031="$1" bash -c \
+  GATE1_RECEIPT_STATE_DIR="$STATE_T" GATE1_RECEIPT_HEAD_SHA_20031="$1" GATE1_RECEIPT_PR_BODY_20031="Gate 1: PASS" bash -c \
     'source "$0"; gate1_loop_refuses 20031 test/repo; rc=$?; printf "%s %s" "$rc" "$GATE1_RECEIPT_CHECK_REASON"' "$LIB" 2>&1
 }
-[ "$(_recorded "$GOOD_SHA")" = "1 " ] && pass "recorded: no receipt, nothing recorded" \
-  || fail "recorded: no receipt" "$(_recorded "$GOOD_SHA")"
+_receipt_for_loop() { # <tests_run> <partial>: written for PR 20031
+  _build_receipt "$GOOD_SHA" /tmp/t /tmp/op/run-pr-tests.sh "$GOOD_ROUTING" "$1" "$2" | sed 's/"pr": 1,/"pr": 20031,/'
+}
+case "$(_recorded "$GOOD_SHA")" in
+  "0 Gate 1: no test run is recorded"*) pass "recorded: no receipt refuses" ;;
+  *) fail "recorded: no receipt" "$(_recorded "$GOOD_SHA")" ;;
+esac
 mkdir -p "$STATE_T/gate1-receipts/test__repo"
-_build_receipt "$GOOD_SHA" /tmp/t /tmp/op/run-pr-tests.sh "$GOOD_ROUTING" "$(_one ',"exit_code":1')" false \
-  > "$STATE_T/gate1-receipts/test__repo/20031-$GOOD_SHA.json"
+_receipt_for_loop "$(_one ',"exit_code":1')" false > "$STATE_T/gate1-receipts/test__repo/20031-$GOOD_SHA.json"
 case "$(_recorded "$GOOD_SHA")" in
   "0 Gate 1: a test failed"*) pass "recorded: failed test for this head" ;;
   *) fail "recorded: failed test" "$(_recorded "$GOOD_SHA")" ;;
 esac
-[ "$(_recorded "$OTHER_SHA")" = "1 " ] && pass "recorded: other head" || fail "recorded: other head" "$(_recorded "$OTHER_SHA")"
+case "$(_recorded "$OTHER_SHA")" in
+  "0 Gate 1: no test run is recorded"*) pass "recorded: other head refuses" ;;
+  *) fail "recorded: other head" "$(_recorded "$OTHER_SHA")" ;;
+esac
 case "$(_recorded not-a-sha)" in
-  "0 "*"head cannot be read"*) pass "recorded: unreadable head refuses" ;;
+  "0 "*"does not match"*) pass "recorded: unreadable head refuses" ;;
   *) fail "recorded: unreadable head" "$(_recorded not-a-sha)" ;;
 esac
-_build_receipt "$GOOD_SHA" /tmp/t /tmp/op/run-pr-tests.sh "$GOOD_ROUTING" "[]" true \
+_receipt_for_loop "[]" true \
   | python3 -c 'import json,sys; r=json.load(sys.stdin); r["head_reported"]["measured_tree"]["project_gate_unreadable"]=True; print(json.dumps(r))' \
   > "$STATE_T/gate1-receipts/test__repo/20031-$GOOD_SHA.json"
 case "$(_recorded "$GOOD_SHA")" in
-  "0 Gate 1: the project's test command cannot be read"*) pass "recorded: unreadable test command has its own wording" ;;
+  "0 Gate 1: the project's test command"*"cannot be read"*) pass "recorded: unreadable test command has its own wording" ;;
   *) fail "recorded: unreadable test command" "$(_recorded "$GOOD_SHA")" ;;
 esac
-_build_receipt "$GOOD_SHA" /tmp/t /tmp/op/run-pr-tests.sh "$GOOD_ROUTING" "[]" true \
+_receipt_for_loop "[]" true \
   | python3 -c 'import json,sys; r=json.load(sys.stdin); r["head_reported"]["measured_tree"]["project_gate_changed"]=True; print(json.dumps(r))' \
   > "$STATE_T/gate1-receipts/test__repo/20031-$GOOD_SHA.json"
 case "$(_recorded "$GOOD_SHA")" in
-  "0 Gate 1: the PR changes its own test command"*) pass "recorded: a changed test command has its own wording" ;;
+  "0 Gate 1: the PR changes its own"*"test command"*) pass "recorded: a changed test command has its own wording" ;;
   *) fail "recorded: changed test command" "$(_recorded "$GOOD_SHA")" ;;
 esac
 rm -rf "$STATE_T"
@@ -465,8 +472,8 @@ STATE_T="$STATE_BASE/state [old] *"
 mkdir -p "$STATE_T" "$PROJ_T/.autonomous-team"
 git -C "$PROJ_T" init -q
 _refuses() {
-  GATE1_RECEIPT_STATE_DIR="$STATE_T" GATE1_RECEIPT_HEAD_SHA_20031="$1" bash -c \
-    'source "$0"; gate1_loop_refuses 20031 test/repo "$1"; rc=$?; printf "%s %s" "$rc" "$GATE1_RECEIPT_CHECK_REASON"' "$LIB" "$PROJ_T" 2>&1
+  GATE1_RECEIPT_STATE_DIR="$STATE_T" GATE1_RECEIPT_HEAD_SHA_20031="$1" GATE1_RECEIPT_PR_BODY_20031="Gate 1: PASS" bash -c \
+    'source "$0"; gate1_loop_refuses 20031 test/repo "$1"; rc=$?; printf "%s %s%s" "$rc" "$GATE1_LOOP_HEAD" "$GATE1_RECEIPT_CHECK_REASON"' "$LIB" "$PROJ_T" 2>&1
 }
 _expect() { # <name> <head> <glob for the answer>
   local got
@@ -477,29 +484,34 @@ _expect() { # <name> <head> <glob for the answer>
     *) fail "loop: $1" "$got" ;;
   esac
 }
-_put_receipt() { # <head> <exit code>
+_put_receipt() { # <head> <exit code> [tested head] [pr written inside]
   mkdir -p "$STATE_T/gate1-receipts/test__repo"
-  _build_receipt "$1" /tmp/t /tmp/op/run-pr-tests.sh "$GOOD_ROUTING" "$(_one ",\"exit_code\":$2")" false \
-    > "$STATE_T/gate1-receipts/test__repo/20031-$1.json"
+  _build_receipt "${3:-$1}" /tmp/t /tmp/op/run-pr-tests.sh "$GOOD_ROUTING" "$(_one ",\"exit_code\":$2")" false \
+    | sed "s/\"pr\": 1,/\"pr\": ${4:-20031},/" > "$STATE_T/gate1-receipts/test__repo/20031-$1.json"
 }
 _set_aside() {
   bash -c 'source "$0"; gate1_receipt_set_aside "$1" test/repo 20031 "$2"' \
     "$(dirname "$LIB")/gate1-receipt.sh" "$STATE_T" "$1"
 }
-_expect "no test command, no receipt, goes on" "$GOOD_SHA" "1 "
-echo '{"tests": {"command": ["true"]}}' > "$PROJ_T/.autonomous-team/config.json"
-_expect "test command and no receipt refuses" "$GOOD_SHA" "0 Gate 1: no test run is recorded*gate1-invoke.sh --pr 20031*"
+_expect "no receipt refuses" "$GOOD_SHA" "0 Gate 1: no test run is recorded*gate1-invoke.sh --pr 20031*"
+echo '{"layout": 1}' > "$PROJ_T/.autonomous-team/engine-install.json"
+_expect "an installed project without a test command is told what to add" "$GOOD_SHA" '0 Gate 1: this project has no test command*"tests": {"command"*'
 _put_receipt "$GOOD_SHA" 0
-_expect "a passing receipt for this head goes on" "$GOOD_SHA" "1 "
+_expect "and a receipt does not get it merged" "$GOOD_SHA" "0 Gate 1: this project has no test command*"
+echo '{"tests": {"command": ["true"]}}' > "$PROJ_T/.autonomous-team/config.json"
+_expect "a passing receipt for this head goes on, naming the head" "$GOOD_SHA" "1 $GOOD_SHA"
+_put_receipt "$GOOD_SHA" 0 "$OTHER_SHA"
+_expect "an older receipt under this head's name refuses" "$GOOD_SHA" "0 *does not match PR*"
+_put_receipt "$GOOD_SHA" 0 "$GOOD_SHA" 9
+_expect "a receipt of another PR refuses" "$GOOD_SHA" "0 *caller.pr*"
+_put_receipt "$GOOD_SHA" 0
 _expect "a receipt for another head does not count" "$OTHER_SHA" "0 Gate 1: no test run is recorded*"
 _put_receipt "$GOOD_SHA" 1
 _expect "a failed test is found under a folder name with [ ] *" "$GOOD_SHA" "0 Gate 1: a test failed*"
 _set_aside "$GOOD_SHA"
-_expect "a run that left nothing refuses" "$GOOD_SHA" "0 Gate 1: the last test run for this commit left no result*"
-echo '{}' > "$PROJ_T/.autonomous-team/config.json"
-_expect "and also without a test command" "$GOOD_SHA" "0 Gate 1: the last test run for this commit left no result*"
+_expect "a run that left nothing refuses" "$GOOD_SHA" "0 Gate 1: no test run is recorded*"
 _put_receipt "$GOOD_SHA" 0
-_expect "a new passing run goes on again" "$GOOD_SHA" "1 "
+_expect "a new passing run goes on again" "$GOOD_SHA" "1 $GOOD_SHA"
 printf 'not json' > "$PROJ_T/.autonomous-team/config.json"
 _expect "a config that cannot be read counts as a test command" "$OTHER_SHA" "0 Gate 1: no test run is recorded*"
 for _i in 1 2 3 4 5 6 7 8; do _put_receipt "$GOOD_SHA" 1; _set_aside "$GOOD_SHA"; done
