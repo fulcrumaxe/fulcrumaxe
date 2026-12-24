@@ -83,11 +83,13 @@ def _is_server(proc: Path) -> bool:
     return any(a.endswith(b"fx_engine/server.py") or a == b"fx_engine.server" for a in args)
 
 
-def _only_our_servers_read(path: str) -> bool:
-    """True when somebody holds *path* open and every one of them is this
-    project's. Every project once shared this pipe, so one reader of ours proves
-    nothing. A server whose files cannot be looked at (another user's) might be
-    reading it, so then the answer is no; so it is where /proc cannot say."""
+def _old_pipe_readers(path: str) -> str:
+    """"ours": held open, and by this project's processes only. "nobody": left
+    over. "others": anything else. Every project once shared this pipe, so one
+    reader of ours proves nothing; a server whose files cannot be looked at
+    (another user's) might be reading it, and without /proc nothing can be told."""
+    if not Path("/proc/self/fd").is_dir():
+        return "others"
     root = project_key.project_root()
     mine = False
     for proc in Path("/proc").glob("[0-9]*"):
@@ -95,40 +97,43 @@ def _only_our_servers_read(path: str) -> bool:
             holds = any(os.readlink(fd) == path for fd in (proc / "fd").iterdir())
         except OSError:
             if proc.exists() and _is_server(proc):
-                return False
+                return "others"
             continue
         if not holds:
             continue
         try:
             if not _in_this_project(os.readlink(proc / "cwd"), root):
-                return False
+                return "others"
         except OSError:
-            return False
+            return "others"
         mine = True
-    return mine
+    return "ours" if mine else "nobody"
 
 
-def _listening_fifo() -> str | None:
-    """Where this project's TUI server is listening, or None."""
+def _listening_fifo() -> str | bool | None:
+    """Where this project's TUI server is listening. None: there is no pipe, so
+    the run goes without the TUI. False: there is a pipe that may be somebody
+    else's, where this run used to end up, so nothing at all is started."""
     try:
         project_key.runtime_dir()
     except project_key.RuntimeDirError as exc:
         logger.error("%s", exc)
-        return None
-    if project_key.is_own_fifo(FIFO):
-        return FIFO
-    if os.path.lexists(FIFO):
-        logger.error("%s is not a pipe of yours, so nothing is written to it", FIFO)
-        return None
+    else:
+        if project_key.is_own_fifo(FIFO):
+            return FIFO
     if not os.path.lexists(OLD_FIFO):
         return None
-    if project_key.is_own_fifo(OLD_FIFO) and _only_our_servers_read(OLD_FIFO):
+    readers = _old_pipe_readers(OLD_FIFO) if project_key.is_own_fifo(OLD_FIFO) else "others"
+    if readers == "nobody":
+        return None
+    if readers == "ours":
         logger.warning("this project's TUI was started before an update and still listens on %s; "
                        "sending there. Restart it to move to %s", OLD_FIFO, FIFO)
         return OLD_FIFO
-    logger.warning("%s is not read only by a server of this project (it is no longer the name used; "
-                   "this one is %s): running without the TUI. Restart the TUI", OLD_FIFO, FIFO)
-    return None
+    logger.error("%s is from before an update and may be another project's, so this run is skipped. "
+                 "Restart this project's TUI (it listens on %s now); if no TUI uses the old pipe, "
+                 "delete it", OLD_FIFO, FIFO)
+    return False
 
 
 def _read_session() -> dict | None:
@@ -294,6 +299,8 @@ def main():
         logger.warning("session_manager: could not record iteration: %s", _e)
 
     fifo = _listening_fifo()
+    if fifo is False:
+        sys.exit(1)
     if fifo:
         req = {"id": f"cron-{int(time.time())}", "prompt": prompt, "session_id": session_id}
         with open(fifo, "w") as f:

@@ -1,17 +1,24 @@
 # Two projects on one computer
 
-Each project keeps its records in its own state folder. What the engine puts
-somewhere the whole computer shares carries a project key: the folder name and a
-short hash of the main checkout's path. `python3 fx_engine/project_key.py` prints
-it. All worktrees of a project share its key; moving a project gives it a new
-one.
+Each project keeps its records in its own state folder. Its pipes, locks, caches,
+logs and tmux sessions carry a project key: the folder name and a short hash of
+the main checkout's path. `python3 fx_engine/project_key.py` prints it (in a
+project install, `python3 .fulcrumaxe/engine/fx_engine/project_key.py`). All
+worktrees of a project share its key; moving a project gives it a new one.
 
-Pipes, locks, caches and logs live in one folder per project, printed by
-`python3 fx_engine/project_key.py dir`: `fulcrumaxe/<key>` under
+Not yet per project: the snapshot refresh timer
+(`scripts/install-snapshot-timer.sh`) still has one name for the whole computer,
+so install it for one project only.
+
+Pipes, locks, caches and logs live in one folder per project, printed by the same
+script with `dir`: `fulcrumaxe/<key>` under
 `XDG_RUNTIME_DIR` (or `/run/user/<uid>`, so a cron run finds the same one), else
 `/tmp/fulcrumaxe-<uid>/<key>`. It is private to you (mode 0700); if it is a link,
 someone else's, or writable by others, the engine says so and puts nothing there.
 tmux sessions carry the key in their name.
+
+One limit of the key: it belongs to the git repository. Two installs in two
+subfolders of one repository get the same one, so install once per repository.
 
 Three things are shared beyond the engine's reach. Claude Code names its
 per-project folder under `~/.claude/projects` after the path with every

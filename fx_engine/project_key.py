@@ -20,11 +20,12 @@ import stat
 import sys
 from pathlib import Path
 
-try:
-    from fx_engine import project_paths, state_owner
-except ImportError:  # run as a file
+if __package__ in (None, ""):
+    # Run as a file, by the shell helpers: this engine's own modules, whatever a
+    # PYTHONPATH left in the shell names.
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-    from fx_engine import project_paths, state_owner
+
+from fx_engine import project_paths, state_owner  # noqa: E402
 
 
 def project_root() -> str:

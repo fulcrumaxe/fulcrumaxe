@@ -21,7 +21,48 @@
 # hook that actually works for an explicitly-named path. Only touches
 # archive/-prefixed entries; every other picked/testmon/normal pytest
 # invocation is unaffected.
+import os
+import shutil
+import subprocess
+
 import pytest
+
+# No test may start the installed Claude CLI: it runs on the developer's own
+# login and acts in the checkout. A test once turned the pytest process itself
+# into it, through an exec it did not know it could reach.
+_REAL_CLAUDE = {os.path.realpath(found) for found in
+                (shutil.which("claude"), os.path.expanduser("~/.local/bin/claude"))
+                if found and os.path.exists(found)}
+
+
+@pytest.fixture(autouse=True)
+def no_real_claude(monkeypatch, tmp_path_factory):
+    """os.exec* fails, subprocess refuses the installed claude, and what a child
+    process finds as claude is a stand-in that only fails."""
+    stand_in = tmp_path_factory.getbasetemp() / "no-claude" / "claude"
+    if not stand_in.exists():
+        stand_in.parent.mkdir(exist_ok=True)
+        stand_in.write_text("#!/bin/sh\necho 'a test tried to start claude' >&2\nexit 97\n")
+        stand_in.chmod(0o755)
+    monkeypatch.setenv("CLAUDE_BIN", str(stand_in))
+    monkeypatch.setenv("AF_CLAUDE_BIN", str(stand_in))
+    monkeypatch.setenv("PATH", f"{stand_in.parent}{os.pathsep}{os.environ.get('PATH', os.defpath)}")
+
+    def refuse(path, *args):
+        raise AssertionError(f"a test tried to replace itself with {path!r}")
+    for name in ("execv", "execve", "execvp", "execvpe"):
+        monkeypatch.setattr(os, name, refuse)
+
+    start = subprocess.Popen.__init__
+
+    def guarded(self, args, *rest, **kwargs):
+        program = kwargs.get("executable") or (args if isinstance(args, (str, os.PathLike)) else args[0])
+        env = kwargs.get("env")
+        found = shutil.which(os.fspath(program), path=(os.environ if env is None else env).get("PATH"))
+        if found and os.path.realpath(found) in _REAL_CLAUDE:
+            raise AssertionError(f"a test tried to start the installed claude: {args!r}")
+        start(self, args, *rest, **kwargs)
+    monkeypatch.setattr(subprocess.Popen, "__init__", guarded)
 
 
 @pytest.hookimpl(trylast=True)

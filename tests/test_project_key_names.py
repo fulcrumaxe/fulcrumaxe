@@ -144,6 +144,15 @@ def test_every_worktree_and_link_of_a_project_has_the_main_checkouts_key(env, tm
     assert said_key(env, link / engine.relative_to(project)) == main
 
 
+@pytest.mark.parametrize("command", [[], ["root"], ["dir"]])
+def test_another_engine_named_in_pythonpath_does_not_change_the_answer(env, tmp_path, command):
+    mine, theirs = install(tmp_path / "one"), install(tmp_path / "two")
+    script = str(mine / "fx_engine" / "project_key.py")
+    clean = run(env, mine, sys.executable, script, *command).stdout
+    assert run(env, mine, sys.executable, script, *command, PYTHONPATH=str(theirs)).stdout == clean
+    assert key_of(mine) in clean or command == ["root"]
+
+
 def test_case_and_slash_or_dash_give_different_keys(env, tmp_path):
     keys = [said_key(env, install(tmp_path / name)) for name in ("x/a/b", "x/a-b", "y/App", "y/app")]
     assert len({k.lower() for k in keys}) == 4, keys
@@ -163,10 +172,11 @@ READER = ("import ctypes,os,sys,time\n"
           "print(1, flush=True); time.sleep(60)")
 
 
-@pytest.mark.parametrize("readers,use_it", [
-    (["mine"], True), (["theirs"], False), (["mine", "theirs"], False), (["mine", "unseen server"], False), ([], False),
+@pytest.mark.parametrize("readers,expected", [
+    (["mine"], "old"), (["theirs"], "False"), (["mine", "theirs"], "False"), (["mine", "unseen server"], "False"),
+    ([], "None"),  # left over, nobody there: a run without the TUI, as with no pipe
 ])
-def test_the_old_fifo_is_used_only_when_every_reader_is_this_projects(env, tmp_path, readers, use_it):
+def test_the_old_fifo_is_used_only_when_every_reader_is_this_projects(env, tmp_path, readers, expected):
     engine = install(tmp_path / "one")
     other = install(tmp_path / "two")
     old = tmp_path / "old.fifo"
@@ -181,7 +191,7 @@ def test_the_old_fifo_is_used_only_when_every_reader_is_this_projects(env, tmp_p
             held.append(subprocess.Popen([sys.executable, "-c", READER, str(old), *extra],
                                          cwd=engine if reader == "mine" else other, stdout=subprocess.PIPE))
             held[-1].stdout.readline()
-        assert py(env, engine, ask).splitlines()[-1] == (str(old) if use_it else "None")
+        assert py(env, engine, ask).splitlines()[-1] == (str(old) if expected == "old" else expected)
     finally:
         for process in held:
             process.kill()
@@ -193,7 +203,9 @@ def test_something_else_under_the_pipes_name_is_not_written_to(env, tmp_path):
     folder = folder_of(env, engine)
     folder.mkdir(parents=True, mode=0o700)
     (folder / "trigger.fifo").write_text("")
-    assert py(env, engine, "from fx_engine import trigger\nprint(trigger._listening_fifo())").endswith("None")
+    ask = ("from fx_engine import trigger\ntrigger.OLD_FIFO = '/nonexistent'\n"
+           "print(trigger._listening_fifo())")
+    assert py(env, engine, ask).endswith("None")
 
 
 @pytest.mark.parametrize("from_", ["python", "shell"])
