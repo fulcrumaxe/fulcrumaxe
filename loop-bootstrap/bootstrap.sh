@@ -677,6 +677,8 @@ rewrite_tree_identifiers() {
   while IFS= read -r -d '' f; do
     [[ -L "$f" ]] && continue
     rel="${f#$TARGET/}"
+    # In the project itself only the files this run installs are rewritten, never a person's own.
+    [[ -z "${FX_REWRITE_ONLY:-}" ]] || grep -qxF -- "$rel" "$FX_REWRITE_ONLY" || continue
     # The allowlist names engine-tree paths (scripts/engine-sync/); in layout 2
     # those sit under the engine dir.
     [[ -n "$ENGINE_REL" ]] && rel="${rel#"$ENGINE_REL"/}"
@@ -829,6 +831,7 @@ PF_PAYLOAD_FILE="$PF_TMP/payload.txt"   # every path this run writes, one per li
 PF_CREATED_FILE="$PF_TMP/created.txt"   # create-if-absent files this run really created
 PF_KEPT_FILE="$PF_TMP/kept.txt"         # agent files left alone (the user's differing copy)
 : > "$PF_PAYLOAD_FILE"; : > "$PF_CREATED_FILE"; : > "$PF_KEPT_FILE"
+FX_REWRITE_ONLY=""                      # set: the identifier rewrite touches only these paths
 MF_STATE="none"                         # none | valid | corrupt
 MF_TSV="$PF_TMP/manifest.tsv"           # path<TAB>sha256 of the recorded manifest, when valid
 : > "$MF_TSV"
@@ -838,11 +841,12 @@ PF_BACKUP_REL=".autonomous-team/adopted-originals/$(date -u +%Y%m%dT%H%M%SZ)-$$"
 PF_AGENT_REPLACE=()                     # owned, unchanged agent files that are replaced without --force
 # The engine rewrites its own sections and PROTOCOL.md on every run. A person may have
 # written there, so whatever a run changes is saved first and named.
-fx_keep_replaced() { # <file under the target> <copy of it from before the write>
+fx_keep_replaced() { # <file under the target> <copy of it from before the write> [what changed]
   [[ -f "$2" ]] && ! cmp -s "$2" "$TARGET/$1" || return 0
   mkdir -p "$TARGET/$PF_BACKUP_REL/$(dirname "$1")"
-  cp "$2" "$TARGET/$PF_BACKUP_REL/$1"
-  echo "$1: the engine's text in it changed. The file as it was, with any edit of yours, is saved in $PF_BACKUP_REL/$1"
+  cp -p "$2" "$TARGET/$PF_BACKUP_REL/$1" # the saved copy has the original's rights: it can hold keys
+  local what="the engine's text in it changed. The file as it was, with any edit of yours, is saved in"
+  echo "$1: ${3:-$what} $PF_BACKUP_REL/$1"
 }
 PF_OWNED=()
 PF_CHANGED=()
@@ -1053,6 +1057,17 @@ preflight_scan() {
       _pf_payload "$MEMORY_SEED_REL/$(basename "$f")" "scripts/memory-triage/$(basename "$f")"
       _pf_candidate "$f" "$MEMORY_SEED_REL/$(basename "$f")"
     done
+  fi
+
+  # The engine's dependency list, where this run writes it: a changed copy is saved and
+  # named like any other file, and one the engine never wrote stops the run.
+  local req="$SCRIPT_DIR/templates/requirements.txt.template"
+  if [[ -f "$req" ]]; then
+    if [[ "$LAYOUT" == "2" ]]; then
+      _pf_candidate "$req" "requirements.txt"
+    elif [[ -f "$TARGET/requirements.txt" ]] && ! cmp -s "$req" "$TARGET/requirements.txt"; then
+      _pf_candidate "$req" "requirements-fulcrumaxe.txt"
+    fi
   fi
 
   # Each candidate differs from the raw engine file. The install rewrites the
@@ -1829,13 +1844,17 @@ fi
 SETTINGS_FILE_STOP="$TARGET/.claude/settings.json"
 STOP_HOOK_CMD='bash "$CLAUDE_PROJECT_DIR/scripts/subagent-stop-hook.sh"'
 [[ "$LAYOUT" == "2" ]] && STOP_HOOK_CMD="bash \"\$CLAUDE_PROJECT_DIR/$ENGINE_REL/scripts/subagent-stop-hook.sh\""
-STOP_HOOK_STALE_SUFFIX='/scripts/post-agent-hook.sh'
+# Only the entries the engine itself once wrote are removed, never a hook that merely
+# ends the same way.
+STOP_HOOK_STALE="bash \"\$CLAUDE_PROJECT_DIR/scripts/post-agent-hook.sh\""$'\n'"bash \"${FX_REAL_TARGET:-$TARGET}/scripts/post-agent-hook.sh\""
 STOP_HOOK_ADAPTER_SUFFIX='/scripts/subagent-stop-hook.sh'
+rm -f "$PF_TMP/settings.old"
+[[ "$DRY_RUN" == "true" || ! -f "$SETTINGS_FILE_STOP" ]] || cp -p "$SETTINGS_FILE_STOP" "$PF_TMP/settings.old"
 if [[ "$DRY_RUN" == "true" ]]; then
-  STOP_STATUS=$(python3 -c "
-import json, sys
+  STOP_STATUS=$(FX_STALE="$STOP_HOOK_STALE" python3 -c "
+import json, os, sys
 
-STALE_SUFFIX = '$STOP_HOOK_STALE_SUFFIX'
+STALE = os.environ['FX_STALE'].split(chr(10))
 ADAPTER_SUFFIX = '$STOP_HOOK_ADAPTER_SUFFIX'
 
 def references(cmd, suffix):
@@ -1857,7 +1876,7 @@ for e in s.get('hooks', {}).get('SubagentStop', []) or []:
         if not isinstance(h, dict):
             continue
         cmd = h.get('command', '')
-        if references(cmd, STALE_SUFFIX):
+        if cmd in STALE:
             has_stale = True
         if references(cmd, ADAPTER_SUFFIX):
             has_adapter = True
@@ -1888,11 +1907,11 @@ else
     fx_unlink "$SETTINGS_FILE_STOP"
     echo '{}' > "$SETTINGS_FILE_STOP"
   fi
-  python3 - "$SETTINGS_FILE_STOP" "$STOP_HOOK_CMD" "$STOP_HOOK_STALE_SUFFIX" "$STOP_HOOK_ADAPTER_SUFFIX" <<'STOP_SETTINGS_PY'
+  python3 - "$SETTINGS_FILE_STOP" "$STOP_HOOK_CMD" "$STOP_HOOK_STALE" "$STOP_HOOK_ADAPTER_SUFFIX" <<'STOP_SETTINGS_PY'
 import json, os, sys
 settings_path  = sys.argv[1]
 hook_command   = sys.argv[2]
-stale_suffix   = sys.argv[3]
+stale_commands = sys.argv[3].split("\n")
 adapter_suffix = sys.argv[4]
 
 sys.path.insert(0, os.environ["FX_BOOTSTRAP_DIR"])
@@ -1921,7 +1940,7 @@ for entry in subagent_stop:
     original_hooks = entry.get("hooks", []) or []
     kept_hooks = [
         h for h in original_hooks
-        if not (isinstance(h, dict) and references(h.get("command"), stale_suffix))
+        if not (isinstance(h, dict) and h.get("command") in stale_commands)
     ]
     if len(kept_hooks) != len(original_hooks):
         removed_stale = True
@@ -2025,6 +2044,8 @@ else:
     print(f".claude/settings.json: sandbox hook already registered")
 SETTINGS_PY
 fi
+[[ "$DRY_RUN" == "true" ]] \
+  || fx_keep_replaced .claude/settings.json "$PF_TMP/settings.old" "the engine changed hook entries in it. The file as it was is saved in"
 
 # 12. scripts/hooks/post-merge.d/ and post-agent.d/ install note: already
 #     installed by the BOOTSTRAP_PATHS loop above (step 2), as part of the
@@ -2224,6 +2245,7 @@ fi
 if [[ "$DRY_RUN" == "true" ]]; then
   echo "[dry-run] would write \"repo\": \"$TARGET_REPO\" into $CP_DEFAULTS_DST if not already set"
 elif [[ -f "$CP_DEFAULTS_DST" ]]; then
+  cp -p "$CP_DEFAULTS_DST" "$PF_TMP/config.old"
   python3 - "$CP_DEFAULTS_DST" "$TARGET_REPO" <<'CONFIG_REPO_PY'
 import json
 import sys
@@ -2243,6 +2265,9 @@ else:
         f.write("\n")
     print(f"Wrote repo={repo!r} to {path}")
 CONFIG_REPO_PY
+  # A config.json this run has just created is not a person's file yet.
+  [[ ! -f "${FX_REAL_TARGET:-$TARGET}/.autonomous-team/config.json" ]] \
+    || fx_keep_replaced .autonomous-team/config.json "$PF_TMP/config.old" "the engine added \"repo\" to it. The file as it was is saved in"
 else
   echo "[!] WARN: $CP_DEFAULTS_DST not present — repo field not written (control-plane-defaults.json.template missing above?)." >&2
 fi
@@ -2417,6 +2442,9 @@ fi
 if [[ "$DRY_RUN" != "true" ]]; then
   echo ""
   echo "==> rewriting ${SOURCE_REPO} → ${TARGET_REPO} across the installed tree"
+  # A card the run kept as the person's is not among them.
+  FX_REWRITE_ONLY="$PF_TMP/rewrite.txt"
+  cut -f1 "$PF_PAYLOAD_FILE" | grep -vxF -f "$PF_KEPT_FILE" > "$FX_REWRITE_ONLY" || true
   rewrite_tree_identifiers "$(fx_eng)/fx_engine"
   rewrite_tree_identifiers "$(fx_eng)/scripts"
   rewrite_tree_identifiers "$(fx_eng)/hooks"

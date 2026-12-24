@@ -618,10 +618,31 @@ documented_update_from_earlier() {
   [ -f "$P/scripts/preflight-full.sh" ] || { echo "no engine script to change"; return 1; }
   echo '# mine: script' >> "$P/scripts/preflight-full.sh"
   echo 'mine: card' >> "$P/.claude/agents/executor.md"
+  # Things of the person's that look like the engine's: they hold the engine's address,
+  # or are a hook at a similar path. An update leaves them byte for byte.
+  local address='git clone https://github.com/fulcrumaxe/fulcrumaxe tools' own mine
+  echo "mine: $address" >> "$P/.claude/agents/executor.md"
+  own=(scripts/my-deploy.sh .claude/agents/my-helper.md .claude/commands/my-note.md hooks/my-untracked.sh requirements.txt
+    tools/scripts/post-agent-hook.sh)
+  mkdir -p "$P/tools/scripts"
+  for mine in "${own[@]}"; do echo "# $address" >> "$P/$mine"; done
+  python3 - "$P/.claude/settings.json" <<'OWN_HOOK_PY'
+import json, sys
+doc = json.load(open(sys.argv[1]))
+doc["hooks"].setdefault("SubagentStop", []).append(
+    {"matcher": "x", "hooks": [{"type": "command", "command": 'bash "$CLAUDE_PROJECT_DIR/tools/scripts/post-agent-hook.sh"'}]})
+doc.setdefault("env", {})["MADE_UP_KEY"] = "not-a-real-key"
+json.dump(doc, open(sys.argv[1], "w"), indent=2)
+OWN_HOOK_PY
+  # settings.json can hold keys: its saved copy must stay as private as the original and
+  # out of git, also against a .gitignore of the person's that asks for it.
+  chmod 600 "$P/.claude/settings.json" || return 1
+  printf '!.autonomous-team/adopted-originals/\n!.autonomous-team/adopted-originals/**\n' >> "$P/.gitignore"
+  local own_sums; own_sums="$(cd "$P" && cksum "${own[@]}" .claude/agents/executor.md)" || return 1
   sed -i '/LOOP_BOOTSTRAP_TEAM_LEAD_PROTOCOL_START/a mine: inside the section' "$P/CLAUDE.md"
   echo 'mine: outside the section' >> "$P/CLAUDE.md"
   grep -qx 'mine: inside the section' "$P/CLAUDE.md" || { echo "CLAUDE.md has no engine section"; return 1; }
-  git -C "$P" add -A && git -C "$P" commit -q -m mine && git -C "$P" push -q origin main || return 1
+  git -C "$P" add -A && git -C "$P" reset -q hooks/my-untracked.sh && git -C "$P" commit -q -m mine && git -C "$P" push -q origin main || return 1
   # The installed update script predates --preview-of: it previews, and the apply refuses.
   # Stopping after the preview leaves the project and the records byte for byte, apart
   # from the note that a preview was shown, and no copy behind.
@@ -653,7 +674,18 @@ documented_update_from_earlier() {
   grep -qx 'mine: inside the section' "$P"/.autonomous-team/adopted-originals/*/CLAUDE.md || { echo "CLAUDE.md was not saved"; return 1; }
   grep -qx 'mine: outside the section' "$P/CLAUDE.md" || { echo "the person's own CLAUDE.md text is gone"; return 1; }
   grep -qx 'mine: card' "$P/.claude/agents/executor.md" || { echo "the changed card was overwritten"; return 1; }
-  git -C "$P" add -A && git -C "$P" commit -q -m update && git -C "$P" push -q origin main || return 1
+  [ "$(cd "$P" && cksum "${own[@]}" .claude/agents/executor.md)" = "$own_sums" ] \
+    || { echo "the update changed a file of the person's"; diff <(printf '%s\n' "$own_sums") <(cd "$P" && cksum "${own[@]}" .claude/agents/executor.md); return 1; }
+  grep -qF 'tools/scripts/post-agent-hook.sh' "$P/.claude/settings.json" || { echo "the person's own hook is gone"; return 1; }
+  grep -qF 'tools/scripts/post-agent-hook.sh' "$P"/.autonomous-team/adopted-originals/*/.claude/settings.json \
+    || { echo "settings.json was not saved before the change"; return 1; }
+  local kept
+  for kept in "$P"/.autonomous-team/adopted-originals/*/.claude/settings.json "$P/.claude/settings.json"; do
+    [ -n "$(find "$kept" -perm 600)" ] || { echo "$kept is open to more than the original was"; return 1; }
+  done
+  ! git -C "$P" status --porcelain --untracked-files=all | grep -q adopted-originals \
+    || { echo "git sees a saved original"; return 1; }
+  git -C "$P" add -A && git -C "$P" reset -q hooks/my-untracked.sh && git -C "$P" commit -q -m update && git -C "$P" push -q origin main || return 1
   [ -z "$(git -C "$P" ls-files .autonomous-team/adopted-originals)" ] || { echo "saved originals were committed"; return 1; }
   L=1 start_the_day || return 1
   # Now the new update script is installed. Its preview judges by the project itself,
@@ -676,6 +708,8 @@ documented_update_from_earlier() {
   # there changes nothing, and the apply saves it aside.
   echo '# mine: later' >> "$P/scripts/preflight-full.sh"
   sed -i '/LOOP_BOOTSTRAP_TEAM_LEAD_PROTOCOL_START/a mine: later, inside' "$P/CLAUDE.md"
+  [ -f "$P/requirements-fulcrumaxe.txt" ] || { echo "no engine dependency list beside the person's"; return 1; }
+  echo '# mine: dependency' >> "$P/requirements-fulcrumaxe.txt"
   sums="$(records_of "$HOME/.widget-state")" || return 1
   rm -f "$P/.autonomous-team/update-preview.json"
   whole="$(project_of "$P")" || return 1
@@ -689,6 +723,8 @@ documented_update_from_earlier() {
   update_run 0 || return 1
   grep -qx '# mine: later' "$P"/.autonomous-team/adopted-originals/*/scripts/preflight-full.sh || { echo "the later change was not saved"; return 1; }
   grep -qx 'mine: later, inside' "$P"/.autonomous-team/adopted-originals/*/CLAUDE.md || { echo "the later CLAUDE.md was not saved"; return 1; }
+  said 'changed-by-you: requirements-fulcrumaxe.txt' || return 1
+  grep -qx '# mine: dependency' "$P"/.autonomous-team/adopted-originals/*/requirements-fulcrumaxe.txt || { echo "the engine's list, changed, was not saved"; return 1; }
 }
 # A project's files, folders and links, without the note that a preview was shown.
 # The records behind its links are records_of's; audit files are left out unread.

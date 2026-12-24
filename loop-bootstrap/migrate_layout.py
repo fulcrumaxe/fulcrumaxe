@@ -530,8 +530,10 @@ def rewrite_hooks(root, moved):
     n = 0
     for groups in (data.get("hooks") or {}).values():
         seen = set()
+        emptied = []
         for g in list(groups):
             hooks = []
+            dropped = False
             for h in g.get("hooks", []):
                 c = h.get("command")
                 if isinstance(c, str):
@@ -540,13 +542,17 @@ def rewrite_hooks(root, moved):
                         h["command"] = new
                         n += 1
                 key = (g.get("matcher"), h.get("command"))
-                if key in seen:
+                # only the engine's commands are deduplicated; a person's own stay as they are
+                if key in seen and ENGINE_REL + "/" in str(key[1]):
                     n += 1
+                    dropped = True
                     continue
                 seen.add(key)
                 hooks.append(h)
             g["hooks"] = hooks
-        groups[:] = [g for g in groups if g.get("hooks")]
+            if dropped and not hooks:
+                emptied.append(g)
+        groups[:] = [g for g in groups if g not in emptied]
     return (text, data), n
 
 
