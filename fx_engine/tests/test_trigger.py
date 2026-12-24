@@ -411,13 +411,14 @@ def test_main_fallback_exec_guard_missing_binary(tmp_path: Path, monkeypatch, ca
     fake_home = tmp_path / "fakehome"
     fake_home.mkdir()
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: fake_home))
-    # Deliberately do NOT create the fallback CLI's expected binary path
-    # under fake_home — that's the condition the guard is meant to catch.
+    # No claude anywhere — that's the condition the guard is meant to catch.
+    monkeypatch.delenv("CLAUDE_BIN", raising=False)
 
     with patch("fx_engine.trigger._check_lockfile", return_value=True), \
          patch("fx_engine.trigger._run_preflight", return_value=(True, "{}")), \
          patch("fx_engine.trigger._read_session", return_value=None), \
-         patch("fx_engine.trigger.os.path.exists", return_value=False), \
+         patch("fx_engine.trigger._listening_fifo", return_value=None), \
+         patch("fx_engine.trigger.shutil.which", return_value=None), \
          patch("fx_engine.trigger.setup_logging", return_value=None, create=True), \
          patch("fx_engine.log.setup_logging", return_value=None, create=True):
         with patch.dict("sys.modules", {
@@ -436,12 +437,53 @@ def test_main_fallback_exec_guard_missing_binary(tmp_path: Path, monkeypatch, ca
     captured = capsys.readouterr()
     assert "Traceback" not in (captured.out + captured.err)
 
-    # The actionable message goes through logger.error() — assert it names
-    # the missing binary's path and says what to do about it.
+    # The actionable message goes through logger.error() — assert it says
+    # where it looked and what to do about it.
     error_records = [r.message for r in caplog.records if r.levelname == "ERROR"]
     assert error_records, "expected an ERROR-level log naming the missing binary"
-    assert any(str(fake_home) in msg for msg in error_records), error_records
+    assert any("$CLAUDE_BIN and PATH" in msg for msg in error_records), error_records
     assert any("install" in msg.lower() or "start the tui" in msg.lower() for msg in error_records), error_records
+
+
+def test_main_runs_without_the_tui_when_nothing_reads_the_pipe(tmp_path, monkeypatch):
+    monkeypatch.setattr("sys.argv", ["trigger.py"])
+    fifo = tmp_path / "left.fifo"
+    os.mkfifo(str(fifo))
+    monkeypatch.setenv("CLAUDE_BIN", "/nonexistent/stand-in")
+    with patch("fx_engine.trigger._check_lockfile", return_value=True), \
+         patch("fx_engine.trigger._run_preflight", return_value=(True, "{}")), \
+         patch("fx_engine.trigger._read_session", return_value=None), \
+         patch("fx_engine.trigger._listening_fifo", return_value=str(fifo)), \
+         patch("fx_engine.log.setup_logging", return_value=None, create=True), \
+         patch("fx_engine.trigger.os.execv") as execv:
+        with patch.dict("sys.modules", {
+            "fx_engine.backup": MagicMock(), "fx_engine.session_manager": MagicMock(),
+        }):
+            trigger_mod.main()
+    execv.assert_called_once()
+
+
+def test_main_starts_nothing_when_the_pipe_may_be_somebody_elses(monkeypatch):
+    monkeypatch.setattr("sys.argv", ["trigger.py"])
+    with patch("fx_engine.trigger._check_lockfile", return_value=True), \
+         patch("fx_engine.trigger._run_preflight", return_value=(True, "{}")), \
+         patch("fx_engine.trigger._read_session", return_value=None), \
+         patch("fx_engine.trigger._listening_fifo", return_value=False), \
+         patch("fx_engine.trigger.os.execv") as execv:
+        with patch.dict("sys.modules", {
+            "fx_engine.backup": MagicMock(), "fx_engine.session_manager": MagicMock(),
+        }):
+            with pytest.raises(SystemExit) as exc:
+                trigger_mod.main()
+    assert exc.value.code == 1
+    execv.assert_not_called()
+
+
+def test_a_test_cannot_reach_the_installed_claude():
+    """The repo-wide guard in conftest.py, seen from a test."""
+    assert os.execv.__name__ == "refuse"  # before calling it: unguarded, it would end the run
+    with pytest.raises(AssertionError, match="a test tried to"):
+        os.execv("/nonexistent/claude", ["claude"])
 
 
 def test_main_default_prompt(tmp_path: Path, monkeypatch):
@@ -458,19 +500,15 @@ def test_main_default_prompt(tmp_path: Path, monkeypatch):
     with patch("fx_engine.trigger._check_lockfile", return_value=True), \
          patch("fx_engine.trigger._run_preflight", return_value=(True, "{}")), \
          patch("fx_engine.trigger._read_session", return_value=None), \
-         patch("fx_engine.trigger.os.path.exists", return_value=True), \
+         patch("fx_engine.trigger._listening_fifo", return_value=trigger_mod.FIFO), \
          patch("fx_engine.trigger.setup_logging", return_value=None, create=True), \
          patch("fx_engine.log.setup_logging", return_value=None, create=True):
         with patch.dict("sys.modules", {
             "fx_engine.backup": MagicMock(create_backup=MagicMock(), prune_backups=MagicMock()),
             "fx_engine.session_manager": MagicMock(SessionManager=MagicMock()),
         }):
-            with patch("builtins.open", side_effect=lambda p, *a, **kw: FakeFH() if "fifo" in str(p).lower() or p == trigger_mod.FIFO else open(p, *a, **kw)):
-                try:
-                    trigger_mod.main()
-                except Exception:
-                    pass
+            real_open = open
+            with patch("builtins.open", side_effect=lambda p, *a, **kw: FakeFH() if p == trigger_mod.FIFO else real_open(p, *a, **kw)):
+                trigger_mod.main()
 
-    if written:
-        data = json.loads(written[0])
-        assert "run /loop iteration" in data["prompt"]
+    assert "run /loop iteration" in json.loads(written[0])["prompt"]

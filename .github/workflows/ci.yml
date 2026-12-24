@@ -620,6 +620,17 @@ jobs:
       - name: Process sweeps leave other projects alone
         run: bash tests/test_sweeps_own_project.sh
 
+      - name: Two projects on one computer never share a name
+        run: python3 -m pytest -q tests/test_project_key_names.py
+
+      - name: One project's timer and process stops never touch another's
+        run: python3 -m pytest -q tests/test_project_services_stay_apart.py
+
+      - name: The cron trigger (no test may start the installed claude)
+        env:
+          AUTONOMOUS_TEAM_STATE_DIR: ${{ runner.temp }}/trigger-test-state
+        run: python3 -m pytest -q fx_engine/tests/test_trigger.py
+
       - name: A missing or unreadable test command is said in one message
         run: python3 -m pytest -q tests/test_project_test_command_check.py
 

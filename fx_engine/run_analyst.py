@@ -1179,7 +1179,7 @@ def classify_stale_snapshot_consumption(
                         f"age={int(age)}s",
                         f"generated_at={generated_at}",
                         f"path={SNAPSHOT_PATH}",
-                        "check: systemctl --user status loop-snapshot-refresh.timer",
+                        "check: systemctl --user list-timers 'loop-snapshot-refresh*'",
                     ],
                     "suggested_discussion_title": (
                         "[Small] loop-snapshot-refresh.timer has not run within its "

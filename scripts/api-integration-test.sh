@@ -159,21 +159,24 @@ PYEOF
 # ---------------------------------------------------------------------------
 if [[ "$NO_START" == "false" ]]; then
   REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+  source "$REPO_ROOT/scripts/lib/project-key.sh" || exit 1
+  FX_DIR="$(fx_runtime_dir)" || exit 1
+  SERVER_LOG="$FX_DIR/api-integration-test.log"
   echo "Starting api.py on ${HOST}:${PORT} ..."
   if [[ -n "$AUTH_KEY" ]]; then
     AF_API_AUTH_KEY="$AUTH_KEY" python3 "$REPO_ROOT/fx_engine/api.py" \
-      --host "$HOST" --port "$PORT" --no-rate-limit > /tmp/api-integration-test.log 2>&1 &
+      --host "$HOST" --port "$PORT" --no-rate-limit > "$SERVER_LOG" 2>&1 &
   else
     python3 "$REPO_ROOT/fx_engine/api.py" \
-      --host "$HOST" --port "$PORT" --no-rate-limit > /tmp/api-integration-test.log 2>&1 &
+      --host "$HOST" --port "$PORT" --no-rate-limit > "$SERVER_LOG" 2>&1 &
   fi
   API_PID=$!
   sleep 3
 
   # Verify it started
   if ! curl -s --max-time 3 "${BASE}/health" > /dev/null 2>&1; then
-    echo "ERROR: Server failed to start. Check /tmp/api-integration-test.log"
-    cat /tmp/api-integration-test.log
+    echo "ERROR: Server failed to start. Check $SERVER_LOG"
+    cat "$SERVER_LOG"
     exit 1
   fi
   echo "Server started (PID $API_PID)"

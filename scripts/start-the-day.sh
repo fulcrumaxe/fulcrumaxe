@@ -163,7 +163,8 @@ else
 fi
 
 # crontab check — must be disabled
-CRON_ACTIVE=$(crontab -l 2>/dev/null | grep -vE '^[[:space:]]*#' | grep -E "run-loop-iteration|loop-watchdog" | head -1)
+# Only lines that name this project: another project's cron is not ours to judge.
+CRON_ACTIVE=$(crontab -l 2>/dev/null | grep -vE '^[[:space:]]*#' | grep -F -e "$REPO_ROOT/" -e "$PROJECT_ROOT/scripts/" -e "cd $PROJECT_ROOT " | grep -E "run-loop-iteration|loop-watchdog" | head -1)
 if [[ -n "$CRON_ACTIVE" ]]; then
   echo "  🔴 Cron has ACTIVE /loop or watchdog entries — should be disabled"
   echo "      Active line: $CRON_ACTIVE"
@@ -175,10 +176,11 @@ fi
 # Snapshot refresh timer — this is what keeps the loop snapshot under MAX_AGE.
 # It regenerates a read-only status blob; it does not run the loop, which is why
 # the cron check above is still correct and still green.
-if systemctl --user is-active --quiet loop-snapshot-refresh.timer 2>/dev/null; then
-  echo "  ✅ loop-snapshot-refresh.timer active (snapshot stays under 600s)"
+SNAPSHOT_TIMER="$(python3 "$SCRIPT_DIR/../fx_engine/snapshot_timer.py" name).timer"
+if systemctl --user is-active --quiet "$SNAPSHOT_TIMER" 2>/dev/null; then
+  echo "  ✅ $SNAPSHOT_TIMER active (snapshot stays under 600s)"
 else
-  echo "  ⚠️  loop-snapshot-refresh.timer not active — the loop snapshot will go stale"
+  echo "  ⚠️  $SNAPSHOT_TIMER not active — the loop snapshot will go stale"
   echo "      → bash scripts/install-snapshot-timer.sh"
 fi
 
