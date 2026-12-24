@@ -6,15 +6,13 @@ Every implementation must pass BOTH gates before emitting `verdict: done`.
 Run pytest / unit tests. These verify that your code matches the spec on
 synthetic inputs. They do NOT prove the feature works in production.
 
-```bash
-pytest tests/ -x -q
-```
+The project's own command is `tests.command` in `.autonomous-team/config.json`.
 
 **Optional: reproduce a mutation claim in CI, not just assert one.** If a
 Gate 1 test is new or modified and you want CI to reproduce that it can fail,
 add a `## Mutation evidence` block to the PR body (a machine-applicable
 `diff` plus the command that must go from green to red). The
-`pr-mutation-evidence` job in `.github/workflows/pr-gates.yml` applies the
+`pr-mutation-evidence` CI job, where the repository has one, applies the
 diff, runs the command on the clean tree and again on the patched tree, and
 fails the check unless it is green then red. Absence of the block is never a
 failure on this PR — this reproduces one shape of "a test that cannot fail"
@@ -28,8 +26,8 @@ This is the only way to confirm spec-vs-reality alignment.
 **Required examples by surface:**
 - **Backend endpoint**: `curl -s http://localhost:PORT/endpoint` → check response body
 - **Dashboard**: start with `bash scripts/start-dashboard.sh`, open Chrome, navigate to the affected page, take screenshot or read console for errors
-- **TUI**: `python3 -m dashboard_tui` with Pilot mode, or attach a screenshot
-- **Scripts / shell tools**: execute the script directly, e.g. `bash scripts/my-script.sh`, capture stdout
+- **Terminal UI**: run it headless, or attach a screenshot
+- **Scripts / shell tools**: execute the script directly and capture stdout
 
 **Gate 2 is N/A only with written justification**, e.g.:
 > Gate 2 N/A: this change only modifies a template file injected at spawn time;

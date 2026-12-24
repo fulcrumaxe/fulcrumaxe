@@ -51,6 +51,9 @@ case "$A" in
   "api user"*) if [[ "$A" == *jq* ]]; then echo example-bot; else echo '{"login":"example-bot"}'; fi ;;
   *"compare/"*) echo 0 ;;
   "api repos/acme/widget --jq .full_name") echo acme/widget ;;
+  # One Discussion, for the builder step: a maintainer let it in with the label.
+  *graphql*"discussion(number"*"--jq .data.repository.discussion") printf '%s\n' '{"body":"<!-- STATUS:SPEC_READY -->\n## Spec\nplanned_prs: 1\nwalk task","comments":{"pageInfo":{"hasNextPage":false},"nodes":[]}}' ;;
+  *graphql*"discussion(number"*) echo '{"data":{"repository":{"discussion":{"id":"D_1","number":1,"title":"walk","body":"<!-- STATUS:SPEC_READY -->\n## Spec\nplanned_prs: 1\nwalk task","author":{"__typename":"User","login":"example-owner","id":"U_1"},"labels":{"nodes":[{"name":"intake-approved"}]},"lastEditedAt":null,"editor":null,"userContentEdits":{"totalCount":0,"nodes":[]},"comments":{"nodes":[],"pageInfo":{"hasNextPage":false,"endCursor":null}}}}}}' ;;
   *graphql*) echo '{"data":{"repository":{"hasDiscussionsEnabled":true,"discussions":{"nodes":[],"pageInfo":{"hasNextPage":false,"endCursor":null}}}}}' ;;
   "api -X PATCH"*) echo '{}' ;;
   *"check-runs"*)
@@ -140,6 +143,62 @@ step() {
 OUT=""
 run() { local rc=0; OUT="$("$@" 2>&1)" || rc=$?; printf '%s\n' "$OUT"; return "$rc"; }
 said() { grep -qE -- "$1" <<<"$OUT" || { echo "the step did not say: $1"; return 1; }; }
+
+# The prompt a builder gets, and the fresh worktree of the committed project it
+# gets it in: every file and Python module the prompt names must be there.
+spawn_builder() {
+  local wt="$P/.claude/worktrees/agent-walk-build" bad=0
+  run bash "$E/scripts/spawn-agent.sh" --role executor --discussion 1 --task-prompt "walk task" --isolation worktree || return 1
+  said 'walk task' || return 1
+  prompt_stops_in_main || return 1
+  git -C "$P" worktree add -q --detach "$wt" HEAD || return 1
+  prompt_paths_exist "$wt" <<<"$OUT" || bad=1
+  git -C "$P" worktree remove --force "$wt"
+  return "$bad"
+}
+
+# A builder started without isolation runs pwd in the project's main checkout;
+# the folder its prompt tells it to stop in must be that one.
+prompt_stops_in_main() {
+  local named here
+  named="$(sed -n 's/^If that prints \(.*\) (the repo root, not a worktree).*/\1/p' <<<"$OUT" | head -1)"
+  here="$(cd "$P" && pwd -P)"
+  [ "$named" = "$here" ] && return 0
+  echo "a builder in the main checkout $here is not told to stop: the prompt names '$named'"
+  return 1
+}
+
+# prompt_paths_exist <worktree>: read a prompt on stdin and check, from that
+# worktree, each path with a file ending and each "python3 -m" module in it.
+prompt_paths_exist() {
+  python3 -I - "$1" 3<&0 <<'PY'
+import importlib.util, os, re, sys
+wt = sys.argv[1]
+text = os.fdopen(3).read()
+# The list under this heading names commands a builder must not run, so those
+# need not exist. Only its bullet lines are left out; the rest is checked.
+text = re.sub(r"(?ms)(^## HARD STOP — NO CLAUDE SPAWN$(?:(?!^## ).)*?rule is yours to keep:\n\n)(?:^- [^\n]*\n)+", r"\1", text)
+# Not files a fresh worktree has: written while working, or a made-up example.
+MADE = {".autonomous-team/pending-prs.json", "path/to/file"}
+PATH = r"[\w.$~{}<>*/-]*/[\w.$~{}<>*-]+\.(?:sh|py|md|json|jsonl|yml|yaml|toml|tmpl)(?![\w.])"
+bad = []
+for ref in sorted(set(re.findall(PATH, text))):
+    name = re.sub(r"^\$\{?AGENT_REPO_ROOT\}?/", "", ref)
+    # A placeholder, or a file of the user's own account.
+    if any(c in name for c in "<>*") or name.startswith(("$HOME", "~", "//")) or name in MADE:
+        continue
+    if not os.path.isfile(os.path.join(wt, name)):
+        bad.append(ref)
+os.chdir(wt)
+sys.path.insert(0, wt)
+for mod in sorted(set(re.findall(r"python3? -m ([A-Za-z_][\w.]*[A-Za-z0-9_])", text))):
+    if importlib.util.find_spec(mod.split(".")[0]) is None:
+        bad.append("python3 -m " + mod)
+for ref in bad:
+    print("a builder is told to use a file its worktree does not have: " + ref)
+sys.exit(1 if bad else 0)
+PY
+}
 
 # Files the engine folder holds and what is in them, caches aside: nothing in a
 # day may add or change one in layout 2, where that folder is not the project.
@@ -343,6 +402,7 @@ for L in "${LAYOUTS[@]}"; do
   git -C "$P" add -A && git -C "$P" commit -q -m coldstart && git -C "$P" push -q origin main
   engine_files > "$WORK/engine.before"   # later steps report their own writes only
   step start-the-day scripts/start-the-day.sh start_the_day
+  step spawn-builder scripts/spawn-agent.sh spawn_builder
   step preflight scripts/preflight-full.sh preflight
   step gate1 scripts/gate1-invoke.sh gate1
   engine_files > "$WORK/engine.before"

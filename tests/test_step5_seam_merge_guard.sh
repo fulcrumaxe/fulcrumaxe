@@ -267,6 +267,8 @@ _run_step5() {
   snap=$(mktemp --suffix='.json')
   _write_snapshot_spec_ready "$snap" "$disc"
   _write_pr_state_merging "$pr" "$disc"
+  source "$REAL_REPO_ROOT/tests/lib/gate1-receipt-fixture.sh"
+  gate1_test_env "$pr" test-owner/test-repo
 
   STUB_GH_LOG="$STUB_ROOT/gh-calls-$pr.log"
   : > "$STUB_GH_LOG"
@@ -292,6 +294,7 @@ _run_step5() {
       HOOKS_DISABLED=1 PR_DEPENDENTS_DISABLE=1 \
       STUB_GH_LOG="$STUB_GH_LOG" \
       PATH="$STUB_DIR:$PATH" \
+      "${GATE1_TEST_ENV[@]}" \
       "$@" \
       bash "$SCRIPT" 2>&1
   )

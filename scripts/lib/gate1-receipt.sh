@@ -57,6 +57,29 @@ gate1_receipt_path() {
   printf '%s/%s-%s.json' "$(gate1_receipt_dir "$state_dir" "$repo")" "$pr" "$sha"
 }
 
+GATE1_RECEIPTS_KEPT=5
+
+# gate1_receipt_set_aside STATE_DIR REPO PR SHA — before a new run on a head,
+# move its receipt to <name>.earlier-<time>. It stays readable for a person, no
+# longer counts as a receipt, and a run that dies leaves nothing that passes.
+# The newest GATE1_RECEIPTS_KEPT are kept. Fails if the receipt is still there.
+gate1_receipt_set_aside() {
+  local path f i=0
+  path="$(gate1_receipt_path "$@")"
+  if [ -e "$path" ] || [ -L "$path" ]; then
+    mv -f -- "$path" "$path.earlier-$(date -u +%Y%m%dT%H%M%S.%NZ)" || return 1
+  fi
+  local old=()
+  for f in "$path.earlier-"*; do
+    [ -e "$f" ] && old+=("$f")
+  done
+  while [ $((${#old[@]} - i)) -gt "$GATE1_RECEIPTS_KEPT" ]; do
+    rm -f -- "${old[$i]}" 2>/dev/null || true
+    i=$((i + 1))
+  done
+  return 0
+}
+
 # gate1_receipt_write STATE_DIR REPO PR SHA TREE_ROOT RUNNER_COPY \
 #                      CONTAINMENT_MODE PROBES_JSON VERDICT ENV_JSON \
 #                      MANIFEST_PATH

@@ -113,6 +113,41 @@ sys.exit(1 if miss else 0)
 PY
 }
 
+# A reinstall gives only the engine's own copies the installed paths: a line a
+# person added to a card and a card of their own keep theirs, and a card an
+# older install wrote and nobody changed is brought up to date.
+persons_cards_kept() { # <project> <layout>
+  local proj="$1" lay="$2" pre="" note="Then run scripts/preflight-fast.sh, our own copy."
+  [ "$lay" = 2 ] && pre="fx-"
+  local dir="$proj/.claude/agents"
+  echo "$note" >> "$dir/${pre}executor.md"
+  printf 'My agent: bash scripts/preflight-fast.sh\n' > "$dir/fx-mine.md"
+  cp "$dir/fx-mine.md" "$WORK/mine"
+  if [ "$lay" = 2 ]; then
+    # What an earlier installer left: the engine's names without the engine folder,
+    # recorded in the manifest as its own.
+    python3 - "$proj" <<'PY' || return 1
+import hashlib, json, sys
+proj, rel = sys.argv[1], ".claude/agents/fx-acceptance-tester.md"
+text = open(proj + "/" + rel).read()
+assert ".fulcrumaxe/engine/scripts/preflight-fast.sh" in text, "the card names no engine gate"
+old = text.replace(".fulcrumaxe/engine/", "").encode()
+open(proj + "/" + rel, "wb").write(old)
+path = proj + "/.autonomous-team/engine-files.json"
+m = json.load(open(path))
+hits = [f for f in m["files"] if f["path"] == rel]
+assert hits, "the manifest does not list the card"
+hits[0]["sha256"] = hashlib.sha256(old).hexdigest()
+json.dump(m, open(path, "w"))
+PY
+  fi
+  bash "$BOOTSTRAP" --repo acme/widget "$proj" >"$WORK/cards$lay.log" 2>&1 || { tail -15 "$WORK/cards$lay.log"; return 1; }
+  grep -qxF "$note" "$dir/${pre}executor.md" || { echo "the added line was changed or lost"; return 1; }
+  cmp "$dir/fx-mine.md" "$WORK/mine" || { echo "the person's own card was changed"; return 1; }
+  [ "$lay" = 1 ] || grep -q '\.fulcrumaxe/engine/scripts/preflight-fast\.sh' "$dir/fx-acceptance-tester.md" \
+    || { echo "the unchanged older card was not updated"; return 1; }
+}
+
 for L in "${LAYOUTS[@]}"; do
   echo "=== layout $L ==="
   P="$WORK/l$L"
@@ -161,6 +196,7 @@ sys.exit(0 if v == int(sys.argv[2]) else "layout %r" % v)' "$P/.autonomous-team/
              after="$(cd "$1" && git status --porcelain | LC_ALL=C sort | sha256sum)"
              [ "$before" = "$after" ] || { echo "second run changed the tree"; exit 1; }' \
       _ "$P" "$BOOTSTRAP" "$WORK/again$L.log"
+  check "a reinstall leaves what a person wrote and updates an unchanged card" persons_cards_kept "$P" "$L"
 done
 
 echo ""

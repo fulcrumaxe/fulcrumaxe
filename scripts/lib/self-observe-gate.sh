@@ -55,15 +55,20 @@
 # Pass --shadow to emit the shadow-mode variant (writes retros but never flips verdict).
 # repo_root may be given as a positional arg (either order relative to --shadow);
 # if omitted, falls back to $REPO_ROOT, then `git rev-parse --show-toplevel`.
+# A second positional arg names the checkout Claude Code files transcripts under,
+# when that is not repo_root (layout 2: repo_root is the engine folder).
 self_observe_gate_block() {
   local shadow=0
   local repo_root=""
+  local session_root=""
   local arg
   for arg in "$@"; do
     if [[ "$arg" == "--shadow" ]]; then
       shadow=1
-    else
+    elif [[ -z "$repo_root" ]]; then
       repo_root="$arg"
+    else
+      session_root="$arg"
     fi
   done
 
@@ -84,7 +89,9 @@ self_observe_gate_block() {
   # ~/.claude/projects/ by replacing every "/" with "-" (see fx_engine/_repo.py's
   # _project_transcript_slug(), which this mirrors for the shell context — same
   # rule, no new resolver).
-  local slug="${repo_root//\//-}"
+  session_root="${session_root:-$repo_root}"
+  local slug="${session_root%/}"
+  slug="${slug//\//-}"
 
   if [[ "$shadow" == "1" ]]; then
     local block
@@ -100,7 +107,7 @@ worktrees — this uses $HOME directly instead (D#856):
 ```bash
 AGENT_ID=$(basename "$WORKTREE_PATH" | sed 's/^agent-//')
 AGENT_REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
-TRANSCRIPT=$(ls -t $HOME/.claude/projects/__TRANSCRIPT_SLUG__/*/subagents/agent-${AGENT_ID}.jsonl 2>/dev/null | head -1)
+TRANSCRIPT=$(ls -t "$HOME/.claude/projects/__TRANSCRIPT_SLUG__"/*/subagents/agent-${AGENT_ID}.jsonl 2>/dev/null | head -1)
 [ -r "$TRANSCRIPT" ] || TRANSCRIPT=""
 if [ -z "$TRANSCRIPT" ]; then
   # Cannot read transcript -- emit skip and proceed (shadow mode anyway).
@@ -159,7 +166,7 @@ worktrees — this uses $HOME directly instead (D#856):
 ```bash
 AGENT_ID=$(basename "$WORKTREE_PATH" | sed 's/^agent-//')
 AGENT_REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
-TRANSCRIPT=$(ls -t $HOME/.claude/projects/__TRANSCRIPT_SLUG__/*/subagents/agent-${AGENT_ID}.jsonl 2>/dev/null | head -1)
+TRANSCRIPT=$(ls -t "$HOME/.claude/projects/__TRANSCRIPT_SLUG__"/*/subagents/agent-${AGENT_ID}.jsonl 2>/dev/null | head -1)
 [ -r "$TRANSCRIPT" ] || TRANSCRIPT=""
 if [ -z "$TRANSCRIPT" ]; then
   # Cannot read transcript -- emit skip and proceed.
@@ -192,7 +199,7 @@ else
       --turn-idx "$TURN_IDX"
   fi
 fi
-BUDGET_PCT=$(python3 __REPO_ROOT__/fx_engine/budget.py status --json 2>/dev/null \
+BUDGET_PCT=$(python3 "__REPO_ROOT__/fx_engine/budget.py" status --json 2>/dev/null \
   | python3 -c "import json,sys; d=json.load(sys.stdin); print(int(d.get('pct_used',0)))" 2>/dev/null || echo 0)
 if [ "$BUDGET_PCT" -ge 80 ]; then
   echo "Self-observe gate skipped: budget at ${BUDGET_PCT}%"

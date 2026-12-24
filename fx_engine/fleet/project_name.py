@@ -48,6 +48,7 @@ import json
 import sys
 from pathlib import Path
 
+from fx_engine import project_paths
 from fx_engine._repo_remote import repo_slug_from_git_config
 
 
@@ -56,8 +57,7 @@ class ProjectNameUnresolvable(RuntimeError):
 
 
 def _default_repo_root() -> Path:
-    # fx_engine/fleet/project_name.py -> fx_engine/fleet -> backend -> <repo root>
-    return Path(__file__).resolve().parents[2]
+    return project_paths.install_root()
 
 
 def resolve_project_name(repo_root: str | Path | None = None) -> str:

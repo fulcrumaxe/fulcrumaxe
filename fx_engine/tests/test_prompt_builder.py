@@ -12,6 +12,8 @@ Covers:
 """
 
 import json
+import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -20,7 +22,9 @@ import pytest
 # Allow running from repo root
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
-from fx_engine.prompt_builder import SpawnPrompt, build_from_psc, _SECURITY_BLOCK, _REPO_ROOT
+from fx_engine.prompt_builder import (
+    SpawnPrompt, build_from_psc, _SECURITY_BLOCK, _main_checkout,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -123,7 +127,7 @@ class TestWorktreeBlock:
         sp = _make_prompt(worktree_path="/tmp/wt-test-abc")
         result = sp.render()
         assert "YOUR WORKTREE: /tmp/wt-test-abc" in result
-        assert f"Never write to {_REPO_ROOT}/" in result
+        assert f"Never write to {_main_checkout()}/" in result
 
     def test_worktree_block_after_volatile_boundary(self):
         sp = _make_prompt(worktree_path="/tmp/wt-test-xyz")
@@ -140,7 +144,7 @@ class TestWorktreeBlock:
         expected = (
             "YOUR WORKTREE: /tmp/wt-locked\n"
             "Use this path as the absolute prefix for EVERY Edit/Write call.\n"
-            f"Never write to {_REPO_ROOT}/<file> — that is main, not your worktree.\n"
+            f"Never write to {_main_checkout()}/<file> — that is main, not your worktree.\n"
             "All file paths passed to Edit or Write MUST start with this worktree path.\n"
             "Before your first Edit/Write, run: pwd   to confirm your absolute worktree root.\n"
             "\n"
@@ -158,6 +162,21 @@ class TestWorktreeBlock:
 
 
 class TestUnprovisionedWorktreeBlock:
+    def test_the_git_dir_check_tells_a_worktree_from_the_main_checkout(self, tmp_path):
+        main, wt = tmp_path / "my project", tmp_path / "wt"
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+        subprocess.run([*git, "init", "-q", str(main)], check=True)
+        subprocess.run([*git, "-C", str(main), "commit", "-q", "--allow-empty", "-m", "b"], check=True)
+        subprocess.run([*git, "-C", str(main), "worktree", "add", "-q", "--detach", str(wt)], check=True)
+        (main / "a" / "b").mkdir(parents=True)
+        (wt / "a").mkdir()
+        block = _make_prompt(worktree_path=None, worktree_unprovisioned=True).render()
+        check = next(line for line in block.splitlines() if "--git-common-dir" in line)
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        for where, said in ((main, True), (main / "a" / "b", True), (wt, False), (wt / "a", False)):
+            r = subprocess.run(["bash", "-c", check], cwd=where, env=env, capture_output=True, text=True)
+            assert ("MAIN-CHECKOUT" in r.stdout) == said, (where, r.stdout, r.stderr)
+
     def test_absent_when_not_requested(self):
         # worktree_path=None and worktree_unprovisioned=False (default): no
         # isolation was requested at all — stay silent, exactly like before.

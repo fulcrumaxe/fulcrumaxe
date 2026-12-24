@@ -1279,9 +1279,9 @@ except Exception:
     print('false')
 " "$TRUSTED_ROOT" 2>/dev/null || echo "false")
     if [[ "$SO_GATE_ENABLED" == "true" ]]; then
-      SELF_OBSERVE_GATE=$(self_observe_gate_block "$REPO_ROOT" 2>/dev/null || true)
+      SELF_OBSERVE_GATE=$(self_observe_gate_block "$REPO_ROOT" "$TRUSTED_ROOT" 2>/dev/null || true)
     else
-      SELF_OBSERVE_GATE=$(self_observe_gate_block --shadow "$REPO_ROOT" 2>/dev/null || true)
+      SELF_OBSERVE_GATE=$(self_observe_gate_block --shadow "$REPO_ROOT" "$TRUSTED_ROOT" 2>/dev/null || true)
     fi
   fi
 fi

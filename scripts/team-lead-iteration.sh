@@ -637,18 +637,25 @@ else
 
     if [ "$has_code_review" -gt 0 ]; then
       log "Merging PR #$pr_num: $pr_title"
+      # A label does not stand in for a test run of this head (gate1_loop_refuses).
+      # Asked first: the cloud is not asked about a merge that cannot happen.
+      if ! source "$SCRIPT_DIR/lib/gate1-receipt-check.sh"; then
+        log "PR #$pr_num: the Gate 1 receipt check could not be loaded; not merging"
+        continue
+      fi
+      # This loop has no test mode: the check never reads GATE1_RECEIPT_* stand-ins.
+      if STEP5_TEST_MODE="" gate1_loop_refuses "$pr_num" "$CODE_REPO" "$TRUSTED_ROOT"; then
+        log "PR #$pr_num: not merging. $GATE1_RECEIPT_CHECK_REASON"
+        continue
+      fi
       # EB-10d: with cloud_bridge.operate true the cloud must say act or announce for THIS head before
       # the squash-merge (decide engine_merge, key merge:<pr>:<head sha>). Operate off or absent: the
       # gate returns 0 at once and nothing changes. A dry run merges nothing, so it asks nothing.
       if [ "$DRY_RUN" = "false" ]; then
         _cloud_rc=0
-        _cloud_sha=""
         if [ -f "$SCRIPT_DIR/lib/cloud-merge-gate.sh" ]; then
           source "$SCRIPT_DIR/lib/cloud-merge-gate.sh"
-          if CLOUD_MERGE_GATE_ROOT="$TRUSTED_ROOT" cloud_merge_gate_operate_on; then
-            _cloud_sha=$(gh pr view "$pr_num" --repo "$CODE_REPO" --json headRefOid --jq .headRefOid 2>/dev/null || echo "")
-          fi
-          CLOUD_MERGE_GATE_ROOT="$TRUSTED_ROOT" cloud_merge_gate "$pr_num" "$_cloud_sha" || _cloud_rc=$?
+          CLOUD_MERGE_GATE_ROOT="$TRUSTED_ROOT" cloud_merge_gate "$pr_num" "$GATE1_LOOP_HEAD" || _cloud_rc=$?
         elif grep -qE '"operate"[[:space:]]*:[[:space:]]*(true|"|[^f[:space:]])' "$TRUSTED_ROOT/.autonomous-team/config.json" 2>/dev/null; then
           _cloud_rc=5
         fi
@@ -657,27 +664,14 @@ else
           continue
         fi
       fi
-      # A label does not override a failed Gate 1 run recorded for this head.
-      # Asked after the cloud, so a halt or a refusal is reported as itself.
-      if ! source "$SCRIPT_DIR/lib/gate1-receipt-check.sh"; then
-        log "PR #$pr_num: the Gate 1 receipt check could not be loaded; not merging"
-        continue
-      fi
-      if gate1_recorded_failure "$pr_num" "$CODE_REPO"; then
-        log "PR #$pr_num: not merging. $GATE1_RECEIPT_CHECK_REASON"
-        continue
-      fi
       # Two-repo mode: the code repo's own auto-delete removes merged branches.
       _del_flag="--delete-branch"
       if [ -f "$SCRIPT_DIR/lib/two-repo-mode.sh" ]; then
         source "$SCRIPT_DIR/lib/two-repo-mode.sh"
         declare -F two_repo_mode_active >/dev/null 2>&1 && two_repo_mode_active && _del_flag=""
       fi
-      if [ -n "${_cloud_sha:-}" ]; then
-        dry "gh pr merge $pr_num --squash $_del_flag --match-head-commit $_cloud_sha --repo $CODE_REPO"
-      else
-        dry "gh pr merge $pr_num --squash $_del_flag --repo $CODE_REPO"
-      fi
+      # Pinned to the commit whose tests Gate 1 recorded: a later push is not merged.
+      dry "gh pr merge $pr_num --squash $_del_flag --match-head-commit $GATE1_LOOP_HEAD --repo $CODE_REPO"
       if [ "$DRY_RUN" = "false" ]; then
         PR_BODY=$(gh pr view "$pr_num" --repo "$CODE_REPO" --json body --jq '.body' 2>/dev/null || echo "")
         DISC_NUM=$(echo "$PR_BODY" | grep -oE 'Closes #([0-9]+)|Discussion #([0-9]+)' | grep -oE '[0-9]+' | head -1 || echo "")

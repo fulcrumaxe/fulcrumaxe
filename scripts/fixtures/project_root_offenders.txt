@@ -14,14 +14,13 @@
 1 fx_engine/api_routes.py names project data without the resolver; not moved yet
 1 fx_engine/audit_trail.py names project data without the resolver; not moved yet
 1 fx_engine/budget.py names project data without the resolver; not moved yet
-3 fx_engine/claude_spawn_tracker.py uses its own location as the project; gate, merge or update path, not moved yet
+1 fx_engine/claude_spawn_tracker.py uses its own location as the project; gate, merge or update path, not moved yet
 1 fx_engine/config_watcher.py names project data without the resolver; not moved yet
 1 fx_engine/context_manager.py names project data without the resolver; not moved yet
 1 fx_engine/control_plane.py names project data without the resolver; not moved yet
 1 fx_engine/corpus_drift/report.py names project data without the resolver; not moved yet
 2 fx_engine/cost_tracker.py names project data without the resolver; not moved yet; also reaches above its own folder
 1 fx_engine/discussion_outbox.py names project data without the resolver; not moved yet
-1 fx_engine/fleet/project_name.py names project data without the resolver; not moved yet
 1 fx_engine/lessons.py names project data without the resolver; not moved yet
 1 fx_engine/loop_metrics_path.py names project data without the resolver; not moved yet
 2 fx_engine/loop_runs.py uses its own location as the project; not moved yet
@@ -33,7 +32,6 @@
 1 fx_engine/orchestrator/sdk_status.py names project data without the resolver; not moved yet
 1 fx_engine/plugin_loader.py names project data without the resolver; not moved yet
 1 fx_engine/project_config.py names project data without the resolver; not moved yet
-1 fx_engine/prompt_builder.py names project data without the resolver; not moved yet
 2 fx_engine/prompt_drift.py uses its own location as the project; not moved yet
 2 fx_engine/red_main_check.py uses its own location as the project; not moved yet
 1 fx_engine/repo_divergence.py names project data without the resolver; not moved yet
@@ -50,7 +48,6 @@
 2 fx_engine/session_manager.py uses its own location as the project; not moved yet
 7 fx_engine/spawn_diff.py uses its own location as the project; gate, merge or update path, not moved yet
 1 fx_engine/spawn_guard.py names project data without the resolver; gate, merge or update path, not moved yet
-2 fx_engine/spawn_templates.py uses its own location as the project; gate, merge or update path, not moved yet
 2 fx_engine/state_paths.py uses its own location as the project; day-one script, not moved yet
 2 fx_engine/stats/scheduled_jobs.py uses its own location as the project; not moved yet
 1 fx_engine/stats_writer.py names project data without the resolver; not moved yet

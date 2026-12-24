@@ -42,6 +42,7 @@ from pathlib import Path
 # Allow running as a script from repo root
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from fx_engine import project_paths  # noqa: E402
 from fx_engine.dial_cli import cmd_dials as _cmd_dials  # noqa: E402
 
 _CONFIG_PATH = Path(".autonomous-team/config.json")
@@ -297,9 +298,8 @@ def _resolve_config_path() -> Path:
     override = os.environ.get("AF_CONTROL_PLANE_CONFIG")
     if override:
         return Path(override)
-    here = Path(__file__).resolve().parent
-    repo_root = here.parent
-    return repo_root / _CONFIG_PATH
+    # The project's config: in layout 2 the engine's own folder has none.
+    return project_paths.install_root() / _CONFIG_PATH
 
 
 class ControlPlane:
