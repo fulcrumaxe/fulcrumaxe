@@ -12,10 +12,10 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1939 |
-| project | 430 |
-| unclear | 1270 |
-| files | 683 |
+| engine | 1941 |
+| project | 431 |
+| unclear | 1271 |
+| files | 684 |
 
 | File | engine | project | unclear |
 |---|---|---|---|
@@ -233,7 +233,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/coldstart-interview/tests/test_generate.py | 4 | 4 | 1 |
 | scripts/coldstart-project.sh | 2 | 0 | 1 |
 | scripts/coldstart-unified.sh | 2 | 0 | 1 |
-| scripts/coldstart.sh | 7 | 0 | 1 |
+| scripts/coldstart.sh | 8 | 0 | 1 |
 | scripts/compute-pr-defect-density.sh | 1 | 0 | 1 |
 | scripts/count-claim-scan-git-calls.sh | 0 | 0 | 1 |
 | scripts/cron/backfill-agent-runs.sh | 1 | 0 | 2 |
@@ -438,6 +438,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_coldstart_repo_visibility.sh | 5 | 1 | 0 |
 | tests/test_coldstart_state_containment.sh | 5 | 0 | 1 |
 | tests/test_coldstart_state_dir_guard.sh | 2 | 0 | 0 |
+| tests/test_coldstart_two_repo_layout2.sh | 1 | 1 | 1 |
 | tests/test_commands_twin_divergence.sh | 3 | 0 | 0 |
 | tests/test_completion_block.py | 1 | 0 | 1 |
 | tests/test_cross_file_detector.py | 7 | 0 | 3 |

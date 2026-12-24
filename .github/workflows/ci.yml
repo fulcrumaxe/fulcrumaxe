@@ -685,6 +685,11 @@ jobs:
       - name: In layout 2 the gates read the project
         run: bash tests/test_layout2_gate_roots.sh
 
+      - name: A fresh two-repository install writes both repos
+        run: |
+          bash tests/test_coldstart_two_repo_layout2.sh
+          bash tests/test_coldstart_code_plane.sh
+
   # Runs the always-on preflight gates in CI itself (D#2271/D#2289 PR-b).
   # Before this job existed, no CI job invoked preflight at all — an
   # executor's local `preflight-fast.sh` run was the only place these gates
