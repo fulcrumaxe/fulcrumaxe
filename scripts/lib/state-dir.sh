@@ -76,3 +76,13 @@ except Exception:
 
   unset _STATE_DIR_SCRIPT_DIR _STATE_DIR_REPO_ROOT _STATE_DIR_PROJECT_JSON _STATE_DIR_ENGINE _STATE_DIR_INSTALLED
 fi
+
+# A state folder is one project's. In a project install, one that is another's (a copied
+# project, a wrong path, set or configured) is refused; see fx_engine/state_owner.py.
+_STATE_DIR_OWNER="$(dirname "${BASH_SOURCE[0]}")/../../fx_engine/state_owner.py"
+if [[ -n "${AUTONOMOUS_TEAM_STATE_DIR:-}" && -f "$_STATE_DIR_OWNER" ]] &&
+   ! python3 "$_STATE_DIR_OWNER" check "$AUTONOMOUS_TEAM_STATE_DIR"; then
+  unset _STATE_DIR_OWNER
+  return 1 2>/dev/null || exit 1
+fi
+unset _STATE_DIR_OWNER

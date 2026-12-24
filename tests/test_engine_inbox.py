@@ -16,7 +16,7 @@ import pytest
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 COPY = ["scripts/engine-inbox.py", "scripts/lib/cloud_decide.py", "scripts/lib/cloud_engine_gate.py", "scripts/lib/engine_emit.py",
         "scripts/lib/engine_agent_events.py", "scripts/lib/subagent_payload.py", "schemas/engine-events.v1.json", "fx_engine/dial_registry.py",
-        "fx_engine/cloud_ceiling.py", "fx_engine/state_paths.py", "fx_engine/state_dir_config.py"]
+        "fx_engine/cloud_ceiling.py", "fx_engine/state_paths.py", "fx_engine/state_dir_config.py", "fx_engine/state_owner.py"]
 REPO_ID = 4242
 ASK = "0123456789abcdef"
 SYSTEM = [{"kind": "system", "reason": "t"}]

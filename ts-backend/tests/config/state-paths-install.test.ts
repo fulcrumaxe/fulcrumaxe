@@ -1,6 +1,6 @@
 /** A project install takes its state folder from the project, never from the home folder. */
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { stateDir } from "../../src/config/state-paths.js";
@@ -34,6 +34,17 @@ describe("stateDir in a project install", () => {
     expect(() => stateDir(engine)).toThrow("no state folder for this project");
     writeFileSync(join(project, ".autonomous-team", "project.json"), JSON.stringify({ state_dir: "state" }));
     expect(() => stateDir(engine)).toThrow("no state folder for this project");
+  });
+
+  it("refuses a folder another project owns, named or set", () => {
+    cpSync(join(import.meta.dir, "../../../fx_engine"), join(engine, "fx_engine"), { recursive: true });
+    const theirs = join(project, "their-state");
+    mkdirSync(theirs);
+    writeFileSync(join(theirs, "owner-project"), `${tmpdir()}\n`);
+    writeFileSync(join(project, ".autonomous-team", "project.json"), JSON.stringify({ state_dir: theirs }));
+    expect(() => stateDir(engine)).toThrow("belongs to");
+    process.env["AUTONOMOUS_TEAM_STATE_DIR"] = theirs;
+    expect(() => stateDir(engine)).toThrow("belongs to");
   });
 
   it("keeps the home default for an engine at the project root, and the variable wins", () => {

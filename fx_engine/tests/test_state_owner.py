@@ -1,0 +1,77 @@
+"""Whose state folder is this (fx_engine/state_owner.py). The installed cases are in tests/test_day_walk.sh."""
+
+from __future__ import annotations
+
+import json
+import os
+
+import pytest
+
+from fx_engine import state_owner
+
+
+def _project(tmp_path, name, repo="acme/widget"):
+    project = tmp_path / name
+    (project / ".autonomous-team").mkdir(parents=True)
+    (project / ".autonomous-team" / "project.json").write_text(json.dumps({"repo": repo}))
+    return str(project)
+
+
+def _records(tmp_path, repo=None):
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / "audit.jsonl").write_text("records\n")
+    if repo:
+        (state / "project.json").write_text(json.dumps({"repo": repo}))
+    return state
+
+
+def _snapshot(state):
+    return {p.name: p.read_bytes() for p in state.iterdir()}
+
+
+def test_an_empty_or_missing_folder_is_marked_on_first_use(tmp_path):
+    project = _project(tmp_path, "a")
+    state = tmp_path / "state"
+    assert state_owner.use(str(state), project) is None
+    assert (state / "owner-project").read_text().strip() == os.path.realpath(project)
+    assert "belongs to" in state_owner.use(str(state), _project(tmp_path, "b"))
+
+
+@pytest.mark.parametrize("theirs,refused", [("other/team", "holds the records of other/team"),
+                                            (None, "does not say whose")])
+def test_unmarked_records_that_are_not_shown_to_be_ours_stay_untouched(tmp_path, theirs, refused):
+    state = _records(tmp_path, theirs)
+    before = _snapshot(state)
+    assert refused in state_owner.use(str(state), _project(tmp_path, "a"))
+    assert _snapshot(state) == before
+
+
+def test_unmarked_records_of_the_same_repository_are_marked(tmp_path):
+    state = _records(tmp_path, "Acme/Widget")
+    assert state_owner.use(str(state), _project(tmp_path, "a")) is None
+    assert (state / "owner-project").exists()
+
+
+def test_claim_takes_a_moved_project_but_never_one_that_exists(tmp_path):
+    state = _records(tmp_path, "other/team")
+    owner = _project(tmp_path, "owner")
+    (state / "owner-project").write_text(owner + "\n")
+    before = _snapshot(state)
+    other = _project(tmp_path, "a")
+    assert "which exists" in state_owner.claim(str(state), other)
+    assert _snapshot(state) == before
+    os.rename(owner, tmp_path / "moved")
+    assert "no longer exists" in state_owner.problem(str(state), other)
+    assert state_owner.claim(str(state), str(tmp_path / "moved")) is None
+    assert state_owner.problem(str(state), str(tmp_path / "moved")) is None
+
+
+def test_links_are_resolved_before_comparing(tmp_path):
+    project = _project(tmp_path, "a")
+    state = tmp_path / "state"
+    state_owner.use(str(state), project)
+    os.symlink(project, tmp_path / "link")
+    assert state_owner.problem(str(state), str(tmp_path / "link")) is None
+    os.symlink(state, tmp_path / "state-link")
+    assert "belongs to" in state_owner.problem(str(tmp_path / "state-link"), _project(tmp_path, "b"))

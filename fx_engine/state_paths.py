@@ -183,7 +183,7 @@ def _state_dir(var_name: str = "STATE_DIR") -> Path:
                 "the process was launched from. Set it to an absolute path "
                 "(e.g. $(mktemp -d), or ~/.autonomous-forever-state)."
             )
-        return path
+        return state_dir_config.verified(path)  # the override may name another project's too
     legacy = Path.home() / ".autonomous-forever-state"
     if state_dir_config.installed_in_project():
         return state_dir_config.require(legacy)  # the project's folder, or stop

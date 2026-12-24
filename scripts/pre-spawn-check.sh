@@ -34,7 +34,7 @@ PROJECT_ROOT="$(fx_project_root)" || exit 1
 TRUSTED_ROOT="$(fx_trusted_main_root)" || exit 1   # authorisation inputs: never the cwd or a PR checkout
 MAIN_ROOT="$(fx_main_root)" || exit 1   # state shared by every worktree
 # shellcheck source=scripts/lib/state-dir.sh
-source "$SCRIPT_DIR/lib/state-dir.sh" || true
+[[ ! -f "$SCRIPT_DIR/lib/state-dir.sh" ]] || source "$SCRIPT_DIR/lib/state-dir.sh" || exit 1
 
 ROLE=""
 DISCUSSION=""

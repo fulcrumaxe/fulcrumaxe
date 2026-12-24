@@ -10,11 +10,10 @@
 _REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 _GH_TOKEN_HOME="${HOME}/.autonomous-forever-state"
 # A project install never borrows the app key in the home folder (another project's).
-case "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)" in
-  */.fulcrumaxe/engine)  # fx-engine-owned: where the engine sits
-    source "$_REPO_ROOT/scripts/lib/state-dir-project.sh" 2>/dev/null || true
-    _GH_TOKEN_HOME="${AUTONOMOUS_TEAM_STATE_DIR:-/dev/null}" ;;
-esac
+if ( [[ -f "$_REPO_ROOT/scripts/lib/project-root.sh" ]] && source "$_REPO_ROOT/scripts/lib/project-root.sh" && fx_engine_installed ); then
+  source "$_REPO_ROOT/scripts/lib/state-dir-project.sh" 2>/dev/null || true
+  _GH_TOKEN_HOME="${AUTONOMOUS_TEAM_STATE_DIR:-/dev/null}"
+fi
 _GH_TOKEN_PEM="${GITHUB_APP_KEY_PATH:-${_GH_TOKEN_HOME}/secrets/github-app.pem}"
 unset _GH_TOKEN_HOME
 

@@ -154,7 +154,11 @@ info "Done."
 info "  Migrated      : $migrated"
 info "  Already linked: $already_linked"
 info "  Skipped (backed up + symlinked): $skipped_external_exists"
-echo ""
-info "To use a custom state dir in future sessions, export:"
-info "  export AUTONOMOUS_TEAM_STATE_DIR=\"$STATE_DIR\""
-info "Or add it to your shell profile / .envrc."
+# A project install takes its folder from project.json. An export left in a shell
+# profile would point every other project on this computer at this one.
+if ! ( source "$(dirname "${BASH_SOURCE[0]}")/lib/project-root.sh" && fx_engine_installed ); then
+  echo ""
+  info "To use a custom state dir in future sessions, export:"
+  info "  export AUTONOMOUS_TEAM_STATE_DIR=\"$STATE_DIR\""
+  info "Or add it to your shell profile / .envrc."
+fi

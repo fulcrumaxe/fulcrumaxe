@@ -160,18 +160,19 @@ def build_payload_shape_row(payload: object) -> dict:
     }
 
 
-def default_state_dir(home: str) -> Path | None:
-    """The state folder when the variable is unset: the home-folder default, or
-    in a project install only the project's own (None: write nothing)."""
+def default_state_dir(home: str, override: str = "") -> Path | None:
+    """The state folder: the variable's, else the home-folder default; in a
+    project install only one that is this project's (None: write nothing)."""
     legacy = Path(home) / ".autonomous-forever-state"
-    engine = Path(__file__).resolve().parent.parent
-    if not (engine.name == "engine" and engine.parent.name == ".fulcrumaxe"):  # fx-engine-owned: where the engine sits
-        return legacy
     try:
-        sys.path.insert(0, str(engine))
-        from fx_engine import state_dir_config
-
-        return state_dir_config.configured()
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+        try:
+            from fx_engine import state_dir_config
+        except ImportError:  # the hooks copied on their own: no install to check against
+            return Path(override) if override else legacy
+        if override:
+            return state_dir_config.usable(Path(override))
+        return state_dir_config.default(legacy)
     except Exception:
         return None
 
@@ -207,7 +208,7 @@ def _resolve_state_dir() -> Path | None:
     try:
         env = os.environ.get("AUTONOMOUS_TEAM_STATE_DIR")
         if env is not None:
-            return Path(env) if env.strip() else None
+            return default_state_dir(os.environ.get("HOME") or "", env) if env.strip() else None
         home = os.environ.get("HOME")
         if not home:
             return None

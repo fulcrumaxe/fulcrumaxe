@@ -102,15 +102,18 @@ if python3 -c 'import socket,sys; sys.exit(0 if socket.socket().connect_ex(("127
 else
   python3 fx_engine/api.py --port "$SMOKE_PORT" &
   API_PID=$!
+  # Stop it however this script ends: left running it holds the port for every project.
+  trap '[[ -z "$API_PID" ]] || kill "$API_PID" 2>/dev/null || true' EXIT
   sleep 2
 fi
 
 if [[ -z "$API_PID" ]]; then
   :
 elif kill -0 "$API_PID" 2>/dev/null; then
-  HEALTH=$(curl -s --max-time 3 "http://localhost:${SMOKE_PORT}/health" 2>&1)
-  kill "$API_PID" 2>/dev/null
+  HEALTH=$(curl -s --max-time 3 "http://localhost:${SMOKE_PORT}/health" 2>&1) || true
+  kill "$API_PID" 2>/dev/null || true
   wait "$API_PID" 2>/dev/null || true
+  API_PID=""
 
   if echo "$HEALTH" | python3 -c "import sys,json; d=json.load(sys.stdin); sys.exit(0 if d.get('ok') else 1)" 2>/dev/null; then
     _pass "api.py GET /health → 200 ok"

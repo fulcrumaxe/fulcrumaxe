@@ -14,7 +14,8 @@ import sys
 from pathlib import Path
 
 PKG = Path(__file__).resolve().parent.parent
-FILES = ["_repo.py", "_repo_planes.py", "_repo_remote.py", "state_dir_config.py"]
+# The whole package, as an install has it: resolving a state folder reads several modules.
+FILES = sorted(p.name for p in PKG.glob("*.py") if p.name != "__init__.py")
 
 
 def _engine_at(engine_dir: Path) -> None:

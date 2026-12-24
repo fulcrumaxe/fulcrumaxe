@@ -1087,6 +1087,10 @@ preflight_scan
 if _pf_is_update; then
   PF_IS_UPDATE=true
 fi
+# An install that still counted its agents in the home folder: the new count starts empty.
+if [[ -f "$TARGET/.fulcrumaxe/engine/scripts/pre-spawn-check.sh" && ! -f "$TARGET/.fulcrumaxe/engine/fx_engine/state_owner.py" ]]; then
+  echo "NOTE: agents started before this update are no longer counted against the cap on agents at once, which is now counted per project. Let running agents finish before starting more."
+fi
 # One entry per path (a hand-placed script and the rsync tree can name the same one).
 if [[ "${#PF_CLASHES[@]}" -gt 0 ]]; then
   mapfile -t PF_CLASHES < <(printf '%s\n' "${PF_CLASHES[@]}" | LC_ALL=C sort -u)

@@ -12,7 +12,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1931 |
+| engine | 1932 |
 | project | 440 |
 | unclear | 1260 |
 | files | 679 |
@@ -277,7 +277,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/lib/discussion-merge-count.sh | 2 | 0 | 0 |
 | scripts/lib/engine_emit.py | 0 | 0 | 1 |
 | scripts/lib/external_intake_gate.py | 2 | 1 | 4 |
-| scripts/lib/gh-token.sh | 3 | 0 | 1 |
+| scripts/lib/gh-token.sh | 4 | 0 | 1 |
 | scripts/lib/instruction_paths.py | 1 | 0 | 2 |
 | scripts/lib/intake_baseline.py | 1 | 1 | 2 |
 | scripts/lib/muse-spawn-prompt.sh | 2 | 0 | 2 |

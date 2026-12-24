@@ -12,13 +12,15 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from pathlib import Path
 
 ENGINE_ROOT = Path(__file__).resolve().parent.parent
+_SAID: set[str] = set()
 
 
 class NoStateDirError(RuntimeError):
-    """A layout 2 project has no state folder configured."""
+    """A layout 2 project has no state folder it may use."""
 
 
 def installed_in_project() -> bool:
@@ -29,11 +31,15 @@ def project_config() -> Path:
     """The project.json of the project's main checkout (layout 2)."""
     from fx_engine import project_paths  # local: keeps this module importable alone
 
-    return Path(project_paths.trusted_main_root()) / ".autonomous-team" / "project.json"
+    return settings_of(project_paths.trusted_main_root())
+
+
+def settings_of(project: str) -> Path:
+    return Path(project) / ".autonomous-team" / "project.json"
 
 
 def configured() -> Path | None:
-    """The absolute state_dir the project names, or None."""
+    """The absolute state_dir the project names, or None. Whose it is: ``verified``."""
     try:
         value = json.loads(project_config().read_text(encoding="utf-8")).get("state_dir")
     except (OSError, ValueError, AttributeError):
@@ -44,9 +50,33 @@ def configured() -> Path | None:
     return path if path.is_absolute() else None
 
 
+def verified(path: Path) -> Path:
+    """*path*, or NoStateDirError when it is another project's (project installs only)."""
+    if installed_in_project():
+        from fx_engine import project_paths, state_owner
+
+        problem = state_owner.use(str(path), project_paths.trusted_main_root())
+        if problem:
+            raise NoStateDirError(problem)
+    return path
+
+
+def usable(path: Path | None) -> Path | None:
+    """``verified`` for callers that must not fail: None, said once, when refused."""
+    if path is None:
+        return None
+    try:
+        return verified(path)
+    except NoStateDirError as exc:
+        if str(exc) not in _SAID:
+            _SAID.add(str(exc))
+            print(f"ERROR: {exc}", file=sys.stderr)
+        return None
+
+
 def default(legacy: Path) -> Path | None:
     """*legacy* in layout 1; in layout 2 the project's folder, or None."""
-    return configured() if installed_in_project() else legacy
+    return usable(configured()) if installed_in_project() else legacy
 
 
 def inside(legacy: Path, name: str) -> Path:
@@ -56,15 +86,17 @@ def inside(legacy: Path, name: str) -> Path:
     if not installed_in_project():
         return legacy
     env = os.environ.get("AUTONOMOUS_TEAM_STATE_DIR")
-    state = Path(env) if env else configured()
+    state = usable(Path(env) if env else configured())
     return state / name if state else Path(os.devnull)
 
 
 def require(legacy: Path) -> Path:
-    found = default(legacy)
+    if not installed_in_project():
+        return legacy
+    found = configured()
     if found is None:
         raise NoStateDirError(
             f'no state folder for this project: add "state_dir" (an absolute path) to {project_config()}, '
             "or run coldstart, or set AUTONOMOUS_TEAM_STATE_DIR"
         )
-    return found
+    return verified(found)

@@ -344,7 +344,7 @@ def _write_gh_api_mutation_allow_event(
         _state_dir_override = os.environ.get("AUTONOMOUS_TEAM_STATE_DIR")
         _home = os.environ.get("HOME")
         if _state_dir_override:
-            state_dir = Path(_state_dir_override)
+            state_dir = default_state_dir(_home or "", _state_dir_override)
         elif _home:
             state_dir = default_state_dir(_home)
         else:
@@ -430,7 +430,7 @@ def _write_archive_protocol_warning_event(
         _state_dir_override = os.environ.get("AUTONOMOUS_TEAM_STATE_DIR")
         _home = os.environ.get("HOME")
         if _state_dir_override:
-            state_dir = Path(_state_dir_override)
+            state_dir = default_state_dir(_home or "", _state_dir_override)
         elif _home:
             state_dir = default_state_dir(_home)
         else:
@@ -491,7 +491,7 @@ def _write_head_flip_warning_event(
         _state_dir_override = os.environ.get("AUTONOMOUS_TEAM_STATE_DIR")
         _home = os.environ.get("HOME")
         if _state_dir_override:
-            state_dir = Path(_state_dir_override)
+            state_dir = default_state_dir(_home or "", _state_dir_override)
         elif _home:
             state_dir = default_state_dir(_home)
         else:
@@ -547,7 +547,7 @@ def _write_unclassified_command_event(cwd: str, command: str) -> None:
         _state_dir_override = os.environ.get("AUTONOMOUS_TEAM_STATE_DIR")
         _home = os.environ.get("HOME")
         if _state_dir_override:
-            state_dir = Path(_state_dir_override)
+            state_dir = default_state_dir(_home or "", _state_dir_override)
         elif _home:
             state_dir = default_state_dir(_home)
         else:

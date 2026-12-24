@@ -6,6 +6,9 @@
 #
 #   source "<this folder>/state-dir-project.sh" || exit 1
 
-case "$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../.." 2>/dev/null && pwd -P)" in
-  */.fulcrumaxe/engine) source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/state-dir.sh" ;;  # fx-engine-owned: where the engine sits
-esac
+_FX_SDP_LIB="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
+# Asked in a subshell, so a layout 1 caller gets none of the resolver's variables.
+if ( [[ -f "$_FX_SDP_LIB/project-root.sh" ]] && source "$_FX_SDP_LIB/project-root.sh" && fx_engine_installed ); then
+  source "$_FX_SDP_LIB/state-dir.sh" || { unset _FX_SDP_LIB; return 1 2>/dev/null || exit 1; }
+fi
+unset _FX_SDP_LIB

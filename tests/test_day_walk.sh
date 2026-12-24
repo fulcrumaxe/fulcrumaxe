@@ -398,7 +398,7 @@ name_taken() {
   local rc=0 before; before="$(beside)"
   OUT="$(COLDSTART_STATE_ROOT="$HOME" bash "$E/scripts/coldstart.sh" --path "$P" --name gadget --mode existing 2>&1)" || rc=$?
   printf '%s\n' "$OUT"
-  [ "$rc" -ne 0 ] && said "the project name 'gadget' is taken: .* belongs to $WORK/neighbour" \
+  [ "$rc" -ne 0 ] && said "belongs to $WORK/neighbour" && said "name 'gadget' is taken" \
     && said 'for example: --name gadget-2' && [ "$before" = "$(beside)" ]
 }
 # Without a configured state folder the morning stops; the home folder is not a fallback.
@@ -412,6 +412,96 @@ no_state_dir() {
   printf '%s\n' "$OUT"
   cp "$WORK/project.json.saved" "$P/.autonomous-team/project.json"
   [ "$rc" -ne 0 ] && said 'no state folder for this project' && [ "$before" = "$(beside)" ]
+}
+
+# A state folder is one project's. Whatever points a project at another's (a
+# copy of the project, its settings, a link, the variable, an older folder that
+# carries no owner), it stops with a reason and the other folder keeps every byte.
+MINE_NAME=.widget-state
+contents() { (cd "$1" && find . \( -type f -exec sha256sum {} + \) -o \( -type l -printf '%p -> %l\n' \) -o -print | LC_ALL=C sort); }
+point_state_at() {
+  python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d["state_dir"]=sys.argv[2]; json.dump(d, open(p,"w"), indent=2)' \
+    "$P/.autonomous-team/project.json" "$1"
+}
+spawn_at() { bash "$1/.fulcrumaxe/engine/scripts/spawn-agent.sh" --role executor --discussion 1 --task-prompt "walk task" --isolation worktree; }
+# refused <words> <command...>: fails, and says why.
+refused() {
+  local words="$1"; shift
+  if OUT="$("$@" 2>&1)"; then echo "ran, though it must not: $*"; return 1; fi
+  said "$words" || { echo "  command: $*"; tail -4 <<<"$OUT"; return 1; }
+}
+# The guard as Claude Code runs it, on a command it blocks and records.
+hook_record() { printf '{"cwd":"%s","tool_name":"Bash","tool_input":{"command":"gh pr merge 1 --squash"}}' "$1/.claude/worktrees/agent-x" | python3 "$1/.fulcrumaxe/engine/hooks/sandbox.py"; }
+
+other_folder_refused() {
+  local bad=0 named before; before="$(beside)"
+  cp "$P/.autonomous-team/project.json" "$WORK/project.json.saved"
+  ln -sfn "$HOME/.gadget-state" "$WORK/alias-state"
+  for named in "$HOME/.gadget-state" "$WORK/alias-state"; do
+    point_state_at "$named" || bad=1
+    refused "belongs to $WORK/neighbour" spawn_at "$P" || bad=1
+    hook_record "$P" >/dev/null 2>&1
+  done
+  cp "$WORK/project.json.saved" "$P/.autonomous-team/project.json"
+  # The variable left in a shell by the other project, or naming any other folder:
+  # it and the project's settings disagree, and neither is picked silently.
+  export AUTONOMOUS_TEAM_STATE_DIR="$HOME/.gadget-state"
+  for named in spawn_at start-the-day merge-and-hook post-agent-hook; do
+    case "$named" in
+      spawn_at) refused "unset the variable" spawn_at "$P" || bad=1 ;;
+      merge-and-hook) refused "unset the variable" bash "$E/scripts/merge-and-hook.sh" --pr 1 || bad=1 ;;
+      *) refused "unset the variable" bash "$E/scripts/$named.sh" || bad=1 ;;
+    esac
+    said "$HOME/.gadget-state" && said "$HOME/$MINE_NAME" || bad=1
+  done
+  refused "unset the variable" python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from fx_engine import state_paths; state_paths.STATE_DIR' "$E" || bad=1
+  hook_record "$P" >/dev/null 2>&1
+  export AUTONOMOUS_TEAM_STATE_DIR="$WORK/not-configured"
+  refused "unset the variable" spawn_at "$P" || bad=1
+  [ ! -e "$WORK/not-configured" ] || { echo "the refused folder was made"; bad=1; }
+  unset AUTONOMOUS_TEAM_STATE_DIR
+  [ "$before" = "$(beside)" ] || { echo "the other project's folder changed"; bad=1; }
+  return "$bad"
+}
+
+copied_project_refused() {
+  local bad=0 copy="$WORK/copy$L" before; before="$(contents "$HOME/$MINE_NAME")"
+  cp -a "$P" "$copy" || return 1
+  cd "$copy" || return 1   # someone working in the copy
+  refused "belongs to $P," spawn_at "$copy" || bad=1
+  refused "belongs to $P," bash "$copy/.fulcrumaxe/engine/scripts/start-the-day.sh" || bad=1
+  refused "belongs to $P," python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from fx_engine import state_paths; state_paths.STATE_DIR' "$copy/.fulcrumaxe/engine" || bad=1
+  hook_record "$copy" >/dev/null 2>&1
+  [ "$before" = "$(contents "$HOME/$MINE_NAME")" ] || { echo "the copy wrote into the original's folder"; bad=1; }
+  cd "$P" && rm -rf "$copy"
+  return "$bad"
+}
+
+# Records of another repository with no owner file, as an older team has them.
+unmarked_foreign_refused() {
+  local bad=0 before old="$HOME/.autonomous-forever-state"; before="$(beside)"
+  cp "$P/.autonomous-team/project.json" "$WORK/project.json.saved"
+  point_state_at "$old" || return 1
+  refused "holds the records of other/team" spawn_at "$P" || bad=1
+  refused "holds the records of other/team" env COLDSTART_STATE_ROOT="$HOME" bash "$E/scripts/coldstart.sh" --path "$P" --name autonomous-forever --mode existing || bad=1
+  refused "holds the records of other/team" python3 "$E/fx_engine/state_owner.py" claim "$old" || bad=1
+  cp "$WORK/project.json.saved" "$P/.autonomous-team/project.json"
+  [ "$before" = "$(beside)" ] || { echo "the unmarked folder changed"; bad=1; }
+  return "$bad"
+}
+
+# An older install of this project keeps running; a moved one needs one command.
+older_and_moved() {
+  local bad=0 owner="$HOME/$MINE_NAME/owner-project" here; here="$(cd "$P" && pwd -P)"
+  rm -f "$owner"
+  OUT="$(spawn_at "$P" 2>&1)" || { echo "an older install was refused: $OUT"; bad=1; }
+  [ "$(cat "$owner" 2>/dev/null)" = "$here" ] || { echo "the folder was not marked"; bad=1; }
+  echo "$WORK/was-here" > "$owner"
+  refused "which no longer exists" spawn_at "$P" || bad=1
+  said "state_owner.py claim" || bad=1
+  run python3 "$E/fx_engine/state_owner.py" claim "$HOME/$MINE_NAME" || bad=1
+  OUT="$(spawn_at "$P" 2>&1)" || { echo "refused after claim: $OUT"; bad=1; }
+  return "$bad"
 }
 
 for L in "${LAYOUTS[@]}"; do
@@ -447,6 +537,14 @@ for L in "${LAYOUTS[@]}"; do
   engine_files > "$WORK/engine.before"   # later steps report their own writes only
   step start-the-day scripts/start-the-day.sh start_the_day
   step spawn-builder scripts/spawn-agent.sh spawn_builder
+  if [ "$L" = 2 ]; then
+    # No empty-the-script control run for these: without the check they write into
+    # the very folders they protect, and the walk would go on from that damage.
+    step other-folder-refused - other_folder_refused
+    step copied-project-refused - copied_project_refused
+    step unmarked-foreign-refused - unmarked_foreign_refused
+    step older-and-moved - older_and_moved
+  fi
   step preflight scripts/preflight-full.sh preflight
   step gate1 scripts/gate1-invoke.sh gate1
   engine_files > "$WORK/engine.before"

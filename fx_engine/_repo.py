@@ -86,8 +86,8 @@ def _load_repo() -> str:
 
     # 2. State-dir project.json — supports AUTONOMOUS_TEAM_STATE_DIR override.
     env_dir = os.environ.get("AUTONOMOUS_TEAM_STATE_DIR")
-    state_dir = Path(env_dir) if env_dir is not None else state_dir_config.default(
-        Path.home() / ".autonomous-forever-state")  # None: layout 2 without one
+    state_dir = state_dir_config.usable(Path(env_dir)) if env_dir is not None else state_dir_config.default(
+        Path.home() / ".autonomous-forever-state")  # None: layout 2 without one of its own
     repo = _read_project_json(state_dir / "project.json") if state_dir is not None else None
     if repo:
         return repo

@@ -60,6 +60,11 @@ fx_own_project_root() {
   fi
 }
 
+# True when this engine tree is a project install (layout 2).
+fx_engine_installed() {
+  [ "$(fx_own_project_root)" != "$_FX_PROJECT_ROOT_LIB_ENGINE" ]
+}
+
 # git with every discovery-altering variable removed. Keep in step with
 # _GIT_DISCOVERY_VARS in fx_engine/repo_root.py.
 _fx_git() {
