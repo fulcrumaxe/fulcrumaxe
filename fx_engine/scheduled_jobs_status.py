@@ -21,6 +21,8 @@ from pathlib import Path
 # Allow running as script from repo root
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from fx_engine import project_key  # noqa: E402
+
 
 # ── Path helpers ──────────────────────────────────────────────────────────────
 
@@ -33,7 +35,8 @@ def _run_log_path() -> Path:
 
 
 def _breaker_path(job_name: str) -> Path:
-    return Path(f"/tmp/autonomous-sched-breaker-{job_name}.json")
+    # dispatcher.sh writes the same name.
+    return Path(project_key.tmp_path("autonomous-sched-breaker", f"-{job_name}.json"))
 
 
 def _manifest_path() -> Path:

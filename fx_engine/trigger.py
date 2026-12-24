@@ -19,7 +19,10 @@ from pathlib import Path
 # Allow running as a script: python fx_engine/trigger.py
 sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parent.parent))
 
-FIFO = "/tmp/af-trigger.fifo"
+from fx_engine import project_key  # noqa: E402
+
+FIFO = project_key.tmp_path("af-trigger", ".fifo")  # server.py reads the same name
+OLD_FIFO = "/tmp/af-trigger.fifo"  # one name for every project, until this one had its own
 REPO_DIR = Path(__file__).resolve().parent.parent
 
 logger = logging.getLogger(__name__)
@@ -59,6 +62,44 @@ def _check_lockfile() -> bool:
         # PID exists but we can't signal it — treat as alive, skip.
         logger.info("skipping — iteration %s still running (no permission to signal)", pid)
         return False
+
+
+def _our_server_reads(path: str) -> bool:
+    """True when a process started inside this project holds *path* open. Where
+    /proc cannot say, the answer is no."""
+    root = project_key.project_root()
+    for proc in Path("/proc").glob("[0-9]*"):
+        try:
+            cwd = os.readlink(proc / "cwd")
+            if cwd != root and not cwd.startswith(root + os.sep):
+                continue
+            below = Path(cwd)
+            # Another project kept inside this one is not ours.
+            while str(below) != root and not (below / ".fulcrumaxe" / "engine").is_dir() and not (
+                    below / ".autonomous-team" / "engine-install.json").exists():
+                below = below.parent
+            if str(below) != root:
+                continue
+            if any(os.readlink(fd) == path for fd in (proc / "fd").iterdir()):
+                return True
+        except OSError:
+            continue  # gone, or another user's
+    return False
+
+
+def _listening_fifo() -> str | None:
+    """Where this project's TUI server is listening, or None."""
+    if os.path.exists(FIFO):
+        return FIFO
+    if not os.path.exists(OLD_FIFO):
+        return None
+    if _our_server_reads(OLD_FIFO):
+        logger.warning("this project's TUI was started before an update and still listens on %s; "
+                       "sending there. Restart it to move to %s", OLD_FIFO, FIFO)
+        return OLD_FIFO
+    logger.warning("%s is not read by a server of this project (no longer the name used; this one "
+                   "is %s): running without the TUI", OLD_FIFO, FIFO)
+    return None
 
 
 def _read_session() -> dict | None:
@@ -223,9 +264,10 @@ def main():
     except Exception as _e:  # noqa: BLE001
         logger.warning("session_manager: could not record iteration: %s", _e)
 
-    if os.path.exists(FIFO):
+    fifo = _listening_fifo()
+    if fifo:
         req = {"id": f"cron-{int(time.time())}", "prompt": prompt, "session_id": session_id}
-        with open(FIFO, "w") as f:
+        with open(fifo, "w") as f:
             f.write(json.dumps(req) + "\n")
         # On the very first iteration (no session yet), we can't know the session_id
         # until the server responds. The TUI's backend.ts done-event handler writes

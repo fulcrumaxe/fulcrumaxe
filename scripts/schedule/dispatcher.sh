@@ -34,7 +34,13 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 MANIFEST="${DISPATCHER_MANIFEST:-$SCRIPT_DIR/jobs.yaml}"
 REGISTRY="$SCRIPT_DIR/jobs"
 PARSE_HELPER="$SCRIPT_DIR/parse_jobs.py"
-LOCK_BASE="/tmp/autonomous-scheduled-jobs"
+# Locks, breaker files and caches are this project's: another project on the
+# computer has the same job names and its own manifest.
+# shellcheck source=scripts/lib/project-key.sh
+source "$SCRIPT_DIR/../lib/project-key.sh" || exit 1
+FX_KEY="$(fx_project_key)" || exit 1
+LOCK_BASE="/tmp/autonomous-scheduled-jobs-$FX_KEY"
+BREAKER_BASE="/tmp/autonomous-sched-breaker-$FX_KEY"
 # LOG_BASE/RUN_LOG (but deliberately not AUDIT_LOG -- see D#2283) honor
 # AUTONOMOUS_TEAM_STATE_DIR when set, same as the delegated-mode convention
 # scripts/start-dashboard.sh already uses: unset in production, this is a
@@ -47,8 +53,8 @@ RUN_LOG="${AUTONOMOUS_TEAM_STATE_DIR:-$REPO_ROOT/.autonomous-team}/scheduled-job
 
 # Manifest content-hash cache file — stores the last-seen `cksum` of the
 # manifest, plus a separate cache of the validated job list keyed off it.
-MANIFEST_HASH_CACHE_FILE="${DISPATCHER_HASH_CACHE_FILE:-/tmp/autonomous-sched-manifest-cache.txt}"
-CACHED_JOBS_FILE="${DISPATCHER_JOBS_CACHE_FILE:-/tmp/autonomous-sched-jobs-cache.json}"
+MANIFEST_HASH_CACHE_FILE="${DISPATCHER_HASH_CACHE_FILE:-/tmp/autonomous-sched-manifest-cache-$FX_KEY.txt}"
+CACHED_JOBS_FILE="${DISPATCHER_JOBS_CACHE_FILE:-/tmp/autonomous-sched-jobs-cache-$FX_KEY.json}"
 
 # ── Utility: log scrubber ─────────────────────────────────────────────────────
 scrub_secrets() {
@@ -162,7 +168,7 @@ DUE_JSON=$(python3 "$PARSE_HELPER" \
 # ── Check circuit breaker for a job ──────────────────────────────────────────
 is_breaker_open() {
     local job_name="$1"
-    local breaker_file="/tmp/autonomous-sched-breaker-$job_name.json"
+    local breaker_file="$BREAKER_BASE-$job_name.json"
     [[ -f "$breaker_file" ]] || return 1
 
     local consecutive_failures cooldown_until now_epoch
@@ -178,7 +184,7 @@ is_breaker_open() {
 
 record_job_result() {
     local job_name="$1" exit_code="$2"
-    local breaker_file="/tmp/autonomous-sched-breaker-$job_name.json"
+    local breaker_file="$BREAKER_BASE-$job_name.json"
     local now_epoch
     now_epoch=$(date +%s)
 

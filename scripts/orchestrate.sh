@@ -10,16 +10,20 @@
 #   └───────────────────────────────────────────┘
 #
 # Usage: bash scripts/orchestrate.sh
-# Idempotent: attaches if session "af" already exists.
+# The session is named af-<project key>, one per project on the computer.
+# Idempotent: attaches if this project's session already exists.
 
 set -euo pipefail
 
-SESSION="af"
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck disable=SC1091  # scripts/lib/project-root.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/project-root.sh" || exit 1
+# shellcheck disable=SC1091  # scripts/lib/project-key.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/project-key.sh" || exit 1
 PROJECT_ROOT="$(fx_project_root)" || exit 1
-LOG_FILE="/tmp/af-stderr.log"
+FX_KEY="$(fx_project_key)" || exit 1
+SESSION="af-$FX_KEY"
+LOG_FILE="/tmp/af-stderr-$FX_KEY.log"
 
 # Check tmux is available
 if ! command -v tmux &>/dev/null; then
@@ -27,10 +31,23 @@ if ! command -v tmux &>/dev/null; then
   exit 1
 fi
 
-# If session already exists, just attach and exit
-if tmux has-session -t "$SESSION" 2>/dev/null; then
+# If session already exists, just attach and exit. "=" asks for that exact name:
+# tmux otherwise matches "af" against every project's "af-..." session.
+if tmux has-session -t "=$SESSION" 2>/dev/null; then
   echo "Session '$SESSION' already exists — attaching."
-  exec tmux attach-session -t "$SESSION"
+  exec tmux attach-session -t "=$SESSION"
+fi
+
+# A session started before an update is called "af", whoever it belongs to. It is
+# this project's when it was started in this folder; another one is left alone.
+if tmux has-session -t "=af" 2>/dev/null; then
+  OLD_DIR="$(tmux display-message -p -t "=af:" '#{session_path}' 2>/dev/null || true)"
+  if [ -n "$OLD_DIR" ] && [ "$(readlink -f "$OLD_DIR")" = "$(readlink -f "$REPO_DIR")" ]; then
+    echo "This project's session from before the update ('af') is still running — attaching."
+    echo "Scheduled runs still reach it. Close it and run this again to get '$SESSION'."
+    exec tmux attach-session -t "=af"
+  fi
+  echo "A session 'af' started in ${OLD_DIR:-another folder} is not this project's; leaving it alone."
 fi
 
 # Ensure the log file exists so tail -f doesn't fail on startup

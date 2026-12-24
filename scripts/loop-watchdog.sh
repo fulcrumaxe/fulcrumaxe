@@ -55,7 +55,10 @@ STALE_MINUTES="${STALE_MINUTES:-30}"
 COOLDOWN_MINUTES="${WATCHDOG_COOLDOWN_MINUTES:-15}"
 LAST_FIRE_FILE="$PROJECT_ROOT/.autonomous-team/loop-watchdog.last-fire"
 FIRE_COUNT_FILE="$PROJECT_ROOT/.autonomous-team/loop-watchdog.fire-count"
-LOCK_FILE="${WATCHDOG_LOCK_FILE:-/tmp/loop-watchdog.lock}"
+# shellcheck disable=SC1091  # scripts/lib/project-key.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/project-key.sh" || exit 1
+FX_KEY="$(fx_project_key)" || exit 1
+LOCK_FILE="${WATCHDOG_LOCK_FILE:-/tmp/loop-watchdog-$FX_KEY.lock}"   # one watchdog per project
 DRY_RUN=false
 
 # ── Arg parsing ───────────────────────────────────────────────────────────
