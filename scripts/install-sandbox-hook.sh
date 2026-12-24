@@ -37,6 +37,12 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=scripts/lib/project-root.sh
 source "$REPO_ROOT/scripts/lib/project-root.sh" || exit 1
 OWN_ROOT="$(fx_own_project_root)" || exit 1
+# Where this engine sits inside the project, from where this script is: a
+# layout 1 project may have a .fulcrumaxe/engine folder of its own making.
+case "$(readlink -f "$REPO_ROOT")" in
+  */.fulcrumaxe/engine) ENGINE_REL=".fulcrumaxe/engine/" ;;
+  *) ENGINE_REL="" ;;
+esac
 HOOK_SCRIPT="$REPO_ROOT/hooks/sandbox.py"
 STOP_HOOK_SCRIPT="$REPO_ROOT/hooks/subagent_stop_dial_audit.py"
 SETTINGS_FILE="$OWN_ROOT/.claude/settings.json"
@@ -74,7 +80,7 @@ fi
 # Claude Code expands it at hook-invocation time, not this installer. Do
 # not f-string/interpolate an actual filesystem path in here; that is
 # exactly the bug this script exists to fix.
-python3 - "$SETTINGS_FILE" "$OWN_ROOT" "$TRACKED_FILE" <<'PYEOF'
+python3 - "$SETTINGS_FILE" "$OWN_ROOT" "$TRACKED_FILE" "$ENGINE_REL" <<'PYEOF'
 import json
 import sys
 import os
@@ -105,7 +111,7 @@ hooks = settings.setdefault("hooks", {})
 pre_tool_use = hooks.setdefault("PreToolUse", [])
 
 # Where the engine sits inside the project: "" (layout 1) or the layout 2 folder.
-engine_rel = ".fulcrumaxe/engine/" if os.path.isdir(os.path.join(repo_root, ".fulcrumaxe", "engine")) else ""
+engine_rel = sys.argv[4]
 
 def _command(script):
     """(the form written, every form accepted). bootstrap.sh writes the quoted one."""
@@ -229,7 +235,9 @@ for tool_name in sorted(missing_matchers):
 # -----------------------------------------------------------------------
 
 subagent_stop = hooks.setdefault("SubagentStop", [])
-stop_hook_command = "python3 $CLAUDE_PROJECT_DIR/hooks/subagent_stop_dial_audit.py"
+# Exit 2 from this hook means "do not stop", which is also what python returns
+# for a missing file: the path must carry the engine folder.
+stop_hook_command, _STOP_FORMS = _command("hooks/subagent_stop_dial_audit.py")
 _STOP_HOOK_LEGACY_SUFFIX = "/hooks/subagent_stop_dial_audit.py"
 
 def _legacy_stop_path_is_ours(cmd):
@@ -238,12 +246,12 @@ def _legacy_stop_path_is_ours(cmd):
     if not cmd.startswith("python3 ") or not cmd.endswith(_STOP_HOOK_LEGACY_SUFFIX):
         return False
     candidate = os.path.realpath(cmd[len("python3 "):].strip())
-    return candidate == os.path.join(repo_root, "hooks", "subagent_stop_dial_audit.py")
+    return candidate == os.path.join(repo_root, engine_rel + "hooks/subagent_stop_dial_audit.py")
 
 def _is_our_stop_hook_command(cmd):
     if not isinstance(cmd, str):
         return False
-    if cmd == stop_hook_command:
+    if cmd in _STOP_FORMS:
         return True
     return _legacy_stop_path_is_ours(cmd)
 

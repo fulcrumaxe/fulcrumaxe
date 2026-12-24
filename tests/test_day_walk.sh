@@ -167,6 +167,7 @@ PY
 coldstart_wiring() { set_owner && run coldstart && said 'boss_github_username is configured and valid'; }
 # The project's settings must carry the sandbox hook for every tool it guards.
 guard_registered() {
+  hook_files_exist || return 1
   python3 - "$P/.claude/settings.json" <<'PY'
 import json, sys
 have = {e.get("matcher") for e in json.load(open(sys.argv[1]))["hooks"]["PreToolUse"]
@@ -200,9 +201,39 @@ guard_refuses() {
   rmdir "$wt"
   return "$bad"
 }
+# Every command registered for a hook, in either settings file, must name files
+# that exist: python exits 2 on a missing one, which a hook reads as "block".
+hook_files_exist() {
+  CLAUDE_PROJECT_DIR="$P" python3 - <<'PY'
+import json, os, re, sys
+root, missing = os.environ["CLAUDE_PROJECT_DIR"], []
+for name in ("settings.json", "settings.local.json"):
+    path = os.path.join(root, ".claude", name)
+    if not os.path.isfile(path):
+        continue
+    for event, entries in json.load(open(path)).get("hooks", {}).items():
+        for hook in (h for e in entries for h in e.get("hooks", [])):
+            command = hook.get("command", "")
+            for script in re.findall(r"[^\s\"']+\.(?:py|sh)\b", command):
+                if not os.path.isfile(os.path.join(root, script.replace("$CLAUDE_PROJECT_DIR", root))):
+                    missing.append(f"{name} {event}: no such file: {command}")
+print("\n".join(missing), end="")
+sys.exit(1 if missing else 0)
+PY
+}
+# The morning with its sweeps. The stubs above keep them away from this
+# machine's processes, services and network. A sweep reports a failure in the
+# output and still exits 0, so the output is read.
 start_the_day() {
   rm -f "$P"/.autonomous-team/PLAN-*.md
-  run bash "$E/scripts/start-the-day.sh" --no-sweeps || return 1
+  run bash "$E/scripts/start-the-day.sh" || return 1
+  hook_files_exist || return 1
+  # "STALENESS: UNREACHABLE" is the advisory that the code plane cannot be asked,
+  # which here it cannot: there is no network.
+  if grep -v 'STALENESS: UNREACHABLE' <<<"$OUT" \
+    | grep -E "FAILED|failed|can't open file|Traceback|No such file or directory|Less than 4 symlinks"; then
+    echo "a part of the morning failed"; return 1
+  fi
   test -s "$P/.autonomous-team/PLAN-$(date +%F).md" || { echo "no plan for today in the project"; return 1; }
   said 'Ready to drive' || return 1
   ! grep -qE 'setup-state-dir failed|No PLAN-\*\.md file found|duckdb read failed' <<<"$OUT" && { [ "$L" = 1 ] || engine_untouched; }

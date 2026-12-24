@@ -12,9 +12,9 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1927 |
+| engine | 1926 |
 | project | 445 |
-| unclear | 1251 |
+| unclear | 1253 |
 | files | 675 |
 
 | File | engine | project | unclear |
@@ -262,11 +262,11 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/hooks/pre-merge.d/tui-tester-sweep.sh | 3 | 0 | 0 |
 | scripts/human-verify.sh | 1 | 2 | 2 |
 | scripts/import-epic-tasks.py | 1 | 0 | 1 |
-| scripts/incident-detector.sh | 1 | 2 | 0 |
+| scripts/incident-detector.sh | 0 | 2 | 0 |
 | scripts/install-bash-retry-warn-hook.sh | 1 | 0 | 1 |
 | scripts/install-enforcement-hooks.sh | 1 | 0 | 1 |
 | scripts/install-pre-push-guard.sh | 0 | 3 | 3 |
-| scripts/install-sandbox-hook.sh | 4 | 0 | 0 |
+| scripts/install-sandbox-hook.sh | 4 | 0 | 1 |
 | scripts/install-snapshot-timer.sh | 1 | 0 | 2 |
 | scripts/interactive-metrics-tick.sh | 1 | 1 | 3 |
 | scripts/lib/ci-status-check.sh | 1 | 3 | 2 |
@@ -340,7 +340,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/spec-context-oracle.py | 1 | 0 | 1 |
 | scripts/start-dashboard.sh | 6 | 0 | 3 |
 | scripts/start-live-analyst.sh | 3 | 0 | 0 |
-| scripts/start-the-day.sh | 31 | 0 | 2 |
+| scripts/start-the-day.sh | 31 | 0 | 3 |
 | scripts/stop-dashboard.sh | 1 | 0 | 0 |
 | scripts/stop-live-analyst.sh | 1 | 0 | 0 |
 | scripts/subagent-stop-hook.sh | 1 | 0 | 3 |

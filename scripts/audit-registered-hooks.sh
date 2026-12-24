@@ -155,6 +155,10 @@ if [[ "$_LOCAL_OVERRIDDEN" -eq 0 ]]; then
   PROJECT_LOCAL_SETTINGS="$(dirname "$PROJECT_SETTINGS")/settings.local.json"
 fi
 
+case "$(readlink -f "$(dirname "${BASH_SOURCE[0]}")/..")" in
+  */.fulcrumaxe/engine) export FX_AUDIT_ENGINE_REL=".fulcrumaxe/engine/" ;;
+  *) export FX_AUDIT_ENGINE_REL="" ;;
+esac
 python3 - "$REPO_ROOT" "$PROJECT_SETTINGS" "$GLOBAL_SETTINGS" "$PROJECT_LOCAL_SETTINGS" <<'PYEOF'
 import json
 import hashlib
@@ -299,7 +303,7 @@ report("global", global_path, repo_root)
 # Claude Code merges them. Matchers may be alternations ("Agent|Task").
 SANDBOX_MATCHERS = ("Agent", "Bash", "Edit", "Write", "EnterWorktree")
 # Where the engine sits inside the project: "" (layout 1) or the layout 2 folder.
-engine_rel = ".fulcrumaxe/engine/" if os.path.isdir(os.path.join(repo_root, ".fulcrumaxe", "engine")) else ""
+engine_rel = os.environ["FX_AUDIT_ENGINE_REL"]  # from where this script is
 sandbox_script = os.path.realpath(os.path.join(repo_root, engine_rel + "hooks/sandbox.py"))
 
 

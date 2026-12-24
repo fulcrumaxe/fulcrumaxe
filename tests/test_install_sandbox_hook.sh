@@ -361,7 +361,8 @@ else
 import json, sys
 s = json.load(sys.stdin)
 pre = s.get('hooks', {}).get('PreToolUse', [])
-matchers = sorted(set(e.get('matcher', '') for e in pre if isinstance(e, dict)))
+matchers = sorted(set(e.get('matcher', '') for e in pre if isinstance(e, dict)
+                      and any('/hooks/sandbox.py' in h.get('command', '') for h in e.get('hooks', []))))
 print(' '.join(matchers))
 ")
 

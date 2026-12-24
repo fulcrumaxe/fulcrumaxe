@@ -35,6 +35,14 @@ printf 'p="$(fx_project_root)"\n' >> "$R/scripts/cds.sh"
 expect "calling the resolver too does not excuse the cd" 1 "scripts/cds.sh" guard
 rm "$R/scripts/cds.sh"; track
 
+mkdir -p "$R/scripts/lib"
+printf 'cd "$OWN_ROOT"\nsource "$X/lib/sweep.sh"\n' > "$R/scripts/morning.sh"
+printf 'run() { local c="${C:-python3 fx_engine/a.py}"; eval "$c"; }\n' > "$R/scripts/lib/sweep.sh"; track
+expect "a relative engine call in a library sourced after a cd into the project fails" 1 "scripts/lib/sweep.sh" guard
+printf 'echo "run: bash scripts/x.sh"\ncat <<EOF\n  bash scripts/x.sh\nEOF\n' > "$R/scripts/lib/sweep.sh"
+expect "the same words as text for a person pass" 0 "OK (0 known" guard
+rm "$R/scripts/morning.sh" "$R/scripts/lib/sweep.sh"; track
+
 printf 'from pathlib import Path\nX = Path(__file__).resolve().parent.parent / ".autonomous-team"\n' > "$R/fx_engine/inline.py"; track
 expect "a project path joined onto __file__ fails" 1 "fx_engine/inline.py" guard
 printf 'open(".claude/settings.json")\n' > "$R/fx_engine/inline.py"

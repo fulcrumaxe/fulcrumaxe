@@ -352,7 +352,10 @@ else
   echo "  Run: bash scripts/setup-state-dir.sh (if shipped) or recreate manually"
 fi
 
-# Verify .autonomous-team/ symlinks point to external dir
+# Verify .autonomous-team/ symlinks point to external dir. Only where the
+# project ships the list of managed paths: a new install keeps no state files
+# inside the project, so it has none to link.
+if [[ -f ".autonomous-team/state-symlinks.json" ]]; then
 echo ""
 echo "  Symlinks in .autonomous-team/:"
 SYMLINK_COUNT=0
@@ -376,6 +379,7 @@ if [[ "$SYMLINK_COUNT" -lt 4 ]]; then
   echo ""
   echo "  ⚠️  Less than 4 symlinks found. Re-establish:"
   echo "      bash scripts/setup-state-dir.sh   # if that script exists"
+fi
 fi
 
 # ── Self-heal: 8 automated fix-ups before any sweeps ────────────────────────
@@ -747,6 +751,9 @@ try:
     conn = duckdb.connect('.autonomous-team/stats.duckdb', read_only=True)
     r = conn.execute('SELECT COUNT(DISTINCT metric), MAX(ts) FROM metric_event').fetchone()
     print(f'    {r[0]} unique metrics, latest write: {r[1]}')
+except duckdb.CatalogException:
+    # A new install: the file is there before anything has written a metric.
+    print('    (no metrics recorded yet)')
 except Exception as e:
     print(f'    (duckdb read failed: {e})')
 " 2>/dev/null
@@ -817,6 +824,10 @@ except Exception as e:
     print(f'    (dial_registry unavailable: {e})')
 " 2>/dev/null || echo "    (dial_registry unavailable)"
 
+  # The two checks below ask whether this repository's own engine files are
+  # behind its code plane. An engine installed in its own folder is not part of
+  # the project's code; update-check.sh is what answers for it.
+  if [[ "$REPO_ROOT" == "$OWN_ROOT" ]]; then
   echo ""
   echo "  Shared-lib staleness (scripts/lib vs code plane, advisory-only, D#2534):"
   bash "$REPO_ROOT/scripts/check-shared-lib-staleness.sh" scripts/lib 2>&1 | sed 's/^/    /' || true
@@ -827,6 +838,7 @@ except Exception as e:
   # call too: a hang before that script's own timeouts land would otherwise
   # stall the morning sweep the same way the unguarded calls inside it did.
   timeout --kill-after=5s 180 bash "$REPO_ROOT/scripts/hook-staleness-check.sh" 2>&1 | sed 's/^/    /' || true
+  fi
 fi
 
 # ── Auto-generate today's plan if absent ─────────────────────────────────────

@@ -12,6 +12,9 @@ that uses a root derived from the file's own location as the project (joins a
 project path onto it, `git -C`, `cd`, `cwd=`, --repo-root) counts 1, whether or
 not the file also calls the resolver.
 
+A shell file that moves into the project, and each library it sources, must not
+call an engine file by a relative path (scripts/..., fx_engine/..., hooks/...).
+
 A file that does call the resolver stays listed while it still reaches the
 project another way: cd or pushd above its own folder, dirname of its own
 folder, two-step os.path.dirname, or a cwd-relative .autonomous-team/.claude path.
@@ -81,6 +84,49 @@ SH_RELATIVE = re.compile(r"(?:^|[\s=<>])[\"']?" + _DOT + "/")
 SH_MESSAGE = re.compile(r"^\s*(?:echo|printf|info|warn|log|die|fail)\b(?!.*>\s*[\"']?" + _DOT + ")")
 # The shell file moved into the project, so its relative paths are the project's.
 SH_IN_PROJECT = re.compile(r"\bcd\s+[\"']?\$\(?\{?(?:fx_\w*root|FX_PROJECT_ROOT|OWN_ROOT|PROJECT_ROOT)\b")
+
+
+# An engine file named relative to the working directory. Once a script has moved
+# into the project that path is the project's, where layout 2 has no engine.
+ENGINE_CALL = re.compile(r"(?<![\w./$}\-])(?:\./)?(?:scripts|fx_engine|hooks)/[\w./-]+\.(?:sh|py)\b")
+SH_TOPLEVEL = re.compile(r'^\s*([A-Za-z_]\w*)="?\$\(git rev-parse --show-toplevel')
+SH_SOURCE = re.compile(r"(?:^\s*|[;&|]\s*)(?:source|\.)\s+\S*?([\w-]+\.sh)\b")
+SH_HEREDOC = re.compile(r"(?<!<)<<-?\s*\\?[\"']?([A-Za-z_]\w*)")
+
+
+def moves_into_project(lines: list[str]) -> bool:
+    if any(SH_IN_PROJECT.search(line) for line in lines):
+        return True
+    names = [m.group(1) for m in map(SH_TOPLEVEL.match, lines) if m]
+    return bool(names) and any(re.search(r'^\s*cd\s+"?\$\{?(?:%s)\b' % "|".join(names), line) for line in lines)
+
+
+def relative_engine_calls(code: dict[str, list[str]]) -> dict[str, int]:
+    """First offending line per shell file that runs in the project: one that
+    moves there itself, or a library such a file sources. Text shown to a person
+    or written to a heredoc is not a call."""
+    inside = {rel for rel, lines in code.items() if moves_into_project(lines)}
+    queue = list(inside)
+    while queue:
+        for line in code[queue.pop()]:
+            m = SH_SOURCE.search(line)
+            for other in code if m else ():
+                if other.endswith("/lib/" + m.group(1)) and other not in inside:
+                    inside.add(other)
+                    queue.append(other)
+    found = {}
+    for rel in sorted(inside):
+        heredoc = None
+        for n, line in enumerate(code[rel], 1):
+            if heredoc:
+                heredoc = None if line.strip() == heredoc else heredoc
+                continue
+            opened = SH_HEREDOC.search(line)
+            heredoc = opened.group(1) if opened else None
+            if ENGINE_CALL.search(line) and not SH_MESSAGE.search(line) and not MARKER.search(line):
+                found[rel] = n
+                break
+    return found
 
 
 def code_lines(rel: str, text: str) -> list[str]:
@@ -187,9 +233,11 @@ def scan() -> tuple[dict[str, list[str]], int]:
     files = [f for f in out.split("\0") if scanned(f)]
     if not files:
         sys.exit("project-root-guard: found no files to scan")
-    found, markers = {}, 0
+    found, markers, shell = {}, 0, {}
     for rel in sorted(files):
         text = (ROOT / rel).read_text(encoding="utf-8", errors="replace")
+        if rel.endswith(".sh"):
+            shell[rel] = code_lines(rel, text)
         for n, line in enumerate(text.split("\n"), 1):
             m = MARKER.search(line)
             if m:
@@ -199,6 +247,9 @@ def scan() -> tuple[dict[str, list[str]], int]:
         hits = offences(rel, text)
         if hits:
             found[rel] = hits
+    for rel, n in relative_engine_calls(shell).items():
+        found.setdefault(rel, []).append(
+            f"line {n}: calls an engine file by a relative path from inside the project")
     return found, markers
 
 
