@@ -643,6 +643,8 @@ jobs:
 
       - name: An owner login that is not set yet trusts nobody extra
         run: bash tests/test_unset_owner_trust.sh
+      - name: Uninstall takes out the engine and nothing else
+        run: bash tests/test_uninstall_layout2.sh
 
   # Runs the always-on preflight gates in CI itself (D#2271/D#2289 PR-b).
   # Before this job existed, no CI job invoked preflight at all — an
