@@ -1311,20 +1311,31 @@ fx_symlink_preflight() {
       case "$real" in "$TARGET"/*) ;; *) PF_BLOCKERS+=("$r (a symlink that leaves the repo)") ;; esac
     fi
   done
+  # Two kinds of link are the engine's own, and the install writes neither: coldstart's
+  # links to the project's records, and the interpreter links of the setup's .venv.
+  local ours venv=""
+  ours="$(PYTHONDONTWRITEBYTECODE=1 python3 "$SCRIPT_DIR/../fx_engine/state_owner.py" own-links "$TARGET" 2>/dev/null || true)"
+  if [[ "$LAYOUT" == "2" ]]; then
+    local v="$TARGET/$ENGINE_REL/.venv"
+    [[ -f "$v/pyvenv.cfg" && ! -L "$v" && ! -L "$v/bin" ]] && venv="$v"
+  fi
   for r in "${link_roots[@]}"; do
     [[ -d "$TARGET/$r" && ! -L "$TARGET/$r" ]] || continue
     while IFS= read -r l; do
       # A2's own test plants this one on purpose; the manifest writer replaces it.
       [[ "${l#$TARGET/}" == ".autonomous-team/engine-files.json.tmp" ]] && continue
+      grep -qxF -- "${l#$TARGET/}" <<<"$ours" && continue
+      [[ -n "$venv" && "${l%/*}" == "$venv/bin" && "${l##*/}" == python* ]] && continue
       real="$(realpath -m "$l" 2>/dev/null || realpath "$l" 2>/dev/null || true)"
-      case "$real" in "$TARGET"/*) ;; *) PF_BLOCKERS+=("${l#$TARGET/} (a symlink that leaves the repo)") ;; esac
+      case "$real" in "$TARGET"/*) ;; *) PF_BLOCKERS+=("${l#$TARGET/} -> $(readlink "$l") (a symlink that leaves the repo)") ;; esac
     done < <(find "$TARGET/$r" -type l 2>/dev/null)
   done
   if [[ "${#PF_BLOCKERS[@]}" -gt 0 ]]; then
     {
       echo "ERROR: ${#PF_BLOCKERS[@]} path(s) in $TARGET are symlinks the install would write through:"
       printf '%s\n' "${PF_BLOCKERS[@]}" | LC_ALL=C sort -u | sed 's|^|  |'
-      echo "Nothing was written. Replace them with real directories or files and run again."
+      echo "Nothing was written. Look at where each one leads before changing it: deleting or replacing"
+      echo "a link to records in use cuts a running team off from them."
     } >&2
     exit "$PREFLIGHT_CLASH_EXIT"
   fi

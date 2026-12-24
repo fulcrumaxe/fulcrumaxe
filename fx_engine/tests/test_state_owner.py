@@ -95,6 +95,22 @@ def test_claim_refuses_records_that_name_another_existing_project(tmp_path):
     assert state_owner.claim(str(state), original) is None
 
 
+def test_only_coldstarts_links_into_the_projects_own_folder_are_its_own(tmp_path):
+    state = tmp_path / "state"
+    state.mkdir()
+    project = tmp_path / "a"
+    _project(tmp_path, "a")
+    team = project / ".autonomous-team"
+    (team / "project.json").write_text(json.dumps({"state_dir": str(state)}))
+    (team / "state.db").symlink_to(state / "state.db")
+    (team / "stats.duckdb").symlink_to(tmp_path / "other" / "stats.duckdb")  # another folder
+    (team / "notes").symlink_to(state / "notes")  # not a link coldstart makes
+    assert state_owner.own_links(str(project)) == [".autonomous-team/state.db"]
+    # A copy of the project: the folder is recorded for the original, which exists.
+    (state / "owner-project").write_text(_project(tmp_path, "original") + "\n")
+    assert state_owner.own_links(str(project)) == []
+
+
 def test_checking_a_folder_records_nothing(tmp_path):
     state = tmp_path / "state"
     assert state_owner.check(str(state), _project(tmp_path, "a")) is None

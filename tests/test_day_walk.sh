@@ -535,6 +535,7 @@ older_and_moved() {
 # A project set up and used for a day with an earlier engine (before a state folder
 # had a recorded owner), then updated with this one.
 OLD_ENGINE=021ea867a0cfddd20b354b95728c469ff57373dd
+links_of() { find "$1" -path "$1/.claude/worktrees" -prune -o -type l -printf '%p %l\n' | LC_ALL=C sort; }
 updated_from_earlier() {
   local old="$WORK/old-engine" owner here E P STUB_ORIGIN HOME
   rm -rf "$old" "$WORK/u" "$WORK/homeU" "$WORK/originU.git"
@@ -547,7 +548,8 @@ updated_from_earlier() {
   P="$WORK/u"; E="$P/.fulcrumaxe/engine"
   git init -q -b main "$P" && git -C "$P" commit -q --allow-empty -m base && cd "$P" || return 1
   run bash "$old/loop-bootstrap/bootstrap.sh" --repo "$SLUG" --layout 2 "$P" >"$WORK/old.log" || { tail -20 "$WORK/old.log"; return 1; }
-  mkdir -p "$E/.venv/bin" && ln -s "$(command -v python3)" "$E/.venv/bin/python3"
+  python3 -m venv --without-pip --system-site-packages "$E/.venv" || return 1
+  [ -L "$E/.venv/bin/python3" ] || { echo "the venv has no interpreter link; this step proves nothing"; return 1; }
   git init -q --bare "$STUB_ORIGIN"
   git -C "$P" remote add origin "git@github.com:$SLUG.git"
   coldstart >"$WORK/old.log" 2>&1 && set_owner && coldstart >"$WORK/old.log" 2>&1 || { tail -20 "$WORK/old.log"; return 1; }
@@ -555,10 +557,21 @@ updated_from_earlier() {
   run bash "$E/scripts/start-the-day.sh" >"$WORK/old.log" || { tail -20 "$WORK/old.log"; return 1; }
   owner="$HOME/.widget-state/owner-project"; here="$(cd "$P" && pwd -P)"
   [ ! -e "$owner" ] || { echo "the earlier engine wrote an owner file; this step proves nothing"; return 1; }
-  # Coldstart links the project's records from .autonomous-team/ into its state folder, and
-  # the installer refuses to update over any link that leaves the project: a known limit,
-  # to be fixed on its own. Until then this takes those links (and the walk's own) out.
-  find "$P" -type l -delete; rm -rf "$E/.venv"
+  # The update runs with coldstart's record links and the venv's links where they are.
+  # A link that is not one of those still stops it, and is named with its target.
+  local links_before link moved="$WORK/u-link"
+  links_before="$(links_of "$P")"
+  [ "$(grep -c " $HOME/.widget-state/" <<<"$links_before")" -ge 3 ] || { echo "coldstart made no record links: $links_before"; return 1; }
+  ln -s "$WORK/elsewhere" "$P/.autonomous-team/notes" || return 1
+  refused "notes -> $WORK/elsewhere" bash "$SRC/loop-bootstrap/bootstrap.sh" --repo "$SLUG" --layout 2 "$P" || return 1
+  said "Look at where each one leads" || return 1
+  [ "$(grep -c 'a symlink that leaves' <<<"$OUT")" = 1 ] || { echo "one of the engine's own links was refused too: $OUT"; return 1; }
+  rm "$P/.autonomous-team/notes"
+  # A record link that leads to another folder is not this project's.
+  link="$(grep " $HOME/.widget-state/" <<<"$links_before" | head -1)"; link="${link%% *}"
+  mv "$link" "$moved" && ln -s "$WORK/elsewhere/${link##*/}" "$link" || return 1
+  refused "${link##*/} -> $WORK/elsewhere" bash "$SRC/loop-bootstrap/bootstrap.sh" --repo "$SLUG" --layout 2 "$P" || return 1
+  mv -f "$moved" "$link" || return 1
   run bash "$SRC/loop-bootstrap/bootstrap.sh" --repo "$SLUG" --layout 2 "$P" || return 1
   [ ! -e "$owner" ] || { echo "the update recorded an owner: $(cat "$owner")"; return 1; }
   said "BEFORE THE NEXT START: .*state_owner.py claim" || return 1
@@ -572,9 +585,10 @@ updated_from_earlier() {
   run bash "$E/scripts/start-the-day.sh" || return 1
   [ "$(cat "$owner" 2>/dev/null)" = "$here" ] || { echo "the project was not recorded: $(cat "$owner" 2>/dev/null)"; return 1; }
   run spawn_at "$P" || return 1
+  [ "$(links_of "$P")" = "$links_before" ] || { echo "the update or the day changed a link"; diff <(printf '%s\n' "$links_before") <(links_of "$P"); return 1; }
   # An update of the now recorded project passes its own import check.
-  find "$P" -type l -delete
   run bash "$SRC/loop-bootstrap/bootstrap.sh" --repo "$SLUG" --layout 2 "$P" || return 1
+  [ "$(links_of "$P")" = "$links_before" ] || { echo "the second update changed a link"; return 1; }
   run bash "$E/scripts/start-the-day.sh" || return 1
   grep -q '"state_dir": *"'"$HOME"'/.widget-state"' "$P/.autonomous-team/project.json" || { echo "the update changed the state folder setting"; return 1; }
 }

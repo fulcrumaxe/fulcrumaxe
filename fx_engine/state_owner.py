@@ -209,6 +209,36 @@ def _already_uses(state: str, project: str) -> str | None:
             f"To keep it, {same}; to move to a new one, change \"state_dir\" there first. Nothing was changed.")
 
 
+RECORD_LINKS = ("state.db", "stats.duckdb", "audit.jsonl")  # the links coldstart makes
+
+
+def own_links(project: str) -> list[str]:
+    """Coldstart's links in this project that still lead into its own state folder.
+
+    The installer never writes these names, so it may leave such a link where it is.
+    Only the link's name and target are looked at. A folder recorded for another
+    project that exists is not this one's: a copy of a project gets no links.
+    """
+    try:
+        pj = state_dir_config.settings_of(project)
+        state = os.path.expanduser(json.loads(pj.read_text(encoding="utf-8"))["state_dir"])
+        owner = _owner(state)
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+    if owner and owner != main_checkout(project) and os.path.isdir(owner):
+        return []
+    own = []
+    for name in RECORD_LINKS:
+        link = os.path.join(project, ".autonomous-team", name)
+        if not os.path.islink(link):
+            continue
+        dest = os.readlink(link)
+        if (os.path.isabs(dest) and os.path.basename(dest) == name
+                and os.path.realpath(os.path.dirname(dest)) == os.path.realpath(state)):
+            own.append(f".autonomous-team/{name}")
+    return own
+
+
 def _this_project() -> str:
     from fx_engine import project_paths
 
@@ -222,6 +252,10 @@ def main(argv: list[str]) -> int:
         found = check(args[0], _this_project()) if state_dir_config.installed_in_project() else None
     elif command == "mark" and len(args) == 1:
         found = mark(args[0], _this_project()) if state_dir_config.installed_in_project() else None
+    elif command == "own-links" and len(args) == 1:
+        for link in own_links(args[0]):
+            print(link)
+        return 0
     elif command == "advise" and not args:
         # For the end of an update: say now what the next start would stop on.
         named = state_dir_config.configured() if state_dir_config.installed_in_project() else None
