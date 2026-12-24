@@ -21,7 +21,7 @@
 # program touches them, ratcheting this file down one entry at a time).
 config/repo-root.ts 1
 
-config/repo.ts 1
+config/repo.ts 0
 spawn/budget.ts 3
 spawn/circuit-breaker.ts 1
 spawn/claude-spawn-tracker.ts 1

@@ -20,10 +20,10 @@ git config --global user.name t
 git config --global user.email t@example.invalid
 git config --global init.defaultBranch main
 
-git init -q --bare "$T/plans.git"
-git init -q --bare "$T/code.git"
+git init -q --bare "$T/acme/plans.git"
+git init -q --bare "$T/acme/code.git"
 git init -q "$T/code"
-git -C "$T/code" remote add origin "$T/code.git"
+git -C "$T/code" remote add origin "$T/acme/code.git"
 
 # The code repository: one commit holding what the folder holds.
 code_commit() {
@@ -45,11 +45,11 @@ code_commit start
 # The plans repository: the project's own files, and no shared history.
 P="$T/project"
 git init -q "$P"
-git -C "$P" remote add origin "$T/plans.git"
-git -C "$P" remote add code-plane "$T/code.git"
+git -C "$P" remote add origin "$T/acme/plans.git"
+git -C "$P" remote add code-plane "$T/acme/code.git"
 mkdir -p "$P/.autonomous-team"
 printf '{"layout": 2}' >"$P/.autonomous-team/engine-install.json"
-printf '{"repo": "acme/plans", "code_repo": "acme/code"}' >"$P/.autonomous-team/config.json"
+printf '{"repo": "acme/plans", "code_repo": "acme/code", "code_copy": true}' >"$P/.autonomous-team/config.json"
 echo plans-side >"$P/CLAUDE.md"
 echo roadmap >"$P/roadmap.md"
 echo different >"$P/README.md"
@@ -57,7 +57,7 @@ git -C "$P" add -A && git -C "$P" commit -qm plans && git -C "$P" push -q origin
 git -C "$P" fetch -q origin
 
 copy() { python3 -I "$COPY" "$P" "$@" >"$T/out.log" 2>&1; RC=$?; }
-plans() { git -C "$T/plans.git" "$@"; }
+plans() { git -C "$T/acme/plans.git" "$@"; }
 head_of_plans() { plans rev-parse main; }
 show() { plans show "main:$1" 2>/dev/null || echo "<none>"; }
 mode() { plans ls-tree main -- "$1" | cut -d' ' -f1; }
@@ -127,6 +127,52 @@ copy
 check "it stops" 1 "$RC"
 grep -q "'src/app.txt'" "$T/out.log" && ok "naming the file" || bad "no name: $(cat "$T/out.log")"
 check "and changes nothing" "$before" "$(head_of_plans)"
+
+echo "--- publishing a planning file is refused ---"
+git -C "$P" reset -q --hard origin/main
+echo three >"$P/src/app.txt"
+mkdir -p "$P/docs" && echo plan >"$P/docs/plan.md"
+git -C "$P" add -A src docs && git -C "$P" commit -qm "a plan, and the hand change undone" && git -C "$P" push -q origin HEAD:main
+pull
+echo "/mine" >>"$P/.autonomous-team/plane-overlay.txt"
+git -C "$P" commit -qm "my own line" .autonomous-team/plane-overlay.txt && git -C "$P" push -q origin HEAD:main
+copy
+check "the copy succeeds" 0 "$RC"
+show .autonomous-team/plane-overlay.txt >"$T/overlay.txt"
+check "a line added by hand stays" 1 "$(grep -cx '/mine' "$T/overlay.txt")"
+check "nothing is listed twice" "" "$(sort "$T/overlay.txt" | uniq -d)"
+check "a copied file is not listed" 0 "$(grep -cx '/src/app.txt' "$T/overlay.txt")"
+publish() { bash -c 'source "$1"; _cpp_check_overlay "$2" "$3=x"' _ "$REPO_ROOT/scripts/lib/code-plane-pr.sh" "$T/overlay.txt" "$1" >/dev/null 2>&1; echo $?; }
+for f in roadmap.md docs/plan.md CLAUDE.md .autonomous-team/config.json .claude/new.md; do
+  check "$f is refused" 5 "$(publish "$f")"
+done
+check "code is not" 0 "$(publish src/app.txt)"
+
+echo "--- an address that is not the configured repository ---"
+for pair in "origin:$T/acme/code.git" "code-plane:$T/acme/plans.git"; do
+  remote="${pair%%:*}"
+  was="$(git -C "$P" config "remote.$remote.url")"
+  git -C "$P" config "remote.$remote.pushurl" "${pair#*:}"
+  before="$(head_of_plans) $(git -C "$T/acme/code.git" rev-parse main)"
+  copy
+  check "$remote pushing elsewhere stops it" 1 "$RC"
+  grep -q "git remote $remote " "$T/out.log" && ok "naming the remote" || bad "no name: $(cat "$T/out.log")"
+  check "and nothing is pushed" "$before" "$(head_of_plans) $(git -C "$T/acme/code.git" rev-parse main)"
+  git -C "$P" config --unset "remote.$remote.pushurl"
+  check "the address is as before" "$was" "$(git -C "$P" config "remote.$remote.url")"
+done
+
+echo "--- two repositories without the switch ---"
+printf '{"repo": "acme/plans", "code_repo": "acme/code"}' >"$P/.autonomous-team/config.json"
+echo four >"$T/code/src/app.txt"
+code_commit four
+before="$(head_of_plans)"
+copy
+check "succeeds" 0 "$RC"
+check "nothing is pushed, although the code moved on" "$before" "$(head_of_plans)"
+check "one line" 1 "$(wc -l <"$T/out.log")"
+copy --behind
+check "and nothing at the start of the day" "" "$(cat "$T/out.log")"
 
 echo "--- not a two-repository project ---"
 printf '{"repo": "acme/plans"}' >"$P/.autonomous-team/config.json"
