@@ -183,6 +183,13 @@ def gate(base, head):
         return "changed:tests.command/tests.install"
     if head_d != base_d:
         return "changed:the project's test command"
+    # A new name here hands that key to every later pull request's tests.
+    try:
+        if keep_env(head) != keep_env(base):
+            return "changed:tests.keep_env"
+    except ValueError:
+        keep_env(base)  # a malformed base list raises -> caller exits
+        return "changed:tests.keep_env"
     return "ok"
 
 

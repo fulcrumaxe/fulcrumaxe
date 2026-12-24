@@ -40,47 +40,86 @@ for lib in repo-resolve.sh pr-base-derive.sh worktree-ground-check.sh project_te
 done
 printf '{"layout": 1}' >"$P/.autonomous-team/engine-install.json"
 SECRETS=(MY_TOKEN GH_TOKEN GITHUB_TOKEN CLAUDE_CODE_OAUTH_TOKEN SOME_API_KEY APP_SECRET APP_SECRET_KEY APP_ACCESS_KEY
-  APP_PASSWORD ANTHROPIC_BASE_URL OPENAI_ORG AWS_ACCESS_KEY_ID GH_HOST SSH_AUTH_SOCK)
+  APP_PASSWORD APP_PAT SIGNING_KEY VITE_OPENAI_API_KEY PGPASSWORD DATABASE_URL APP_DATABASE_URL ANTHROPIC_ORG OPENAI_ORG
+  AWS_ACCESS_KEY_ID GH_HOST SSH_AUTH_SOCK ENV)
+HARMLESS=(KEEP_ME NEXT_PUBLIC_MAP_KEY VITE_ANYTHING STRIPE_PUBLISHABLE_KEY SUPABASE_ANON_KEY CACHE_KEY AWS_REGION
+  ANTHROPIC_BASE_URL GH_REPO)
 config() { # <extra tests keys>
-  printf '{"tests":{"command":["sh","-c","env > env.txt"]%s}}' "$1" >"$P/.autonomous-team/config.json"
+  printf '{"tests":{"command":["sh","-c","env > env.txt; test ! -e fail-me"]%s}}' "$1" >"$P/.autonomous-team/config.json"
 }
 git -C "$P" init -q
 config ',"keep_env":["TEST_DB_PASSWORD"]'
 git -C "$P" add -A && git -C "$P" commit -qm base
 base_sha="$(git -C "$P" rev-parse HEAD)"
-# The pull request asks to keep a token: only the base's list counts.
-config ',"keep_env":["MY_TOKEN"]'
-git -C "$P" commit -qam head
-head_sha="$(git -C "$P" rev-parse HEAD)"
 echo x.txt >"$WORK/files.txt"
 run_tests() { # [extra PATH entry]
-  rm -f "$P/env.txt"
+  rm -f "$P/env.txt" "$P/leak-py.txt"
+  git -C "$P" add -A && git -C "$P" commit -qm head --allow-empty
   (
     cd "$P" || exit 1
-    for name in "${SECRETS[@]}"; do export "$name=made-up-$name"; done
-    export TEST_DB_PASSWORD=made-up-kept KEEP_ME=kept
+    for name in "${SECRETS[@]}" "${HARMLESS[@]}"; do export "$name=made-up-$name"; done
+    export TEST_DB_PASSWORD=made-up-kept
     PATH="${1:+$1:}$PATH" FLAKY_HISTORY_PATH="$WORK/flaky.jsonl" RUN_PR_TESTS_PROJECT_TIMEOUT=60 \
-      bash scripts/run-pr-tests.sh 1 --pr-head-sha "$head_sha" --changed-files-from "$WORK/files.txt" --pr-base-sha "$base_sha"
+      bash scripts/run-pr-tests.sh 1 --pr-head-sha "$(git rev-parse HEAD)" \
+      --changed-files-from "$WORK/files.txt" --pr-base-sha "$base_sha"
   ) >"$WORK/run.log" 2>&1
 }
+seen() { # <file>: the secrets it still holds
+  local name
+  for name in "${SECRETS[@]}"; do grep -q "^$name=made-up" "$1" 2>/dev/null && printf '%s ' "$name"; done
+}
+# A json.py in the tree must not be imported by the runner itself.
+printf 'raise SystemExit(41)\n' >"$P/json.py"
 run_tests
 rc=$?
-left=""
-for name in "${SECRETS[@]}"; do
-  # GH_CONFIG_DIR is set again by the script itself; it is not in the list.
-  grep -q "^$name=" "$P/env.txt" 2>/dev/null && left+="$name "
-done
-if [[ $rc -eq 0 && -z "$left" ]] && grep -q '^KEEP_ME=kept$' "$P/env.txt"; then
-  pass "the test command sees no key and no token, and keeps the rest"
+missing=""
+for name in "${HARMLESS[@]}"; do grep -q "^$name=made-up" "$P/env.txt" 2>/dev/null || missing+="$name "; done
+if [[ $rc -eq 0 && -e "$P/env.txt" && -z "$(seen "$P/env.txt")" && -z "$missing" ]]; then
+  pass "the test command sees no key and no token, and keeps the harmless ones"
 else
-  fail "rc=$rc left: $left $(tail -5 "$WORK/run.log")"
+  fail "rc=$rc left: $(seen "$P/env.txt") missing: $missing $(tail -5 "$WORK/run.log")"
 fi
 if grep -q '^TEST_DB_PASSWORD=made-up-kept$' "$P/env.txt" 2>/dev/null \
-    && grep -q 'keep_env.*TEST_DB_PASSWORD' "$WORK/run.log" && ! grep -q 'made-up' "$WORK/run.log"; then
-  pass "a name on the base's keep_env list stays, and is printed without its value"
+    && grep -q 'keep_env.*TEST_DB_PASSWORD' "$WORK/run.log" && grep -q 'removed from the environment.*MY_TOKEN' "$WORK/run.log" \
+    && ! grep -q 'made-up' "$WORK/run.log"; then
+  pass "a name on the base's keep_env list stays; kept and removed names are printed, no values"
 else
-  fail "keep_env: $(grep keep_env "$WORK/run.log")"
+  fail "names: $(grep -E 'keep_env|removed' "$WORK/run.log")"
 fi
+: >"$P/fail-me"
+run_tests
+rc=$?
+if [[ $rc -ne 0 ]] && grep -q 'These variables were removed.*tests.keep_env' "$WORK/run.log"; then
+  pass "a failed test run says which names were removed and what to do"
+else
+  fail "failed run: rc=$rc $(tail -3 "$WORK/run.log")"
+fi
+rm "$P/fail-me" "$P/json.py"
+
+# A pull request that only adds engine tests runs the engine's suites: no keys there either.
+mkdir -p "$P/fx_engine/tests"
+printf'import os\n\n\ndef test_x():\n    open("leak-py.txt", "w").write("".join(f"{k}={v}\\n" for k, v in os.environ.items()))\n' \
+  >"$P/fx_engine/tests/test_leak_x.py"
+echo fx_engine/tests/test_leak_x.py >"$WORK/files.txt"
+run_tests
+rc=$?
+if [[ -e "$P/leak-py.txt" && -z "$(seen "$P/leak-py.txt")" ]]; then
+  pass "engine suites on an installed project get no key and no token"
+else
+  fail "engine suites: rc=$rc left: $(seen "$P/leak-py.txt") $(tail -5 "$WORK/run.log")"
+fi
+
+# A pull request that asks to keep a token: nothing runs, a person has to merge it.
+echo x.txt >"$WORK/files.txt"
+config ',"keep_env":["TEST_DB_PASSWORD","MY_TOKEN"]'
+run_tests
+rc=$?
+if [[ $rc -ne 0 && ! -e "$P/env.txt" ]] && grep -q 'changes its own test command (tests.keep_env)' "$WORK/run.log"; then
+  pass "a pull request that changes keep_env needs a person"
+else
+  fail "keep_env change: rc=$rc $(tail -5 "$WORK/run.log")"
+fi
+config ',"keep_env":["TEST_DB_PASSWORD"]'
 run_tests "$WORK/nolist"
 rc=$?
 if [[ $rc -ne 0 && ! -e "$P/env.txt" ]] && grep -q 'cannot list the environment' "$WORK/run.log"; then

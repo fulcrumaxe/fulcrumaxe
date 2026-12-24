@@ -71,16 +71,27 @@ hand on GitHub. To change the command the merge gate runs as well, set
 `tests.command` (and optionally `tests.install`) in
 `.autonomous-team/config.json` as argument lists.
 
-When the merge gate runs your test command on your own computer, it first
-removes keys and tokens from the environment: names ending in `_TOKEN`,
-`_API_KEY`, `_SECRET`, `_SECRET_KEY`, `_ACCESS_KEY` or `_PASSWORD`, names
-starting with `ANTHROPIC_`, `OPENAI_`, `AWS_` or `GH_`, and `SSH_AUTH_SOCK`.
-The command is the pull request's code, so keep it that way. If your tests
-really need one of these, list it by name:
+When the merge gate runs tests on your own computer, they are the pull
+request's code, so it first removes keys and tokens from the environment, and
+prints the names it removed:
+
+- always: names ending in `_TOKEN`, `_API_KEY`, `_SECRET`, `_SECRET_KEY`,
+  `_ACCESS_KEY`, `_PASSWORD` or `_PAT`, `PGPASSWORD`, `DATABASE_URL` and
+  `*_DATABASE_URL` (they could point to a real database);
+- kept: public names (`NEXT_PUBLIC_*`, `VITE_*`, `REACT_APP_*`, `PUBLIC_*`,
+  `EXPO_PUBLIC_*`, `NUXT_PUBLIC_*`, `GATSBY_*`, `*_PUBLIC_KEY`,
+  `*_PUBLISHABLE_KEY`, `*_ANON_KEY`), `CACHE_KEY`, `SORT_KEY`,
+  `PARTITION_KEY`, `IDEMPOTENCY_KEY`, `AWS_REGION`, `AWS_PROFILE`,
+  `AWS_ENDPOINT_URL`, `AWS_CA_BUNDLE`, `*_BASE_URL`, `GH_REPO`;
+- then removed: other `*_KEY` names, names starting with `ANTHROPIC_`,
+  `OPENAI_`, `AWS_` or `GH_`, `SSH_AUTH_SOCK`, `BASH_ENV` and `ENV`.
+
+If your tests really need one of these, list it by name:
 `"tests": {"command": [...], "keep_env": ["TEST_DB_PASSWORD"]}`. The list is
-read from the base branch, never from the pull request, and every run prints
-the names it kept. This does not hide files: the tests run as your user and can
-still read what is in your home folder.
+read from the base branch, every run prints the names it kept, and a pull
+request that changes the list has to be merged by a person. This is tidying up,
+not a fence: the tests run as your user and could read the parent process's
+environment, or files in your home folder.
 
 ## Turn it off
 

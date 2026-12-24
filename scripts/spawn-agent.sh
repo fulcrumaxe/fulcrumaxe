@@ -232,6 +232,8 @@ if ! _ENV_NAMES="$(python3 -I -c 'import os; print("\n".join(os.environ))')" || 
   exit 1
 fi
 while IFS= read -r _var; do
+  # Only real variable names: anything else cannot be unset and must not end up in the unset line.
+  [[ "$_var" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
   # Match patterns: ANTHROPIC_API_KEY | CLAUDE_* | *_API_KEY | *_TOKEN
   if [[ "$_var" == "ANTHROPIC_API_KEY" ]] \
      || [[ "$_var" == CLAUDE_* ]] \

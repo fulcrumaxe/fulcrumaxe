@@ -58,7 +58,7 @@ _repo_project_root() {
 # returns 0 when the file, the key or the value is missing or unreadable.
 _repo_json_field() {
   [[ -f "$1" ]] || return 0
-  python3 -c 'import json,sys
+  python3 -I -c 'import json,sys
 try:
     v = json.load(open(sys.argv[1])).get(sys.argv[2], "")
 except Exception:
