@@ -14,5 +14,9 @@ three, that no longer has an effect: write the slug into the project's file
 instead. Without one you see a sentence saying so, and no Discussions are read.
 The TUI also no longer reads the slug from the git remote.
 
+The Python cache no longer reads `<state folder>/project.json` or the git
+remote: a project that named its repository only there has to put it in its own
+`config.json` or `project.json`.
+
 The Discussion cache is filled again once after the update: entries without a
 note of which repository they came from are not used.
