@@ -59,7 +59,30 @@ function ask(engine: string): string {
   return Bun.spawnSync([process.execPath, "-e", code], { cwd: tmp, env }).stdout.toString();
 }
 
+/** What the engine's resolver says once the project names no repository. */
+function askWithoutAddress(engine: string): string {
+  const code = `
+    const slug = await import(${JSON.stringify(join(engine, "ts-backend", "src", "config", "repo.ts"))});
+    try { console.log("repo=" + slug.resolveRepo()); } catch (e) { console.log("refused: " + e.message); }`;
+  const env = { ...process.env } as Record<string, string>;
+  for (const name of ["AF_REPO_ROOT", "AUTONOMOUS_TEAM_REPO_ROOT"]) delete env[name];
+  env["AUTONOMOUS_TEAM_REPO"] = "someone/else";
+  env["HOME"] = tmp;
+  return Bun.spawnSync([process.execPath, "-e", code], { cwd: tmp, env }).stdout.toString();
+}
+
 describe("roots in both layouts", () => {
+  for (const [name, dir] of [["the engine is the project", "."], ["the engine is in a folder of it", ".fulcrumaxe/engine"]]) {
+    it(`refuses, naming the project's files, without an address when ${name}`, () => {
+      const { root, engine } = project(dir);
+      writeFileSync(join(root, ".autonomous-team", "config.json"), "{}");
+      const out = askWithoutAddress(engine);
+      expect(out).toContain("refused: No repository is set");
+      expect(out).toContain(join(root, ".autonomous-team", "config.json"));
+      expect(out).not.toContain("repo=");
+    }, 60_000);
+  }
+
   for (const [name, dir] of [["the engine is the project", "."], ["the engine is in a folder of it", ".fulcrumaxe/engine"]]) {
     it(`reads the project's config when ${name}`, () => {
       const { engine } = project(dir);
