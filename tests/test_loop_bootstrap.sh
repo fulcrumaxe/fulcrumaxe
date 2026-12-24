@@ -2520,7 +2520,7 @@ else
   fail "uninstall: late replacement rc=$PF_RC, the new file was removed"
 fi
 
-# A hook the user customised is not the install's, even with the same command.
+# A hook the user gave a timeout still runs a file that is going, so it goes too.
 D="$RUN_TMP/ud-hook"; ud_installed "$D"
 python3 - "$D" <<'UD_HOOK_PY'
 import json, sys
@@ -2537,14 +2537,13 @@ ud_un "$D" --apply
 if [[ "$PF_RC" -eq 0 ]] && python3 - "$D" <<'UD_HOOK_CHK'
 import json, sys
 d = json.load(open(sys.argv[1] + "/.claude/settings.json"))
-cmds = [(e["matcher"], h) for e in d["hooks"]["PreToolUse"] for h in e["hooks"]]
-ok = [m for m, h in cmds if "sandbox.py" in h["command"]] == ["Bash"] and any(h.get("timeout") == 5 for m, h in cmds) and "SubagentStop" not in d["hooks"]
+ok = "sandbox.py" not in json.dumps(d) and "SubagentStop" not in d.get("hooks", {})
 sys.exit(0 if ok else 1)
 UD_HOOK_CHK
 then
-  pass "uninstall: a sandbox hook with an extra key (timeout) stays; the plain entries go"
+  pass "uninstall: a sandbox hook with an extra key (timeout) goes with the file it runs"
 else
-  fail "uninstall: customised hook rc=$PF_RC"
+  fail "uninstall: hook with a timeout rc=$PF_RC"
 fi
 
 # The manifest that is kept is rewritten through the directory chain: valid, mode 644, no temp left.

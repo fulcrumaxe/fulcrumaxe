@@ -34,7 +34,11 @@
 # has the hash recorded at install is removed (conditions 4 and 5 only); one you
 # edited is moved to .autonomous-team/uninstall-saved/<time>/ and named. Files the
 # install did not put there stay and are named. A hook that does nothing but run a
-# file that is going is taken out of .claude/settings.json and settings.local.json.
+# file that is going is taken out of .claude/settings.json and settings.local.json,
+# whatever its matcher or timeout, printed in full, after a copy of the file is
+# saved beside it. If a settings file cannot be handled safely (a link, bad JSON,
+# read-only, an engine file run from a longer command of yours) or a folder is
+# read-only, nothing is removed and the message says what to change.
 # A run stopped halfway can be started again.
 #
 # Merged files are not deleted; the engine's part is taken out of them:
@@ -43,11 +47,8 @@
 #                           byte for byte. An edited section, a missing, doubled
 #                           or misordered marker, or a link: the file is kept, named.
 #   .claude/settings.json   only the hook entries the install added (the sandbox
-#                           hook on Bash/Edit/Write and the SubagentStop adapter,
-#                           matched by the whole hook object, type and command only, and the
-#                           matcher, so a hook you customised stays; an exact copy you
-#                           made yourself cannot be told from the install's and goes with
-#                           it); your other
+#                           hook on Bash/Edit/Write and the SubagentStop adapter)
+#                           and hooks that only run a removed file; your other
 #                           keys keep their order and the file's indent.
 #   .mcp.json               never touched (the engine adds no server today).
 # .autonomous-team/ (state, config, backups) is never touched. Files the install
@@ -450,48 +451,67 @@ ONE_CALL = re.compile(r'(?:python3|bash) "?\$\{?CLAUDE_PROJECT_DIR\}?/([^"\s;|&<
 
 
 def only_calls_removed(hook):
-    """A hook that does nothing but run one file this uninstall takes away (coldstart
-    and older installs spell some of them differently from HOOK_ENTRIES). It has
-    nothing to run afterwards, and a stop hook that cannot run keeps every
-    sub-agent going."""
-    if not (isinstance(hook, dict) and set(hook) == {"type", "command"} and isinstance(hook["command"], str)):
+    """A hook that does nothing but run one file this uninstall takes away, whatever
+    its matcher or timeout. It could only fail afterwards, and a failing hook
+    refuses the tool call."""
+    if not (isinstance(hook, dict) and hook.get("type") == "command" and isinstance(hook.get("command"), str)):
         return False
     m = ONE_CALL.fullmatch(hook["command"])
     return bool(m) and m.group(1) in leaving
 
 
-INSTALL_COMMANDS = {c for _, _, c in HOOK_ENTRIES}
-# The matchers the engine's installers register a command under; coldstart's adds some.
-ENGINE_MATCHERS = {m for _, m, _ in HOOK_ENTRIES} | {"", "Agent", "EnterWorktree"}
-moved_hooks = []   # (file, matcher, command) kept although it calls a file that goes
+def mentions_leaving(text):
+    """Whether a command (or a file's text) names a file that is going."""
+    head = r'(?:\$\{?CLAUDE_PROJECT_DIR\}?"?/|' + re.escape(root) + r'/|(?<![\w./-])(?:\./)?)'
+    return any(rel in text and re.search(head + re.escape(rel) + r'(?![\w.-])', text) for rel in leaving)
 
 
-def users_own(rel, matcher, hook):
-    """The install's exact command under a matcher no installer uses: somebody put it there."""
-    if hook["command"] not in INSTALL_COMMANDS or matcher in ENGINE_MATCHERS:
-        return False
-    if (rel, matcher, hook["command"]) not in moved_hooks:
-        moved_hooks.append((rel, matcher, hook["command"]))
-    return True
+def commands_in(node):
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key == "command" and isinstance(value, str):
+                yield value
+            else:
+                yield from commands_in(value)
+    elif isinstance(node, list):
+        for value in node:
+            yield from commands_in(value)
 
 
 def strip_settings(rel):
-    """Return (new_text or None, how many entries it takes out, note)."""
+    """Return (new_text or None, [(event, matcher, hook) taken out], why uninstall
+    must not start, or None)."""
     path = os.path.join(root, rel)
+    if not os.path.lexists(path):
+        return None, [], None
+    link = os.path.islink(path)
     try:
+        if link:
+            raise root_files.Refused(f"{rel} is a symbolic link")
         text = root_files._read(path, root=root)
     except root_files.Refused as exc:
-        return None, 0, str(exc)
+        # Never written through a link; it only stops the run if it runs engine files.
+        try:
+            with open(path, "rb") as f:
+                seen = f.read(1 << 20).decode("utf-8", "replace") if stat.S_ISREG(os.fstat(f.fileno()).st_mode) else None
+        except FileNotFoundError:
+            return None, [], None
+        except OSError:
+            seen = None
+        if seen is not None and not mentions_leaving(seen.replace("\\/", "/").replace('\\"', '"')):
+            return None, [], None
+        return None, [], (f"{exc}, so it is not rewritten, and it runs engine files. "
+                          "Take the hooks that run engine files out of it yourself, then run this again")
     if text is None:
-        return None, 0, ""
+        return None, [], None
     try:
         data = json.loads(text)
     except (ValueError, RecursionError):
-        return None, 0, f"{rel}: not valid JSON, left untouched"
+        return None, [], f"{rel} is not valid JSON. Fix it, then run this again"
     hooks = data.get("hooks") if isinstance(data, dict) else None
     if not isinstance(hooks, dict):
-        return None, 0, ""
-    n = 0
+        hooks = {}
+    taken = []
     for event in sorted(hooks):
         arr = hooks.get(event)
         if not isinstance(arr, list):
@@ -500,11 +520,14 @@ def strip_settings(rel):
         for ent in arr:
             if isinstance(ent, dict) and isinstance(ent.get("hooks"), list):
                 ours = {c for ev, m, c in HOOK_ENTRIES if ev == event and m == ent.get("matcher")}
-                # Only a hook object exactly as the install writes it; one with extra keys (a timeout, say) is the user's.
-                kept = [h for h in ent["hooks"] if not (isinstance(h, dict) and h in [{"type": "command", "command": c} for c in ours])
-                        and not (only_calls_removed(h) and not users_own(rel, ent.get("matcher"), h))]
+                # A hook object exactly as the install writes it, or one that only runs a file that is going.
+                kept = []
+                for h in ent["hooks"]:
+                    if (isinstance(h, dict) and h in [{"type": "command", "command": c} for c in ours]) or only_calls_removed(h):
+                        taken.append((event, ent.get("matcher"), h))
+                    else:
+                        kept.append(h)
                 if len(kept) != len(ent["hooks"]):
-                    n += len(ent["hooks"]) - len(kept)
                     if not kept and set(ent) <= {"matcher", "hooks"}:
                         continue
                     ent = dict(ent)
@@ -517,9 +540,34 @@ def strip_settings(rel):
                 del hooks[event]
         elif out != arr:
             hooks[event] = out
-    if n and not hooks:
+    if taken and not hooks:
         del data["hooks"]
-    return (root_files.dump_json_like(text, data) if n else None), n, ""
+    wrapped = [c for c in commands_in(data) if mentions_leaving(c)]
+    if wrapped:
+        return None, taken, (f"{rel} runs engine files from inside a command of your own, which would fail once they are gone. "
+                             "Change or remove it, then run this again: " + "; ".join(wrapped))
+    if taken and not (os.access(path, os.W_OK) and os.access(os.path.dirname(path), os.W_OK)):
+        return None, taken, f"{rel} cannot be written. Make it and its folder writable, then run this again"
+    return (root_files.dump_json_like(text, data) if taken else None), taken, None
+
+
+def state_folder():
+    try:
+        value = json.loads(read_nofollow(os.path.join(root, ".autonomous-team/project.json")))["state_dir"]
+        return value if isinstance(value, str) and value else None
+    except (TypeError, ValueError, KeyError):
+        return None
+
+
+def hidden_leftovers():
+    """Files the engine's .gitignore lines hide and this run leaves behind."""
+    names = (".autonomous-team/state.db", ".autonomous-team/stats.duckdb", "stats.duckdb",
+             ".autonomous-team/audit.jsonl", ".venv", ENGINE_DIR + ".venv")
+    return [n for n in names if os.path.lexists(os.path.join(root, n))]
+
+
+def one_line(event, matcher, hook):
+    return f"{event} {json.dumps(matcher)}: {json.dumps(hook)}"
 
 
 plans = [
@@ -528,10 +576,26 @@ plans = [
     section_plan(".gitignore", GI_START, GI_END, "loop-bootstrap/templates/.gitignore.template"),
 ]
 SETTINGS = (".claude/settings.json", ".claude/settings.local.json")
-settings = [(rel,) + strip_settings(rel)[1:] for rel in SETTINGS]
+settings = [(rel,) + strip_settings(rel) for rel in SETTINGS]
 strays = not_installed()
+# Keep the ignore lines while something they hide stays: without them it is one "git add" from a commit.
+hidden = hidden_leftovers()
+if hidden:
+    plans = [("kept", f".gitignore: the engine's section stays, because it hides {', '.join(hidden)}; delete those, then the section")
+             if pl[0] == "do" and pl[1] == ".gitignore" else pl for pl in plans]
+
+# Everything that could stop the run halfway is looked at before anything changes.
+blockers = [why for _, _, _, why in settings if why]
+folders = {os.path.dirname(rel) for rel in remove + sorted(aside)} | {""}
+folders |= {".autonomous-team"}
+for folder in sorted(folders):
+    path = os.path.join(root, folder)
+    if os.path.isdir(path) and not os.access(path, os.W_OK | os.X_OK):
+        blockers.append(f"{folder or 'the project folder'} is read-only. Make it writable, then run this again")
 
 print(f"{'removing' if apply_flag else 'would remove'} {len(remove)} file(s) the engine installed and nobody changed")
+for rel in sorted(remove):
+    print(f"  {rel}")
 print(f"keeping {len(changed)} file(s) you changed since the install")
 for rel in sorted(changed):
     if rel in aside:
@@ -559,14 +623,13 @@ for pl in plans:
         print(f"{'taking' if apply_flag else 'would take'} the engine's section out of {pl[1]} (your text stays)")
     elif pl[0] == "kept":
         print(f"  kept (merged file): {pl[1]}")
-for rel, n, note in settings:
-    if n:
-        print(f"{'taking' if apply_flag else 'would take'} {n} engine hook entr{'y' if n == 1 else 'ies'} out of {rel} (your other settings stay)")
-    elif note:
-        print(f"  kept (merged file): {note}")
-for rel, matcher, command in moved_hooks:
-    print(f"  kept (yours): {rel}: your hook for {matcher} runs {command} and that file is removed -- take the hook out, or {matcher} calls will be refused")
+for rel, _, taken, _ in settings:
+    if taken:
+        print(f"{'taking' if apply_flag else 'would take'} {len(taken)} engine hook entr{'y' if len(taken) == 1 else 'ies'} out of {rel} (your other settings stay)")
+        for t in taken:
+            print(f"  {one_line(*t)}")
 print("not touched: .mcp.json, .autonomous-team/ (state, config, backups)")
+print(f"not touched: the engine's state folder outside the project: {state_folder() or 'none named in .autonomous-team/project.json'}")
 backups = sorted(d for d in (os.listdir(os.path.join(root, ".autonomous-team/adopted-originals"))
                              if os.path.isdir(os.path.join(root, ".autonomous-team/adopted-originals")) else [])
                  if re.fullmatch(r"[0-9A-Za-z._-]+", d))
@@ -575,6 +638,10 @@ if backups:
     for d in backups:
         print(f"  cp -a .autonomous-team/adopted-originals/{d}/. .")
 
+if blockers:
+    for why in blockers:
+        print(f"  blocked: {why}", file=sys.stderr)
+    cannot("uninstall_blocked", "uninstall cannot finish safely as the project is now (see blocked above)")
 if not apply_flag:
     print("preview only -- nothing was written. Run again with --apply to remove the files listed above.")
     sys.exit(10)
@@ -583,27 +650,62 @@ if not apply_flag:
 
 by_path = {e["path"]: e for e in entries}
 removed = []
+def copy_settings(rel):
+    """A copy next to the settings file, before it is rewritten."""
+    name = f"{rel.rsplit('/', 1)[-1]}.before-uninstall-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}-{secrets.token_hex(2)}"
+    data = read_nofollow(os.path.join(root, rel))
+    dfd = open_dir_chain(rel.split("/")[:-1])
+    if data is None or dfd is None:
+        cannot("settings_copy_failed", f"{rel} could not be copied")
+    try:
+        fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=dfd)
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+    except OSError as exc:
+        cannot("settings_copy_failed", f"{rel} could not be copied ({exc.strerror})")
+    finally:
+        os.close(dfd)
+    print(f"  {rel}: copy saved as {os.path.dirname(rel)}/{name}")
+
+
+def stopped(exc_type, exc, tb):
+    print(f"stopped: {exc}. Fix that and run this again; it finishes what is left.", file=sys.stderr)
+    os._exit(20)
+
+
 # The hooks go first: a run stopped halfway must not leave a hook whose file is gone.
-for rel, n, _ in settings:
-    if not n:
-        continue
-    text2, n2, _ = strip_settings(rel)
-    if text2 is not None:
-        try:
-            root_files._write(os.path.join(root, rel), text2, root)
-            print(f"  {rel}: {n2} engine hook entr{'y' if n2 == 1 else 'ies'} removed")
-        except root_files.Refused as exc:
-            print(f"  kept (merged file): {rel}: {exc}")
+rewrite = [rel for rel, text2, _, _ in settings if text2 is not None]
+for rel in rewrite:
+    copy_settings(rel)
+for rel in rewrite:
+    text2, taken, why = strip_settings(rel)
+    if text2 is None:
+        cannot("uninstall_blocked", why or f"{rel} changed while this was running")
+    try:
+        root_files._write(os.path.join(root, rel), text2, root)
+    except root_files.Refused as exc:
+        cannot("uninstall_blocked", str(exc))
+    for t in taken:
+        print(f"  {rel}: removed {one_line(*t)}")
+sys.excepthook = stopped
+
+# This script and what it needs go after everything else but the manifest, so a
+# stopped run can be started again from the project.
+SELF = ("scripts/uninstall-engine.sh", "scripts/lib/project-root.sh", "scripts/lib/fx-paths.sh")
+
+
+def remove_files(rels):
+    for rel in rels:
+        # Checked again on the file as it is right now, through directories opened without following links.
+        if not delete_verified(rel, by_path[rel]["sha256"]):
+            print(f"  kept (changed while running): {rel}")
+            continue
+        removed.append(rel)
+        tidy(rel)
+
 
 saved = [rel for rel in sorted(aside) if save_aside(rel)]
-# This script and what it needs go last, so a stopped run can be started again from the project.
-for rel in sorted(remove, key=lambda r: (r.endswith(("scripts/uninstall-engine.sh", "scripts/lib/project-root.sh", "scripts/lib/fx-paths.sh")), r)):
-    # Checked again on the file as it is right now, through directories opened without following links.
-    if not delete_verified(rel, by_path[rel]["sha256"]):
-        print(f"  kept (changed while running): {rel}")
-        continue
-    removed.append(rel)
-    tidy(rel)
+remove_files(sorted(r for r in remove if not r.endswith(SELF)))
 for rel in saved + [r for r in gone if in_scope(r)]:
     tidy(rel)
 
@@ -616,8 +718,9 @@ for pl in plans:
         print(f"  {rel}: engine section {res}")
     except root_files.Refused as exc:
         print(f"  kept (merged file): {rel}: {exc}")
+remove_files(sorted(r for r in remove if r.endswith(SELF)))
 
-gone_set = set(removed) | set(saved) | set(gone)
+gone_set =set(removed) | set(saved) | set(gone)
 keep = [e for e in entries if e["path"] not in gone_set]
 if keep:
     out = {"schema": 1, "engine_commit": doc.get("engine_commit"), "files": [e["raw"] for e in sorted(keep, key=lambda e: e["path"])]}
