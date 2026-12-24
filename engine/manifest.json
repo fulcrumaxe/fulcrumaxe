@@ -300,7 +300,7 @@
     "scripts/rollback-cutover.sh": "a78805efa574b345ecaa287b51039d7824b69c040e5b7199053e6bb225f42133",
     "scripts/rotate-team-log.sh": "4c7229f081c947a947f1ebe84cee64cd6767137181ee014155b121789303b81b",
     "scripts/run-checklist.sh": "00568a78bec6536bd26fe6a2cbdc3ecb744c93ef86ac3939a9e1cdcf332ddd13",
-    "scripts/run-pr-tests.sh": "77e9427c23ca1beeb12a6e613b8f20d4f980826f25e839d16cf867d675d9d6aa",
+    "scripts/run-pr-tests.sh": "c12aa41639041a0dcedcfcade50c02850dbacfaff4dc7a54ae10506909d15dd4",
     "scripts/run-scenarios.sh": "e96613ca61083d9b721966c71bb6e15c935bab91bca96e9198a9fcd6047014c8",
     "scripts/scan-orphan-worktrees.sh": "8f97d550dd237d5dee3ca087acc8f727eb60458b1601dd7f1a903cf92f1659ec",
     "scripts/schedule/dispatcher.sh": "0e2a2571c416a334dc4341cdc1ff1e641d816767e250eb17536b4051f566db56",
