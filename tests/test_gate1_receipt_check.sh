@@ -540,6 +540,11 @@ _kept=("$STATE_T/gate1-receipts/test__repo/20031-$GOOD_SHA.json.earlier-"*)
   || fail "set aside: kept" "${#_kept[@]}"
 rm -rf "$STATE_BASE" "$PROJ_T"
 
+# ── No script may ask compgen: a bash built without completion has none, and
+# what it was meant to list (variables to clear) then stays as it is.
+_cg="$(grep -rnw compgen "$(dirname "$LIB")/.." | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#')"
+[ -z "$_cg" ] && pass "no compgen in scripts/" || fail "compgen in scripts/" "$_cg"
+
 # ── Teardown ─────────────────────────────────────────────────────────────
 rm -f "$LEDGER_EMPTY" "$LEDGER_WITH_SH" "$LEDGER_WITH_PY"
 
