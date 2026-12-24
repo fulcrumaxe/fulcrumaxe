@@ -166,36 +166,52 @@ def test_the_trigger_and_its_server_use_this_projects_fifo(env, tmp_path, projec
     assert trigger == server == str(folder_of(env, tmp_path / project) / "trigger.fifo")
 
 
-READER = ("import ctypes,os,sys,time\n"
-          "if 'hidden' in sys.argv: ctypes.CDLL(None).prctl(4, 0, 0, 0, 0)  # PR_SET_DUMPABLE: its files cannot be seen\n"
-          "if 'hidden' not in sys.argv: os.open(sys.argv[1], os.O_RDONLY|os.O_NONBLOCK)\n"
+READER = ("import os,sys,time\n"
+          "os.open(sys.argv[1], os.O_RDONLY|os.O_NONBLOCK)\n"
           "print(1, flush=True); time.sleep(60)")
 
 
-@pytest.mark.parametrize("readers,expected", [
-    (["mine"], "old"), (["theirs"], "False"), (["mine", "theirs"], "False"), (["mine", "unseen server"], "False"),
-    ([], "None"),  # left over, nobody there: a run without the TUI, as with no pipe
+@pytest.mark.parametrize("name,readers,expected", [
+    ("pipe", ["theirs"], "None"),     # another project's TUI: a run without the TUI
+    ("pipe", [], "None"),             # held by nobody
+    ("file", [], "None"),
+    ("link", [], "None"),
+    ("pipe", ["mine"], "False"),      # our TUI from before the update: nothing beside it
+    ("pipe", ["mine", "theirs"], "False"),
+    ("pipe without /proc", ["mine"], "None"),
 ])
-def test_the_old_fifo_is_used_only_when_every_reader_is_this_projects(env, tmp_path, readers, expected):
+def test_only_this_projects_own_tui_on_the_old_fifo_skips_a_run(env, tmp_path, name, readers, expected):
     engine = install(tmp_path / "one")
     other = install(tmp_path / "two")
     old = tmp_path / "old.fifo"
-    os.mkfifo(old)
-    ask = ("from fx_engine import trigger\n"
+    if name == "file":
+        old.write_text("")
+    elif name == "link":
+        os.mkfifo(tmp_path / "real.fifo")
+        old.symlink_to(tmp_path / "real.fifo")
+    else:
+        os.mkfifo(old)
+    ask = ("import pathlib\nfrom fx_engine import trigger\n"
            f"trigger.OLD_FIFO = {str(old)!r}\n"
-           "print(trigger._listening_fifo())")
+           + ("trigger.Path = lambda _: pathlib.Path('/nonexistent')\n" if "/proc" in name else "")
+           + "print(trigger._listening_fifo())")
     held = []
     try:
         for reader in readers:
-            extra = ["hidden", str(other / "fx_engine" / "server.py")] if reader == "unseen server" else []
-            held.append(subprocess.Popen([sys.executable, "-c", READER, str(old), *extra],
+            held.append(subprocess.Popen([sys.executable, "-c", READER, str(old)],
                                          cwd=engine if reader == "mine" else other, stdout=subprocess.PIPE))
             held[-1].stdout.readline()
-        assert py(env, engine, ask).splitlines()[-1] == (str(old) if expected == "old" else expected)
+        assert py(env, engine, ask).splitlines()[-1] == expected  # None or False: never the old pipe
     finally:
         for process in held:
             process.kill()
             process.wait()
+
+
+def test_a_child_that_puts_the_home_bin_first_on_path_finds_no_real_claude():
+    done = subprocess.run(["bash", "-c", 'export PATH="$HOME/.local/bin:$PATH"; claude; echo "$HOME"'],
+                          capture_output=True, text=True, timeout=30)
+    assert "a test tried to start claude" in done.stderr and "fx-test-home-" in done.stdout
 
 
 def test_something_else_under_the_pipes_name_is_not_written_to(env, tmp_path):
@@ -236,11 +252,20 @@ def test_the_runtime_folder_is_private_and_refused_when_it_is_not_ours(env, tmp_
         assert done.returncode != 0 and "nothing is put there" in done.stderr and not done.stdout, spoil
 
 
-def test_the_runtime_folder_falls_back_to_tmp_by_uid_and_is_refused_if_another_users(env, tmp_path):
+def test_without_a_private_runtime_dir_the_folder_is_in_the_home_and_another_users_is_refused(env, tmp_path):
     engine = install(tmp_path / "one")
-    gone = {**env, "XDG_RUNTIME_DIR": str(tmp_path / "missing")}
-    where = py(gone, engine, "from fx_engine import project_key as k\nprint(k.runtime_path('x'))")
-    assert where == f"/tmp/fulcrumaxe-{os.getuid()}/{key_of(engine)}/x"
+    open_to_others = tmp_path / "open"
+    open_to_others.mkdir()
+    open_to_others.chmod(0o777)
+    ask = "from fx_engine import project_key as k\nprint(k.runtime_path('x'))"
+    for unusable in (tmp_path / "missing", open_to_others):
+        where = py({**env, "XDG_RUNTIME_DIR": str(unusable)}, engine, ask)
+        assert where == f"{env['HOME']}/.fulcrumaxe-run/{key_of(engine)}/x"
+    shell = run({**env, "XDG_RUNTIME_DIR": str(open_to_others)}, engine, "bash", "-c",
+                'source "$1" && fx_runtime_dir', "x", str(engine / "scripts" / "lib" / "project-key.sh"))
+    made = Path(env["HOME"]) / ".fulcrumaxe-run" / key_of(engine)
+    assert shell.stdout.strip() == str(made)
+    assert [f.stat().st_mode & 0o777 for f in (made.parent, made)] == [0o700, 0o700]
     said = py(env, engine, "import os\nfrom fx_engine import project_key as k\n"
                            "k.runtime_dir()\nreal = os.getuid()\nos.getuid = lambda: real + 1\n"
                            "try:\n    k._own_folder(os.environ['XDG_RUNTIME_DIR'] + '/fulcrumaxe')\n"

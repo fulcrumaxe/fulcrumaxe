@@ -47,11 +47,18 @@ class RuntimeDirError(RuntimeError):
 
 def _top() -> str:
     """One folder per user. A cron run has no XDG_RUNTIME_DIR, so the usual place
-    it names is tried as well: the run and a shell must arrive at the same one."""
+    it names is tried as well: the run and a shell must arrive at the same one.
+    Without it, a folder in the home: in /tmp anybody could take the name first."""
     base = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
-    if os.path.isabs(base) and os.path.isdir(base):
-        return os.path.join(base, "fulcrumaxe")
-    return f"/tmp/fulcrumaxe-{os.getuid()}"
+    if os.path.isabs(base):
+        try:
+            found = os.stat(base)
+        except OSError:
+            pass
+        else:
+            if stat.S_ISDIR(found.st_mode) and found.st_uid == os.getuid() and not found.st_mode & 0o022:
+                return os.path.join(base, "fulcrumaxe")
+    return os.path.join(os.path.expanduser("~"), ".fulcrumaxe-run")
 
 
 def runtime_path(name: str) -> str:

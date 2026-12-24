@@ -13,9 +13,15 @@ so install it for one project only.
 Pipes, locks, caches and logs live in one folder per project, printed by the same
 script with `dir`: `fulcrumaxe/<key>` under
 `XDG_RUNTIME_DIR` (or `/run/user/<uid>`, so a cron run finds the same one), else
-`/tmp/fulcrumaxe-<uid>/<key>`. It is private to you (mode 0700); if it is a link,
+`~/.fulcrumaxe-run/<key>`. It is private to you (mode 0700); if it is a link,
 someone else's, or writable by others, the engine says so and puts nothing there.
 tmux sessions carry the key in their name.
+
+Before this, every project used one pipe, `/tmp/af-trigger.fifo`. Nothing is
+written to it any more. While this project's own TUI from before an update still
+has it open, scheduled runs are skipped with a message: restart the TUI. Whatever
+else is under that name is left alone and the run goes without the TUI. Without
+`/proc` (macOS) the old TUI is not noticed, so restart it after updating.
 
 One limit of the key: it belongs to the git repository. Two installs in two
 subfolders of one repository get the same one, so install once per repository.

@@ -75,45 +75,25 @@ def _in_this_project(cwd: str, root: str) -> bool:
     return str(below) == root
 
 
-def _is_server(proc: Path) -> bool:
-    try:
-        args = (proc / "cmdline").read_bytes().split(b"\0")
-    except OSError:
-        return False
-    return any(a.endswith(b"fx_engine/server.py") or a == b"fx_engine.server" for a in args)
-
-
-def _old_pipe_readers(path: str) -> str:
-    """"ours": held open, and by this project's processes only. "nobody": left
-    over. "others": anything else. Every project once shared this pipe, so one
-    reader of ours proves nothing; a server whose files cannot be looked at
-    (another user's) might be reading it, and without /proc nothing can be told."""
-    if not Path("/proc/self/fd").is_dir():
-        return "others"
+def _own_process_holds(path: str) -> bool:
+    """True when a process of this project has *path* open. Where /proc cannot
+    say, the answer is no."""
     root = project_key.project_root()
-    mine = False
     for proc in Path("/proc").glob("[0-9]*"):
         try:
-            holds = any(os.readlink(fd) == path for fd in (proc / "fd").iterdir())
+            if (any(os.readlink(fd) == path for fd in (proc / "fd").iterdir())
+                    and _in_this_project(os.readlink(proc / "cwd"), root)):
+                return True
         except OSError:
-            if proc.exists() and _is_server(proc):
-                return "others"
-            continue
-        if not holds:
-            continue
-        try:
-            if not _in_this_project(os.readlink(proc / "cwd"), root):
-                return "others"
-        except OSError:
-            return "others"
-        mine = True
-    return "ours" if mine else "nobody"
+            continue  # gone, or another user's
+    return False
 
 
 def _listening_fifo() -> str | bool | None:
-    """Where this project's TUI server is listening. None: there is no pipe, so
-    the run goes without the TUI. False: there is a pipe that may be somebody
-    else's, where this run used to end up, so nothing at all is started."""
+    """Where this project's TUI server is listening. None: nowhere, so the run
+    goes without the TUI. False: this project's TUI from before an update is
+    still running on the old shared pipe, so nothing is started beside it.
+    Nothing is ever written to the old pipe: it may be read by any project."""
     try:
         project_key.runtime_dir()
     except project_key.RuntimeDirError as exc:
@@ -121,19 +101,12 @@ def _listening_fifo() -> str | bool | None:
     else:
         if project_key.is_own_fifo(FIFO):
             return FIFO
-    if not os.path.lexists(OLD_FIFO):
-        return None
-    readers = _old_pipe_readers(OLD_FIFO) if project_key.is_own_fifo(OLD_FIFO) else "others"
-    if readers == "nobody":
-        return None
-    if readers == "ours":
-        logger.warning("this project's TUI was started before an update and still listens on %s; "
-                       "sending there. Restart it to move to %s", OLD_FIFO, FIFO)
-        return OLD_FIFO
-    logger.error("%s is from before an update and may be another project's, so this run is skipped. "
-                 "Restart this project's TUI (it listens on %s now); if no TUI uses the old pipe, "
-                 "delete it", OLD_FIFO, FIFO)
-    return False
+    if _own_process_holds(OLD_FIFO):
+        logger.error("this project's TUI was started before an update and still listens on %s, which "
+                     "every project shared: this run is skipped. Restart the TUI (it listens on %s now)",
+                     OLD_FIFO, FIFO)
+        return False
+    return None
 
 
 def _read_session() -> dict | None:
