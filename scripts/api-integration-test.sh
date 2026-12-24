@@ -160,7 +160,8 @@ PYEOF
 if [[ "$NO_START" == "false" ]]; then
   REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
   source "$REPO_ROOT/scripts/lib/project-key.sh" || exit 1
-  SERVER_LOG="/tmp/api-integration-test-$(fx_project_key).log"
+  FX_DIR="$(fx_runtime_dir)" || exit 1
+  SERVER_LOG="$FX_DIR/api-integration-test.log"
   echo "Starting api.py on ${HOST}:${PORT} ..."
   if [[ -n "$AUTH_KEY" ]]; then
     AF_API_AUTH_KEY="$AUTH_KEY" python3 "$REPO_ROOT/fx_engine/api.py" \

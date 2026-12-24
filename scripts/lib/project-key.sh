@@ -10,3 +10,9 @@ _FX_PROJECT_KEY_PY="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../../fx_eng
 fx_project_key() {
   python3 "$_FX_PROJECT_KEY_PY"
 }
+
+# This project's folder for pipes, locks, caches and logs (mode 0700, one per
+# user). Fails with a sentence when the folder is not safely ours.
+fx_runtime_dir() {
+  python3 "$_FX_PROJECT_KEY_PY" dir
+}

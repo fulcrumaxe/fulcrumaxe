@@ -32,7 +32,7 @@ log() { echo "[rollback-cutover] $*" >&2; }
 # Step 1: Stop the FastAPI process on :ASGI_PORT
 # ---------------------------------------------------------------------------
 
-source "$REPO_ROOT/scripts/lib/own-process.sh"
+source "$REPO_ROOT/scripts/lib/recorded-process.sh"
 fx_stop_recorded "$ASGI_PID_FILE"
 if fx_port_busy "$ASGI_PORT"; then
   log "$(fx_port_hint "$ASGI_PORT")"

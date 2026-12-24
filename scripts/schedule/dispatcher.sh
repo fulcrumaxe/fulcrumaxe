@@ -38,9 +38,9 @@ PARSE_HELPER="$SCRIPT_DIR/parse_jobs.py"
 # computer has the same job names and its own manifest.
 # shellcheck source=scripts/lib/project-key.sh
 source "$SCRIPT_DIR/../lib/project-key.sh" || exit 1
-FX_KEY="$(fx_project_key)" || exit 1
-LOCK_BASE="/tmp/autonomous-scheduled-jobs-$FX_KEY"
-BREAKER_BASE="/tmp/autonomous-sched-breaker-$FX_KEY"
+FX_DIR="$(fx_runtime_dir)" || exit 1
+LOCK_BASE="$FX_DIR/locks"
+BREAKER_BASE="$FX_DIR/breaker"
 # LOG_BASE/RUN_LOG (but deliberately not AUDIT_LOG -- see D#2283) honor
 # AUTONOMOUS_TEAM_STATE_DIR when set, same as the delegated-mode convention
 # scripts/start-dashboard.sh already uses: unset in production, this is a
@@ -53,8 +53,8 @@ RUN_LOG="${AUTONOMOUS_TEAM_STATE_DIR:-$REPO_ROOT/.autonomous-team}/scheduled-job
 
 # Manifest content-hash cache file — stores the last-seen `cksum` of the
 # manifest, plus a separate cache of the validated job list keyed off it.
-MANIFEST_HASH_CACHE_FILE="${DISPATCHER_HASH_CACHE_FILE:-/tmp/autonomous-sched-manifest-cache-$FX_KEY.txt}"
-CACHED_JOBS_FILE="${DISPATCHER_JOBS_CACHE_FILE:-/tmp/autonomous-sched-jobs-cache-$FX_KEY.json}"
+MANIFEST_HASH_CACHE_FILE="${DISPATCHER_HASH_CACHE_FILE:-$FX_DIR/manifest-cache.txt}"
+CACHED_JOBS_FILE="${DISPATCHER_JOBS_CACHE_FILE:-$FX_DIR/jobs-cache.json}"
 
 # ── Utility: log scrubber ─────────────────────────────────────────────────────
 scrub_secrets() {

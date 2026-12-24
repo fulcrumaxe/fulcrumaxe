@@ -12,7 +12,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1932 |
+| engine | 1934 |
 | project | 440 |
 | unclear | 1261 |
 | files | 679 |
@@ -165,7 +165,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/agent-feed-append.sh | 1 | 0 | 2 |
 | scripts/agent-feed-rotate.sh | 1 | 0 | 2 |
 | scripts/agent-feed-tail.sh | 1 | 0 | 0 |
-| scripts/api-integration-test.sh | 3 | 0 | 0 |
+| scripts/api-integration-test.sh | 4 | 0 | 0 |
 | scripts/append-loop-metrics.sh | 1 | 7 | 0 |
 | scripts/archive-test-spawned-metrics.sh | 1 | 1 | 1 |
 | scripts/audit-dashboard-tiles.py | 12 | 0 | 5 |
@@ -237,7 +237,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/count-claim-scan-git-calls.sh | 0 | 0 | 1 |
 | scripts/cron/backfill-agent-runs.sh | 1 | 0 | 2 |
 | scripts/cron/cleanup-pre-845-pm-dupes.sh | 1 | 0 | 1 |
-| scripts/cutover-dashboard.sh | 1 | 0 | 1 |
+| scripts/cutover-dashboard.sh | 2 | 0 | 1 |
 | scripts/data-completeness-check.sh | 2 | 1 | 0 |
 | scripts/drain-pending-prs.sh | 1 | 0 | 1 |
 | scripts/e2e-verify.sh | 10 | 2 | 4 |
@@ -268,7 +268,6 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/install-enforcement-hooks.sh | 1 | 0 | 1 |
 | scripts/install-pre-push-guard.sh | 0 | 3 | 3 |
 | scripts/install-sandbox-hook.sh | 4 | 0 | 1 |
-| scripts/install-snapshot-timer.sh | 1 | 0 | 2 |
 | scripts/interactive-metrics-tick.sh | 1 | 1 | 3 |
 | scripts/lib/ci-status-check.sh | 1 | 3 | 2 |
 | scripts/lib/coldstart-backlog.sh | 3 | 0 | 0 |
@@ -320,7 +319,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/refresh-loop-snapshot.sh | 3 | 0 | 2 |
 | scripts/replay-debater.sh | 2 | 0 | 0 |
 | scripts/replay-hook-event.sh | 1 | 0 | 0 |
-| scripts/rollback-cutover.sh | 1 | 0 | 0 |
+| scripts/rollback-cutover.sh | 2 | 0 | 0 |
 | scripts/run-checklist.sh | 10 | 1 | 3 |
 | scripts/run-pr-tests.sh | 21 | 5 | 26 |
 | scripts/run-scenarios.sh | 1 | 0 | 1 |
@@ -341,7 +340,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/spec-context-oracle.py | 1 | 0 | 1 |
 | scripts/start-dashboard.sh | 6 | 0 | 3 |
 | scripts/start-live-analyst.sh | 3 | 0 | 0 |
-| scripts/start-the-day.sh | 32 | 0 | 3 |
+| scripts/start-the-day.sh | 32 | 0 | 4 |
 | scripts/stop-dashboard.sh | 1 | 0 | 0 |
 | scripts/stop-live-analyst.sh | 1 | 0 | 0 |
 | scripts/subagent-stop-hook.sh | 1 | 0 | 3 |
@@ -572,6 +571,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_project_paths_hooks_sh.sh | 0 | 0 | 5 |
 | tests/test_project_paths_spawn_merge_sh.sh | 0 | 0 | 4 |
 | tests/test_project_root_sh.sh | 0 | 0 | 2 |
+| tests/test_project_services_stay_apart.py | 0 | 0 | 1 |
 | tests/test_protocol.py | 4 | 0 | 0 |
 | tests/test_provision_dial_allowlist.sh | 7 | 1 | 0 |
 | tests/test_publish_denylist.sh | 3 | 0 | 0 |

@@ -185,7 +185,7 @@ def test_only_a_recorded_process_with_the_same_start_time_is_stopped(world, star
     victim = subprocess.Popen(["sleep", "60"])
     started.append(victim)
     pidfile = world.base / "x.pid"
-    library = REPO / "scripts" / "lib" / "own-process.sh"
+    library = REPO / "scripts" / "lib" / "recorded-process.sh"
     if record == "own":
         world.run(["bash", "-c", f'source "{library}"; fx_record_process "{pidfile}" {victim.pid}'])
     elif record != "none":

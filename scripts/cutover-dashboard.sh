@@ -68,7 +68,7 @@ fi
 # Step 2: Kill any stale :ASGI_PORT process (idempotency)
 # ---------------------------------------------------------------------------
 
-source "$REPO_ROOT/scripts/lib/own-process.sh"
+source "$REPO_ROOT/scripts/lib/recorded-process.sh"
 fx_stop_recorded "$ASGI_PID_FILE"
 # Checked before launching: a stranger on the port would answer /health for us.
 fx_port_busy "$ASGI_PORT" && die "$(fx_port_hint "$ASGI_PORT")"

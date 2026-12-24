@@ -1,40 +1,36 @@
-# scripts/lib/own-process.sh -- source me.
+#!/usr/bin/env bash
+# fx_process_is_ours PID: true only when the process was started inside this
+# project (its working directory is the project or below it). A sweep that
+# signals processes by name must ask this first: a second project on the same
+# machine runs the same commands. Where /proc cannot say, the answer is no.
+# Source scripts/lib/project-root.sh before this file.
+
 #
-# Stop only a process this project started. A port is no proof: another project's
-# server may hold it. So a pid is recorded together with its start time, and it
-# is signalled only while both still match (Linux /proc; elsewhere nothing matches
-# and nothing is stopped).
+# A different project kept inside this one (its own engine install, or its own
+# git repository that is not a worktree of this one) is not ours either.
 
-fx_start_time() { sed 's/.*) //' "/proc/$1/stat" 2>/dev/null | awk '{print $20}'; }
-
-# fx_record_process <file> <pid>
-fx_record_process() { echo "$2 $(fx_start_time "$2")" > "$1"; }
-
-# fx_stop_recorded <file>: stop that process, say what was done, forget the record.
-fx_stop_recorded() {
-  local file="$1" pid="" start=""
-  [[ -f "$file" ]] || return 0
-  read -r pid start < "$file" || true
-  rm -f "$file"
-  [[ "$pid" =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null || return 0
-  if [[ -z "$start" || "$(fx_start_time "$pid")" != "$start" ]]; then
-    echo "PID $pid is not provably the process recorded in $file; left it running" >&2
-    return 0
-  fi
-  echo "stopping PID $pid, recorded in $file" >&2
-  kill "$pid" 2>/dev/null || true
-  sleep 1
-  if [[ "$(fx_start_time "$pid")" == "$start" ]]; then
-    kill -9 "$pid" 2>/dev/null || true
-  fi
+_fx_git_common() {
+  _fx_git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null
 }
 
-# fx_port_busy <port>: does anything on this computer answer there?
-fx_port_busy() {
-  python3 -c 'import socket, sys; sys.exit(socket.socket().connect_ex(("127.0.0.1", int(sys.argv[1]))) != 0)' "$1"
-}
-
-# fx_port_hint <port>
-fx_port_hint() {
-  echo "port $1 is in use by a process this project did not record (another project's, perhaps), so it was left running. See it with: lsof -i tcp:$1 -- stop it yourself, or set AF_ASGI_PORT to another port."
+fx_process_is_ours() {
+  local cwd root dir ours
+  cwd="$(readlink "/proc/$1/cwd" 2>/dev/null)" || return 1
+  root="$(fx_own_project_root)" || return 1
+  root="$(readlink -f "$root")" || return 1
+  [ -n "$root" ] && [ "$root" != / ] || return 1
+  dir="${cwd% (deleted)}"
+  case "$dir" in "$root"|"$root"/*) ;; *) return 1 ;; esac
+  ours="$(_fx_git_common "$root")" || ours=""
+  while [ "$dir" != "$root" ]; do
+    if [ -e "$dir/.git" ]; then
+      [ -n "$ours" ] && [ "$(_fx_git_common "$dir")" = "$ours" ]
+      return   # a worktree of this project (with its own copy of the install), or another repository
+    fi
+    if [ -e "$dir/.autonomous-team/engine-install.json" ] || [ -d "$dir/.fulcrumaxe/engine" ]; then
+      return 1
+    fi
+    dir="$(dirname "$dir")"
+  done
+  return 0
 }

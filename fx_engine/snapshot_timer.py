@@ -21,10 +21,11 @@ if __package__ in (None, ""):
     # Run as a file: this engine's own modules, whatever a PYTHONPATH names.
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from fx_engine import project_key, project_paths, state_owner  # noqa: E402
+from fx_engine import project_key, state_owner  # noqa: E402
 
 STEM = "loop-snapshot-refresh"
 SCRIPT = "scripts/refresh-loop-snapshot.sh"
+ENGINE = Path(__file__).resolve().parent.parent  # <project>/.fulcrumaxe/engine, or the project itself
 
 
 def name() -> str:
@@ -54,7 +55,7 @@ def ownership(text: str) -> str:
         owner = state_owner._owner(state) if state else ""
         return "mine" if owner and os.path.realpath(owner) == root else "unknown"
     # A unit from before the records: told by the script it runs.
-    script = os.path.join(str(project_paths.install_root()), SCRIPT)
+    script = os.path.join(str(ENGINE), SCRIPT)
     if re.search(rf"(?<![^\s\"'=]){re.escape(script)}(?![^\s\"'])", text):
         return "mine"
     other = re.search(rf"(?<![^\s\"'=])(/[^\"'\n]*?)/{re.escape(SCRIPT)}", text)
@@ -105,7 +106,7 @@ def units() -> tuple[str, str]:
     from fx_engine import state_paths
 
     root = project_key.project_root()
-    script = os.path.join(str(project_paths.install_root()), SCRIPT)
+    script = os.path.join(str(ENGINE), SCRIPT)
     env = [f"Environment={_quoted('PATH=' + os.environ.get('PATH', os.defpath))}"]
     if os.environ.get("AUTONOMOUS_TEAM_STATE_DIR"):
         env.append(f"Environment={_quoted('AUTONOMOUS_TEAM_STATE_DIR=' + os.environ['AUTONOMOUS_TEAM_STATE_DIR'])}")
