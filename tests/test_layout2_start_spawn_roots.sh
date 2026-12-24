@@ -74,7 +74,7 @@ def stop(path):
 
 prompt_drift.extract_claude_md_rules = stop
 try:
-    prompt_drift.check_drift()
+    prompt_drift.check_all()
 except Seen as s:
     print("claude_md", s.args[0])
 PY
