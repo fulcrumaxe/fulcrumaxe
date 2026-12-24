@@ -97,6 +97,8 @@ If a tool is not in the whitelist, do not use it. Bash commands that write files
 
 ## Discussion outbox (informational — not usable yet)
 
+Whenever you write anything under `.discussion-outbox/`, also write the current time into `.discussion-outbox/waiting`: git ignores the rest of that folder, and without that file your worktree looks unchanged and can be removed with your text in it.
+
 The SubagentStop hook's role allow-list includes `researcher` for
 `.discussion-outbox/comment.md`. That file is posted only after you stop,
 using the role and Discussion the Team Lead registered for this spawn —

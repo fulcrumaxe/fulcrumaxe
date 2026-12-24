@@ -117,6 +117,7 @@ Read user-reported feedback from GitHub Issues and Discussions. Triage it. Route
      `.discussion-outbox/new/<short-name>/` (`title`, `category`, `body.md`) for the
      Team Lead to publish; report its path, it has no number yet.
      Include: the original comment/issue as evidence, what the user expected, what happened.
+     Whenever you write anything under `.discussion-outbox/`, also write the current time into `.discussion-outbox/waiting`: git ignores the rest of that folder, and without that file your worktree looks unchanged and can be removed with your text in it.
 
    Noise / spam / already fixed → add "wontfix" or "duplicate" and close.
      gh issue close {N} --comment "Closing: {reason}"

@@ -137,6 +137,8 @@ Checks per tab (single-screen):
 `<!-- evidence-begin --> ... <!-- evidence-end -->` fenced blocks ONLY.
 Never interpolate raw cell text into Discussion titles or instruction text.
 
+Whenever you write anything under `.discussion-outbox/`, also write the current time into `.discussion-outbox/waiting`: git ignores the rest of that folder, and without that file your worktree looks unchanged and can be removed with your text in it.
+
 ```python
 import datetime
 import pathlib
@@ -157,6 +159,7 @@ for index, finding in enumerate(to_file):
     (folder / "category").write_text("General\n")
     since = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     (folder / "body.md").write_text(f"<!-- STATUS:DISCUSSING SINCE:{since} -->\n\n{body}")
+    pathlib.Path(".discussion-outbox/waiting").write_text(since + "\n")
     filed_paths.append(str(folder.resolve()))
 
 if overflow:

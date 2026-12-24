@@ -232,6 +232,23 @@ def test_every_instruction_a_team_lead_reads_has_the_same_rule(path):
     assert RULE in (ENGINE / path).read_text(encoding="utf-8")
 
 
+WAITING = ("Whenever you write anything under `.discussion-outbox/`, also write the current time into "
+           "`.discussion-outbox/waiting`: git ignores the rest of that folder, and without that file your "
+           "worktree looks unchanged and can be removed with your text in it.")
+
+
+def test_whatever_names_the_outbox_also_says_to_write_waiting():
+    named = []
+    for pattern in ("agents/*.md", ".claude/agents/*.md", "fx_engine/spawn_templates/**/*.tmpl",
+                    "fx_engine/spawn_templates/**/*.md"):
+        for card in ENGINE.glob(pattern):
+            text = card.read_text(encoding="utf-8")
+            if ".discussion-outbox" in text:
+                named.append(card.relative_to(ENGINE))
+                assert WAITING in text, str(card.relative_to(ENGINE))
+    assert len(named) >= 27
+
+
 def test_no_agent_card_says_it_creates_a_discussion():
     """createDiscussion may only be named where the text says it is blocked."""
     found = []
