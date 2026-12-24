@@ -5,8 +5,10 @@ The plans repository holds a file copy of the code repository plus the project's
 private files, with no shared history. Agents start their work from that copy, so
 it has to follow every merge in the code repository.
 
-    python3 -I code_copy.py PROJECT            copy the code and push
-    python3 -I code_copy.py PROJECT --behind   only say so when the copy is behind
+    python3 -I code_copy.py [PROJECT]            copy the code and push
+    python3 -I code_copy.py [PROJECT] --behind   only say so when the copy is behind
+
+Without PROJECT it is the project this engine is installed in.
 
 Git plumbing only: nothing in the checkout, its index or HEAD is touched. A
 symbolic link is copied as a link. Without `code_repo` in the config this does
@@ -149,18 +151,28 @@ def copy_once(root, code_branch, plans_branch):
     print(f"code copy: the project folder gets it with `git pull` on {plans_branch}")
 
 
+def installed_in():
+    """The project this engine is installed in, told by where its files are."""
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+    from fx_engine import project_paths  # noqa: PLC0415
+
+    return str(project_paths.install_root())
+
+
 def main(argv):
-    if len(argv) not in (2, 3) or (len(argv) == 3 and argv[2] != "--behind"):
-        print("usage: code_copy.py PROJECT [--behind]", file=sys.stderr)
+    behind = "--behind" in argv[1:]
+    rest = [a for a in argv[1:] if a != "--behind"]
+    if len(rest) > 1 or any(a.startswith("-") for a in rest):
+        print("usage: code_copy.py [PROJECT] [--behind]", file=sys.stderr)
         return 2
-    root = os.path.abspath(argv[1])
+    root = os.path.abspath(rest[0] if rest else installed_in())
     repeat = f"python3 -I {os.path.abspath(__file__)} {root}"
     try:
         found = settings(root)
         if found is None:
             return 0
         code_branch, plans_branch = found
-        if len(argv) == 3:
+        if behind:
             code = fetch(root, "code-plane", code_branch)
             if last_copied(root, fetch(root, "origin", plans_branch)) != code:
                 print(f"code copy: the plans repository is behind the code repository. Repeat it: {repeat}")

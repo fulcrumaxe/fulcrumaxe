@@ -12,10 +12,10 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1941 |
+| engine | 1945 |
 | project | 431 |
 | unclear | 1275 |
-| files | 684 |
+| files | 685 |
 
 | File | engine | project | unclear |
 |---|---|---|---|
@@ -233,7 +233,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/coldstart-interview/tests/test_generate.py | 4 | 4 | 1 |
 | scripts/coldstart-project.sh | 2 | 0 | 1 |
 | scripts/coldstart-unified.sh | 2 | 0 | 1 |
-| scripts/coldstart.sh | 8 | 0 | 1 |
+| scripts/coldstart.sh | 9 | 0 | 1 |
 | scripts/compute-pr-defect-density.sh | 1 | 0 | 1 |
 | scripts/count-claim-scan-git-calls.sh | 0 | 0 | 1 |
 | scripts/cron/backfill-agent-runs.sh | 1 | 0 | 2 |
@@ -342,7 +342,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/spec-context-oracle.py | 1 | 0 | 1 |
 | scripts/start-dashboard.sh | 6 | 0 | 3 |
 | scripts/start-live-analyst.sh | 3 | 0 | 0 |
-| scripts/start-the-day.sh | 32 | 0 | 3 |
+| scripts/start-the-day.sh | 33 | 0 | 3 |
 | scripts/stop-dashboard.sh | 1 | 0 | 0 |
 | scripts/stop-live-analyst.sh | 1 | 0 | 0 |
 | scripts/subagent-stop-hook.sh | 0 | 0 | 4 |
@@ -428,6 +428,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_ci_zero_actions_minutes.sh | 1 | 0 | 1 |
 | tests/test_cleanup_pre_845_pm_dupes.py | 2 | 0 | 0 |
 | tests/test_cloud_merge_paths.py | 0 | 0 | 2 |
+| tests/test_code_copy.sh | 2 | 0 | 0 |
 | tests/test_code_plane_pr.sh | 25 | 3 | 5 |
 | tests/test_codebase_index.py | 2 | 1 | 0 |
 | tests/test_coldstart_backlog_template.sh | 6 | 0 | 0 |
