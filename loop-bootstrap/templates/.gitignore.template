@@ -87,6 +87,16 @@
 
 # Build and test artifacts.
 .fulcrumaxe/**/*.log
+.fulcrumaxe/**/*.pem
+.fulcrumaxe/**/*.key
+.fulcrumaxe/**/*.token
+.fulcrumaxe/**/dashboard-token
+.fulcrumaxe/**/.autonomous-team/
+.fulcrumaxe/**/.claude/
+.fulcrumaxe/**/state.db*
+.fulcrumaxe/**/stats.duckdb
+.fulcrumaxe/**/audit.jsonl
+.fulcrumaxe/**/blackboard
 __pycache__/
 *.pyc
 .venv/

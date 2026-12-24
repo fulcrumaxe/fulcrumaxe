@@ -51,6 +51,20 @@ print("\n".join(r["path"] for r in json.load(open(sys.argv[1]))["files"]))' "$p/
   for f in "${private[@]}"; do git -C "$p" check-ignore -q --no-index "$f" || open+="$f "; done
   empty "every private path stays ignored" "$open"
 
+  if [ "$lay" = 2 ]; then
+    # The engine folder is re-included whole: put run-time and private files in
+    # it and ask git what it would add.
+    git -C "$p" -c user.name=t -c user.email=t@t commit -qm install
+    for f in .autonomous-team/state.json .autonomous-team/sessions/s.json .autonomous-team/traces/t.json \
+             .claude/settings.local.json scripts/run.log scripts/server.pem scripts/deploy.key scripts/api.token \
+             dashboard-token state.db state.db-wal stats.duckdb audit.jsonl blackboard/b.json .env .env.local \
+             scripts/__pycache__/x.pyc node_modules/x/y.js; do
+      mkdir -p "$(dirname "$p/.fulcrumaxe/engine/$f")" && echo x > "$p/.fulcrumaxe/engine/$f"
+    done
+    empty "git add -A would add none of the private files in the engine folder" \
+      "$(git -C "$p" add -A --dry-run | grep '\.fulcrumaxe/')"
+  fi
+
   before="$(cat "$p/.gitignore")"
   install "$lay" "$p"
   [ "$before" = "$(cat "$p/.gitignore")" ] && ok "a second install changes nothing in .gitignore" \
