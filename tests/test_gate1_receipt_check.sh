@@ -425,7 +425,7 @@ _tests_refused "tests: none run" '[]' 'none was run'
 STATE_T="$(mktemp -d)"
 _recorded() {
   GATE1_RECEIPT_STATE_DIR="$STATE_T" GATE1_RECEIPT_HEAD_SHA_20031="$1" bash -c \
-    'source "$0"; gate1_recorded_failure 20031 test/repo; rc=$?; printf "%s %s" "$rc" "$GATE1_RECEIPT_CHECK_REASON"' "$LIB" 2>&1
+    'source "$0"; gate1_loop_refuses 20031 test/repo; rc=$?; printf "%s %s" "$rc" "$GATE1_RECEIPT_CHECK_REASON"' "$LIB" 2>&1
 }
 [ "$(_recorded "$GOOD_SHA")" = "1 " ] && pass "recorded: no receipt, nothing recorded" \
   || fail "recorded: no receipt" "$(_recorded "$GOOD_SHA")"
@@ -448,7 +448,66 @@ case "$(_recorded "$GOOD_SHA")" in
   "0 Gate 1: the project's test command cannot be read"*) pass "recorded: unreadable test command has its own wording" ;;
   *) fail "recorded: unreadable test command" "$(_recorded "$GOOD_SHA")" ;;
 esac
+_build_receipt "$GOOD_SHA" /tmp/t /tmp/op/run-pr-tests.sh "$GOOD_ROUTING" "[]" true \
+  | python3 -c 'import json,sys; r=json.load(sys.stdin); r["head_reported"]["measured_tree"]["project_gate_changed"]=True; print(json.dumps(r))' \
+  > "$STATE_T/gate1-receipts/test__repo/20031-$GOOD_SHA.json"
+case "$(_recorded "$GOOD_SHA")" in
+  "0 Gate 1: the PR changes its own test command"*) pass "recorded: a changed test command has its own wording" ;;
+  *) fail "recorded: changed test command" "$(_recorded "$GOOD_SHA")" ;;
+esac
 rm -rf "$STATE_T"
+
+# A project with a test command needs a recorded run for the exact head. The
+# state folder's name holds pattern characters.
+PROJ_T="$(mktemp -d)"
+STATE_BASE="$(mktemp -d)"
+STATE_T="$STATE_BASE/state [old] *"
+mkdir -p "$STATE_T" "$PROJ_T/.autonomous-team"
+git -C "$PROJ_T" init -q
+_refuses() {
+  GATE1_RECEIPT_STATE_DIR="$STATE_T" GATE1_RECEIPT_HEAD_SHA_20031="$1" bash -c \
+    'source "$0"; gate1_loop_refuses 20031 test/repo "$1"; rc=$?; printf "%s %s" "$rc" "$GATE1_RECEIPT_CHECK_REASON"' "$LIB" "$PROJ_T" 2>&1
+}
+_expect() { # <name> <head> <glob for the answer>
+  local got
+  got="$(_refuses "$2")"
+  # shellcheck disable=SC2254  # the third argument is a pattern
+  case "$got" in
+    $3) pass "loop: $1" ;;
+    *) fail "loop: $1" "$got" ;;
+  esac
+}
+_put_receipt() { # <head> <exit code>
+  mkdir -p "$STATE_T/gate1-receipts/test__repo"
+  _build_receipt "$1" /tmp/t /tmp/op/run-pr-tests.sh "$GOOD_ROUTING" "$(_one ",\"exit_code\":$2")" false \
+    > "$STATE_T/gate1-receipts/test__repo/20031-$1.json"
+}
+_set_aside() {
+  bash -c 'source "$0"; gate1_receipt_set_aside "$1" test/repo 20031 "$2"' \
+    "$(dirname "$LIB")/gate1-receipt.sh" "$STATE_T" "$1"
+}
+_expect "no test command, no receipt, goes on" "$GOOD_SHA" "1 "
+echo '{"tests": {"command": ["true"]}}' > "$PROJ_T/.autonomous-team/config.json"
+_expect "test command and no receipt refuses" "$GOOD_SHA" "0 Gate 1: no test run is recorded*gate1-invoke.sh --pr 20031*"
+_put_receipt "$GOOD_SHA" 0
+_expect "a passing receipt for this head goes on" "$GOOD_SHA" "1 "
+_expect "a receipt for another head does not count" "$OTHER_SHA" "0 Gate 1: no test run is recorded*"
+_put_receipt "$GOOD_SHA" 1
+_expect "a failed test is found under a folder name with [ ] *" "$GOOD_SHA" "0 Gate 1: a test failed*"
+_set_aside "$GOOD_SHA"
+_expect "a run that left nothing refuses" "$GOOD_SHA" "0 Gate 1: the last test run for this commit left no result*"
+echo '{}' > "$PROJ_T/.autonomous-team/config.json"
+_expect "and also without a test command" "$GOOD_SHA" "0 Gate 1: the last test run for this commit left no result*"
+_put_receipt "$GOOD_SHA" 0
+_expect "a new passing run goes on again" "$GOOD_SHA" "1 "
+printf 'not json' > "$PROJ_T/.autonomous-team/config.json"
+_expect "a config that cannot be read counts as a test command" "$OTHER_SHA" "0 Gate 1: no test run is recorded*"
+for _i in 1 2 3 4 5 6 7 8; do _put_receipt "$GOOD_SHA" 1; _set_aside "$GOOD_SHA"; done
+_kept=("$STATE_T/gate1-receipts/test__repo/20031-$GOOD_SHA.json.earlier-"*)
+[ "${#_kept[@]}" = 5 ] && [ ! -e "$STATE_T/gate1-receipts/test__repo/20031-$GOOD_SHA.json" ] \
+  && pass "set aside: the newest five are kept, none counts as the receipt" \
+  || fail "set aside: kept" "${#_kept[@]}"
+rm -rf "$STATE_BASE" "$PROJ_T"
 
 # ── Teardown ─────────────────────────────────────────────────────────────
 rm -f "$LEDGER_EMPTY" "$LEDGER_WITH_SH" "$LEDGER_WITH_PY"

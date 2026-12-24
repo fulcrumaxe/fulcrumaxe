@@ -1757,9 +1757,9 @@ print('true' if entries and entries[0].get('needs_security_review', False) else 
 
         # Labels and CI do not cover what Gate 1 recorded on this machine.
         TESTS_FAILED_REASON=""
-        if ! declare -F gate1_recorded_failure >/dev/null 2>&1; then
+        if ! declare -F gate1_loop_refuses >/dev/null 2>&1; then
           TESTS_FAILED_REASON="Gate 1: the receipt check could not be loaded"
-        elif gate1_recorded_failure "$PR_NUM" "$_CODE_REPO"; then
+        elif gate1_loop_refuses "$PR_NUM" "$_CODE_REPO" "$TRUSTED_ROOT"; then
           TESTS_FAILED_REASON="$GATE1_RECEIPT_CHECK_REASON"
         fi
 
@@ -1869,7 +1869,9 @@ ${_ci_gate_detail}"
           # before the squash-merge (decide engine_merge, key merge:<pr>:<head sha>). Operate off or
           # absent: the gate returns 0 at once and nothing here changes.
           _CLOUD_GATE_RC=0
-          if [ -f "$SCRIPT_DIR/lib/cloud-merge-gate.sh" ]; then
+          if [ -n "$TESTS_FAILED_REASON" ]; then
+            : # Gate 1 refuses below. The cloud is not asked about a merge that cannot happen.
+          elif [ -f "$SCRIPT_DIR/lib/cloud-merge-gate.sh" ]; then
             source "$SCRIPT_DIR/lib/cloud-merge-gate.sh"
             _CLOUD_SHA="${_GATE_SHA:-}"
             if [ -z "$_CLOUD_SHA" ] && CLOUD_MERGE_GATE_ROOT="$TRUSTED_ROOT" cloud_merge_gate_operate_on; then
@@ -1885,7 +1887,6 @@ ${_ci_gate_detail}"
             _log "D#$DISC_NUM PR#$PR_NUM: cloud decide refused the merge (exit $_CLOUD_GATE_RC: 3 ask, 4 halted, 5 unusable) — pr_state stays merging; next iteration asks again"
             MERGE_RC=$_CLOUD_GATE_RC
           elif [ -n "$TESTS_FAILED_REASON" ]; then
-            # Asked after the cloud, so a halt or a refusal keeps its own code.
             _log "D#$DISC_NUM PR#$PR_NUM: merging blocked — $TESTS_FAILED_REASON"
             MERGE_RC=6
           else

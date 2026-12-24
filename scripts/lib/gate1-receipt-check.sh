@@ -150,6 +150,8 @@ def problem(receipt):
         return "the receipt records no readable list of tests"
     if head.get("partial") is not False:
         tree = head.get("measured_tree")
+        if isinstance(tree, dict) and tree.get("project_gate_changed") is True:
+            return "the PR changes its own test command, so no test was run; a person has to merge it"
         if isinstance(tree, dict) and tree.get("project_gate_unreadable") is True:
             return "the project's test command cannot be read, so no test was run"
         return "the test run did not finish"
@@ -520,28 +522,58 @@ gate1_receipt_check() {
   return 1
 }
 
-# gate1_recorded_failure <pr> <repo> — for the loop's merge paths, which take a
-# PR on its labels: if a receipt for the current head records that tests did not
-# pass, return 0 and set GATE1_RECEIPT_CHECK_REASON. Return 1 when there is no
-# receipt for this head (those paths never required one).
-gate1_recorded_failure() {
+# _g1rc_test_command_set <project_root> — 0 unless the project surely has no
+# test command. An unresolved project or a failing lookup counts as set.
+_g1rc_test_command_set() {
+  local lib root="$1"
+  lib="$(dirname "${BASH_SOURCE[0]}")"
+  if [ -z "$root" ]; then
+    root="$(unset FX_ENGINE_DIR FX_PROJECT_ROOT FX_LAYOUT; source "$lib/project-root.sh" 2>/dev/null && fx_trusted_main_root 2>/dev/null)" || root=""
+  fi
+  [ -n "$root" ] || return 0
+  [ "$(python3 -I "$lib/project_test_command.py" "$root" required 2>/dev/null)" != "no" ]
+}
+
+# gate1_loop_refuses <pr> <repo> [project_root] — for the loop's merge paths,
+# which otherwise take a PR on its labels. Returns 0 to refuse, with the reason
+# in GATE1_RECEIPT_CHECK_REASON, and 1 to let the merge go on:
+#   - a receipt for the current head records that tests did not pass;
+#   - the last run for this head left no receipt (an older one was set aside);
+#   - the project has a test command and no receipt exists for this head.
+gate1_loop_refuses() {
   GATE1_RECEIPT_CHECK_REASON=""
-  local pr="$1" repo="$2" head state_dir path zero="0000000000000000000000000000000000000000"
+  local pr="$1" repo="$2" root="${3:-}" head state_dir dir f any="" need="" zero="0000000000000000000000000000000000000000"
+  local invoke
+  invoke="$(dirname "$(dirname "${BASH_SOURCE[0]}")")/gate1-invoke.sh"
   if ! state_dir="$(_g1rc_state_dir)"; then
     GATE1_RECEIPT_CHECK_REASON="Gate 1: the project's state folder cannot be resolved, so recorded test results cannot be read"
     return 0
   fi
-  # No receipt at all for this PR: nothing recorded, and no need to ask GitHub.
-  path="$(gate1_receipt_path "$state_dir" "$repo" "$pr" "$zero" 2>/dev/null || true)"
-  { [ -n "$path" ] && compgen -G "${path%"$zero".json}*.json" >/dev/null; } || return 1
+  _g1rc_test_command_set "$root" && need=1
+  # The folder name is the user's and may hold [ ] * ?: only the * is a pattern.
+  dir="$(gate1_receipt_dir "$state_dir" "$repo")"
+  for f in "$dir/$pr-"*.json*; do
+    [ -e "$f" ] && { any=1; break; }
+  done
+  # Nothing recorded and nothing required: no need to ask GitHub.
+  [ -n "$any$need" ] || return 1
   head="$(_g1rc_head_sha "$pr" "$repo")"
   if ! gate1_receipt_validate_sha "$head"; then
     GATE1_RECEIPT_CHECK_REASON="Gate 1: the PR's current head cannot be read, so its recorded test results cannot be checked"
     return 0
   fi
-  path="$(gate1_receipt_path "$state_dir" "$repo" "$pr" "$head")"
-  [ -f "$path" ] || return 1
-  if GATE1_RECEIPT_CHECK_REASON="$(_g1rc_test_results "$(cat "$path")")"; then
+  f="$(gate1_receipt_path "$state_dir" "$repo" "$pr" "$head")"
+  if [ ! -f "$f" ]; then
+    for f in "$dir/$pr-$head.json.earlier-"*; do
+      [ -e "$f" ] || break
+      GATE1_RECEIPT_CHECK_REASON="Gate 1: the last test run for this commit left no result. Run: bash $invoke --pr $pr --tree <a checkout of $head>"
+      return 0
+    done
+    [ -n "$need" ] || return 1
+    GATE1_RECEIPT_CHECK_REASON="Gate 1: no test run is recorded for this commit. Run: bash $invoke --pr $pr --tree <a checkout of $head>"
+    return 0
+  fi
+  if GATE1_RECEIPT_CHECK_REASON="$(_g1rc_test_results "$(cat "$f")")"; then
     return 1
   fi
   GATE1_RECEIPT_CHECK_REASON="${GATE1_RECEIPT_CHECK_REASON:-Gate 1: the recorded test results could not be checked}"

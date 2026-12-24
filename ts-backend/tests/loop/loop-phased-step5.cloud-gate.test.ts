@@ -197,10 +197,12 @@ describe("recorded Gate 1 tests", () => {
     expect(merges()).toEqual([]);
   });
 
-  it("a cloud refusal keeps its own exit code", () => {
+  it("the cloud is not asked about a merge Gate 1 refuses", () => {
     failedReceipt();
+    const before = hookCalls().length;
     process.env["HOOK_RC"] = "4";
-    expect(mergeGated(77, 842)).toBe(4);
+    expect(mergeGated(77, 842)).toBe(6);
+    expect(hookCalls().length).toBe(before);
     expect(merges()).toEqual([]);
   });
 });

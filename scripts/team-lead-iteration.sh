@@ -637,6 +637,16 @@ else
 
     if [ "$has_code_review" -gt 0 ]; then
       log "Merging PR #$pr_num: $pr_title"
+      # A label does not stand in for a test run of this head (gate1_loop_refuses).
+      # Asked first: the cloud is not asked about a merge that cannot happen.
+      if ! source "$SCRIPT_DIR/lib/gate1-receipt-check.sh"; then
+        log "PR #$pr_num: the Gate 1 receipt check could not be loaded; not merging"
+        continue
+      fi
+      if gate1_loop_refuses "$pr_num" "$CODE_REPO" "$TRUSTED_ROOT"; then
+        log "PR #$pr_num: not merging. $GATE1_RECEIPT_CHECK_REASON"
+        continue
+      fi
       # EB-10d: with cloud_bridge.operate true the cloud must say act or announce for THIS head before
       # the squash-merge (decide engine_merge, key merge:<pr>:<head sha>). Operate off or absent: the
       # gate returns 0 at once and nothing changes. A dry run merges nothing, so it asks nothing.
@@ -656,16 +666,6 @@ else
           log "PR #$pr_num: cloud decide refused the merge (exit $_cloud_rc: 3 ask, 4 halted, 5 unusable); not merging"
           continue
         fi
-      fi
-      # A label does not override a failed Gate 1 run recorded for this head.
-      # Asked after the cloud, so a halt or a refusal is reported as itself.
-      if ! source "$SCRIPT_DIR/lib/gate1-receipt-check.sh"; then
-        log "PR #$pr_num: the Gate 1 receipt check could not be loaded; not merging"
-        continue
-      fi
-      if gate1_recorded_failure "$pr_num" "$CODE_REPO"; then
-        log "PR #$pr_num: not merging. $GATE1_RECEIPT_CHECK_REASON"
-        continue
       fi
       # Two-repo mode: the code repo's own auto-delete removes merged branches.
       _del_flag="--delete-branch"

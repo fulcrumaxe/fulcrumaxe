@@ -519,8 +519,9 @@ export function cloudMergeGate(pr: number, sha: string, discNum?: number): numbe
 }
 
 /**
- * False when the Gate 1 receipt for this head records tests that did not pass, or when
- * that cannot be checked. Same check as the bash step5, through the same helper.
+ * False when Gate 1 refuses this head: failed tests, a last run that left no result, no run
+ * at all although the project has a test command, or a check that cannot be made. Same
+ * check as the bash step5, through the same helper.
  */
 function _gate1TestsOk(prNum: number): boolean {
   // The engine's own copy. A missing file exits 2, which refuses.
@@ -529,7 +530,7 @@ function _gate1TestsOk(prNum: number): boolean {
     "bash",
     [
       "-c",
-      'source "$1" || { echo "Gate 1: no receipt check at $1, not merging" >&2; exit 2; }; if gate1_recorded_failure "$2" "$3"; then echo "$GATE1_RECEIPT_CHECK_REASON" >&2; exit 1; fi',
+      'source "$1" || { echo "Gate 1: no receipt check at $1, not merging" >&2; exit 2; }; if gate1_loop_refuses "$2" "$3"; then echo "$GATE1_RECEIPT_CHECK_REASON" >&2; exit 1; fi',
       "_",
       helper,
       String(prNum),
@@ -541,13 +542,17 @@ function _gate1TestsOk(prNum: number): boolean {
 }
 
 /**
- * The merging phase's merge: cloud gate first, then gh pr merge. With operate on, the
- * decision is made on the live head and the merge is pinned to that same head
- * (--match-head-commit), as the bash step5 does. Returns the merge exit code, or the
- * gate's (3/4/5) when the cloud refused, or 6 when the recorded Gate 1 tests did not
- * pass; in both cases gh pr merge is never run.
+ * The merging phase's merge: Gate 1, then the cloud gate, then gh pr merge. With operate
+ * on, the decision is made on the live head and the merge is pinned to that same head
+ * (--match-head-commit), as the bash step5 does. Returns the merge exit code, or 6 when
+ * Gate 1 refused, or the gate's (3/4/5) when the cloud refused; in both cases gh pr merge
+ * is never run, and the cloud is not asked about a merge Gate 1 refused.
  */
 export function mergeGated(prNum: number, discNum: number): number {
+  if (!_gate1TestsOk(prNum)) {
+    _log(`D#${discNum} PR#${prNum}: Gate 1 refused — not merging (exit 6)`);
+    return 6;
+  }
   const args = [String(prNum), "--squash", "--delete-branch", "--repo", _CODE_REPO];
   let sha = "";
   if (cloudOperateOn()) {
@@ -558,11 +563,6 @@ export function mergeGated(prNum: number, discNum: number): number {
   if (gateRc !== 0) {
     _log(`D#${discNum} PR#${prNum}: cloud decide refused the merge (exit ${gateRc}: 3 ask, 4 halted, 5 unusable) — stays in merging; next iteration asks again`);
     return gateRc;
-  }
-  // Asked after the cloud, so a halt or a refusal keeps its own exit code.
-  if (!_gate1TestsOk(prNum)) {
-    _log(`D#${discNum} PR#${prNum}: Gate 1 tests did not pass — not merging (exit 6)`);
-    return 6;
   }
   return _ghMerge(args);
 }

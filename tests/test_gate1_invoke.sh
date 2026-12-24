@@ -305,6 +305,24 @@ else
   fail "item10-fallback-still-produces-pass-fail" "expected the runner's own exit code (42) to still surface, got rc=$RC_10"
 fi
 
+# ── a run that leaves no result does not keep an earlier one standing ──────
+
+_RECEIPT="$(find "$STATE_DIR/gate1-receipts" -name '999-*.json' 2>/dev/null | head -1)"
+if [ -n "$_RECEIPT" ]; then
+  _SHA="${_RECEIPT##*/999-}"
+  _SHA="${_SHA%.json}"
+  printf '%s\n' '#!/usr/bin/env bash' 'exit 1' > "$OP_DIR/scripts/run-pr-tests.sh"
+  bash "$OP_DIR/scripts/gate1-invoke.sh" --pr 999 --tree "$HEAD_DIR" --pr-head-sha "$_SHA" \
+    --changed-files-from "$CHANGED_FILES_FILE" >/dev/null 2>&1
+  if [ ! -e "$_RECEIPT" ] && compgen -G "$_RECEIPT.earlier-*" >/dev/null; then
+    pass "a-run-without-result-sets-the-earlier-receipt-aside"
+  else
+    fail "a-run-without-result-sets-the-earlier-receipt-aside" "$(ls "${_RECEIPT%/*}")"
+  fi
+else
+  fail "a-run-without-result-sets-the-earlier-receipt-aside" "no earlier receipt to start from"
+fi
+
 # ── Teardown ─────────────────────────────────────────────────────────────
 
 rm -rf "$OP_DIR" "$HEAD_DIR" "$STATE_DIR" "$CHANGED_FILES_FILE"

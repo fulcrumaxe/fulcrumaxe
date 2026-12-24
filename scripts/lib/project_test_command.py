@@ -239,8 +239,30 @@ def check(root):
     return 0
 
 
+def required(root):
+    """True when a merge needs a recorded test run: tests.command is set, or an
+    installed project has a test command of its own. Unsure counts as True."""
+    if config_problem(root):
+        return True
+    # What is on disk and what is committed: neither alone can switch it off.
+    for src in (WorkTreeSource(root), GitSource(root, "HEAD")):
+        cfg = src.json(CONFIG)
+        tests = cfg.get("tests") if cfg else None
+        if tests is not None and (not isinstance(tests, dict) or "command" in tests):
+            return True
+        try:
+            if src.has(STAMP) and detect(src)["arm"] != "none":
+                return True
+        except ValueError:
+            return True
+    return False
+
+
 def main(argv):
     args = argv[1:]
+    if len(args) == 2 and args[1] == "required":
+        print("yes" if required(args[0]) else "no")
+        return 0
     if len(args) == 2 and args[1] == "check":
         return check(args[0])
     if len(args) == 2 and args[1] == "config":

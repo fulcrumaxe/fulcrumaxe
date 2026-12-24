@@ -266,8 +266,20 @@ if ! gate1_receipt_validate_sha "$PR_HEAD_SHA"; then
   exit 1
 fi
 
+# The project's own state_dir (project.json), exactly where merge-and-hook.sh
+# reads the receipt back from; on a layout 2 install the default below would
+# otherwise split writer and reader (live bug 117).
+# shellcheck source=scripts/lib/state-dir.sh
+source "$SCRIPT_DIR/lib/state-dir.sh" || exit 1
+STATE_DIR="${AUTONOMOUS_TEAM_STATE_DIR:-$HOME/.autonomous-forever-state}"
+# From here on a run that dies must not leave an earlier result standing.
+if ! gate1_receipt_set_aside "$STATE_DIR" "$REPO" "$PR_NUMBER" "$PR_HEAD_SHA"; then
+  echo "gate1-invoke: the earlier receipt for this commit cannot be moved aside -- refusing to run" >&2
+  exit 1
+fi
+
 _CHANGED_FILES_IS_TEMP=false
-if [ -n "$CHANGED_FILES_FROM_ARG" ]; then
+if[ -n "$CHANGED_FILES_FROM_ARG" ]; then
   if [ ! -f "$CHANGED_FILES_FROM_ARG" ]; then
     echo "gate1-invoke: --changed-files-from $CHANGED_FILES_FROM_ARG does not exist" >&2
     exit 1
@@ -327,12 +339,6 @@ SEED_CONFIG_PRESENT=false
 [ -f "$TREE_ROOT/.autonomous-team/config.json" ] && SEED_CONFIG_PRESENT=true
 SEED_PROJECT_PRESENT=false
 [ -f "$TREE_ROOT/.autonomous-team/project.json" ] && SEED_PROJECT_PRESENT=true
-# The project's own state_dir (project.json), exactly where merge-and-hook.sh
-# reads the receipt back from; on a layout 2 install the default below would
-# otherwise split writer and reader (live bug 117).
-# shellcheck source=scripts/lib/state-dir.sh
-source "$SCRIPT_DIR/lib/state-dir.sh" || exit 1
-STATE_DIR="${AUTONOMOUS_TEAM_STATE_DIR:-$HOME/.autonomous-forever-state}"
 ENV_JSON="$(python3 -c '
 import json, sys
 print(json.dumps({
