@@ -14,8 +14,8 @@ or mixes both). Rules are in the script. `--list` prints every use.
 |---|---|
 | engine | 1929 |
 | project | 440 |
-| unclear | 1255 |
-| files | 677 |
+| unclear | 1256 |
+| files | 678 |
 
 | File | engine | project | unclear |
 |---|---|---|---|
@@ -29,6 +29,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | fx_engine/cli.py | 1 | 0 | 2 |
 | fx_engine/cloud_ceiling.py | 2 | 0 | 2 |
 | fx_engine/codex_run_backfill.py | 1 | 0 | 2 |
+| fx_engine/engine_text.py | 0 | 0 | 1 |
 | fx_engine/envelope_check.py | 2 | 0 | 2 |
 | fx_engine/loop_metrics_path.py | 1 | 0 | 3 |
 | fx_engine/migrations/001_drop_dead_metrics.py | 1 | 0 | 2 |
