@@ -157,6 +157,56 @@ spawn_builder() {
   return "$bad"
 }
 
+# The limit on memory and the cap on agents live in one settings file: in the project's state
+# folder when the engine is in .fulcrumaxe/, in the home folder when it is at the root.
+fleet_home() { (cd "$1" && find . -printf '%p %s %T@\n' | LC_ALL=C sort && cat config.json); }
+spawn_short_of_memory() {
+  local conf want bad=0 state other="$HOME/.autonomous-fleet-state" before="" had_other="" real stub="$WORK/stubmem"
+  local -a executor=(bash "$E/scripts/spawn-agent.sh" --role executor --discussion 1 --task-prompt "walk task" --isolation worktree)
+  local -a manager=(bash "$E/scripts/spawn-agent.sh" --role project-manager --discussion 7 --task-prompt "walk task")
+  state="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["state_dir"])' "$P/.autonomous-team/project.json")" || return 1
+  conf="$(cd "$P" && PYTHONPATH="$E" python3 -c 'from fx_engine.fleet.concurrency import FLEET_CONFIG_PATH as p; print(p)')" || return 1
+  want="$other/config.json"; [ "$L" = 1 ] || want="$state/fleet/config.json"
+  [[ "$conf" == "$want" && "$conf" == "$WORK"/* ]] || { echo "the fleet settings are $conf, not $want"; return 1; }
+  if [ "$L" = 2 ]; then
+    # Another team's settings in the home folder would refuse every spawn, if they were read.
+    [ -e "$other" ] && had_other=1
+    [ -z "$had_other" ] || mv "$other" "$other.walk" || return 1
+    mkdir -p "$other" && printf '{"fleet_cap": 0, "min_free_memory_mb": 1000000000}\n' >"$other/config.json" || return 1
+    before="$(fleet_home "$other")"
+    run "${executor[@]}" || bad=1
+  fi
+  mkdir -p "${conf%/*}" || return 1
+  [[ ! -e "$conf" ]] || cp "$conf" "$conf.walk" || return 1
+  printf '{"min_free_memory_mb": 1000000000}\n' >"$conf"
+  run "${executor[@]}" && bad=1
+  said 'blocked_reason=low_memory' || bad=1
+  # A project manager refused for memory can be started as soon as there is memory.
+  run "${manager[@]}" && bad=1
+  said 'blocked_reason=low_memory' || bad=1
+  printf '{"min_free_memory_mb": 0}\n' >"$conf"
+  run "${manager[@]}" || bad=1
+  # The cap is read from the same file.
+  printf '{"fleet_cap": 0, "min_free_memory_mb": 0}\n' >"$conf"
+  run "${executor[@]}" && bad=1
+  said 'blocked_reason=fleet_cap_exceeded' || bad=1
+  # A memory check that crashes is named, and the spawn goes on.
+  printf '{"min_free_memory_mb": 0}\n' >"$conf"
+  real="$(command -v python3)" && mkdir -p "$stub" || return 1
+  printf '#!/bin/sh\ncase "$*" in *fx_engine.fleet.memory*) exit 1 ;; esac\nexec "%s" "$@"\n' "$real" >"$stub/python3"
+  chmod +x "$stub/python3"
+  run env PATH="$stub:$PATH" "${executor[@]}" || bad=1
+  said 'NOTE: the free-memory check failed' || bad=1
+  rm -f "$conf"
+  [[ ! -e "$conf.walk" ]] || mv "$conf.walk" "$conf"
+  if [ "$L" = 2 ]; then
+    [ "$(fleet_home "$other")" = "$before" ] || { echo "the home folder's fleet records were touched: $(ls "$other")"; bad=1; }
+    rm -rf "$other"
+    [ -z "$had_other" ] || mv "$other.walk" "$other"
+  fi
+  return "$bad"
+}
+
 # A builder started without isolation runs pwd in the project's main checkout;
 # the folder its prompt tells it to stop in must be that one.
 prompt_stops_in_main() {
@@ -565,6 +615,9 @@ updated_from_earlier() {
   # Importing and resolving record nothing.
   refused "no owner yet" python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import fx_engine.server; from fx_engine import state_paths; print(state_paths.STATE_DIR)' "$E" || return 1
   [ ! -e "$owner" ] || { echo "importing the engine recorded an owner"; return 1; }
+  # The update's changes are committed, as a person would: start-the-day stops on
+  # uncommitted changes to the agent cards.
+  git -C "$P" add -A && git -C "$P" commit -q -m update && git -C "$P" push -q origin main || return 1
   # Records and no owner: one command, once. The same repository alone is no proof.
   refused "state_owner.py claim" bash "$E/scripts/start-the-day.sh" || return 1
   said "A copy of a project needs its own" || return 1
@@ -575,6 +628,7 @@ updated_from_earlier() {
   # An update of the now recorded project passes its own import check.
   find "$P" -type l -delete
   run bash "$SRC/loop-bootstrap/bootstrap.sh" --repo "$SLUG" --layout 2 "$P" || return 1
+  git -C "$P" add -A && { git -C "$P" diff --cached --quiet || git -C "$P" commit -q -m update; } && git -C "$P" push -q origin main || return 1
   run bash "$E/scripts/start-the-day.sh" || return 1
   grep -q '"state_dir": *"'"$HOME"'/.widget-state"' "$P/.autonomous-team/project.json" || { echo "the update changed the state folder setting"; return 1; }
 }
@@ -640,6 +694,7 @@ for L in "${LAYOUTS[@]}"; do
   engine_files > "$WORK/engine.before"   # later steps report their own writes only
   step start-the-day scripts/start-the-day.sh start_the_day
   step spawn-builder scripts/spawn-agent.sh spawn_builder
+  step spawn-short-of-memory scripts/spawn-agent.sh spawn_short_of_memory
   if [ "$L" = 2 ]; then
     # No empty-the-script control run for these: without the check they write into
     # the very folders they protect, and the walk would go on from that damage.
