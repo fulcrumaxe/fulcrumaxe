@@ -39,6 +39,61 @@ coldstart_state_root() {
     printf '%s' "$root"
 }
 
+# coldstart_state_dir_check <state dir> <project path> <name>
+# Non-zero, saying whose it is and what to type, when the folder holds another
+# project's records. A folder is this project's when it is new or empty, when its
+# owner-project file names this project, or (records made before that file) when
+# this project's own project.json already names it.
+coldstart_state_dir_check() {
+    python3 - "$1" "$2" "$3" <<'PY'
+import json, os, subprocess, sys
+state, project, name = sys.argv[1:4]
+env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+
+def main_checkout(path):
+    r = subprocess.run(["git", "-C", path, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                       capture_output=True, text=True, env=env)
+    common = r.stdout.strip()
+    return os.path.realpath(os.path.dirname(common) if r.returncode == 0 and os.path.basename(common) == ".git" else path)
+
+def read_json(path):
+    try:
+        with open(path) as f:
+            doc = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return doc if isinstance(doc, dict) else {}
+
+if not os.path.isdir(state) or not os.listdir(state):
+    sys.exit(0)
+me = main_checkout(project)
+try:
+    with open(os.path.join(state, "owner-project")) as f:
+        owner = f.readline().strip()
+except OSError:
+    owner = ""
+if owner and os.path.realpath(owner) == me:
+    sys.exit(0)
+named = read_json(os.path.join(me, ".autonomous-team", "project.json")).get("state_dir")  # fx-engine-owned: the project coldstart was pointed at
+mine = isinstance(named, str) and os.path.realpath(os.path.expanduser(named)) == os.path.realpath(state)
+if mine and (not owner or not os.path.isdir(owner)):   # not claimed yet, or the project was moved
+    sys.exit(0)
+who = owner or read_json(os.path.join(state, "project.json")).get("repo") or "a project that cannot be told from its records"
+print(f"ERROR: the project name '{name}' is taken: {state} belongs to {who}.\n"
+      f"Run coldstart again with another name, for example: --name {name}-2\n"
+      f"(If that folder is this project's own, write {me} into {state}/owner-project and run again.)", file=sys.stderr)
+sys.exit(1)
+PY
+}
+
+# Record the project a state dir belongs to (the main checkout of <project path>).
+coldstart_state_dir_claim() {
+    local common
+    common="$(git -C "$2" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || common=""
+    if [[ "$common" == */.git ]]; then common="${common%/.git}"; else common="$2"; fi
+    (cd "$common" && pwd -P) > "$1/owner-project"
+}
+
 # Absolute path of the state dir for a project name.
 coldstart_state_dir() {
     local name="${1:?coldstart_state_dir: project name required}"

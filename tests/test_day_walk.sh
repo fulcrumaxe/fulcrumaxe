@@ -305,6 +305,56 @@ uninstall_preview() {
   { [ "$rc" -eq 0 ] || [ "$rc" -eq 10 ]; } && said '^would remove [1-9][0-9]* file\(s\)' && said '^preview only'
 }
 
+# Layout 2 walks its day next to another project of the same user, with its own
+# install and state folder, and next to the home-folder state of a team that
+# runs from an engine checkout. The day may write to the walked project and its
+# own state folder, nothing else.
+neighbour() {
+  N="$WORK/neighbour"
+  git init -q -b main "$N" && git -C "$N" commit -q --allow-empty -m base || return 1
+  bash "$SRC/loop-bootstrap/bootstrap.sh" --repo other/team --layout 2 "$N" >"$WORK/neighbour.log" 2>&1 \
+    || { tail -25 "$WORK/neighbour.log"; return 1; }
+  local d
+  for d in "$HOME/.gadget-state" "$HOME/.autonomous-forever-state"; do
+    mkdir -p "$d/blackboard"
+    printf '{"repo": "other/team"}\n' > "$d/project.json"
+    printf 'records\n' > "$d/audit.jsonl"; printf 'db\n' > "$d/state.db"
+  done
+  echo "$N" > "$HOME/.gadget-state/owner-project"
+  python3 - "$N/.autonomous-team/project.json" "$HOME/.gadget-state" <<'PY'
+import json, os, sys
+d = json.load(open(sys.argv[1])) if os.path.exists(sys.argv[1]) else {}
+d.update(repo="other/team", state_dir=sys.argv[2])
+json.dump(d, open(sys.argv[1], "w"), indent=2)
+PY
+}
+# Every file, link and folder of the neighbour and of the home folder, the
+# walked project's own state folder aside.
+beside() {
+  (cd "$WORK" && find "neighbour" "home$L" -path "home$L/.widget-state" -prune -o \
+    \( -type f -exec sha256sum {} + \) -o \( -type l -printf '%p -> %l\n' \) -o \( -type d -print \) | LC_ALL=C sort)
+}
+neighbour_untouched() { diff <(cat "$WORK/beside.before") <(beside); }
+name_taken() {
+  local rc=0 before; before="$(beside)"
+  OUT="$(COLDSTART_STATE_ROOT="$HOME" bash "$E/scripts/coldstart.sh" --path "$P" --name gadget --mode existing 2>&1)" || rc=$?
+  printf '%s\n' "$OUT"
+  [ "$rc" -ne 0 ] && said "the project name 'gadget' is taken: .* belongs to $WORK/neighbour" \
+    && said 'for example: --name gadget-2' && [ "$before" = "$(beside)" ]
+}
+# Without a configured state folder the morning stops; the home folder is not a fallback.
+no_state_dir() {
+  local rc=0 before
+  cp "$P/.autonomous-team/project.json" "$WORK/project.json.saved"
+  python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); del d["state_dir"]; json.dump(d, open(p,"w"), indent=2)' \
+    "$P/.autonomous-team/project.json" || return 1
+  before="$(beside)"
+  OUT="$(bash "$E/scripts/start-the-day.sh" 2>&1)" || rc=$?
+  printf '%s\n' "$OUT"
+  cp "$WORK/project.json.saved" "$P/.autonomous-team/project.json"
+  [ "$rc" -ne 0 ] && said 'no state folder for this project' && [ "$before" = "$(beside)" ]
+}
+
 for L in "${LAYOUTS[@]}"; do
   echo "=== layout $L ==="
   P="$WORK/l$L"; export HOME="$WORK/home$L"; mkdir -p "$P" "$HOME"
@@ -323,6 +373,11 @@ for L in "${LAYOUTS[@]}"; do
   git -C "$P" remote add origin "git@github.com:$SLUG.git"
   git -C "$P" push -q origin main
   engine_files > "$WORK/engine.before"
+  if [ "$L" = 2 ]; then
+    neighbour || { FAIL=$((FAIL + 1)); echo "  FAIL: the neighbour project could not be set up"; continue; }
+    beside > "$WORK/beside.before"
+    step name-taken-refused scripts/coldstart.sh name_taken
+  fi
 
   step coldstart-fresh scripts/coldstart.sh coldstart_fresh
   step coldstart-wiring scripts/coldstart.sh coldstart_wiring
@@ -342,6 +397,10 @@ for L in "${LAYOUTS[@]}"; do
   step update-check scripts/update-check.sh update_check
   step update-preview scripts/update-apply.sh update_preview
   step uninstall-preview scripts/uninstall-engine.sh uninstall_preview
+  if [ "$L" = 2 ]; then
+    step neighbour-untouched - neighbour_untouched
+    step no-state-folder-stops scripts/start-the-day.sh no_state_dir
+  fi
 done
 
 # An entry nobody reads would hide nothing and never come off.

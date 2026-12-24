@@ -26,12 +26,18 @@ import jwt  # PyJWT >= 2.7.0
 
 APP_ID = int(os.environ.get("GITHUB_APP_ID", "3701553"))
 INSTALLATION_ID = int(os.environ.get("GITHUB_INSTALLATION_ID", "132036881"))
-KEY_PATH = Path(
-    os.environ.get(
-        "GITHUB_APP_KEY_PATH",
-        os.path.expanduser("~/.autonomous-forever-state/secrets/github-app.pem"),
-    )
-)
+
+def _default_key_path() -> str:
+    legacy = Path.home() / ".autonomous-forever-state"
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    from fx_engine import state_dir_config
+
+    # A project install uses its own folder: another project's app key is not ours.
+    folder = state_dir_config.default(legacy)
+    return str(folder / "secrets" / "github-app.pem") if folder else os.devnull
+
+
+KEY_PATH = Path(os.environ.get("GITHUB_APP_KEY_PATH") or _default_key_path())
 
 # ── In-memory token cache ─────────────────────────────────────────────────────
 

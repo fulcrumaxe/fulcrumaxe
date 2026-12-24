@@ -336,6 +336,8 @@ fi
 # about where this project's state lives. Honours $COLDSTART_STATE_ROOT,
 # defaulting to $HOME (D#2317 PR-c).
 STATE_DIR="$(coldstart_state_dir "$PROJECT_NAME")"
+# Before anything is written: the name must not be another project's.
+coldstart_state_dir_check "$STATE_DIR" "$REPO_PATH" "$PROJECT_NAME" || exit 1
 EPICS_DIR="${BACKLOG:-$REPO_PATH/epics}"
 
 # D#2216: export this NOW, not just compute it locally. coldstart-project.sh

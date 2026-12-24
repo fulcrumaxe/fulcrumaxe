@@ -40,6 +40,7 @@ fi
 # ---------------------------------------------------------------------------
 # Configuration
 # ---------------------------------------------------------------------------
+source "$(dirname "${BASH_SOURCE[0]}")/lib/state-dir-project.sh" || exit 1
 STATE_DIR="${AUTONOMOUS_TEAM_STATE_DIR:-$HOME/.autonomous-forever-state}"
 TEAM_DIR="$REPO_ROOT/.autonomous-team"
 MANIFEST="$TEAM_DIR/state-symlinks.json"

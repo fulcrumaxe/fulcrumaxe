@@ -54,7 +54,7 @@ CODE_REPO="$(_require_code_repo "start-the-day")" || exit 1
 # an adopter configured — the exact hardcoded-identity gap this script must
 # not have (D#2598).
 # shellcheck source=scripts/lib/state-dir.sh
-source "$SCRIPT_DIR/lib/state-dir.sh"
+source "$SCRIPT_DIR/lib/state-dir.sh" || exit 1
 
 SKIP_SWEEPS=false
 MUSE_MODE=false

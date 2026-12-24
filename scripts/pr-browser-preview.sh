@@ -70,6 +70,7 @@ log "resolved code-plane remote: $REMOTE"
 HEAD_SHA="$(pbt_fetch_head "$PR" "$REMOTE" "$REPO_ROOT")" || { log "fetch failed"; exit 1; }
 log "PR #$PR head is $HEAD_SHA"
 
+source "$(dirname "${BASH_SOURCE[0]}")/lib/state-dir-project.sh" || exit 1
 STATE_DIR="${AUTONOMOUS_TEAM_STATE_DIR:-$HOME/.autonomous-forever-state}"
 SCRATCH_ROOT="${PR_BROWSER_PREVIEW_ROOT:-$STATE_DIR/pr-browser-preview}"
 DEST="$SCRATCH_ROOT/pr-${PR}-${HEAD_SHA:0:12}"

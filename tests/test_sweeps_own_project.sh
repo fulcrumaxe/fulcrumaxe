@@ -71,4 +71,23 @@ sleep 0.5
 alive "$S_OURS"   && bad "this project's stale shell survived" || ok "this project's stale shell is stopped"
 alive "$S_THEIRS" && ok "another project's shell is left alone" || bad "another project's shell was killed"
 
+# A different project kept inside this one is not this project's either; a
+# builder's worktree of this one (with its own copy of the install) is.
+M="$T/mine"
+G=(git -c user.name=ci -c user.email=ci@example.invalid)
+"${G[@]}" -C "$M" commit -q --allow-empty -m base
+"${G[@]}" -C "$M" worktree add -q "$M/builder" >/dev/null 2>&1 || bad "could not make a worktree"
+mkdir -p "$M/builder/.fulcrumaxe/engine" "$M/repo-inside/src" "$M/installed-inside/.fulcrumaxe/engine"
+git init -q "$M/repo-inside"
+is_ours() { # DIR: what the sweeps would say about a process started there
+  ( cd "$1" && exec sleep 30 ) >/dev/null 2>&1 & local pid=$!; PIDS+=("$pid")
+  sleep 0.3
+  bash -c 'source "$1/lib/project-root.sh" && source "$1/lib/own-process.sh" && fx_process_is_ours "$2"' \
+    _ "$M/.fulcrumaxe/engine/scripts" "$pid"
+}
+is_ours "$M/sub"     && ok "a folder of this project is ours" || bad "a folder of this project was not ours"
+is_ours "$M/builder" && ok "a builder's worktree is ours" || bad "a builder's worktree was not ours"
+is_ours "$M/repo-inside/src"  && bad "a repository inside this project counts as ours" || ok "a repository inside this project is left alone"
+is_ours "$M/installed-inside" && bad "a project installed inside this one counts as ours" || ok "a project installed inside this one is left alone"
+
 exit "$FAILED"

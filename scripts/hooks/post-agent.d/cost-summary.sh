@@ -8,6 +8,7 @@
 # cache_read_tokens are FREE under Anthropic pricing — excluded from billable totals.
 # Only input_tokens + output_tokens are recorded.
 
+source "$(dirname "${BASH_SOURCE[0]}")/../../lib/state-dir-project.sh" || exit 0
 STATE_DIR="${AUTONOMOUS_TEAM_STATE_DIR:-${HOME}/.autonomous-forever-state}"
 
 if command -v python3 >/dev/null 2>&1; then

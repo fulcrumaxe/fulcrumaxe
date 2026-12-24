@@ -98,6 +98,7 @@ RESOLVED_WORKTREES_DIR="$(python3 -c "import os,sys; print(os.path.realpath(sys.
 
 # Audit trail for real removals (CWE-778) — same convention as
 # scripts/merge-and-hook.sh's audit.jsonl writes.
+source "$(dirname "${BASH_SOURCE[0]}")/lib/state-dir-project.sh" || exit 1
 _AUDIT_DIR="${AUTONOMOUS_TEAM_STATE_DIR:-$HOME/.autonomous-forever-state}"
 _AUDIT_FILE="$_AUDIT_DIR/audit.jsonl"
 

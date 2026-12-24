@@ -43,8 +43,14 @@ class Refused(Exception):
 
 
 def state_dir():
-    return os.environ.get("AUTONOMOUS_TEAM_STATE_DIR") or os.path.join(
-        os.path.expanduser("~"), ".autonomous-forever-state")
+    env = os.environ.get("AUTONOMOUS_TEAM_STATE_DIR")
+    if env:
+        return env
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+    from fx_engine import state_dir_config
+
+    return str(state_dir_config.require(
+        state_dir_config.Path(os.path.expanduser("~")) / ".autonomous-forever-state"))
 
 
 def _read_json_nofollow(path, cap, what):

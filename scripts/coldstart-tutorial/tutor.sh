@@ -29,6 +29,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LESSONS="${COLDSTART_TUTORIAL_LESSONS:-$SCRIPT_DIR/lessons.json}"
+source "$SCRIPT_DIR/../lib/state-dir-project.sh" || exit 1
 STATE_ROOT="${AUTONOMOUS_TEAM_STATE_DIR:-$HOME/.autonomous-forever-state}"
 
 # _agents_fingerprint DIR — one "checksum size path" line per *.md file

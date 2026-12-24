@@ -21,6 +21,7 @@ set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/lib/fx-paths.sh" || exit 1
 REPO_ROOT="$FX_ENGINE_DIR"
+source "$SCRIPT_DIR/lib/state-dir-project.sh" || exit 1
 STATE_DIR="${AUTONOMOUS_TEAM_STATE_DIR:-${HOME}/.autonomous-forever-state}"
 
 ROLE=""

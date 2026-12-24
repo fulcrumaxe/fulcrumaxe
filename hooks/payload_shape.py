@@ -86,6 +86,7 @@ import datetime
 import hashlib
 import json
 import os
+import sys
 from datetime import date
 from pathlib import Path
 
@@ -159,6 +160,22 @@ def build_payload_shape_row(payload: object) -> dict:
     }
 
 
+def default_state_dir(home: str) -> Path | None:
+    """The state folder when the variable is unset: the home-folder default, or
+    in a project install only the project's own (None: write nothing)."""
+    legacy = Path(home) / ".autonomous-forever-state"
+    engine = Path(__file__).resolve().parent.parent
+    if not (engine.name == "engine" and engine.parent.name == ".fulcrumaxe"):  # fx-engine-owned: where the engine sits
+        return legacy
+    try:
+        sys.path.insert(0, str(engine))
+        from fx_engine import state_dir_config
+
+        return state_dir_config.configured()
+    except Exception:
+        return None
+
+
 def _resolve_state_dir() -> Path | None:
     """Where <state_dir>/audit.jsonl lives, or None to write no audit copy.
 
@@ -194,7 +211,7 @@ def _resolve_state_dir() -> Path | None:
         home = os.environ.get("HOME")
         if not home:
             return None
-        return Path(home) / ".autonomous-forever-state"
+        return default_state_dir(home)
     except Exception:
         return None
 

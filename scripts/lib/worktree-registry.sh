@@ -73,6 +73,7 @@ _WTR_ARCHIVE_DIR="${_WTR_REPO_ROOT}/archive/orphan-diffs"
 _WTR_WORKTREES_DIR="${_WTR_REPO_ROOT}/.claude/worktrees"
 # Same audit.jsonl convention as scripts/merge-and-hook.sh and
 # scripts/sweep-stale-worktrees.sh -- one row per real removal (D#2001 PR2 AC-15).
+source "$(dirname "${BASH_SOURCE[0]}")/state-dir-project.sh" || return 1
 _WTR_AUDIT_DIR="${AUTONOMOUS_TEAM_STATE_DIR:-$HOME/.autonomous-forever-state}"
 _WTR_AUDIT_FILE="${_WTR_AUDIT_DIR}/audit.jsonl"
 

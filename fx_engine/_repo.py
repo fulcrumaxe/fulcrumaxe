@@ -35,6 +35,7 @@ import json
 import os
 from pathlib import Path
 
+from fx_engine import state_dir_config
 from fx_engine._repo_planes import resolve_code_repo, resolve_discussion_repo
 from fx_engine._repo_remote import repo_slug_from_git_config
 
@@ -84,13 +85,10 @@ def _load_repo() -> str:
         return env_repo
 
     # 2. State-dir project.json — supports AUTONOMOUS_TEAM_STATE_DIR override.
-    state_dir = Path(
-        os.environ.get(
-            "AUTONOMOUS_TEAM_STATE_DIR",
-            str(Path.home() / ".autonomous-forever-state"),
-        )
-    )
-    repo = _read_project_json(state_dir / "project.json")
+    env_dir = os.environ.get("AUTONOMOUS_TEAM_STATE_DIR")
+    state_dir = Path(env_dir) if env_dir is not None else state_dir_config.default(
+        Path.home() / ".autonomous-forever-state")  # None: layout 2 without one
+    repo = _read_project_json(state_dir / "project.json") if state_dir is not None else None
     if repo:
         return repo
 

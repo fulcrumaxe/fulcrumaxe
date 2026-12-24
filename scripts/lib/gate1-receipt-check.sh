@@ -101,6 +101,7 @@ _g1rc_state_dir() {
     # shellcheck source=scripts/lib/state-dir.sh
     source "$(dirname "${BASH_SOURCE[0]}")/state-dir.sh" || return 1
   fi
+  [ -n "${GATE1_RECEIPT_STATE_DIR:-}" ] || source "$(dirname "${BASH_SOURCE[0]}")/state-dir-project.sh" || return 1
   printf '%s' "${GATE1_RECEIPT_STATE_DIR:-${AUTONOMOUS_TEAM_STATE_DIR:-$HOME/.autonomous-forever-state}}"
 }
 
