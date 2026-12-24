@@ -332,7 +332,8 @@ def main(argv: list[str]) -> int:
             pj = state_dir_config.settings_of(project)
             state = os.path.realpath(os.path.expanduser(json.loads(pj.read_text(encoding="utf-8"))["state_dir"]))
         except (OSError, ValueError, KeyError, TypeError):
-            print(f'{state_dir_config.settings_of(project)} names no "state_dir", so no record link is this project\'s')
+            print(f'{state_dir_config.settings_of(project)} names no "state_dir", so no record link is this project\'s. '
+                  'Add "state_dir", the folder the links lead into, to that file (or run coldstart again) and repeat.')
             return 0
         owner = _owner(state)
         if not owner:

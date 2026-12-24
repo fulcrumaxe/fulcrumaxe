@@ -437,6 +437,11 @@ else
   MIRROR_RC=$?
   set -e
 
+  if [[ $MIRROR_RC -eq 3 ]] && grep -q 'symlinks the install would write through' "$MIRROR_LOG"; then
+    echo "--- bootstrap output (mirror run) ---" >&2
+    tail -40 "$MIRROR_LOG" | sed "s|$MIRROR|$REPO_ROOT|g" >&2
+    cannot_proceed "links in this project stop the install (reason=symlinks) — nothing was written; see the lines above for what to do"
+  fi
   if [[ $MIRROR_RC -eq 3 ]]; then
     # bootstrap's own refusal: files that differ from the engine's copy and are
     # not recorded in .autonomous-team/engine-files.json as the engine's.
