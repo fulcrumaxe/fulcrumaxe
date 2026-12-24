@@ -49,7 +49,7 @@ case "$A" in
   "auth status"*) echo "Logged in to github.com account example-bot" ;;
   "auth token"*) echo faketoken ;;
   "api user"*) if [[ "$A" == *jq* ]]; then echo example-bot; else echo '{"login":"example-bot"}'; fi ;;
-  *"compare/"*) echo 0 ;;
+  *"compare/"*) echo "${STUB_BEHIND:-0}" ;;
   "api repos/acme/widget --jq .full_name") echo acme/widget ;;
   # One Discussion, for the builder step: a maintainer let it in with the label.
   *graphql*"discussion(number"*"--jq .data.repository.discussion") printf '%s\n' '{"body":"<!-- STATUS:SPEC_READY -->\n## Spec\nplanned_prs: 1\nwalk task","comments":{"pageInfo":{"hasNextPage":false},"nodes":[]}}' ;;
@@ -591,6 +591,7 @@ update_run() { local want="$1" rc=0; run bash "$P/scripts/update-apply.sh" --eng
 records_of() { (cd "$1" && find . ! -name 'audit*' | LC_ALL=C sort && find . -type f ! -name 'audit*' -exec cksum {} + | LC_ALL=C sort -k3); }
 documented_update_from_earlier() {
   local old="$WORK/old-engine" owner here E P STUB_ORIGIN HOME links_before cmd sums copy="$WORK/d copy"
+  local -x STUB_BEHIND=3  # there is something to apply
   rm -rf "$old" "$WORK/d w" "$WORK/homeD" "$WORK/originD.git" "$copy"
   mkdir -p "$old" "$WORK/d w" "$WORK/homeD"
   git -C "$SRC" cat-file -e "$OLD_ENGINE^{commit}" 2>/dev/null \
