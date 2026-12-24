@@ -212,6 +212,8 @@ coldstart_noninteractive_run() {
       return 3
     fi
   fi
+  # The answers go into the state folder before the wiring step claims it.
+  mkdir -p "$STATE_DIR" && coldstart_state_dir_claim "$STATE_DIR" "$REPO_PATH" || return 1
   _ni_step interview preflight_failed _ni_record_answers || return 1
   _ni_step wiring wiring_failed _ni_wiring || return 1
   if [[ -n "${CODE_REPO_ARG:-}" ]]; then
