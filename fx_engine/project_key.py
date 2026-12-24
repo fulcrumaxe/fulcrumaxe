@@ -46,12 +46,10 @@ class RuntimeDirError(RuntimeError):
 
 
 def _top() -> str:
-    """One folder per user. A cron run has no XDG_RUNTIME_DIR, so the usual place
-    it names is tried as well: the run and a shell must arrive at the same one."""
-    base = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
-    if os.path.isabs(base) and os.path.isdir(base):
-        return os.path.join(base, "fulcrumaxe")
-    return f"/tmp/fulcrumaxe-{os.getuid()}"
+    """One folder per user, in the home, the same for a cron run, a shell and a
+    TUI. Not XDG_RUNTIME_DIR: it is missing in cron and removed at logout while a
+    tmux TUI lives on. Not /tmp: anybody could take the name first."""
+    return os.path.join(os.path.expanduser("~"), ".fulcrumaxe-run")
 
 
 def runtime_path(name: str) -> str:

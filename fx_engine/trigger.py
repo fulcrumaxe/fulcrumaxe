@@ -9,6 +9,7 @@ run-loop-iteration.sh.) If `claude` can't be resolved, this fails loudly
 (see the guard below) rather than crash with a raw traceback.
 Usage: python fx_engine/trigger.py "run /loop iteration"
 """
+import errno
 import logging
 import shutil
 import subprocess
@@ -75,45 +76,40 @@ def _in_this_project(cwd: str, root: str) -> bool:
     return str(below) == root
 
 
-def _is_server(proc: Path) -> bool:
-    try:
-        args = (proc / "cmdline").read_bytes().split(b"\0")
-    except OSError:
-        return False
-    return any(a.endswith(b"fx_engine/server.py") or a == b"fx_engine.server" for a in args)
-
-
-def _old_pipe_readers(path: str) -> str:
-    """"ours": held open, and by this project's processes only. "nobody": left
-    over. "others": anything else. Every project once shared this pipe, so one
-    reader of ours proves nothing; a server whose files cannot be looked at
-    (another user's) might be reading it, and without /proc nothing can be told."""
-    if not Path("/proc/self/fd").is_dir():
-        return "others"
+def _own_process_holds(path: str) -> bool:
+    """True when a process of this project has *path* open. Where /proc cannot
+    say, the answer is no."""
     root = project_key.project_root()
-    mine = False
     for proc in Path("/proc").glob("[0-9]*"):
         try:
-            holds = any(os.readlink(fd) == path for fd in (proc / "fd").iterdir())
+            if (any(os.readlink(fd) == path for fd in (proc / "fd").iterdir())
+                    and _in_this_project(os.readlink(proc / "cwd"), root)):
+                return True
         except OSError:
-            if proc.exists() and _is_server(proc):
-                return "others"
-            continue
-        if not holds:
-            continue
+            continue  # gone, or another user's
+    return False
+
+
+def _open_if_read(path: str, flags: int) -> int:
+    """open() opener that never waits: a pipe outlives its TUI in the home folder,
+    and writing to one nobody reads would hang. Raises ENXIO then, ENOENT if gone."""
+    for attempt in range(10):
         try:
-            if not _in_this_project(os.readlink(proc / "cwd"), root):
-                return "others"
-        except OSError:
-            return "others"
-        mine = True
-    return "ours" if mine else "nobody"
+            fd = os.open(path, (flags & ~os.O_CREAT) | os.O_NONBLOCK)
+            break
+        except OSError as exc:
+            if exc.errno != errno.ENXIO or attempt == 9:
+                raise
+            time.sleep(0.1)  # the server reopens the pipe after each message
+    os.set_blocking(fd, True)
+    return fd
 
 
 def _listening_fifo() -> str | bool | None:
-    """Where this project's TUI server is listening. None: there is no pipe, so
-    the run goes without the TUI. False: there is a pipe that may be somebody
-    else's, where this run used to end up, so nothing at all is started."""
+    """Where this project's TUI server is listening. None: nowhere, so the run
+    goes without the TUI. False: this project's TUI from before an update is
+    still running on the old shared pipe, so nothing is started beside it.
+    Nothing is ever written to the old pipe: it may be read by any project."""
     try:
         project_key.runtime_dir()
     except project_key.RuntimeDirError as exc:
@@ -121,19 +117,12 @@ def _listening_fifo() -> str | bool | None:
     else:
         if project_key.is_own_fifo(FIFO):
             return FIFO
-    if not os.path.lexists(OLD_FIFO):
-        return None
-    readers = _old_pipe_readers(OLD_FIFO) if project_key.is_own_fifo(OLD_FIFO) else "others"
-    if readers == "nobody":
-        return None
-    if readers == "ours":
-        logger.warning("this project's TUI was started before an update and still listens on %s; "
-                       "sending there. Restart it to move to %s", OLD_FIFO, FIFO)
-        return OLD_FIFO
-    logger.error("%s is from before an update and may be another project's, so this run is skipped. "
-                 "Restart this project's TUI (it listens on %s now); if no TUI uses the old pipe, "
-                 "delete it", OLD_FIFO, FIFO)
-    return False
+    if _own_process_holds(OLD_FIFO):
+        logger.error("this project's TUI was started before an update and still listens on %s, which "
+                     "every project shared: this run is skipped. Restart the TUI (it listens on %s now)",
+                     OLD_FIFO, FIFO)
+        return False
+    return None
 
 
 def _read_session() -> dict | None:
@@ -301,10 +290,18 @@ def main():
     fifo = _listening_fifo()
     if fifo is False:
         sys.exit(1)
+    sent = False
     if fifo:
         req = {"id": f"cron-{int(time.time())}", "prompt": prompt, "session_id": session_id}
-        with open(fifo, "w") as f:
-            f.write(json.dumps(req) + "\n")
+        try:
+            with open(fifo, "w", opener=_open_if_read) as f:
+                f.write(json.dumps(req) + "\n")
+            sent = True
+        except OSError as exc:
+            if exc.errno not in (errno.ENXIO, errno.ENOENT):
+                raise
+            logger.warning("nothing reads %s (left by a TUI that is gone); running without the TUI", fifo)
+    if sent:
         # On the very first iteration (no session yet), we can't know the session_id
         # until the server responds. The TUI's backend.ts done-event handler writes
         # session.json when it receives the done event. For subsequent iterations
@@ -312,7 +309,7 @@ def main():
         if session is not None:
             _write_session(session_id, session["iteration_count"] + 1)
         # If session is None (first iteration), backend.ts writes session.json on done.
-    else:
+    if not sent:
         # TUI not running — fall back to a direct `claude` CLI invocation.
         home = Path.home()
         os.environ["GH_CONFIG_DIR"] = str(home / ".config" / "gh")

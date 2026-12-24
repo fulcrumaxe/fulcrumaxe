@@ -23,7 +23,9 @@
 # invocation is unaffected.
 import os
 import shutil
+import site
 import subprocess
+import tempfile
 
 import pytest
 
@@ -34,19 +36,32 @@ _REAL_CLAUDE = {os.path.realpath(found) for found in
                 (shutil.which("claude"), os.path.expanduser("~/.local/bin/claude"))
                 if found and os.path.exists(found)}
 
+# The whole run has a home of its own, so that a child script that puts
+# ~/.local/bin back on PATH finds the stand-in below, not the installed claude.
+os.environ.setdefault("PYTHONUSERBASE", site.getuserbase())  # pip --user packages stay importable
+_HOME = tempfile.mkdtemp(prefix="fx-test-home-")
+os.environ["HOME"] = _HOME
+os.environ.pop("XDG_CONFIG_HOME", None)
+_STAND_IN = os.path.join(_HOME, ".local", "bin", "claude")
+os.makedirs(os.path.dirname(_STAND_IN))
+with open(_STAND_IN, "w", encoding="utf-8") as _f:
+    _f.write("#!/bin/sh\necho 'a test tried to start claude' >&2\nexit 97\n")
+os.chmod(_STAND_IN, 0o755)
+with open(os.path.join(_HOME, ".gitconfig"), "w", encoding="utf-8") as _f:
+    _f.write("[user]\n\tname = test\n\temail = test@example.invalid\n")
+
+
+def pytest_unconfigure(config):
+    shutil.rmtree(_HOME, ignore_errors=True)
+
 
 @pytest.fixture(autouse=True)
-def no_real_claude(monkeypatch, tmp_path_factory):
+def no_real_claude(monkeypatch):
     """os.exec* fails, subprocess refuses the installed claude, and what a child
     process finds as claude is a stand-in that only fails."""
-    stand_in = tmp_path_factory.getbasetemp() / "no-claude" / "claude"
-    if not stand_in.exists():
-        stand_in.parent.mkdir(exist_ok=True)
-        stand_in.write_text("#!/bin/sh\necho 'a test tried to start claude' >&2\nexit 97\n")
-        stand_in.chmod(0o755)
-    monkeypatch.setenv("CLAUDE_BIN", str(stand_in))
-    monkeypatch.setenv("AF_CLAUDE_BIN", str(stand_in))
-    monkeypatch.setenv("PATH", f"{stand_in.parent}{os.pathsep}{os.environ.get('PATH', os.defpath)}")
+    monkeypatch.setenv("CLAUDE_BIN", _STAND_IN)
+    monkeypatch.setenv("AF_CLAUDE_BIN", _STAND_IN)
+    monkeypatch.setenv("PATH", f"{os.path.dirname(_STAND_IN)}{os.pathsep}{os.environ.get('PATH', os.defpath)}")
 
     def refuse(path, *args):
         raise AssertionError(f"a test tried to replace itself with {path!r}")

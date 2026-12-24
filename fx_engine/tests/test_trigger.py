@@ -445,6 +445,24 @@ def test_main_fallback_exec_guard_missing_binary(tmp_path: Path, monkeypatch, ca
     assert any("install" in msg.lower() or "start the tui" in msg.lower() for msg in error_records), error_records
 
 
+def test_main_runs_without_the_tui_when_nothing_reads_the_pipe(tmp_path, monkeypatch):
+    monkeypatch.setattr("sys.argv", ["trigger.py"])
+    fifo = tmp_path / "left.fifo"
+    os.mkfifo(str(fifo))
+    monkeypatch.setenv("CLAUDE_BIN", "/nonexistent/stand-in")
+    with patch("fx_engine.trigger._check_lockfile", return_value=True), \
+         patch("fx_engine.trigger._run_preflight", return_value=(True, "{}")), \
+         patch("fx_engine.trigger._read_session", return_value=None), \
+         patch("fx_engine.trigger._listening_fifo", return_value=str(fifo)), \
+         patch("fx_engine.log.setup_logging", return_value=None, create=True), \
+         patch("fx_engine.trigger.os.execv") as execv:
+        with patch.dict("sys.modules", {
+            "fx_engine.backup": MagicMock(), "fx_engine.session_manager": MagicMock(),
+        }):
+            trigger_mod.main()
+    execv.assert_called_once()
+
+
 def test_main_starts_nothing_when_the_pipe_may_be_somebody_elses(monkeypatch):
     monkeypatch.setattr("sys.argv", ["trigger.py"])
     with patch("fx_engine.trigger._check_lockfile", return_value=True), \
