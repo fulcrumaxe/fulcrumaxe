@@ -265,7 +265,11 @@ _ci_require_generated() {
 }
 
 _ci_allow_no_ci() {
-  local cfg="$_CI_REPO_ROOT/.autonomous-team/config.json"
+  # The project's main checkout, not the engine's folder (layout 2) and not a
+  # worktree's copy: this switch lets a merge go without CI.
+  local root
+  root="$(unset FX_ENGINE_DIR FX_PROJECT_ROOT FX_LAYOUT; source "$_CI_LIB_DIR/project-root.sh" 2>/dev/null && fx_trusted_main_root 2>/dev/null)" || root=""
+  local cfg="${root:-$_CI_REPO_ROOT}/.autonomous-team/config.json"
   if [ "${CI_STATUS_TEST_MODE:-}" = "1" ] && [ -n "${CI_STATUS_CONFIG_FILE:-}" ]; then
     cfg="$CI_STATUS_CONFIG_FILE"
   fi
