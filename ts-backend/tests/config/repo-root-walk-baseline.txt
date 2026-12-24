@@ -26,7 +26,6 @@ spawn/budget.ts 3
 spawn/circuit-breaker.ts 1
 spawn/claude-spawn-tracker.ts 1
 spawn/cost-tracker.ts 1
-spawn/discussion-cache.ts 1
 spawn/discussion-status.ts 1
 spawn/loop-runs.ts 1
 spawn/post-agent-hook.ts 1
