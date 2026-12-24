@@ -45,7 +45,10 @@ coldstart_state_root() {
 coldstart_state_dir_check() {
     local owner_py
     owner_py="$(dirname "${BASH_SOURCE[0]}")/../../fx_engine/state_owner.py"
-    python3 "$owner_py" coldstart "$1" "$2" && return 0
+    local rc=0
+    python3 "$owner_py" coldstart "$1" "$2" || rc=$?
+    [[ "$rc" -ne 0 ]] || return 0
+    [[ "$rc" -ne 3 ]] || return 1   # it said what to do; another name would not help
     printf "The project name '%s' is taken or its folder is not this project's. To start a separate one, run coldstart again with another name, for example: --name %s-2\n" "$3" "$3" >&2
     return 1
 }

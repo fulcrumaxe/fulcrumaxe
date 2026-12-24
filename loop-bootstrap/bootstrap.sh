@@ -2703,4 +2703,9 @@ for BOOTSTRAP_DEP_DIR in dashboard ts-backend tui; do
 done
 echo "  claude"
 echo "  # Then in Claude Code: /${LAYOUT_CMD_PREFIX}start-the-day"
+# An update of a project that was set up before state folders had an owner: say now what
+# the next start would stop on, with the command.
+if [[ "$LAYOUT" == "2" && "$DRY_RUN" != "true" && -f "$TARGET/$ENGINE_REL/fx_engine/state_owner.py" ]]; then
+  env -u AUTONOMOUS_TEAM_STATE_DIR PYTHONDONTWRITEBYTECODE=1 python3 "$TARGET/$ENGINE_REL/fx_engine/state_owner.py" advise || true
+fi
 # SubagentStop hook is now auto-registered in $TARGET/.claude/settings.json by step 9.

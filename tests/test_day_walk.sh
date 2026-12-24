@@ -477,6 +477,18 @@ copied_project_refused() {
   return "$bad"
 }
 
+# A second coldstart under another name says why, and leaves no folder behind. A variable
+# saying "a test is running" lets no other folder through either.
+second_name_refused() {
+  local bad=0
+  refused "already uses the state folder $HOME/$MINE_NAME" env COLDSTART_STATE_ROOT="$HOME" bash "$E/scripts/coldstart.sh" --path "$P" --name second --mode existing || bad=1
+  said "unset the variable|is taken" >/dev/null && { echo "misleading advice: $OUT"; bad=1; }
+  [ ! -e "$HOME/.second-state" ] || { echo "a folder was left behind"; bad=1; }
+  refused "unset the variable" env PYTEST_CURRENT_TEST=x AUTONOMOUS_TEAM_STATE_DIR="$WORK/empty-named" bash "$E/scripts/start-the-day.sh" || bad=1
+  [ ! -e "$WORK/empty-named" ] || { echo "the refused folder was made"; bad=1; }
+  return "$bad"
+}
+
 # Records of another repository with no owner file, as an older team has them.
 unmarked_foreign_refused() {
   local bad=0 before old="$HOME/.autonomous-forever-state"; before="$(beside)"
@@ -549,6 +561,7 @@ updated_from_earlier() {
   find "$P" -type l -delete; rm -rf "$E/.venv"
   run bash "$SRC/loop-bootstrap/bootstrap.sh" --repo "$SLUG" --layout 2 "$P" || return 1
   [ ! -e "$owner" ] || { echo "the update recorded an owner: $(cat "$owner")"; return 1; }
+  said "BEFORE THE NEXT START: .*state_owner.py claim" || return 1
   # Importing and resolving record nothing.
   refused "no owner yet" python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import fx_engine.server; from fx_engine import state_paths; print(state_paths.STATE_DIR)' "$E" || return 1
   [ ! -e "$owner" ] || { echo "importing the engine recorded an owner"; return 1; }
@@ -634,6 +647,7 @@ for L in "${LAYOUTS[@]}"; do
     step copied-project-refused - copied_project_refused
     step unmarked-foreign-refused - unmarked_foreign_refused
     step older-and-moved - older_and_moved
+    step second-name-refused - second_name_refused
   fi
   step preflight scripts/preflight-full.sh preflight
   step gate1 scripts/gate1-invoke.sh gate1

@@ -51,6 +51,8 @@ def test_unmarked_records_of_the_same_repository_take_the_claim_command(tmp_path
     # A copy of a running project names the same repository, so that is no proof.
     state = _records(tmp_path, "Acme/Widget")
     project = _project(tmp_path, "a")
+    assert state_owner.problem(str(state), project) is None  # an engine at the root: as before
+    os.makedirs(os.path.join(project, ".fulcrumaxe", "engine"))
     before = _snapshot(state)
     assert "state_owner.py claim" in state_owner.mark(str(state), project)
     assert _snapshot(state) == before
@@ -85,6 +87,7 @@ def test_links_are_resolved_before_comparing(tmp_path):
 def test_claim_refuses_records_that_name_another_existing_project(tmp_path):
     state = _records(tmp_path, "acme/widget")
     original, copy = _project(tmp_path, "original"), _project(tmp_path, "copy")
+    os.makedirs(os.path.join(copy, ".fulcrumaxe", "engine"))
     (state / "loop-snapshot.json").write_text(json.dumps({"warnings": [f"{original}/.fulcrumaxe/engine/x failed"]}))
     assert "no owner yet" in state_owner.check(str(state), copy)
     assert "which exists" in state_owner.claim(str(state), copy)

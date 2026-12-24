@@ -100,6 +100,8 @@ def problem(state: str, project: str) -> str | None:
     mine = _project_repo(project)
     if theirs and mine and theirs != mine:
         return f"state folder {state} holds the records of {theirs}, this project is {mine}; {own_it}"
+    if theirs and theirs == mine and not os.path.isdir(os.path.join(project, ".fulcrumaxe", "engine")):
+        return None  # an engine at the project root keeps running as it did (coldstart asks here)
     # The same repository is no proof: a copy of a running project names it too.
     return f"state folder {state} holds {_whose(state)} and no owner yet. {_if_ours(state, project)}"
 
@@ -141,8 +143,10 @@ def _write_owner(state: str, project: str) -> None:
 def _disagreement(state: str) -> str | None:
     """A state folder handed in (AUTONOMOUS_TEAM_STATE_DIR, usually left over in a shell) that is
     not the one the project's settings name: neither is picked silently."""
-    if os.environ.get("PYTEST_CURRENT_TEST"):
-        return None  # tests must point the variable at a scratch folder (state_paths insists)
+    # A test running in this process must point the variable at a scratch folder (state_paths
+    # insists). The variable alone, left in a shell, lets nothing through.
+    if os.environ.get("PYTEST_CURRENT_TEST") and "pytest" in sys.modules:
+        return None
     named = state_dir_config.configured()
     if named is None or os.path.realpath(named) == os.path.realpath(state):
         return None
@@ -188,6 +192,23 @@ def claim(state: str, project: str) -> str | None:
     return None
 
 
+def _already_uses(state: str, project: str) -> str | None:
+    """A project install that already names a folder is not moved to another by a coldstart."""
+    if not os.path.isdir(os.path.join(project, ".fulcrumaxe", "engine")):
+        return None
+    pj = state_dir_config.settings_of(project)
+    try:
+        named = os.path.expanduser(json.loads(pj.read_text(encoding="utf-8"))["state_dir"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if not os.path.isabs(named) or os.path.realpath(named) == os.path.realpath(state):
+        return None
+    name = re.fullmatch(r"\.(.+)-state", os.path.basename(named))
+    same = f"run coldstart with --name {name.group(1)}" if name else "leave --name as it was"
+    return (f'this project already uses the state folder {named} ("state_dir" in {pj}), not {state}. '
+            f"To keep it, {same}; to move to a new one, change \"state_dir\" there first. Nothing was changed.")
+
+
 def _this_project() -> str:
     from fx_engine import project_paths
 
@@ -201,6 +222,13 @@ def main(argv: list[str]) -> int:
         found = check(args[0], _this_project()) if state_dir_config.installed_in_project() else None
     elif command == "mark" and len(args) == 1:
         found = mark(args[0], _this_project()) if state_dir_config.installed_in_project() else None
+    elif command == "advise" and not args:
+        # For the end of an update: say now what the next start would stop on.
+        named = state_dir_config.configured() if state_dir_config.installed_in_project() else None
+        found = problem(str(named), _this_project()) if named else None
+        if found:
+            print(f"BEFORE THE NEXT START: {found}")
+        return 0
     elif command == "claim" and len(args) <= 1:
         project = _this_project()
         state = args[0] if args else str(state_dir_config.configured() or "")
@@ -208,7 +236,12 @@ def main(argv: list[str]) -> int:
         if not found:
             print(f"{state} is now recorded for {os.path.realpath(project)}")
     elif command == "coldstart" and len(args) == 2:
-        found = problem(args[0], main_checkout(args[1]))
+        project = main_checkout(args[1])
+        other = _already_uses(args[0], project)
+        if other:
+            print(f"ERROR: {other}", file=sys.stderr)
+            return 3
+        found = problem(args[0], project)
     else:
         print(__doc__, file=sys.stderr)
         return 2
