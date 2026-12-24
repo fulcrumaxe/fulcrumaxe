@@ -16,7 +16,8 @@ unset ${!AUTONOMOUS_@} ${!FX_@} ${!XDG_@} ${!COLDSTART_@} ${!SPAWN_AGENT_@} CLAU
   CLAUDE_PROJECT_DIR ROUTE_VIA_DISPATCHER GH_TOKEN GITHUB_TOKEN \
   GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
 export TMPDIR="$T/tmp" CLAUDE_BIN=/bin/false PATH="$T/bin:$PATH" PYTHONDONTWRITEBYTECODE=1
-export FX_SKIP_MEMORY_SEED=1 BOOTSTRAP_SKIP_TEAMLOG=1 GIT_ALLOW_PROTOCOL=file
+export FX_SKIP_MEMORY_SEED=1 BOOTSTRAP_SKIP_TEAMLOG=1 GIT_ALLOW_PROTOCOL=ssh:file
+export GIT_CONFIG_NOSYSTEM=1 GIT_SSH_COMMAND="$T/bin/ssh-stub" GIT_SSH_VARIANT=simple
 export GIT_AUTHOR_NAME=ci GIT_AUTHOR_EMAIL=ci@example.invalid
 export GIT_COMMITTER_NAME=ci GIT_COMMITTER_EMAIL=ci@example.invalid
 
@@ -120,6 +121,15 @@ printf '#!/bin/sh\nexit 0\n' >"$T/bin/ps"
 printf '#!/bin/sh\nexit 0\n' >"$T/bin/ss"
 printf '#!/bin/sh\nexit 7\n' >"$T/bin/curl"
 for name in pkill pgrep systemctl crontab tmux; do printf '#!/bin/sh\nexit 1\n' >"$T/bin/$name"; done
+# GitHub's ssh addresses are served by local bare repositories, so git still shows the
+# real address: a rewritten URL would be read as the repository's name.
+cat >"$T/bin/ssh-stub" <<'STUB'
+#!/usr/bin/env bash
+cmd="${!#}"
+path="${cmd#* }"
+path="${path//\'/}"
+exec "${cmd%% *}" "$SSH_REPOS/${path##*/}"
+STUB
 chmod +x "$T/bin/"*
 
 # The engine as a checkout someone installs from.
@@ -141,14 +151,13 @@ new_project() { # name
   D="$T/$1" P="$T/$1/repo"
   mkdir -p "$P" "$D/root" "$D/home"
   export HOME="$D/home" GH_STATE="$D/gh.json" GH_CONFIG_DIR="$D/ghcfg" COLDSTART_STATE_ROOT="$D/root"
+  export SSH_REPOS="$D"
   git -C "$D" init -q --bare code.git
   git -C "$D" init -q --bare plans.git
-  printf '[url "%s"]\n\tinsteadOf = https://github.com/acme/code.git\n[url "%s"]\n\tinsteadOf = https://github.com/acme/plans.git\n' \
-    "$D/code.git" "$D/plans.git" >"$HOME/.gitconfig"
   git -C "$P" init -q -b main
   git -C "$P" commit -q --allow-empty -m base
-  git -C "$P" remote add origin https://github.com/acme/plans.git
-  git -C "$P" push -q "$D/plans.git" HEAD:refs/heads/main
+  git -C "$P" remote add origin git@github.com:acme/plans.git
+  git -C "$P" push -q origin HEAD:refs/heads/main
   local tree
   tree="$(printf '100644 blob %s\tapp.txt\n' "$(echo app | git -C "$P" hash-object -w --stdin)" | git -C "$P" mktree)"
   git -C "$P" push -q "$D/code.git" "$(git -C "$P" commit-tree "$tree" -p HEAD -m app):refs/heads/main"
@@ -163,7 +172,21 @@ walk() { # name, extra install options...
     --name "$name" --mode existing "$@" 2>&1 </dev/null)"
   RC=$?
   E="$P/.fulcrumaxe/engine"
-  if [[ ! -f "$E/scripts/spawn-agent.sh" ]]; then no "$name: install"; return; fi
+  # The documented command has to finish, and leave the state folder recorded.
+  if [[ $RC -eq 0 && -f "$E/scripts/spawn-agent.sh" ]] && grep -q '"state_dir"' "$P/.autonomous-team/project.json"; then
+    ok "$name: the documented install finishes"
+  else
+    OUT="$(tail -n 40 <<<"$OUT")"
+    no "$name: the documented install finishes"
+    return
+  fi
+  if [[ $# -gt 0 ]]; then
+    if [[ "$(git -C "$D/plans.git" show main:app.txt 2>/dev/null)" == app ]]; then
+      ok "$name: the install copied the code into the plans repository"
+    else
+      no "$name: the install copied the code into the plans repository"
+    fi
+  fi
   # The install's own dependency step is another test's business.
   mkdir -p "$E/.venv/bin" && ln -sfn "$(command -v python3)" "$E/.venv/bin/python3"
   if grep -q '"bot_account": "example-bot"' "$P/.autonomous-team/config.json"; then
