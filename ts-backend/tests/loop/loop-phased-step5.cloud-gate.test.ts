@@ -11,7 +11,11 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rm
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { cloudMergeGate, cloudOperateOn, mergeGated } from "../../src/loop/loop-phased-step5.js";
+import { resolveCodeRepo } from "../../src/config/repo.js";
+import { writeReceipt } from "./gate1-receipt-fixture.js";
 
+// The code repo the merge step resolved when it was imported.
+const CODE_REPO = resolveCodeRepo();
 const ENGINE = resolve(dirname(new URL(import.meta.url).pathname), "..", "..", "..");
 const SHA = "abcdef0123456789abcdef0123456789abcdef01";
 const KEYS = ["AF_REPO_ROOT", "PATH", "AUTONOMOUS_TEAM_STATE_DIR", "XDG_RUNTIME_DIR", "SPAWN_AGENT", "GH_MERGE", "STUB_LOG", "STUB_HEAD_SHA", "HOOK_RC", "HOOK_LOG"];
@@ -67,6 +71,7 @@ beforeEach(() => {
   delete process.env["HOOK_RC"];
   delete process.env["XDG_RUNTIME_DIR"];
   config(true);
+  writeReceipt(state, CODE_REPO, 77, SHA); // Gate 1 passed for this head
 });
 
 afterEach(() => {
@@ -109,17 +114,17 @@ describe("mergeGated, hook exit mapped", () => {
     });
   }
 
-  it("decides on the live head and pins the merge to it", () => {
+  it("decides on the tested head and pins the merge to it", () => {
     expect(mergeGated(77, 842)).toBe(0);
     expect(hookCalls()[0]).toBe(`hook --pr 77 --head-sha ${SHA} --discussion 842`);
     expect(merges().length).toBe(1);
     expect(merges()[0]!.endsWith(`--match-head-commit ${SHA}`)).toBe(true);
   });
 
-  it("an unreadable live head is passed on empty, never invented, and the hook refuses", () => {
+  it("an unreadable live head is refused before the cloud is asked", () => {
     process.env["STUB_HEAD_SHA"] = "";
-    process.env["HOOK_RC"] = "5";
-    expect(mergeGated(77, 842)).toBe(5);
+    expect(mergeGated(77, 842)).toBe(6);
+    expect(hookCalls()).toEqual([]);
     expect(merges()).toEqual([]);
   });
 });
@@ -132,8 +137,7 @@ describe("operate off or absent: no change, no cloud call", () => {
       process.env["XDG_RUNTIME_DIR"] = join(tmp, "run"); // no socket there: asking would fail closed
       expect(mergeGated(77, 842)).toBe(0);
       expect(merges().length).toBe(1);
-      expect(merges()[0]).toMatch(/^pr merge 77 --squash --delete-branch --repo \S+$/);
-      expect(calls().some((c) => c.includes("headRefOid"))).toBe(false);
+      expect(merges()[0]).toMatch(new RegExp(`^pr merge 77 --squash --delete-branch --repo \\S+ --match-head-commit ${SHA}$`));
       expect(hookCalls().filter((l) => l.startsWith("emit"))).toEqual([]);
     });
   }
@@ -161,20 +165,9 @@ describe("fail closed", () => {
 });
 
 describe("recorded Gate 1 tests", () => {
-  // A receipt for this PR and head, where gate1-invoke.sh puts it, saying a test failed.
-  function failedReceipt(): void {
-    // The code repo the module resolved, read off a merge that goes through.
-    expect(mergeGated(77, 842)).toBe(0);
-    const repo = merges()[0]!.match(/--repo (\S+)/)![1]!;
-    rmSync(process.env["STUB_LOG"]!);
-    const receipt = JSON.stringify({
-      head_reported: { routing: [], tests_run: [{ command: "npm test", exit_code: 1 }], partial: false },
-    });
-    const script = 'source "$1" && p="$(gate1_receipt_path "$2" "$3" 77 "$4")" && mkdir -p "${p%/*}" && printf "%s" "$5" > "$p"';
-    const r = Bun.spawnSync(["bash", "-c", script, "_", join(ENGINE, "scripts", "lib", "gate1-receipt.sh"),
-      process.env["AUTONOMOUS_TEAM_STATE_DIR"]!, repo, SHA, receipt]);
-    expect(r.exitCode).toBe(0);
-  }
+  // The receipt for this PR and head, saying a test failed.
+  const failedReceipt = () =>
+    writeReceipt(process.env["AUTONOMOUS_TEAM_STATE_DIR"]!, CODE_REPO, 77, SHA, { exitCode: 1 });
 
   it("a failed test refuses with its own exit code and no merge", () => {
     failedReceipt();
@@ -197,10 +190,12 @@ describe("recorded Gate 1 tests", () => {
     expect(merges()).toEqual([]);
   });
 
-  it("a cloud refusal keeps its own exit code", () => {
+  it("the cloud is not asked about a merge Gate 1 refuses", () => {
     failedReceipt();
+    const before = hookCalls().length;
     process.env["HOOK_RC"] = "4";
-    expect(mergeGated(77, 842)).toBe(4);
+    expect(mergeGated(77, 842)).toBe(6);
+    expect(hookCalls().length).toBe(before);
     expect(merges()).toEqual([]);
   });
 });

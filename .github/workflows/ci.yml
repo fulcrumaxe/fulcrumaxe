@@ -631,6 +631,12 @@ jobs:
       - name: A merge is refused when the recorded tests failed
         run: AUTONOMOUS_TEAM_STATE_DIR="$(mktemp -d)" bash tests/test_gate1_receipt_check.sh
 
+      - name: A test run without a result leaves no earlier one standing
+        run: bash tests/test_gate1_invoke.sh
+
+      - name: The bash loops merge only the commit with a test result
+        run: bash tests/test_loop_merge_receipt.sh
+
       - name: Walk a first day with the installed scripts, layout 1 and layout 2
         run: bash tests/test_day_walk.sh
 

@@ -305,6 +305,21 @@ else
   fail "item10-fallback-still-produces-pass-fail" "expected the runner's own exit code (42) to still surface, got rc=$RC_10"
 fi
 
+# ── a run that leaves no result does not keep an earlier one standing ──────
+
+# An absent runner identity stops the wrapper before any suite runs, so this run
+# leaves no result of its own.
+_RECEIPT="$(bash -c 'source "$1" && gate1_receipt_path "$2" fixture/repo 999 "$3"' _ \
+  "$GATE1_RECEIPT_LIB_SRC" "$STATE_DIR" "$FAKE_SHA")"
+mkdir -p "${_RECEIPT%/*}"
+echo '{}' > "$_RECEIPT"
+GATE1_RUNNER_UID="$NONEXISTENT_USER" bash "$OP_DIR/scripts/gate1-invoke.sh" --pr 999 --tree "$HEAD_DIR" "${GATE1_ARGS[@]}" >/dev/null 2>&1
+if [ ! -e "$_RECEIPT" ] && compgen -G "$_RECEIPT.earlier-*" >/dev/null; then
+  pass "a-run-without-result-sets-the-earlier-receipt-aside"
+else
+  fail "a-run-without-result-sets-the-earlier-receipt-aside" "$(ls "${_RECEIPT%/*}")"
+fi
+
 # ── Teardown ─────────────────────────────────────────────────────────────
 
 rm -rf "$OP_DIR" "$HEAD_DIR" "$STATE_DIR" "$CHANGED_FILES_FILE"

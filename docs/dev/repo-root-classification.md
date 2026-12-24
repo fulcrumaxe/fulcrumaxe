@@ -12,10 +12,10 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1929 |
+| engine | 1931 |
 | project | 440 |
-| unclear | 1258 |
-| files | 678 |
+| unclear | 1260 |
+| files | 679 |
 
 | File | engine | project | unclear |
 |---|---|---|---|
@@ -475,7 +475,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_harness_answers_file.sh | 2 | 0 | 0 |
 | tests/test_health_metrics_freshness.py | 1 | 0 | 1 |
 | tests/test_hook_block_log_redaction.py | 3 | 0 | 1 |
-| tests/test_hook_caller_failure_surfacing.sh | 7 | 1 | 2 |
+| tests/test_hook_caller_failure_surfacing.sh | 8 | 1 | 2 |
 | tests/test_hook_events_dir_redaction.py | 2 | 0 | 1 |
 | tests/test_hook_registry_check.sh | 2 | 0 | 1 |
 | tests/test_hooks_idempotency.sh | 4 | 6 | 3 |
@@ -495,6 +495,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_loop_bootstrap_extended.sh | 35 | 3 | 5 |
 | tests/test_loop_health_watchdog.py | 2 | 1 | 0 |
 | tests/test_loop_iteration_duration_metric.py | 4 | 4 | 0 |
+| tests/test_loop_merge_receipt.sh | 0 | 0 | 2 |
 | tests/test_loop_merge_sha_pin.sh | 3 | 0 | 4 |
 | tests/test_loop_metrics_path.sh | 7 | 2 | 3 |
 | tests/test_loop_phased_step5.sh | 10 | 0 | 33 |
@@ -660,7 +661,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_state_paths.py | 2 | 4 | 3 |
 | tests/test_state_symlinks_in_worktree.sh | 2 | 1 | 9 |
 | tests/test_stats_rpc_modules.py | 2 | 0 | 2 |
-| tests/test_step5_seam_merge_guard.sh | 3 | 0 | 2 |
+| tests/test_step5_seam_merge_guard.sh | 4 | 0 | 2 |
 | tests/test_subagent_stop_dial_audit.sh | 2 | 2 | 4 |
 | tests/test_subagent_stop_envelope_signals.sh | 4 | 1 | 0 |
 | tests/test_subagent_stop_hook.sh | 2 | 0 | 2 |
