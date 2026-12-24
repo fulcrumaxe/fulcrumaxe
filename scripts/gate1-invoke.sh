@@ -279,7 +279,7 @@ if ! gate1_receipt_set_aside "$STATE_DIR" "$REPO" "$PR_NUMBER" "$PR_HEAD_SHA"; t
 fi
 
 _CHANGED_FILES_IS_TEMP=false
-if[ -n "$CHANGED_FILES_FROM_ARG" ]; then
+if [ -n "$CHANGED_FILES_FROM_ARG" ]; then
   if [ ! -f "$CHANGED_FILES_FROM_ARG" ]; then
     echo "gate1-invoke: --changed-files-from $CHANGED_FILES_FROM_ARG does not exist" >&2
     exit 1

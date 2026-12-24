@@ -159,7 +159,7 @@
     "scripts/env-bootstrap.sh": "70332fd44bc9a29b9623ceb890311c67ef200edb7e4fa2c4773f803180ad9eef",
     "scripts/fx-doctor.sh": "a5d4d35a8a232e8fbd5d30d34a5c65d78c2b81748cd73b3bc8eaf233b9755124",
     "scripts/gate-check.sh": "61b9ab5805bdb23f4ce7ba3faa34642c4d6b807184c61285273c370fce2328db",
-    "scripts/gate1-invoke.sh": "0251c325064aabd6f15d5423bc3867fc1b7a9d6b0b8cc42a1aa690257c2189db",
+    "scripts/gate1-invoke.sh": "19f574dba259150d6ed66651b8139a77fa1a8e62d2ffd26af5d333d19bf4b28d",
     "scripts/gate1-verify-containment.sh": "0ea653993c2806137758edea453c4c07d1d48b041dac9baa07407cf67637049e",
     "scripts/gh-api-dial.sh": "520646692d631d6b0fe2238c680cd89c0cb8df949029094250e736d6c914b46b",
     "scripts/hook-staleness-check.sh": "086e4c269ef186330ff86a3efef238bc76375186058c83fefc8336251012c606",
