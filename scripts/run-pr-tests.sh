@@ -839,7 +839,8 @@ if [ "$PROJECT_MODE" = "true" ]; then
   PROJECT_STATE_DIR=$(mktemp -d)
   _PROJECT_TIMEOUT="${RUN_PR_TESTS_PROJECT_TIMEOUT:-900}"
   _PROJECT_T0=$(date +%s)
-  _PROJECT_ENV=(env)  mkdir -p "$PROJECT_STATE_DIR/gh-empty"
+  _PROJECT_ENV=(env)
+  mkdir -p "$PROJECT_STATE_DIR/gh-empty"
   _PROJECT_ENV+=(GATE1_NO_GH=1 GH_CONFIG_DIR="$PROJECT_STATE_DIR/gh-empty" AUTONOMOUS_TEAM_STATE_DIR="$PROJECT_STATE_DIR")
   _PROJECT_INSTALL_OK=true
   if [ ${#PROJECT_INSTALL_ARGV[@]} -gt 0 ]; then
