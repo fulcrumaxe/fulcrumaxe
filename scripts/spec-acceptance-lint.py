@@ -44,8 +44,14 @@ from pathlib import Path
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_REPO_ROOT))
 
-from fx_engine import project_paths  # noqa: E402
+from fx_engine import fx_paths, project_paths  # noqa: E402
 from fx_engine.discussion_status import get_sections  # noqa: E402
+
+
+def _project() -> str:
+    """The current project; from a folder in none, the one the engine is installed in."""
+    return fx_paths.project_root() or str(project_paths.install_root())
+
 
 # ---------------------------------------------------------------------------
 # Parsing: pull the numbered items out of the `## Spec (Acceptance)` section,
@@ -239,7 +245,7 @@ def _fetch_body(discussion_num: int) -> str:
         [sys.executable, str(_REPO_ROOT / "fx_engine" / "discussion_cache.py"),
          "get-body", str(discussion_num)],
         capture_output=True, text=True, timeout=15,
-        cwd=project_paths.root(),
+        cwd=_project(),
     )
     return proc.stdout
 
@@ -255,7 +261,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     if args.root is None:
-        args.root = Path(project_paths.root())
+        args.root = Path(_project())
 
     try:
         body = _fetch_body(args.discussion)
