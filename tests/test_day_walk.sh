@@ -157,6 +157,22 @@ spawn_builder() {
   return "$bad"
 }
 
+# A limit no computer can meet: the spawn is refused and the person is told why.
+# The settings file is the one place both that limit and the cap on agents live.
+spawn_short_of_memory() {
+  local conf bad=0
+  conf="$(cd "$P" && PYTHONPATH="$E" python3 -c 'from fx_engine.fleet.concurrency import FLEET_CONFIG_PATH as p; print(p)')" || return 1
+  [[ "$conf" == "$WORK"/* ]] || { echo "the fleet settings are outside the scratch folder: $conf"; return 1; }
+  mkdir -p "${conf%/*}" || return 1
+  [[ ! -e "$conf" ]] || cp "$conf" "$conf.walk" || return 1
+  printf '{"min_free_memory_mb": 1000000000}\n' >"$conf"
+  run bash "$E/scripts/spawn-agent.sh" --role executor --discussion 1 --task-prompt "walk task" --isolation worktree && bad=1
+  said 'blocked_reason=low_memory' || bad=1
+  rm -f "$conf"
+  [[ ! -e "$conf.walk" ]] || mv "$conf.walk" "$conf"
+  return "$bad"
+}
+
 # A builder started without isolation runs pwd in the project's main checkout;
 # the folder its prompt tells it to stop in must be that one.
 prompt_stops_in_main() {
@@ -392,6 +408,7 @@ for L in "${LAYOUTS[@]}"; do
   engine_files > "$WORK/engine.before"   # later steps report their own writes only
   step start-the-day scripts/start-the-day.sh start_the_day
   step spawn-builder scripts/spawn-agent.sh spawn_builder
+  step spawn-short-of-memory scripts/spawn-agent.sh spawn_short_of_memory
   step preflight scripts/preflight-full.sh preflight
   step gate1 scripts/gate1-invoke.sh gate1
   engine_files > "$WORK/engine.before"

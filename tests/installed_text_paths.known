@@ -2,15 +2,12 @@
 # <layout> <count> <doc> <reason>
 1 2 .claude/agents/docs-writer.md names wiki/ pages and scripts/preflight.sh, which are not installed
 1 1 .claude/agents/incident-commander.md names wiki/ pages and scripts/preflight.sh, which are not installed
-1 2 .claude/agents/project-manager.md names wiki/ pages and scripts/preflight.sh, which are not installed
 1 3 .claude/agents/release-manager.md names wiki/ pages and scripts/preflight.sh, which are not installed
 1 6 .claude/agents/runbook-writer.md names wiki/ pages and scripts/preflight.sh, which are not installed
 1 4 .claude/agents/ux-designer.md names wiki/ pages and scripts/preflight.sh, which are not installed
 1 1 .claude/commands/coldstart.md names wiki/ pages and scripts/preflight.sh, which are not installed
 2 2 .claude/agents/fx-docs-writer.md names wiki/ pages and scripts/preflight.sh, which are not installed
-2 1 .claude/agents/fx-executor.md names wiki/ pages and scripts/preflight.sh, which are not installed
 2 1 .claude/agents/fx-incident-commander.md names wiki/ pages and scripts/preflight.sh, which are not installed
-2 2 .claude/agents/fx-project-manager.md names wiki/ pages and scripts/preflight.sh, which are not installed
 2 3 .claude/agents/fx-release-manager.md names wiki/ pages and scripts/preflight.sh, which are not installed
 2 6 .claude/agents/fx-runbook-writer.md names wiki/ pages and scripts/preflight.sh, which are not installed
 2 4 .claude/agents/fx-ux-designer.md names wiki/ pages and scripts/preflight.sh, which are not installed

@@ -14,7 +14,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 |---|---|
 | engine | 1931 |
 | project | 440 |
-| unclear | 1258 |
+| unclear | 1259 |
 | files | 679 |
 
 | File | engine | project | unclear |
@@ -312,7 +312,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/post-agent-hook.sh | 13 | 0 | 6 |
 | scripts/post-merge-hook.sh | 12 | 0 | 3 |
 | scripts/pr-browser-preview.sh | 3 | 0 | 3 |
-| scripts/pre-spawn-check.sh | 18 | 0 | 12 |
+| scripts/pre-spawn-check.sh | 18 | 0 | 13 |
 | scripts/preflight-fast.sh | 6 | 2 | 1 |
 | scripts/preflight-full.sh | 16 | 1 | 0 |
 | scripts/reap-worktrees.sh | 1 | 0 | 2 |

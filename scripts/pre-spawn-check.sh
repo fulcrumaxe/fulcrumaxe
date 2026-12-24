@@ -808,6 +808,20 @@ if [[ -n "$DISCUSSION" && "$DRY_RUN" != "1" ]]; then
   fi
 fi
 
+# ── 2b-2. Enough memory to start another agent ────────────────────────────────
+# Before the cloud decide gate (no receipt for a spawn that cannot happen) and before any slot is
+# registered. Exit 3 is the refusal; anything else (the check itself failing) lets the spawn go on.
+# Skipped where no agent is started (--dry-run, --no-register).
+if [[ "$DRY_RUN" != "1" && "${NO_REGISTER:-}" != "1" ]]; then
+  _MEM_RC=0
+  PYTHONPATH="$REPO_ROOT" python3 -m fx_engine.fleet.memory || _MEM_RC=$?
+  if [[ "$_MEM_RC" == "3" ]]; then
+    emit_spawn_block "low_memory" "not enough available memory" '{}'
+    _engine_spawn_blocked other
+    exit 1
+  fi
+fi
+
 # ── 2c. Cloud decide gate (engine bridge) ─────────────────────────────────────
 # With cloud_bridge.operate true in config.json, the cloud must answer act or announce (decide
 # engine_spawn, keyed on this spawn's --event-id) before anything below registers a slot or loads
