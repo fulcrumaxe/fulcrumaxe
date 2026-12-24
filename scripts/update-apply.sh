@@ -400,7 +400,10 @@ else
   # copying a large history in would cost far more than it tells us. The
   # other excludes are dependency/build caches; no step in bootstrap.sh
   # reads any path under them, so omitting them cannot change what it does.
+  # /.git without a slash: in a worktree it is a file, and copying it would make the
+  # `git init` below work on the real repository.
   rsync -a \
+    --exclude='/.git' \
     --exclude='.git/' \
     --exclude='node_modules/' \
     --exclude='.venv/' \
@@ -413,27 +416,45 @@ else
   git -C "$MIRROR" config user.email "update-preview@localhost"
   git -C "$MIRROR" config user.name "update preview"
 
+  # The copy borrows this repository's objects, which is how bootstrap knows whose copy
+  # it is: the records are this project's, and every command it prints must name it,
+  # not a folder that is deleted on exit.
+  PREVIEW_ARGS=()
+  # In a subshell: what the library exports must not reach the preview's bootstrap,
+  # which has to see the same environment as the apply's.
+  # shellcheck source=scripts/lib/project-root.sh
+  OBJECTS="$(source "$(dirname "${BASH_SOURCE[0]}")/lib/project-root.sh" 2>/dev/null && fx_own_git_objects)" || OBJECTS=""
+  if [[ -d "$OBJECTS" ]] && grep -q -- '--preview-of' "$ENGINE_ROOT/loop-bootstrap/bootstrap.sh"; then
+    printf '%s\n' "$OBJECTS" > "$MIRROR/.git/objects/info/alternates"
+    PREVIEW_ARGS=(--preview-of "$REPO_ROOT")
+  fi
+
   MIRROR_LOG="$MIRROR_PARENT/bootstrap.log"
   GH_SANDBOX="$MIRROR_PARENT/gh-config"
   mkdir -p "$GH_SANDBOX"
 
   set +e
   env GH_TOKEN="" GITHUB_TOKEN="" GH_CONFIG_DIR="$GH_SANDBOX" FX_SKIP_MEMORY_SEED=1 \
-    bash "$ENGINE_ROOT/loop-bootstrap/bootstrap.sh" --repo "$TARGET_REPO" "$MIRROR" \
+    bash "$ENGINE_ROOT/loop-bootstrap/bootstrap.sh" --repo "$TARGET_REPO" ${PREVIEW_ARGS[@]+"${PREVIEW_ARGS[@]}"} "$MIRROR" \
     >"$MIRROR_LOG" 2>&1
   MIRROR_RC=$?
   set -e
 
+  if [[ $MIRROR_RC -eq 3 ]] && grep -q 'symlinks the install would write through' "$MIRROR_LOG"; then
+    echo "--- bootstrap output (mirror run) ---" >&2
+    tail -40 "$MIRROR_LOG" | sed "s|$MIRROR|$REPO_ROOT|g" >&2
+    cannot_proceed "links in this project stop the install (reason=symlinks) — nothing was written; see the lines above for what to do"
+  fi
   if [[ $MIRROR_RC -eq 3 ]]; then
     # bootstrap's own refusal: files that differ from the engine's copy and are
     # not recorded in .autonomous-team/engine-files.json as the engine's.
     echo "--- bootstrap output (mirror run) ---" >&2
-    tail -40 "$MIRROR_LOG" >&2
+    tail -40 "$MIRROR_LOG" | sed "s|$MIRROR|$REPO_ROOT|g" >&2
     cannot_proceed "bootstrap refused to replace files the engine does not own (reason=not_engine_owned) — nothing was written to this repo. Move or rename the files listed above, or run bootstrap.sh with --adopt to take them over (originals are saved first)"
   fi
   if [[ $MIRROR_RC -ne 0 ]]; then
     echo "--- bootstrap output (mirror run) ---" >&2
-    tail -40 "$MIRROR_LOG" >&2
+    tail -40 "$MIRROR_LOG" | sed "s|$MIRROR|$REPO_ROOT|g" >&2
     cannot_proceed "the engine's bootstrap.sh failed against a throwaway mirror of this tree (reason=bootstrap_failed, exit $MIRROR_RC) — nothing was written to this repo. Full log above"
   fi
 
@@ -541,6 +562,15 @@ DIFF_PY
     echo ""
   fi
 
+  # The engine's own sections of CLAUDE.md and .gitignore are rewritten in place.
+  SECTIONS_REPORT="$(sed -n "s/^\([^:]*\): the engine's text in it changed\..*/  \1/p" "$MIRROR_LOG")"
+  if [[ -n "$SECTIONS_REPORT" ]]; then
+    echo "Files whose engine section the apply rewrites. Text outside the section stays; the file as it"
+    echo "is now is saved under .autonomous-team/adopted-originals/ first:"
+    echo "$SECTIONS_REPORT"
+    echo ""
+  fi
+
   AGENT_REPORT="$(awk '/^[0-9]+ agent definition\(s\) have upstream updates you are not receiving:/{f=1} f&&/^==>/{f=0} f' "$MIRROR_LOG")"
   if [[ -n "$AGENT_REPORT" ]]; then
     echo "Upstream agent-definition updates this apply will NOT take:"
@@ -570,11 +600,10 @@ EOF
 Not covered by the preview above (disclosed, not claimed away):
 
   - An apply never takes the upstream content of a .claude/agents/*.md file
-    that differs from the engine's copy, and never updates CLAUDE.md at all
-    after the first install. Any such file is named in the report above; if
-    nothing is named, none are diverging. Taking those updates is a
+    that differs from the engine's copy. Any such file is named in the report
+    above; if nothing is named, none are diverging. Taking those updates is a
     separate, explicit --force run of bootstrap, because it also discards
-    local edits to them.
+    local edits to them. In CLAUDE.md only the engine's marked section changes.
   - The mirror run had gh de-authenticated so previewing could not create
     labels or open a team-log Issue on $TARGET_REPO. The two bootstrap steps
     gated on an authenticated gh are the bot_account merge into
@@ -641,6 +670,8 @@ set -e
 
 echo ""
 echo "applied engine commit ${ENGINE_COMMIT} to $REPO_ROOT"
+echo "Commit these changes before the next start-the-day: it stops on uncommitted changes"
+echo "to the engine's scripts and agent files."
 case "$POST_RC" in
   0)
     echo "update-check.sh now reports: $POST_OUT"

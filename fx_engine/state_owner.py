@@ -6,15 +6,18 @@ folder asks here first, so a copied project, or a ``state_dir`` (or AUTONOMOUS_T
 that names another project's folder, stops instead of writing into the other project's records.
 
     python3 state_owner.py check <state dir>            # this engine's project may use it?
-    python3 state_owner.py mark <state dir>             # and record it, if nobody has
-    python3 state_owner.py claim [<state dir>]          # it was moved here; record that
+    python3 state_owner.py mark <state dir>             # and record it, if it holds no records
+    python3 state_owner.py claim [--here] [<state dir>]  # a person: record this project as owner
     python3 state_owner.py coldstart <state dir> <project>
+    python3 state_owner.py record <state dir> <project>  # coldstart, after the check above
+    python3 state_owner.py explain <project>            # why an update keeps no record links
 """
 from __future__ import annotations
 
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -71,14 +74,18 @@ def _project_repo(project: str) -> str:
 
 
 def _has_records(state: str) -> bool:
-    try:
-        return any(name != OWNER for name in os.listdir(state))
-    except OSError:
-        return False
+    """A file or a link anywhere in it, the owner record aside; empty folders are not records."""
+    for base, dirs, files in os.walk(state):
+        if any(f != OWNER or base != state for f in files) or any(os.path.islink(os.path.join(base, d)) for d in dirs):
+            return True
+    return False
 
 
-def _claim_command() -> str:
-    return f"python3 {Path(__file__).resolve()} claim"
+def _claim_command(state: str, project: str) -> str:
+    # This file, wherever it is: during an update it is the downloaded engine's, and the
+    # project's own engine may be too old to have one.
+    return (f"cd {shlex.quote(project)} && python3 {shlex.quote(str(Path(__file__).resolve()))} "
+            f"claim --here {shlex.quote(state)}")
 
 
 def problem(state: str, project: str) -> str | None:
@@ -90,7 +97,8 @@ def problem(state: str, project: str) -> str | None:
         if os.path.realpath(owner) == project:
             return None
         if os.path.isdir(owner):
-            return f"state folder {state} belongs to {owner}, not to {project}; {own_it}"
+            return (f"state folder {state} belongs to {owner}, not to {project}; {own_it}. If {owner} claimed it "
+                    "by mistake, a person has to decide whose records these are; do not take the folder over")
         gone = "an installer's temporary folder that is gone" if STAGE in owner else "which no longer exists"
         return (f"state folder {state} holds {_whose(state)}, recorded for {owner}, {gone}. "
                 f"{_if_ours(state, project)}")
@@ -108,26 +116,40 @@ def problem(state: str, project: str) -> str | None:
 
 def _whose(state: str) -> str:
     repo = _repo_named_in(os.path.join(state, "project.json"))
-    return f"the records of {repo}" if repo else "records (the folder does not say whose)"
+    whose = f"the records of {repo}" if repo else "records (the folder does not say whose)"
+    written = _paths_named(state)
+    return f"{whose}, written from {written[0]}" if written else whose
 
 
-def _if_ours(state: str, project: str) -> str:
-    return (f"A copy of a project needs its own \"state_dir\" in {state_dir_config.settings_of(project)}. "
-            f"Only if {project} is the project that wrote them (not a copy of it), run: {_claim_command()} {state}")
-
-
-def _other_project_named(state: str, project: str) -> str:
-    """Another existing project the loop snapshot in *state* names, or ""."""
+def _paths_named(state: str) -> list[str]:
+    """The project folders the loop snapshot in *state* names, gone ones included."""
     try:
         with open(os.path.join(state, "loop-snapshot.json"), encoding="utf-8", errors="replace") as f:
             text = f.read(1 << 20)
     except OSError:
-        return ""
-    for found in re.findall(r"(/[^\"'\s:]+?)/(?:\.fulcrumaxe|\.autonomous-team)/", text):
-        other = os.path.realpath(found)
-        if other != os.path.realpath(project) and STAGE not in other and os.path.isdir(other):
-            return other
-    return ""
+        return []
+    found = []
+    for chunk in re.findall(r"(/[^\"':\n]*?)/(?:\.fulcrumaxe|\.autonomous-team)/", text):
+        # A project path may hold spaces, and a message may hold a command in front of it:
+        # take the longest reading that exists, else the last one.
+        readings = [chunk] + [chunk[m.end():] for m in re.finditer(r"[\s=>(](?=/)", chunk)]
+        found.append(next((p for p in readings if os.path.isdir(p)), readings[-1]))
+    # And every path without a space, wherever it stands on the line.
+    found += re.findall(r"(/[^\"'\s:=>(]+?)/(?:\.fulcrumaxe|\.autonomous-team)/", text)
+    return list(dict.fromkeys(os.path.realpath(p) for p in found if STAGE not in p))
+
+
+def _if_ours(state: str, project: str) -> str:
+    return (f"A copy of a project needs its own \"state_dir\" in {state_dir_config.settings_of(project)}. "
+            f"A person decides this; no agent or script runs it by itself. It records {project} as the owner, in "
+            f"{os.path.join(state, OWNER)}. Only if {project} is the project that really owns these records "
+            f"(not a copy of it), run: {_claim_command(state, project)}")
+
+
+def _other_project_named(state: str, project: str) -> str:
+    """Another existing project the loop snapshot in *state* names, or ""."""
+    mine = os.path.realpath(project)
+    return next((p for p in _paths_named(state) if p != mine and os.path.isdir(p)), "")
 
 
 def _write_owner(state: str, project: str) -> None:
@@ -160,17 +182,34 @@ def check(state: str, project: str) -> str | None:
     return _disagreement(state) or problem(state, project)
 
 
-def mark(state: str, project: str) -> str | None:
-    """``check``, then record an unmarked folder as this project's. For a deliberate first use
-    (start-the-day; coldstart has its own writer) only."""
-    found = check(state, project)
-    if found is None and not _owner(state):
+def record_if_new(state: str, project: str) -> None:
+    """The one rule for recording an owner without a person: nobody is recorded yet and the
+    folder holds no records. Which project existing records belong to is never guessed."""
+    if not _owner(state) and not _has_records(state):
         try:
-            os.makedirs(state, exist_ok=True)
-            _write_owner(state, project)
+            _write_owner(state, main_checkout(project))
         except OSError:
             pass  # a folder nothing can be written to needs no mark
+
+
+def mark(state: str, project: str) -> str | None:
+    """``check``, then ``record_if_new``. For a deliberate first use (start-the-day) only."""
+    found = check(state, project)
+    if found is None:
+        try:
+            os.makedirs(state, exist_ok=True)
+        except OSError:
+            return found
+        record_if_new(state, project)
     return found
+
+
+def _note_unowned(state: str, project: str) -> None:
+    """Say so when records have no owner. The day goes on; only an update needs one."""
+    if os.path.isdir(state) and not _owner(state) and _has_records(state):
+        state, project = os.path.realpath(state), main_checkout(project)
+        print(f"NOTE: the state folder {state} has no recorded owner, and an update of this engine "
+              f"needs one. {_if_ours(state, project)}")
 
 
 def claim(state: str, project: str) -> str | None:
@@ -187,9 +226,28 @@ def claim(state: str, project: str) -> str | None:
         if other:
             return (f"state folder {state} holds {_whose(state)}, and they name {other}, which exists; "
                     "not claimed. A copy needs its own state folder")
+    print(f"recording {os.path.realpath(project)} as the owner of {os.path.realpath(state)}")
     os.makedirs(state, exist_ok=True)
     _write_owner(state, project)
     return None
+
+
+def _claim_here(state: str) -> tuple[str, str | None]:
+    """(project, why not) for ``claim --here``: the project the command is run in, which must
+    itself use that folder."""
+    project = main_checkout(os.getcwd())
+    named = ""
+    try:
+        pj = state_dir_config.settings_of(project)
+        named = os.path.expanduser(json.loads(pj.read_text(encoding="utf-8"))["state_dir"])
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    links = [os.path.join(project, ".autonomous-team", n) for n in RECORD_LINKS]
+    real = os.path.realpath(state)
+    if (named and os.path.realpath(named) == real) or any(
+            os.path.islink(p) and os.path.dirname(os.path.realpath(p)) == real for p in links):
+        return project, None
+    return project, f"{project} does not use the state folder {real}; run this in the project that does"
 
 
 def _already_uses(state: str, project: str) -> str | None:
@@ -203,10 +261,46 @@ def _already_uses(state: str, project: str) -> str | None:
         return None
     if not os.path.isabs(named) or os.path.realpath(named) == os.path.realpath(state):
         return None
+    # A copy of a project still names the original's folder: never suggest that name to it.
+    found = problem(named, project)
+    if found:
+        return f"{found}. Nothing was changed."
     name = re.fullmatch(r"\.(.+)-state", os.path.basename(named))
     same = f"run coldstart with --name {name.group(1)}" if name else "leave --name as it was"
     return (f'this project already uses the state folder {named} ("state_dir" in {pj}), not {state}. '
             f"To keep it, {same}; to move to a new one, change \"state_dir\" there first. Nothing was changed.")
+
+
+RECORD_LINKS = ("state.db", "stats.duckdb", "audit.jsonl")  # the links coldstart makes
+
+
+def own_links(project: str, judged_as: str | None = None) -> list[str]:
+    """Coldstart's links in this project that still lead into its own state folder.
+
+    The installer never writes these names, so it may leave such a link where it is.
+    Only the link's name and target are looked at. The folder must be recorded as
+    this project's: with no record, a copy of a project would keep links that write
+    into the original's records. ``judged_as`` is for an update's preview: the links are
+    those of its temporary copy, the owner is judged for the project it was copied from.
+    """
+    try:
+        pj = state_dir_config.settings_of(project)
+        state = os.path.expanduser(json.loads(pj.read_text(encoding="utf-8"))["state_dir"])
+        owner = _owner(state)
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+    if not owner or os.path.realpath(owner) != main_checkout(judged_as or project):
+        return []
+    own = []
+    for name in RECORD_LINKS:
+        link = os.path.join(project, ".autonomous-team", name)
+        if not os.path.islink(link):
+            continue
+        dest = os.readlink(link)
+        if (os.path.isabs(dest) and os.path.basename(dest) == name
+                and os.path.realpath(os.path.dirname(dest)) == os.path.realpath(state)):
+            own.append(f".autonomous-team/{name}")
+    return own
 
 
 def _this_project() -> str:
@@ -221,7 +315,37 @@ def main(argv: list[str]) -> int:
     if command == "check" and len(args) == 1:
         found = check(args[0], _this_project()) if state_dir_config.installed_in_project() else None
     elif command == "mark" and len(args) == 1:
-        found = mark(args[0], _this_project()) if state_dir_config.installed_in_project() else None
+        if state_dir_config.installed_in_project():
+            found = mark(args[0], _this_project())
+        else:
+            record_if_new(args[0], _this_project()) if os.path.isdir(args[0]) else None
+            _note_unowned(args[0], _this_project())
+            found = None
+    elif command == "record" and len(args) == 2:
+        project = main_checkout(args[1])
+        record_if_new(args[0], project)
+        _note_unowned(args[0], project)
+        return 0
+    elif command == "explain" and len(args) == 1:
+        project = main_checkout(args[0])
+        try:
+            pj = state_dir_config.settings_of(project)
+            state = os.path.realpath(os.path.expanduser(json.loads(pj.read_text(encoding="utf-8"))["state_dir"]))
+        except (OSError, ValueError, KeyError, TypeError):
+            print(f'{state_dir_config.settings_of(project)} names no "state_dir", so no record link is this project\'s. '
+                  'Add "state_dir", the folder the links lead into, to that file (or run coldstart again) and repeat.')
+            return 0
+        owner = _owner(state)
+        if not owner:
+            print(f"The state folder {state} has no recorded owner (an engine from before owner records wrote "
+                  f"none, so this is needed once). {_if_ours(state, project)}")
+        elif os.path.realpath(owner) != project:
+            print(problem(state, project))
+        return 0
+    elif command == "own-links" and len(args) in (1, 2):
+        for link in own_links(*args):
+            print(link)
+        return 0
     elif command == "advise" and not args:
         # For the end of an update: say now what the next start would stop on.
         named = state_dir_config.configured() if state_dir_config.installed_in_project() else None
@@ -229,10 +353,16 @@ def main(argv: list[str]) -> int:
         if found:
             print(f"BEFORE THE NEXT START: {found}")
         return 0
-    elif command == "claim" and len(args) <= 1:
-        project = _this_project()
-        state = args[0] if args else str(state_dir_config.configured() or "")
-        found = claim(state, project) if state else "no state folder is configured for this project"
+    elif command == "claim" and len(args) <= 1 + ("--here" in args):
+        rest = [a for a in args if a != "--here"]
+        if "--here" in args and rest:
+            state = rest[0]
+            project, found = _claim_here(state)
+        else:
+            project = _this_project()
+            state = rest[0] if rest else str(state_dir_config.configured() or "")
+            found = None if state else "no state folder is configured for this project"
+        found = found or claim(state, project)
         if not found:
             print(f"{state} is now recorded for {os.path.realpath(project)}")
     elif command == "coldstart" and len(args) == 2:
