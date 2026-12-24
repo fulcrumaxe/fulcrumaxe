@@ -460,6 +460,21 @@ def only_calls_removed(hook):
     return bool(m) and m.group(1) in leaving
 
 
+INSTALL_COMMANDS = {c for _, _, c in HOOK_ENTRIES}
+# The matchers the engine's installers register a command under; coldstart's adds some.
+ENGINE_MATCHERS = {m for _, m, _ in HOOK_ENTRIES} | {"", "Agent", "EnterWorktree"}
+moved_hooks = []   # (file, matcher, command) kept although it calls a file that goes
+
+
+def users_own(rel, matcher, hook):
+    """The install's exact command under a matcher no installer uses: somebody put it there."""
+    if hook["command"] not in INSTALL_COMMANDS or matcher in ENGINE_MATCHERS:
+        return False
+    if (rel, matcher, hook["command"]) not in moved_hooks:
+        moved_hooks.append((rel, matcher, hook["command"]))
+    return True
+
+
 def strip_settings(rel):
     """Return (new_text or None, how many entries it takes out, note)."""
     path = os.path.join(root, rel)
@@ -487,7 +502,7 @@ def strip_settings(rel):
                 ours = {c for ev, m, c in HOOK_ENTRIES if ev == event and m == ent.get("matcher")}
                 # Only a hook object exactly as the install writes it; one with extra keys (a timeout, say) is the user's.
                 kept = [h for h in ent["hooks"] if not (isinstance(h, dict) and h in [{"type": "command", "command": c} for c in ours])
-                        and not only_calls_removed(h)]
+                        and not (only_calls_removed(h) and not users_own(rel, ent.get("matcher"), h))]
                 if len(kept) != len(ent["hooks"]):
                     n += len(ent["hooks"]) - len(kept)
                     if not kept and set(ent) <= {"matcher", "hooks"}:
@@ -549,6 +564,8 @@ for rel, n, note in settings:
         print(f"{'taking' if apply_flag else 'would take'} {n} engine hook entr{'y' if n == 1 else 'ies'} out of {rel} (your other settings stay)")
     elif note:
         print(f"  kept (merged file): {note}")
+for rel, matcher, command in moved_hooks:
+    print(f"  kept (yours): {rel}: your hook for {matcher} runs {command} and that file is removed -- take the hook out, or {matcher} calls will be refused")
 print("not touched: .mcp.json, .autonomous-team/ (state, config, backups)")
 backups = sorted(d for d in (os.listdir(os.path.join(root, ".autonomous-team/adopted-originals"))
                              if os.path.isdir(os.path.join(root, ".autonomous-team/adopted-originals")) else [])
