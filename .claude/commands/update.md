@@ -63,6 +63,8 @@ If the post-apply check reports `update available` rather than `up to date`, tha
 
 After an apply, commit what it changed before the next start-the-day: the start stops on uncommitted changes to the engine's scripts and agent files.
 
+An install from before state folders recorded their owner needs one step, once: the update stops and prints a command that records the owner. A person decides whether to run it, in the project that really owns the records and never in a copy. Do not run it yourself; show it to the user.
+
 ## No baseline recorded?
 
 If Step 1 reports `reason=no_baseline_recorded`, this install predates the baseline stamp or was never bootstrapped through it. The remedy the script prints — `bash scripts/update-check.sh --record-baseline <sha>` — only works if you actually know a trustworthy baseline commit; when in doubt, applying (Steps 2–4) writes a fresh, correct stamp as a side effect. `update-apply.sh` will still preview and apply in this state, but it says out loud that it could not measure how far behind you were, and never calls that "up to date". Don't invent a SHA to make the message go away.

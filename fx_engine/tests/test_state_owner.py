@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import shlex
+import subprocess
 
 import pytest
 
@@ -70,8 +71,9 @@ def test_the_printed_claim_command_works_with_spaces_and_says_who_wrote_the_reco
     found = state_owner.check(str(state), project)
     assert f"written from {os.path.realpath(base)}/old" in found
     argv = shlex.split(found.split("run: ", 1)[1])
-    assert argv[0] == "python3" and argv[1].endswith("state_owner.py")
-    assert argv[2:] == ["claim", os.path.realpath(state)]
+    assert argv[:4] == ["cd", os.path.realpath(project), "&&", "python3"] and argv[4].endswith("state_owner.py")
+    assert argv[5:] == ["claim", "--here", os.path.realpath(state)]
+    assert "A person decides this" in found and "no agent or script" in found
 
 
 def test_an_existing_project_with_a_space_in_its_path_keeps_its_records(tmp_path):
@@ -81,14 +83,50 @@ def test_an_existing_project_with_a_space_in_its_path_keeps_its_records(tmp_path
     assert "which exists" in state_owner.claim(str(state), copy)
 
 
-def test_a_layout_1_start_records_its_folder_but_never_a_copys(tmp_path):
+def _coldstart_records(state, project):
+    lib = os.path.join(os.path.dirname(state_owner.__file__), "..", "scripts", "lib", "coldstart-state-root.sh")
+    done = subprocess.run(["bash", "-c", 'source "$1" && coldstart_state_dir_claim "$2" "$3"', "-", lib, str(state), project],
+                          capture_output=True, text=True, check=True)
+    return done.stdout
+
+
+@pytest.mark.parametrize("how", ["coldstart", "layout-1 start", "layout-2 start"])
+@pytest.mark.parametrize("records", [False, True])
+def test_only_a_folder_without_records_is_recorded_by_itself(tmp_path, monkeypatch, capsys, how, records):
+    state, project = tmp_path / "state", _project(tmp_path, "a")
+    (state / "blackboard").mkdir(parents=True)   # a folder something made shortly before
+    if records:
+        (state / "blackboard" / "row").write_text("records\n")
+        (state / "project.json").write_text(json.dumps({"repo": "acme/widget"}))
+    if how == "coldstart":
+        said = _coldstart_records(state, project)
+    else:
+        monkeypatch.setattr(state_owner.state_dir_config, "installed_in_project", lambda: how == "layout-2 start")
+        monkeypatch.setattr(state_owner, "_this_project", lambda: os.path.realpath(project))
+        if how == "layout-2 start":
+            os.makedirs(os.path.join(project, ".fulcrumaxe", "engine"))
+        assert state_owner.main(["mark", str(state)]) == (1 if records and how == "layout-2 start" else 0)
+        said = "".join(capsys.readouterr())
+    if records:
+        assert not (state / "owner-project").exists()
+        assert "claim --here" in said
+    else:
+        assert (state / "owner-project").read_text().strip() == os.path.realpath(project)
+
+
+def test_claim_here_takes_only_the_project_that_uses_the_folder(tmp_path, monkeypatch, capsys):
     state = _records(tmp_path, "acme/widget")
-    original, copy = _project(tmp_path, "original"), _project(tmp_path, "copy")
-    (state / "loop-snapshot.json").write_text(json.dumps({"w": f"{original}/.autonomous-team/lib failed"}))
-    state_owner.record_first_use(str(state), copy)
+    mine, other = _project(tmp_path, "mine"), _project(tmp_path, "other")
+    with open(os.path.join(mine, ".autonomous-team", "project.json"), "w") as f:
+        json.dump({"repo": "acme/widget", "state_dir": str(state)}, f)
+    monkeypatch.chdir(other)
+    assert state_owner.main(["claim", "--here", str(state)]) == 1
     assert not (state / "owner-project").exists()
-    state_owner.record_first_use(str(state), original)
-    assert (state / "owner-project").read_text().strip() == os.path.realpath(original)
+    monkeypatch.chdir(mine)
+    capsys.readouterr()
+    assert state_owner.main(["claim", "--here", str(state)]) == 0
+    assert f"recording {os.path.realpath(mine)} as the owner" in capsys.readouterr().out
+    assert (state / "owner-project").read_text().strip() == os.path.realpath(mine)
 
 
 def test_a_second_project_is_given_no_way_to_take_the_folder(tmp_path):
@@ -166,6 +204,9 @@ def test_only_coldstarts_links_into_the_projects_own_folder_are_its_own(tmp_path
     # No owner recorded: a copy of a project reads the same, so nothing is kept.
     assert state_owner.own_links(str(project)) == []
     (state / "owner-project").write_text(os.path.realpath(project) + "\n")
+    assert state_owner.own_links(str(project)) == [".autonomous-team/state.db"]
+    # Written by hand with a slash or "/./" on the end: the same project.
+    (state / "owner-project").write_text(os.path.realpath(project) + "/./\n")
     assert state_owner.own_links(str(project)) == [".autonomous-team/state.db"]
     # A copy of the project: the folder is recorded for the original, which exists.
     (state / "owner-project").write_text(_project(tmp_path, "original") + "\n")

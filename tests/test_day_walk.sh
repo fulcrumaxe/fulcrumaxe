@@ -616,7 +616,13 @@ updated_from_earlier() {
   # kept. This project's engine predates the record: the person writes it.
   refused "owner-project" bash "$SRC/loop-bootstrap/bootstrap.sh" --repo "$SLUG" --layout 2 "$P" || return 1
   [ ! -e "$owner" ] || { echo "a refused update recorded an owner"; return 1; }
-  printf '%s\n' "$here" >"$owner"
+  # The printed command, run as printed, with the earlier engine still installed.
+  local cmd
+  cmd="$(grep -o 'run: cd .*' <<<"$OUT" | head -1)"; cmd="${cmd#run: }"
+  [ -n "$cmd" ] && [ ! -e "$E/fx_engine/state_owner.py" ] || { echo "no command, or the earlier engine has one: $cmd"; return 1; }
+  run bash -c "$cmd" || return 1
+  [ "$(cat "$owner")" = "$here" ] || { echo "the command recorded $(cat "$owner")"; return 1; }
+  cd "$P" || return 1
   ln -s "$WORK/elsewhere" "$P/.autonomous-team/notes" || return 1
   refused "notes -> $WORK/elsewhere" bash "$SRC/loop-bootstrap/bootstrap.sh" --repo "$SLUG" --layout 2 "$P" || return 1
   said "Look at where each one leads" || return 1
@@ -700,14 +706,26 @@ migrated_copy() {
   refused "A copy of a project needs its own" spawn_at "$copy" || return 1
   after="$(cd "$HOME/.widget-state" && find . -type f -exec sha256sum {} + | LC_ALL=C sort)"
   [ "$before" = "$after" ] || { echo "the running project's records changed:"; diff <(echo "$before") <(echo "$after"); return 1; }
-  # The running project itself: start-the-day records it, and its update then keeps the links.
-  local links_before
+  # Root layout, no owner: whoever starts first, a copy with links, one without, or the
+  # running project, nothing is recorded and each is told what a person does.
+  local links_before linked="$WORK/m-linked" bare="$WORK/m-bare" c cmd owner="$HOME/.widget-state/owner-project"
   links_before="$(links_of "$P")"
   [ "$(grep -c " $HOME/.widget-state/" <<<"$links_before")" -ge 3 ] || { echo "no record links: $links_before"; return 1; }
+  rm -rf "$linked" "$bare" && cp -a "$P" "$linked" && cp -a "$P" "$bare" || return 1
+  find "$bare/.autonomous-team" -maxdepth 1 -type l -delete
+  for c in "$linked" "$bare" "$P"; do
+    cd "$c" || return 1
+    run bash "$c/scripts/start-the-day.sh" || return 1
+    said "NOTE: .*has no recorded owner.*A person decides.*claim --here" || return 1
+    [ ! -e "$owner" ] || { echo "a start recorded $(cat "$owner")"; return 1; }
+  done
+  refused "claim --here" bash "$SRC/loop-bootstrap/bootstrap.sh" --repo "$SLUG" --layout 1 "$P" || return 1
+  cmd="$(grep -o 'run: cd .*' <<<"$OUT" | head -1)"; cmd="${cmd#run: }"
+  run bash -c "$cmd" || return 1
   cd "$P" || return 1
-  run bash "$E/scripts/start-the-day.sh" || return 1
   run bash "$SRC/loop-bootstrap/bootstrap.sh" --repo "$SLUG" --layout 1 "$P" || return 1
   [ "$(links_of "$P")" = "$links_before" ] || { echo "the update changed a link"; return 1; }
+  refused "belongs to $P," bash "$SRC/loop-bootstrap/bootstrap.sh" --repo "$SLUG" --layout 1 "$linked" || return 1
 }
 
 for L in "${LAYOUTS[@]}"; do

@@ -179,6 +179,8 @@ bash "/tmp/fulcrumaxe-engine/loop-bootstrap/bootstrap.sh" --repo <owner>/<name> 
 
 Commit what the re-run changed before your next start-the-day: it stops on uncommitted changes to the engine's scripts and agent files.
 
+An install from before state folders recorded their owner needs one step, once: the re-run stops and prints a command that records the owner. A person runs it, in the project that really owns the records and never in a copy.
+
 It's safe to re-run — nothing here deletes or asks you to confirm anything — but what "safe" means differs by file, and the difference matters:
 
 | What | On re-run |

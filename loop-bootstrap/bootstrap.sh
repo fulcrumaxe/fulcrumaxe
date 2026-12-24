@@ -1342,10 +1342,8 @@ fx_symlink_preflight() {
       echo "a link to records in use cuts a running team off from them."
       case " ${PF_BLOCKERS[*]} " in
         *" .autonomous-team/state.db -> "*|*" .autonomous-team/stats.duckdb -> "*|*" .autonomous-team/audit.jsonl -> "*)
-          echo "A link to the records is kept only when the state folder records this project as its"
-          echo "owner (coldstart and start-the-day write that, in the file owner-project there). An"
-          echo "engine that predates it wrote none: then a person who knows these records are this"
-          echo "project's, and not a copy's, puts the project's full path into that file." ;;
+          echo "A link to the records is kept only when the state folder records this project as its owner."
+          PYTHONDONTWRITEBYTECODE=1 python3 "$SCRIPT_DIR/../fx_engine/state_owner.py" explain "$TARGET" || true ;;
       esac
     } >&2
     exit "$PREFLIGHT_CLASH_EXIT"
