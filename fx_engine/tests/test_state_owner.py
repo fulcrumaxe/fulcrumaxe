@@ -47,10 +47,15 @@ def test_unmarked_records_that_are_not_shown_to_be_ours_stay_untouched(tmp_path,
     assert _snapshot(state) == before
 
 
-def test_unmarked_records_of_the_same_repository_are_marked(tmp_path):
+def test_unmarked_records_of_the_same_repository_take_the_claim_command(tmp_path):
+    # A copy of a running project names the same repository, so that is no proof.
     state = _records(tmp_path, "Acme/Widget")
-    assert state_owner.mark(str(state), _project(tmp_path, "a")) is None
-    assert (state / "owner-project").exists()
+    project = _project(tmp_path, "a")
+    before = _snapshot(state)
+    assert "state_owner.py claim" in state_owner.mark(str(state), project)
+    assert _snapshot(state) == before
+    assert state_owner.claim(str(state), project) is None
+    assert state_owner.mark(str(state), project) is None
 
 
 def test_claim_takes_a_moved_project_but_never_one_that_exists(tmp_path):
@@ -75,6 +80,16 @@ def test_links_are_resolved_before_comparing(tmp_path):
     assert state_owner.problem(str(state), str(tmp_path / "link")) is None
     os.symlink(state, tmp_path / "state-link")
     assert "belongs to" in state_owner.problem(str(tmp_path / "state-link"), _project(tmp_path, "b"))
+
+
+def test_claim_refuses_records_that_name_another_existing_project(tmp_path):
+    state = _records(tmp_path, "acme/widget")
+    original, copy = _project(tmp_path, "original"), _project(tmp_path, "copy")
+    (state / "loop-snapshot.json").write_text(json.dumps({"warnings": [f"{original}/.fulcrumaxe/engine/x failed"]}))
+    assert "no owner yet" in state_owner.check(str(state), copy)
+    assert "which exists" in state_owner.claim(str(state), copy)
+    assert not (state / "owner-project").exists()
+    assert state_owner.claim(str(state), original) is None
 
 
 def test_checking_a_folder_records_nothing(tmp_path):

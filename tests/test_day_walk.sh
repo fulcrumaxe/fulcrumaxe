@@ -493,11 +493,25 @@ unmarked_foreign_refused() {
 # An older install of this project keeps running; a moved one needs one command.
 older_and_moved() {
   local bad=0 owner="$HOME/$MINE_NAME/owner-project" here; here="$(cd "$P" && pwd -P)"
+  # An older running project has records and no owner. A copy of it has the same
+  # repository and project.json: neither starts until one command says which it is.
+  local copy="$WORK/copy-older" before
   rm -f "$owner"
-  OUT="$(spawn_at "$P" 2>&1)" || { echo "an older install was refused: $OUT"; bad=1; }
-  [ ! -e "$owner" ] || { echo "a spawn recorded an owner"; bad=1; }
-  run bash "$E/scripts/start-the-day.sh" >/dev/null || bad=1
+  rm -rf "$copy"; cp -a "$P" "$copy"
+  before="$(cd "$HOME/$MINE_NAME" && find . -type f -exec sha256sum {} + | LC_ALL=C sort)"
+  cd "$copy" || return 1
+  refused "A copy of a project needs its own" spawn_at "$copy" || bad=1
+  refused "A copy of a project needs its own" bash "$copy/.fulcrumaxe/engine/scripts/start-the-day.sh" || bad=1
+  cd "$P" || return 1
+  [ "$before" = "$(cd "$HOME/$MINE_NAME" && find . -type f -exec sha256sum {} + | LC_ALL=C sort)" ] || { echo "the copy wrote into the folder"; bad=1; }
+  refused "no owner yet" spawn_at "$P" || bad=1
+  run python3 "$E/fx_engine/state_owner.py" claim "$HOME/$MINE_NAME" || bad=1
   [ "$(cat "$owner" 2>/dev/null)" = "$here" ] || { echo "the folder was not marked"; bad=1; }
+  OUT="$(spawn_at "$P" 2>&1)" || { echo "refused after claim: $OUT"; bad=1; }
+  cd "$copy" || return 1
+  refused "belongs to $here" spawn_at "$copy" || bad=1
+  refused "which exists" python3 "$copy/.fulcrumaxe/engine/fx_engine/state_owner.py" claim "$HOME/$MINE_NAME" || bad=1
+  cd "$P" && rm -rf "$copy"
   echo "$WORK/was-here" > "$owner"
   refused "which no longer exists" spawn_at "$P" || bad=1
   said "state_owner.py claim" || bad=1
@@ -536,16 +550,48 @@ updated_from_earlier() {
   run bash "$SRC/loop-bootstrap/bootstrap.sh" --repo "$SLUG" --layout 2 "$P" || return 1
   [ ! -e "$owner" ] || { echo "the update recorded an owner: $(cat "$owner")"; return 1; }
   # Importing and resolving record nothing.
-  run python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import fx_engine.server; from fx_engine import state_paths; print(state_paths.STATE_DIR)' "$E" || return 1
+  refused "no owner yet" python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import fx_engine.server; from fx_engine import state_paths; print(state_paths.STATE_DIR)' "$E" || return 1
   [ ! -e "$owner" ] || { echo "importing the engine recorded an owner"; return 1; }
+  # Records and no owner: one command, once. The same repository alone is no proof.
+  refused "state_owner.py claim" bash "$E/scripts/start-the-day.sh" || return 1
+  said "A copy of a project needs its own" || return 1
+  run python3 "$E/fx_engine/state_owner.py" claim "$HOME/.widget-state" || return 1
   run bash "$E/scripts/start-the-day.sh" || return 1
-  [ "$(cat "$owner" 2>/dev/null)" = "$here" ] || { echo "start-the-day did not record the project: $(cat "$owner" 2>/dev/null)"; return 1; }
+  [ "$(cat "$owner" 2>/dev/null)" = "$here" ] || { echo "the project was not recorded: $(cat "$owner" 2>/dev/null)"; return 1; }
   run spawn_at "$P" || return 1
   # An update of the now recorded project passes its own import check.
   find "$P" -type l -delete
   run bash "$SRC/loop-bootstrap/bootstrap.sh" --repo "$SLUG" --layout 2 "$P" || return 1
   run bash "$E/scripts/start-the-day.sh" || return 1
   grep -q '"state_dir": *"'"$HOME"'/.widget-state"' "$P/.autonomous-team/project.json" || { echo "the update changed the state folder setting"; return 1; }
+}
+
+# Moving a COPY of a running root-layout project to layout 2 (to try it out) leaves
+# the running project's records alone.
+migrated_copy() {
+  local P E HOME STUB_ORIGIN copy="$WORK/m-copy" before after
+  rm -rf "$WORK/m" "$copy" "$WORK/homeM" "$WORK/originM.git"; mkdir -p "$WORK/m" "$WORK/homeM"
+  export HOME="$WORK/homeM" STUB_ORIGIN="$WORK/originM.git"
+  P="$WORK/m"; E="$P"
+  git init -q -b main "$P" && git -C "$P" config gc.auto 0 && git -C "$P" commit -q --allow-empty -m base && cd "$P" || return 1
+  run bash "$SRC/loop-bootstrap/bootstrap.sh" --repo "$SLUG" --layout 1 "$P" >"$WORK/m.log" || { tail -20 "$WORK/m.log"; return 1; }
+  mkdir -p "$E/.venv/bin" && ln -s "$(command -v python3)" "$E/.venv/bin/python3"
+  git init -q --bare "$STUB_ORIGIN"
+  git -C "$P" remote add origin "git@github.com:$SLUG.git"
+  coldstart >"$WORK/m.log" 2>&1 && set_owner && coldstart >"$WORK/m.log" 2>&1 || { tail -20 "$WORK/m.log"; return 1; }
+  git -C "$P" add -A && git -C "$P" commit -q -m install && git -C "$P" push -q origin main || return 1
+  rm -f "$HOME/.widget-state/owner-project"   # a root-layout install of today writes none
+  cp -a "$P" "$copy" && cd "$copy" || return 1
+  # The record links in a copy still lead to the running project; the installer refuses them.
+  find "$copy" -type l -delete; rm -rf "$copy/.venv"
+  git -C "$copy" add -A; git -C "$copy" diff --cached --quiet || git -C "$copy" commit -q -m copy
+  before="$(cd "$HOME/.widget-state" && find . -type f -exec sha256sum {} + | LC_ALL=C sort)"
+  run bash "$SRC/loop-bootstrap/bootstrap.sh" --repo "$SLUG" --migrate-layout "$copy" >"$WORK/m.log" || { tail -30 "$WORK/m.log"; return 1; }
+  test -f "$copy/.fulcrumaxe/engine/scripts/start-the-day.sh" || { echo "the copy was not migrated"; return 1; }
+  refused "A copy of a project needs its own" bash "$copy/.fulcrumaxe/engine/scripts/start-the-day.sh" || return 1
+  refused "A copy of a project needs its own" spawn_at "$copy" || return 1
+  after="$(cd "$HOME/.widget-state" && find . -type f -exec sha256sum {} + | LC_ALL=C sort)"
+  [ "$before" = "$after" ] || { echo "the running project's records changed:"; diff <(echo "$before") <(echo "$after"); return 1; }
 }
 
 for L in "${LAYOUTS[@]}"; do
@@ -602,6 +648,7 @@ for L in "${LAYOUTS[@]}"; do
   if [ "$L" = 2 ]; then
     step neighbour-untouched - neighbour_untouched
     step update-from-earlier-engine - updated_from_earlier
+    step migrated-copy-leaves-the-original - migrated_copy
     step no-state-folder-stops scripts/start-the-day.sh no_state_dir
   fi
 done

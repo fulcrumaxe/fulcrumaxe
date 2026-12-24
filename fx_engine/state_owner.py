@@ -91,21 +91,41 @@ def problem(state: str, project: str) -> str | None:
             return None
         if os.path.isdir(owner):
             return f"state folder {state} belongs to {owner}, not to {project}; {own_it}"
-        if STAGE in owner:
-            return (f"state folder {state} is recorded for {owner}, an installer's temporary folder that is gone; "
-                    f"if these are this project's records, run: {_claim_command()} {state}")
-        return (f"state folder {state} is recorded for {owner}, which no longer exists; if this project "
-                f"was moved from there to {project}, run: {_claim_command()} {state}")
+        gone = "an installer's temporary folder that is gone" if STAGE in owner else "which no longer exists"
+        return (f"state folder {state} holds {_whose(state)}, recorded for {owner}, {gone}. "
+                f"{_if_ours(state, project)}")
     if not _has_records(state):
         return None
     theirs = _repo_named_in(os.path.join(state, "project.json"))
     mine = _project_repo(project)
-    if theirs and theirs == mine:
-        return None
-    if theirs and mine:
+    if theirs and mine and theirs != mine:
         return f"state folder {state} holds the records of {theirs}, this project is {mine}; {own_it}"
-    return (f"state folder {state} holds records and does not say whose; if they are this project's, "
-            f"run: {_claim_command()} {state}; otherwise {own_it}")
+    # The same repository is no proof: a copy of a running project names it too.
+    return f"state folder {state} holds {_whose(state)} and no owner yet. {_if_ours(state, project)}"
+
+
+def _whose(state: str) -> str:
+    repo = _repo_named_in(os.path.join(state, "project.json"))
+    return f"the records of {repo}" if repo else "records (the folder does not say whose)"
+
+
+def _if_ours(state: str, project: str) -> str:
+    return (f"A copy of a project needs its own \"state_dir\" in {state_dir_config.settings_of(project)}. "
+            f"Only if {project} is the project that wrote them (not a copy of it), run: {_claim_command()} {state}")
+
+
+def _other_project_named(state: str, project: str) -> str:
+    """Another existing project the loop snapshot in *state* names, or ""."""
+    try:
+        with open(os.path.join(state, "loop-snapshot.json"), encoding="utf-8", errors="replace") as f:
+            text = f.read(1 << 20)
+    except OSError:
+        return ""
+    for found in re.findall(r"(/[^\"'\s:]+?)/(?:\.fulcrumaxe|\.autonomous-team)/", text):
+        other = os.path.realpath(found)
+        if other != os.path.realpath(project) and STAGE not in other and os.path.isdir(other):
+            return other
+    return ""
 
 
 def _write_owner(state: str, project: str) -> None:
@@ -159,6 +179,10 @@ def claim(state: str, project: str) -> str | None:
         theirs, mine = _repo_named_in(os.path.join(state, "project.json")), _project_repo(project)
         if theirs and mine and theirs != mine:
             return f"state folder {state} holds the records of {theirs}, this project is {mine}; not claimed"
+        other = _other_project_named(state, project)
+        if other:
+            return (f"state folder {state} holds {_whose(state)}, and they name {other}, which exists; "
+                    "not claimed. A copy needs its own state folder")
     os.makedirs(state, exist_ok=True)
     _write_owner(state, project)
     return None
