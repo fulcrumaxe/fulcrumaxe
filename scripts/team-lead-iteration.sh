@@ -657,6 +657,16 @@ else
           continue
         fi
       fi
+      # A label does not override a failed Gate 1 run recorded for this head.
+      # Asked after the cloud, so a halt or a refusal is reported as itself.
+      if ! source "$SCRIPT_DIR/lib/gate1-receipt-check.sh"; then
+        log "PR #$pr_num: the Gate 1 receipt check could not be loaded; not merging"
+        continue
+      fi
+      if gate1_recorded_failure "$pr_num" "$CODE_REPO"; then
+        log "PR #$pr_num: not merging. $GATE1_RECEIPT_CHECK_REASON"
+        continue
+      fi
       # Two-repo mode: the code repo's own auto-delete removes merged branches.
       _del_flag="--delete-branch"
       if [ -f "$SCRIPT_DIR/lib/two-repo-mode.sh" ]; then

@@ -395,6 +395,61 @@ else
   fail "sanity-good-receipt-passes" "rc=$RC_SANITY out=$OUT_SANITY"
 fi
 
+# ── Recorded tests must have passed: only the number 0 counts ─────────────
+_tests_refused() {
+  local name="$1" tests="$2" want="$3" receipt out rc=0
+  receipt="$(_build_receipt "$GOOD_SHA" "/tmp/pr-head-tree" "/tmp/op/scripts/run-pr-tests.sh" "$GOOD_ROUTING" "$tests" false)"
+  out=$(_run 20030 "Gate 1: PASS" "$GOOD_SHA" "$receipt" "$LEDGER_EMPTY" 2>&1) || rc=$?
+  if [ "$rc" -ne 0 ] && grep -q 'STATE:tests_failed' <<<"$out" && grep -qF -- "$want" <<<"$out"; then
+    pass "$name"
+  else
+    fail "$name" "rc=$rc out=$out"
+  fi
+}
+_one() { printf '[{"command":"npm test","duration_seconds":1%s}]' "$1"; }
+_tests_refused "tests: exit 1" "$(_one ',"exit_code":1')" '`npm test` exited 1'
+_tests_refused "tests: exit_code missing" "$(_one '')" '`npm test` exited null'
+_tests_refused "tests: exit_code null" "$(_one ',"exit_code":null')" 'exited null'
+_tests_refused "tests: exit_code true" "$(_one ',"exit_code":true')" 'exited true'
+_tests_refused "tests: exit_code false" "$(_one ',"exit_code":false')" 'exited false'
+_tests_refused "tests: exit_code text" "$(_one ',"exit_code":"0"')" 'exited "0"'
+_tests_refused "tests: exit_code 0.0" "$(_one ',"exit_code":0.0')" 'exited 0.0'
+_tests_refused "tests: timed out" "$(_one ',"exit_code":0,"timed_out":true')" 'ran out of time: `npm test`'
+_tests_refused "tests: tree vanished" "$(_one ',"exit_code":0,"ground_lost":true')" 'tree vanished'
+_tests_refused "tests: one of two failed" \
+  '[{"command":"a","exit_code":0},{"command":"b","exit_code":2}]' '`b` exited 2'
+_tests_refused "tests: entry unreadable" '["ok"]' 'cannot be read'
+_tests_refused "tests: none run" '[]' 'none was run'
+
+# The loop's merge paths take a PR on its labels; they ask this instead.
+STATE_T="$(mktemp -d)"
+_recorded() {
+  GATE1_RECEIPT_STATE_DIR="$STATE_T" GATE1_RECEIPT_HEAD_SHA_20031="$1" bash -c \
+    'source "$0"; gate1_recorded_failure 20031 test/repo; rc=$?; printf "%s %s" "$rc" "$GATE1_RECEIPT_CHECK_REASON"' "$LIB" 2>&1
+}
+[ "$(_recorded "$GOOD_SHA")" = "1 " ] && pass "recorded: no receipt, nothing recorded" \
+  || fail "recorded: no receipt" "$(_recorded "$GOOD_SHA")"
+mkdir -p "$STATE_T/gate1-receipts/test__repo"
+_build_receipt "$GOOD_SHA" /tmp/t /tmp/op/run-pr-tests.sh "$GOOD_ROUTING" "$(_one ',"exit_code":1')" false \
+  > "$STATE_T/gate1-receipts/test__repo/20031-$GOOD_SHA.json"
+case "$(_recorded "$GOOD_SHA")" in
+  "0 Gate 1: a test failed"*) pass "recorded: failed test for this head" ;;
+  *) fail "recorded: failed test" "$(_recorded "$GOOD_SHA")" ;;
+esac
+[ "$(_recorded "$OTHER_SHA")" = "1 " ] && pass "recorded: other head" || fail "recorded: other head" "$(_recorded "$OTHER_SHA")"
+case "$(_recorded not-a-sha)" in
+  "0 "*"head cannot be read"*) pass "recorded: unreadable head refuses" ;;
+  *) fail "recorded: unreadable head" "$(_recorded not-a-sha)" ;;
+esac
+_build_receipt "$GOOD_SHA" /tmp/t /tmp/op/run-pr-tests.sh "$GOOD_ROUTING" "[]" true \
+  | python3 -c 'import json,sys; r=json.load(sys.stdin); r["head_reported"]["measured_tree"]["project_gate_unreadable"]=True; print(json.dumps(r))' \
+  > "$STATE_T/gate1-receipts/test__repo/20031-$GOOD_SHA.json"
+case "$(_recorded "$GOOD_SHA")" in
+  "0 Gate 1: the project's test command cannot be read"*) pass "recorded: unreadable test command has its own wording" ;;
+  *) fail "recorded: unreadable test command" "$(_recorded "$GOOD_SHA")" ;;
+esac
+rm -rf "$STATE_T"
+
 # ── Teardown ─────────────────────────────────────────────────────────────
 rm -f "$LEDGER_EMPTY" "$LEDGER_WITH_SH" "$LEDGER_WITH_PY"
 

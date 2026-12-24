@@ -407,6 +407,9 @@ if [[ "$FORCE_NO_TWO_GATE" == "true" ]]; then
   # script sources two-gate-check.sh above, which sources it in turn.
   gate1_receipt_check "$PR" "$_PR_REPO" >/dev/null 2>&1 || true
   _GATE1_RECEIPT_STATE="${GATE1_RECEIPT_CHECK_STATE:-unknown}"
+  if [[ "$_GATE1_RECEIPT_STATE" == "tests_failed" ]]; then
+    echo "[merge-and-hook] WARNING: you are merging over a failed Gate 1: $GATE1_RECEIPT_CHECK_REASON" >&2
+  fi
   if [[ "$_GATE1_RECEIPT_STATE" == "absent" ]]; then
     _GATE1_RECEIPT_ABSENT=true
   else
