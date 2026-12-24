@@ -82,7 +82,7 @@
 import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { resolveCodeRepo, resolveRepo } from "../config/repo.js";
+import { repoName, repoOwner, resolveCodeRepo, resolveRepo } from "../config/repo.js";
 import { _internal as checkout, engineRoot, repoRoot } from "../config/repo-root.js";
 import { isSnapshotStale, resolveSnapshotPath } from "./snapshot-path.js";
 
@@ -102,28 +102,22 @@ const SCRIPTS_DIR = join(ENGINE_ROOT, "scripts");
 // Resolved per call rather than once at import so that a test (or a caller that
 // sets the env var late) gets the path it asked for.
 
-// Repo slug helpers (mirrors _REPO, _REPO_OWNER, _REPO_NAME) — sourced from
-// config/repo.ts, the single source of truth for repo-slug resolution.
+// Repo slug helpers, from config/repo.ts, the single source of truth.
 // Two planes, and this is the file where the split matters most: it writes
 // the gate labels the merging phase reads back, and it performs the merge. If
 // the labels land on one repo and the gate reads the other, every PR waits
 // forever with every gate satisfied — the deadlock D#2348's PR-j took three
 // review rounds to close, arriving by a later route.
 //
-// _REPO stays the Discussion plane: _REPO_OWNER/_REPO_NAME below feed the
-// discussions GraphQL, and the Discussion links handed to spawned agents are
-// Discussion-plane URLs. _CODE_REPO takes the PR reads, the PR comment, the
-// label writes, the PR permalinks and the merge.
+// _repo() stays the Discussion plane: it feeds the discussions GraphQL, and the
+// Discussion links handed to spawned agents are Discussion-plane URLs.
+// _codeRepo() takes the PR reads, the PR comment, the label writes, the PR
+// permalinks and the merge.
 //
-// Neither can be empty. resolveCodeRepo() falls through resolveRepo() to
-// DEFAULT_REPO, so there is no configuration in which `gh --repo ""` is
-// reachable from here — which is why this file needs no equivalent of the bash
-// side's _require_code_repo guard. That property is asserted in
-// ts-backend/src/config/repo.test.ts rather than assumed here.
-const _CODE_REPO = resolveCodeRepo();
-const _REPO = resolveRepo();
-const _REPO_OWNER = _REPO.split("/")[0]!;
-const _REPO_NAME = _REPO.split("/")[1]!;
+// Asked at the point of use, never at import. Neither answers empty: a project
+// that names no repo throws before `gh` is called.
+const _codeRepo = (): string => resolveCodeRepo();
+const _repo = (): string => resolveRepo();
 
 // ---------------------------------------------------------------------------
 // Test mode detection
@@ -191,7 +185,7 @@ function _spawn(args: string[]): boolean {
 function _applyLabel(pr: number, label: string): void {
   spawnSync(
     "gh",
-    ["api", "-X", "POST", `repos/${_CODE_REPO}/issues/${pr}/labels`,
+    ["api", "-X", "POST", `repos/${_codeRepo()}/issues/${pr}/labels`,
       "-f", `labels[]=${label}`],
     { timeout: 20_000, encoding: "utf-8" }
   );
@@ -213,7 +207,7 @@ export function hasLabel(pr: number, label: string): boolean {
   }
   const r = spawnSync(
     "gh",
-    ["pr", "view", String(pr), "--repo", _CODE_REPO,
+    ["pr", "view", String(pr), "--repo", _codeRepo(),
       "--json", "labels", "--jq",
       `[.labels[].name] | contains(["${label}"])`],
     { timeout: 20_000, encoding: "utf-8" }
@@ -408,7 +402,7 @@ function _writeMergeAudit(pr: number, passedNackCheck: boolean): void {
   if (!_testMode()) {
     const r = spawnSync(
       "gh",
-      ["pr", "view", String(pr), "--repo", _CODE_REPO,
+      ["pr", "view", String(pr), "--repo", _codeRepo(),
         "--json", "labels", "--jq", "[.labels[].name]"],
       { timeout: 20_000, encoding: "utf-8" }
     );
@@ -539,7 +533,7 @@ function _gate1Head(prNum: number): string {
       "_",
       helper,
       String(prNum),
-      _CODE_REPO,
+      _codeRepo(),
     ],
     // No test mode here: the check never reads GATE1_RECEIPT_* stand-ins from the environment.
     { timeout: 45_000, encoding: "utf-8", stdio: ["ignore", "pipe", "inherit"], env: { ...process.env, STEP5_TEST_MODE: "" } }
@@ -561,7 +555,7 @@ export function mergeGated(prNum: number, discNum: number): number {
     _log(`D#${discNum} PR#${prNum}: Gate 1 refused — not merging (exit 6)`);
     return 6;
   }
-  const args = [String(prNum), "--squash", "--delete-branch", "--repo", _CODE_REPO, "--match-head-commit", sha];
+  const args = [String(prNum), "--squash", "--delete-branch", "--repo", _codeRepo(), "--match-head-commit", sha];
   const gateRc = cloudMergeGate(prNum, sha, discNum);
   if (gateRc !== 0) {
     _log(`D#${discNum} PR#${prNum}: cloud decide refused the merge (exit ${gateRc}: 3 ask, 4 halted, 5 unusable) — stays in merging; next iteration asks again`);
@@ -651,7 +645,7 @@ function _checkTwoGateMarkers(
   } else {
     const r = spawnSync(
       "gh",
-      ["pr", "view", String(pr), "--repo", _CODE_REPO, "--json", "body", "--jq", ".body"],
+      ["pr", "view", String(pr), "--repo", _codeRepo(), "--json", "body", "--jq", ".body"],
       { timeout: 20_000, encoding: "utf-8" }
     );
     body = (r.stdout ?? "").trim();
@@ -683,7 +677,7 @@ function _prHeadSha(pr: number): string {
   }
   const r = spawnSync(
     "gh",
-    ["pr", "view", String(pr), "--repo", _CODE_REPO, "--json", "headRefOid", "--jq", ".headRefOid"],
+    ["pr", "view", String(pr), "--repo", _codeRepo(), "--json", "headRefOid", "--jq", ".headRefOid"],
     { timeout: 20_000, encoding: "utf-8", env: process.env }
   );
   return (r.stdout ?? "").trim();
@@ -826,7 +820,7 @@ function _spawnDebater(pr: number, disc: number, reviewer: string, sha: string):
   } else {
     const r = spawnSync(
       "gh",
-      ["pr", "diff", String(pr), "--repo", _CODE_REPO],
+      ["pr", "diff", String(pr), "--repo", _codeRepo()],
       { timeout: 30_000, encoding: "utf-8" }
     );
     rawDiff = r.stdout ?? "";
@@ -942,7 +936,7 @@ export function _getSpecReadyDiscussions(): Array<{ number: number; title: strin
     "gh",
     ["api", "graphql",
       "-f", `query=query {
-        repository(owner:"${_REPO_OWNER}", name:"${_REPO_NAME}") {
+        repository(owner:"${repoOwner()}", name:"${repoName()}") {
           discussions(first:50, states:OPEN) {
             nodes { number title body }
           }
@@ -997,7 +991,7 @@ function _getDiscussingDiscussions(): Array<{ number: number; title: string; bod
     "gh",
     ["api", "graphql",
       "-f", `query=query {
-        repository(owner:"${_REPO_OWNER}", name:"${_REPO_NAME}") {
+        repository(owner:"${repoOwner()}", name:"${repoName()}") {
           discussions(first:50, states:OPEN) {
             nodes { number title body }
           }
@@ -1144,7 +1138,7 @@ function _phaseA_discussing(): void {
             if (!specRole) continue;
             const specTask = `You are participating in the consensus panel for Discussion #${discNum} (${discTitle}).
 
-Read the Discussion body at: https://github.com/${_REPO}/discussions/${discNum}
+Read the Discussion body at: https://github.com/${_repo()}/discussions/${discNum}
 
 Post ONE comment on that Discussion (<=300 words) with exactly these sections:
 ### Perspective
@@ -1222,7 +1216,7 @@ Discussion comments. You MUST read those comments before writing the Spec.
 
 Steps:
 1. Fetch all comments on Discussion #${discNum} via:
-   gh api graphql with repository discussion comments query (${_REPO})
+   gh api graphql with repository discussion comments query (${_repo()})
 2. Identify comments whose AGENT_OUTPUT envelope has agent: technical-architect, security-expert,
    cost-analyst, product-owner, or performance-expert.
 3. Write a '### Consensus Summary' block in the Discussion body that:
@@ -1233,7 +1227,7 @@ Steps:
 4. Write the Spec as normal.
 5. Flip STATUS to SPEC_READY.
 
-Discussion URL: https://github.com/${_REPO}/discussions/${discNum}`;
+Discussion URL: https://github.com/${_repo()}/discussions/${discNum}`;
 
         if (_spawn(["--role", "project-manager", "--discussion", String(discNum), "--task-prompt", pmTask])) {
           _log(`D#${discNum}: PM spawned after panel-ready`);
@@ -1272,7 +1266,7 @@ function _phaseB_specReady(codeReviewGate: boolean): void {
       // No entry yet — spawn executor
       _log(`D#${discNum}: no pr_state entry — spawning executor`);
 
-      const taskPrompt = `Implement Discussion #${discNum} from the spec. Read the spec body from the Discussion (https://github.com/${_REPO}/discussions/${discNum}), implement the code changes, run tests and preflight, create a PR, and return the PR number in your AGENT_OUTPUT envelope (pr field).`;
+      const taskPrompt = `Implement Discussion #${discNum} from the spec. Read the spec body from the Discussion (https://github.com/${_repo()}/discussions/${discNum}), implement the code changes, run tests and preflight, create a PR, and return the PR number in your AGENT_OUTPUT envelope (pr field).`;
 
       if (_spawn(["--role", "executor", "--discussion", String(discNum), "--isolation", "worktree", "--task-prompt", taskPrompt])) {
         _log(`D#${discNum}: executor spawned successfully (phased path)`);
@@ -1306,7 +1300,7 @@ function _phaseB_specReady(codeReviewGate: boolean): void {
             if (!_testMode()) {
               spawnSync(
                 "gh",
-                ["pr", "comment", String(prNum), "--repo", _CODE_REPO,
+                ["pr", "comment", String(prNum), "--repo", _codeRepo(),
                   "--body", 'Two-Gate markers missing from PR body. Add a "## Verification" block with "Gate 1: ..." and "Gate 2: ..." lines (PASS or "N/A — <reason>"). See .claude/agents/executor.md.'],
                 { timeout: 20_000, encoding: "utf-8" }
               );
@@ -1359,14 +1353,14 @@ function _phaseB_specReady(codeReviewGate: boolean): void {
               _log(`D#${discNum} PR#${prNum}: fix_cycle_count=${fixCycles} >= 3 — escalating to needs-boss`);
               spawnSync(
                 "gh",
-                ["api", "-X", "POST", `repos/${_CODE_REPO}/issues/${prNum}/labels`,
+                ["api", "-X", "POST", `repos/${_codeRepo()}/issues/${prNum}/labels`,
                   "-f", "labels[]=needs-boss"],
                 { timeout: 20_000, encoding: "utf-8" }
               );
               _advancePrState(prNum, "blocked");
             } else {
               _log(`D#${discNum} PR#${prNum}: phase=code_review, phased_code_review=true — spawning code-reviewer directly`);
-              const crTask = `Review PR #${prNum} for Discussion #${discNum}. Run bash scripts/run-pr-tests.sh ${prNum}. Discussion: https://github.com/${_REPO}/discussions/${discNum} PR: https://github.com/${_CODE_REPO}/pull/${prNum}`;
+              const crTask = `Review PR #${prNum} for Discussion #${discNum}. Run bash scripts/run-pr-tests.sh ${prNum}. Discussion: https://github.com/${_repo()}/discussions/${discNum} PR: https://github.com/${_codeRepo()}/pull/${prNum}`;
               if (_spawn(["--role", "code-reviewer", "--discussion", String(discNum), "--task-prompt", crTask])) {
                 _log(`D#${discNum} PR#${prNum}: code-reviewer spawned`);
               } else {
@@ -1407,7 +1401,7 @@ function _phaseB_specReady(codeReviewGate: boolean): void {
             _spawnDebater(prNum, discNum, "code-reviewer", debSha);
             if (debNeedsSec && !hasLabel(prNum, "security-review-passed")) {
               _log(`D#${discNum} PR#${prNum}: spawning security-reviewer concurrently with debater (D#858)`);
-              const secTaskDeb = `Security review PR #${prNum} for Discussion #${discNum}. Focus on triggered patterns in the diff (auth, secrets, exec, fetch, localStorage, etc.). End with AGENT_OUTPUT envelope (verdict: pass|needs-fix|skip). Discussion: https://github.com/${_REPO}/discussions/${discNum} PR: https://github.com/${_CODE_REPO}/pull/${prNum}`;
+              const secTaskDeb = `Security review PR #${prNum} for Discussion #${discNum}. Focus on triggered patterns in the diff (auth, secrets, exec, fetch, localStorage, etc.). End with AGENT_OUTPUT envelope (verdict: pass|needs-fix|skip). Discussion: https://github.com/${_repo()}/discussions/${discNum} PR: https://github.com/${_codeRepo()}/pull/${prNum}`;
               if (_spawn(["--role", "security-reviewer", "--discussion", String(discNum), "--task-prompt", secTaskDeb])) {
                 _log(`D#${discNum} PR#${prNum}: security-reviewer spawned concurrently with debater`);
               } else {
@@ -1431,7 +1425,7 @@ function _phaseB_specReady(codeReviewGate: boolean): void {
               _advancePrState(prNum, "blocked");
             } else {
               _log(`D#${discNum} PR#${prNum}: phase=security_review — spawning security-reviewer`);
-              const secTask = `Security review PR #${prNum} for Discussion #${discNum}. Focus on triggered patterns in the diff (auth, secrets, exec, fetch, localStorage, etc.). End with AGENT_OUTPUT envelope (verdict: pass|needs-fix|skip). Discussion: https://github.com/${_REPO}/discussions/${discNum} PR: https://github.com/${_CODE_REPO}/pull/${prNum}`;
+              const secTask = `Security review PR #${prNum} for Discussion #${discNum}. Focus on triggered patterns in the diff (auth, secrets, exec, fetch, localStorage, etc.). End with AGENT_OUTPUT envelope (verdict: pass|needs-fix|skip). Discussion: https://github.com/${_repo()}/discussions/${discNum} PR: https://github.com/${_codeRepo()}/pull/${prNum}`;
               if (_spawn(["--role", "security-reviewer", "--discussion", String(discNum), "--task-prompt", secTask])) {
                 _log(`D#${discNum} PR#${prNum}: security-reviewer spawned`);
               } else {
@@ -1501,7 +1495,7 @@ function _phaseB_specReady(codeReviewGate: boolean): void {
           } else if (!securityPassed) {
             _log(`D#${discNum} PR#${prNum}: merging blocked — security-review-passed label missing (security trigger detected in diff)`);
             _advancePrState(prNum, "security_review");
-            const secTask2 = `Security review PR #${prNum} for Discussion #${discNum}. Focus on triggered patterns in the diff (auth, secrets, exec, fetch, localStorage, etc.). End with AGENT_OUTPUT envelope (verdict: pass|needs-fix|skip). Discussion: https://github.com/${_REPO}/discussions/${discNum} PR: https://github.com/${_CODE_REPO}/pull/${prNum}`;
+            const secTask2 = `Security review PR #${prNum} for Discussion #${discNum}. Focus on triggered patterns in the diff (auth, secrets, exec, fetch, localStorage, etc.). End with AGENT_OUTPUT envelope (verdict: pass|needs-fix|skip). Discussion: https://github.com/${_repo()}/discussions/${discNum} PR: https://github.com/${_codeRepo()}/pull/${prNum}`;
             if (_spawn(["--role", "security-reviewer", "--discussion", String(discNum), "--task-prompt", secTask2])) {
               _log(`D#${discNum} PR#${prNum}: security-reviewer spawned (re-triggered at merge gate)`);
             } else {

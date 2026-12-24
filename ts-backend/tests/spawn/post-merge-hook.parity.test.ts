@@ -46,7 +46,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from "bun:test";
-import { mkdirSync, rmSync, existsSync } from "node:fs";
+import { mkdirSync, rmSync, existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { DuckDBInstance } from "@duckdb/node-api";
@@ -435,6 +435,8 @@ describe("post-merge-hook parity", () => {
       GIT_COMMITTER_NAME: "test", GIT_COMMITTER_EMAIL: "t@test.com",
     });
 
+    writeFileSync(`${fakeAutTeam}/config.json`, JSON.stringify({ repo: "acme/widget" }));
+
     try {
       const result = await runProcess(
         ["bun", "run", TS_ENTRY, "--pr", "0"],
@@ -442,7 +444,6 @@ describe("post-merge-hook parity", () => {
           AF_REPO_ROOT: fakeRoot,
           AUTONOMOUS_TEAM_STATE_DIR: tsStateDir,
           AUTONOMOUS_TEAM_DIR: fakeAutTeam,
-          GH_REPO: "autonomous-agent-7/autonomous-forever",
         }
       );
       // Exit 0 — all external side-effect steps are non-fatal

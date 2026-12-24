@@ -178,13 +178,15 @@ function ensureGitRepo(dir: string): void {
 }
 
 /** Minimal config.json — satisfies the pre-spawn-check concurrency cap check. */
-const MINIMAL_CONFIG = JSON.stringify({
-  repo: resolveRepo(),
-  max_concurrent_agents: 8,
-  dials: {
-    "agent.spawn": { level: 5, ceiling: 5 },
-  },
-});
+function minimalConfig(): string {
+  return JSON.stringify({
+    repo: resolveRepo(),
+    max_concurrent_agents: 8,
+    dials: {
+      "agent.spawn": { level: 5, ceiling: 5 },
+    },
+  });
+}
 
 /**
  * Capture the executor's change as a real git diff.
@@ -364,7 +366,7 @@ export async function runFixLoopIteration(
   if (!configPath) {
     const cfgFile = join(scratchDir, "_config", "config.json");
     mkdirSync(join(scratchDir, "_config"), { recursive: true });
-    writeFileSync(cfgFile, MINIMAL_CONFIG);
+    writeFileSync(cfgFile, minimalConfig());
     configPath = cfgFile;
   }
 

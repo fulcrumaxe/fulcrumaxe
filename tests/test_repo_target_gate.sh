@@ -88,7 +88,6 @@ def stub(relpath, *entries):
         f.write("\n".join(lines) + "\n")
 
 stub("fx_engine/fleet/runtime.py", (20, '    #     "repo": "fulcrumaxe/fulcrumaxe",'))
-stub("ts-backend/src/config/repo.ts", (40, 'export const DEFAULT_REPO = "fulcrumaxe/fulcrumaxe";'))
 stub("tui/src/backend.ts", (10, "        GH_REPO: 'fulcrumaxe/fulcrumaxe',"))
 stub("tui/src/index.tsx", (30, '      `gh api graphql --repo fulcrumaxe/fulcrumaxe`,'))
 stub("loop-bootstrap/bootstrap.sh",

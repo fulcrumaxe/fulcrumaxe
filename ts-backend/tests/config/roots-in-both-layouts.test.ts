@@ -28,8 +28,13 @@ function project(engineDir: string): { root: string; engine: string } {
   mkdirSync(join(root, ".autonomous-team"), { recursive: true });
   writeFileSync(
     join(root, ".autonomous-team", "config.json"),
-    JSON.stringify({ gates: { roots_probe: true }, cloud_bridge: { operate: true } }),
+    JSON.stringify({ repo: "acme/widget", gates: { roots_probe: true }, cloud_bridge: { operate: true } }),
   );
+  if (engine !== root) {
+    // An engine folder with a slug of its own must never be asked.
+    mkdirSync(join(engine, ".autonomous-team"), { recursive: true });
+    writeFileSync(join(engine, ".autonomous-team", "config.json"), JSON.stringify({ repo: "engine/own" }));
+  }
   git(root, "init", "-q");
   git(root, "add", "-A");
   git(root, "commit", "-q", "-m", "base");
@@ -42,6 +47,8 @@ function ask(engine: string): string {
   const code = `
     const step5 = await import(${JSON.stringify(join(src, "loop", "loop-phased-step5.ts"))});
     console.log("operate=" + step5.cloudOperateOn());
+    const slug = await import(${JSON.stringify(join(src, "config", "repo.ts"))});
+    console.log("repo=" + slug.resolveCodeRepo());
     const cp = Bun.spawnSync([process.execPath, ${JSON.stringify(join(src, "spawn", "control-plane.ts"))}, "get", "gates.roots_probe"]);
     console.log("gate=" + cp.stdout.toString().trim());`;
   const env = { ...process.env } as Record<string, string>;
@@ -58,6 +65,7 @@ describe("roots in both layouts", () => {
       const { engine } = project(dir);
       const out = ask(engine);
       expect(out).toContain("operate=true");
+      expect(out).toContain("repo=acme/widget");
       expect(out.toLowerCase()).toContain("gate=true");
     }, 60_000);
   }

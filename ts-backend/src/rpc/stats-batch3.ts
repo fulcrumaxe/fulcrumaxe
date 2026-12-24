@@ -199,9 +199,6 @@ export async function handleFreshnessList(
  *   - Timeout: 15s (matches Python subprocess timeout).
  */
 
-// Merged PRs live with the code.
-const AF_REPO = resolveCodeRepo();
-
 /** Format a Date as "YYYY-MM-DDTHH:MM:SSZ". */
 function fmtIsoZ(d: Date): string {
   return d.toISOString().replace(/\.\d+Z$/, "Z");
@@ -248,13 +245,16 @@ export function handleWeeklyVelocity(
   const priorStart = new Date(now.getTime() - 13 * 86400 * 1000);
   const since14dStr = priorStart.toISOString().slice(0, 10);
 
+  // Merged PRs live with the code. Outside the try below, so that a project that
+  // names no repo gets the sentence and not an empty chart.
+  const repo = resolveCodeRepo();
   let allPrs: Array<{ mergedAt: string }> = [];
   try {
     const out = execFileSync(
       "gh",
       [
         "pr", "list",
-        "--repo", AF_REPO,
+        "--repo", repo,
         "--state", "merged",
         "--search", `merged:>=${since14dStr}`,
         "--json", "number,mergedAt",

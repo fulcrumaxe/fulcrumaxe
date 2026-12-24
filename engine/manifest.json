@@ -88,7 +88,7 @@
     "scripts/ci/pr-mutation-evidence.sh": "aa5c2633fa8d97d85bb5772a3dd5961eafcc6b0d8d0077dbfb907b836c88a50e",
     "scripts/ci/publish-denylist.sh": "b0215d018fd40a71ad38b9bb8eb647ca8fa5d5e038b5dc68fb183a7971d0ea85",
     "scripts/ci/readme-links.sh": "72249502612a712249ea6d08f120f4f1400e96f0be6354e200c80c930e79a2fb",
-    "scripts/ci/repo-target-gate.sh": "cb9f8e80db1522ed424ea24d04bf174163ede9e4b9934acfeebea449742bd979",
+    "scripts/ci/repo-target-gate.sh": "ad5a7b5cd1ed2966bb8b6583007ee7d74b2631e3da544343707379b04df6d7b6",
     "scripts/ci/run-guards.sh": "63be7d7866a10c8ac7579ef3e303965ab7c07491a9818bd648edc0179b67cacd",
     "scripts/ci/task-files-guard.sh": "527c5907105645a81aee16abf3f675bcd326235f71e3edb766a9c3cd1375201c",
     "scripts/ci/triage-discard-unreadable-meta-guard.sh": "860b25ea2513a6abb4a6332282854270d86c891c2d53b99839b0bbfe989c625e",

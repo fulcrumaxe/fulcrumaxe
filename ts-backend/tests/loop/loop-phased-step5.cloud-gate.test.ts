@@ -11,11 +11,10 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rm
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { cloudMergeGate, cloudOperateOn, mergeGated } from "../../src/loop/loop-phased-step5.js";
-import { resolveCodeRepo } from "../../src/config/repo.js";
 import { writeReceipt } from "./gate1-receipt-fixture.js";
 
 // The code repo the merge step resolved when it was imported.
-const CODE_REPO = resolveCodeRepo();
+const CODE_REPO = "o/r"; // what config() below names
 const ENGINE = resolve(dirname(new URL(import.meta.url).pathname), "..", "..", "..");
 const SHA = "abcdef0123456789abcdef0123456789abcdef01";
 const KEYS = ["AF_REPO_ROOT", "PATH", "AUTONOMOUS_TEAM_STATE_DIR", "XDG_RUNTIME_DIR", "SPAWN_AGENT", "GH_MERGE", "STUB_LOG", "STUB_HEAD_SHA", "HOOK_RC", "HOOK_LOG"];

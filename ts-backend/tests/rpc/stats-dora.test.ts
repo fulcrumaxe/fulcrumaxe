@@ -231,9 +231,20 @@ describe("handleDora — decline contract", () => {
 
 describe("handleDora — no project param", () => {
   it("a call with no project param is not routed through project scoping", async () => {
-    const result = (await handleDora({})) as Record<string, unknown>;
-    expect(typeof result["applicable"]).toBe("boolean");
-    expect(typeof result["deploy_frequency_per_day"]).toBe("number");
+    // The serving checkout needs a repo of its own.
+    const serving = join(home, "serving");
+    mkdirSync(join(serving, ".autonomous-team"), { recursive: true });
+    writeFileSync(join(serving, ".autonomous-team", "config.json"), JSON.stringify({ repo: "acme/serving" }));
+    const saved = process.env["AF_REPO_ROOT"];
+    process.env["AF_REPO_ROOT"] = serving;
+    try {
+      const result = (await handleDora({})) as Record<string, unknown>;
+      expect(typeof result["applicable"]).toBe("boolean");
+      expect(typeof result["deploy_frequency_per_day"]).toBe("number");
+    } finally {
+      if (saved === undefined) delete process.env["AF_REPO_ROOT"];
+      else process.env["AF_REPO_ROOT"] = saved;
+    }
   });
 });
 
