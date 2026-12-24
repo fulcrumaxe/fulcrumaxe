@@ -801,6 +801,15 @@ if ! hook_event_has_step "tmux_reload_flag"; then
   hook_event_mark_step "tmux_reload_flag"
 fi
 
+# ── 3c. Two repositories: refresh the plans repository's copy of the code ─────
+# Agents start from that copy, so it has to follow every merge; the pull below
+# then brings it into the project folder. A failure never undoes the merge, and
+# the next start of the day says the copy is behind.
+if ! python3 -I "$SCRIPT_DIR/lib/code_copy.py" "$PROJECT_ROOT"; then
+  bash "$SCRIPT_DIR/rotate-team-log.sh" comment "needs-boss: PR #$PR is merged, but the plans repository's copy of the code was not refreshed. Repeat it: python3 -I $SCRIPT_DIR/lib/code_copy.py $PROJECT_ROOT" \
+    || echo "[post-merge-hook] Warning: could not log the failed code copy" >&2
+fi
+
 # ── 4. Auto-pull main — keep local checkout current after merge ───────────────
 # Operates on the parent repo root, not on any worktree.
 # Uses git -C "$MAIN_ROOT" (the project main checkout) so the pull targets main even when this script

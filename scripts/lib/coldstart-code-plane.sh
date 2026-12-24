@@ -16,6 +16,9 @@
 #   code_branch_prefix    = "fx/"  (every branch the engine creates on the
 #                           code plane starts with it; scripts/lib/code-plane-pr.sh
 #                           enforces it only when this key is set)
+#   code_copy             = true   (the engine keeps the installed repo's copy
+#                           of the code up to date, scripts/lib/code_copy.py;
+#                           without this key it never writes there)
 #
 # Idempotent: when every key already holds the wanted value the files are not
 # touched at all, so a re-run is byte-identical. A first write keeps the
@@ -84,6 +87,8 @@ coldstart_code_plane_remote_check() {
     [[ -n "$url" ]] || continue
     seen="${url,,}"; seen="${seen%/}"; seen="${seen%.git}"
     if [[ "$seen" != *github.com[:/]"$code" ]]; then
+      # An address can carry a token: never print what stands before the @.
+      [[ ! "$url" =~ ^([A-Za-z][A-Za-z0-9+.-]*://).*@(.*)$ ]] || url="${BASH_REMATCH[1]}${BASH_REMATCH[2]}"
       echo "ERROR: the git remote code-plane already points at $url, not at $2. Nothing was changed; rename or remove that remote and run again." >&2
       return 1
     fi
@@ -159,6 +164,7 @@ want = {
     "code_default_branch": branch,
     "pr_plane_default": "code",
     "code_branch_prefix": "fx/",
+    "code_copy": True,
 }
 os.makedirs(team_dir, exist_ok=True)
 for path in docs:

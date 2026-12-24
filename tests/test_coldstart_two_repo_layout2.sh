@@ -44,7 +44,13 @@ fresh() { # case name
   : > "$D/gh.log"
   # The fetch of the code remote goes to a local repo instead of github.com.
   git init -q --bare "$D/code.git"
-  git -C "$D/repo" push -q "$D/code.git" HEAD:refs/heads/trunk
+  local blob tree commit
+  blob="$(echo app | git -C "$D/repo" hash-object -w --stdin)"
+  tree="$(printf '100644 blob %s\tapp.txt\n' "$blob" | git -C "$D/repo" mktree)"
+  commit="$(git -C "$D/repo" -c user.name=t -c user.email=t@example.invalid commit-tree "$tree" -p HEAD -m app)"
+  git -C "$D/repo" push -q "$D/code.git" "$commit:refs/heads/trunk"
+  git init -q --bare "$D/plans.git"
+  git -C "$D/repo" push -q "$D/plans.git" HEAD:refs/heads/main
   printf '[url "%s"]\n\tinsteadOf = https://github.com/acme/code.git\n' "$D/code.git" > "$D/home/.gitconfig"
 }
 remote() { git -C "$D/repo" config --get remote.code-plane.url 2>/dev/null || echo none; }
@@ -55,6 +61,7 @@ run() { # script args...
     exec 0</dev/null
     timeout 300 env HOME="$D/home" COLDSTART_STATE_ROOT="$D/root" PATH="$T/bin:$PATH" GH_LOG="$D/gh.log" \
       GH_TOKEN=invalid GITHUB_TOKEN=invalid GH_HOST=invalid.localhost BOOTSTRAP_SKIP_TEAMLOG=1 \
+      GIT_ALLOW_PROTOCOL=file \
       bash "$T/eng/scripts/$script" "$@" > "$D/out.log" 2>&1
   )
   RC=$?
@@ -72,11 +79,29 @@ while read -r f; do
   check "$n repo" acme/plans "$(key "$f" repo)"
   check "$n code_repo" acme/code "$(key "$f" code_repo)"
   check "$n code_default_branch" trunk "$(key "$f" code_default_branch)"
+  check "$n code_copy" True "$(key "$f" code_copy)"
 done < <(files)
+printf 'x\n' > "$D/repo/.env"; printf 'x\n' > "$D/repo/.env.local"; printf 'x\n' > "$D/repo/.env.example"
+check ".env files are ignored, the example is not" ".env .env.local" \
+  "$(git -C "$D/repo" check-ignore .env .env.local .env.example | tr '\n' ' ' | sed 's/ $//')"
+rm "$D/repo/.env" "$D/repo/.env.local" "$D/repo/.env.example"
 grep -q 'label.*acme/code' "$D/gh.log" && ok "labels asked for on the code repo" || bad "no label call for the code repo"
 
 check "code-plane remote added" https://github.com/acme/code.git "$(remote)"
 git -C "$D/repo" rev-parse -q --verify refs/remotes/code-plane/trunk >/dev/null && ok "and fetched" || bad "code-plane/trunk not fetched"
+
+echo "--- the first copy of the code into the plans repository ---"
+# During the install the plans repository was out of reach (https is off here).
+grep -q 'Repeat it with' "$D/out.log" && ok "a copy that cannot run says how to repeat it" || bad "no word about the copy"
+# Now it is a local repo. Not set before: the install reads the origin address.
+printf '[url "%s"]\n\tinsteadOf = https://github.com/acme/plans.git\n[user]\n\tname = t\n\temail = t@example.invalid\n' \
+  "$D/plans.git" >> "$D/home/.gitconfig"
+env HOME="$D/home" GIT_CONFIG_NOSYSTEM=1 GIT_ALLOW_PROTOCOL=file \
+  python3 -I "$D/repo/.fulcrumaxe/engine/scripts/lib/code_copy.py" "$D/repo" > "$D/copy.log" 2>&1
+check "the installed engine copies" 0 "$?"
+check "the code arrived" app "$(git -C "$D/plans.git" show main:app.txt 2>/dev/null)"
+check "and the list of what is never published" 1 \
+  "$(git -C "$D/plans.git" show main:.autonomous-team/plane-overlay.txt 2>/dev/null | grep -cx '/CLAUDE.md')"
 
 echo "--- second run changes nothing ---"
 before="$(files | xargs sha256sum)"

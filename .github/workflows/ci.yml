@@ -604,12 +604,28 @@ jobs:
   # tree from its installed location (tests/test_install_both_layouts.sh).
   # Required at the merge gate (CI_REQUIRED_CHECKS in
   # scripts/lib/ci-status-check.sh): without that a change that breaks layout 2
-  # would merge on green. One job, one name, both layouts run in the same step so
-  # the required name cannot pass with one layout unchecked. Hosted runner only,
-  # same CI_DISABLED kill switch as the jobs above; no secrets, no network use
-  # beyond the pip install.
+  # would merge on green. The steps run in two jobs at the same time, "walk" and
+  # "merge", and the job with the required name passes only when both did. Hosted
+  # runner only, same CI_DISABLED kill switch as the jobs above; no secrets, no
+  # network use beyond the pip install.
   install-layouts:
     name: install-layouts (both layouts)
+    needs: [install-layouts-walk, install-layouts-merge]
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    # always(): a skipped required check would count as passed.
+    if: ${{ always() && vars.CI_DISABLED != 'true' }}
+    timeout-minutes: 25
+    steps:
+      - name: Both halves passed
+        env:
+          WALK: ${{ needs.install-layouts-walk.result }}
+          MERGE: ${{ needs.install-layouts-merge.result }}
+        run: |
+          echo "walk: $WALK, merge: $MERGE"
+          test "$WALK" = success && test "$MERGE" = success
+
+  install-layouts-walk:
+    name: install-layouts, day walk
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     if: vars.CI_DISABLED != 'true'
     timeout-minutes: 25
@@ -655,9 +671,6 @@ jobs:
       - name: The owner wait comment skips held pull requests
         run: bash tests/test_owner_wait_comment.sh
 
-      - name: Install into a scratch repo, layout 1 and layout 2
-        run: bash tests/test_install_both_layouts.sh
-
       - name: A merge is refused when the recorded tests failed
         run: AUTONOMOUS_TEAM_STATE_DIR="$(mktemp -d)" bash tests/test_gate1_receipt_check.sh
 
@@ -672,6 +685,27 @@ jobs:
 
       - name: An owner login that is not set yet trusts nobody extra
         run: bash tests/test_unset_owner_trust.sh
+
+  install-layouts-merge:
+    name: install-layouts, install and merge
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    if: vars.CI_DISABLED != 'true'
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
+      - name: Install into a scratch repo, layout 1 and layout 2
+        run: bash tests/test_install_both_layouts.sh
 
       # The wrapper as a person runs it: an installed project, a real receipt
       # and nothing set that the merge suites set. Here, not in the backend
@@ -689,6 +723,9 @@ jobs:
         run: |
           bash tests/test_coldstart_two_repo_layout2.sh
           bash tests/test_coldstart_code_plane.sh
+
+      - name: The plans repository's copy follows the code repository
+        run: bash tests/test_code_copy.sh
 
   # Runs the always-on preflight gates in CI itself (D#2271/D#2289 PR-b).
   # Before this job existed, no CI job invoked preflight at all — an

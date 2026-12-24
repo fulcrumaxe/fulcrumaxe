@@ -75,6 +75,7 @@ for f in config.json project.json; do
   [[ "$(key "$P" pr_plane_default)" == "code" ]] && ok "$f pr_plane_default" || bad "$f pr_plane_default=$(key "$P" pr_plane_default)"
   [[ "$(key "$P" code_default_branch)" == "trunk" ]] && ok "$f code_default_branch" || bad "$f code_default_branch=$(key "$P" code_default_branch)"
   [[ "$(key "$P" code_branch_prefix)" == "fx/" ]] && ok "$f code_branch_prefix" || bad "$f code_branch_prefix=$(key "$P" code_branch_prefix)"
+  [[ "$(key "$P" code_copy)" == "True" ]] && ok "$f code_copy" || bad "$f code_copy=$(key "$P" code_copy)"
   [[ "$(key "$P" repo)" == "acme/private-twin" ]] && ok "$f repo unchanged" || bad "$f repo=$(key "$P" repo)"
 done
 grep -qx 'step=code_plane state=ok' "$SB/status.txt" && ok "status event emitted" || bad "no code_plane status line: $(cat "$SB/status.txt")"
@@ -92,7 +93,7 @@ new_sb
 run_cs
 [[ $RC -eq 0 ]] && ok "run exits 0" || bad "rc=$RC: $(tail -3 "$SB/err.log")"
 for f in config.json project.json; do
-  for k in code_repo discussion_repo pr_plane_default code_default_branch code_branch_prefix; do
+  for k in code_repo discussion_repo pr_plane_default code_default_branch code_branch_prefix code_copy; do
     [[ "$(key "$(TEAM)/$f" $k)" == "<unset>" ]] || bad "$f has $k without flags"
   done
 done
@@ -168,6 +169,18 @@ chmod 600 "$(TEAM)/config.json"
 run_cs --code-repo acme/product --code-default-branch dev
 [[ "$(stat -c %a "$(TEAM)/config.json")" == "600" ]] && ok "config.json keeps mode 600" || bad "mode changed: $(stat -c %a "$(TEAM)/config.json")"
 ! ls "$(TEAM)" | grep -qE '\.(new|tmp)$' && ok "no temp files left behind" || bad "temp files left: $(ls "$(TEAM)")"
+
+echo "== a code-plane remote that points elsewhere is named without its token"
+git init -q "$T/tok"
+git -C "$T/tok" remote add code-plane "https://someone:made-up-token@github.com/acme/elsewhere.git"
+msg="$(bash -c 'source "$1" && coldstart_code_plane_remote_check "$2" acme/product' _ \
+  "$ENG/scripts/lib/coldstart-code-plane.sh" "$T/tok" 2>&1)"
+rc=$?
+if [[ $rc -eq 1 && "$msg" == *"https://github.com/acme/elsewhere.git"* && "$msg" != *made-up-token* && "$msg" != *someone* ]]; then
+  ok "refused, address printed without user and token"
+else
+  bad "rc=$rc: $msg"
+fi
 
 echo ""
 echo "passed: $PASS  failed: $FAIL"

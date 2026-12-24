@@ -74,4 +74,10 @@ __pycache__/
 .venv/
 .testmondata*
 node_modules/
+
+# Secrets. A project with a separate code repository holds a copy of the code
+# here, without that repository's own ignore file.
+.env
+.env.*
+!.env.example
 # <<< AUTONOMOUS_TEAM_BOOTSTRAP_GITIGNORE_END <<<
