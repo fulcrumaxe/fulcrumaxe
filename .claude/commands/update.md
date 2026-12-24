@@ -45,7 +45,7 @@ That preview is not a `--dry-run` arm of bootstrap. It's the real `bootstrap.sh`
 
 Show the user the change set. If it looks wrong, stop — nothing has been written.
 
-**Relay the "Upstream agent-definition updates this apply will NOT take:" section too, don't just relay the paths.** An apply does **not** take the upstream content of any `.claude/agents/*.md` file whose local copy differs from the engine's, and does **not** update `CLAUDE.md` at all after the first install — bootstrap preserves local overrides of both by design. The preview names each diverging agent file. A change set that looks complete but silently omits this reads as "your agent definitions were updated" when they weren't, so say plainly which files are being left alone. Taking those updates is a separate, explicit `--force` run of bootstrap, and it also discards any local edits to them — so it's the user's call, not yours.
+**Relay the "Upstream agent-definition updates this apply will NOT take:" section too, don't just relay the paths.** An apply does **not** take the upstream content of any `.claude/agents/*.md` file whose local copy differs from the engine's, and in `CLAUDE.md` only rewrites its own marked section: your text outside it stays, and if the section changes, the file as it was is saved under `.autonomous-team/adopted-originals/` and named. The preview names each diverging agent file. A change set that looks complete but silently omits this reads as "your agent definitions were updated" when they weren't, so say plainly which files are being left alone. Taking those updates is a separate, explicit `--force` run of bootstrap, and it also discards any local edits to them — so it's the user's call, not yours.
 
 ## Step 4 — apply
 

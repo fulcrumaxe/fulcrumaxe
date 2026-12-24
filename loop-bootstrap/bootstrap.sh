@@ -207,6 +207,7 @@ TARGET_BRANCH=""
 REQUESTED_LAYOUT="${LOOP_BOOTSTRAP_LAYOUT:-}"
 MIGRATE=false
 PREVIEW_OF=""  # set by scripts/update-apply.sh: the project this target is a temporary copy of
+FX_PREVIEW_COPY=false  # set below; never taken from the caller's environment
 
 # Parse args
 while [[ $# -gt 0 ]]; do
@@ -835,6 +836,14 @@ MF_TSV="$PF_TMP/manifest.tsv"           # path<TAB>sha256 of the recorded manife
 # second update cannot overwrite what the first one saved.
 PF_BACKUP_REL=".autonomous-team/adopted-originals/$(date -u +%Y%m%dT%H%M%SZ)-$$"
 PF_AGENT_REPLACE=()                     # owned, unchanged agent files that are replaced without --force
+# The engine rewrites its own sections and PROTOCOL.md on every run. A person may have
+# written there, so whatever a run changes is saved first and named.
+fx_keep_replaced() { # <file under the target> <copy of it from before the write>
+  [[ -f "$2" ]] && ! cmp -s "$2" "$TARGET/$1" || return 0
+  mkdir -p "$TARGET/$PF_BACKUP_REL/$(dirname "$1")"
+  cp "$2" "$TARGET/$PF_BACKUP_REL/$1"
+  echo "$1: the engine's text in it changed. The file as it was, with any edit of yours, is saved in $PF_BACKUP_REL/$1"
+}
 PF_OWNED=()
 PF_CHANGED=()
 PF_FOREIGN=()
@@ -1335,7 +1344,7 @@ fx_symlink_preflight() {
   # when the update is applied. Every mark that script leaves on a copy must be there.
   [[ -z "$PREVIEW_OF" ]] || FX_PREVIEW_COPY=true
   if [[ -z "$PREVIEW_OF" && "${TARGET##*/}" == mirror && "${FX_SKIP_MEMORY_SEED:-}" == 1 \
-        && "${GH_CONFIG_DIR##*/}" == gh-config && "${GH_CONFIG_DIR%/*}" -ef "${TARGET%/*}" \
+        && "${GH_CONFIG_DIR:-}" == */gh-config && "${GH_CONFIG_DIR%/*}" -ef "${TARGET%/*}" \
         && "$(git -C "$TARGET" config --local user.email 2>/dev/null)" == update-preview@localhost ]] \
      && ! git -C "$TARGET" rev-parse -q --verify HEAD >/dev/null 2>&1; then
     FX_PREVIEW_COPY=true
@@ -1640,8 +1649,6 @@ if [[ "${#AGENT_UPSTREAM_UPDATES[@]}" -gt 0 ]]; then
   echo "  Review:  diff $TARGET/.claude/agents/<file> $REPO_ROOT/.claude/agents/<file>"
   echo "  Accept:  bash loop-bootstrap/bootstrap.sh --force --repo $TARGET_REPO $TARGET"
   echo "           (--force also overwrites any local edits to those files)"
-  echo "  CLAUDE.md: never updated by bootstrap after first install — diff"
-  echo "             loop-bootstrap/team-lead-protocol.md yourself after upgrades."
 fi
 
 # 3. The one remaining deliberate project-agnostic variant — hand-maintained
@@ -1735,10 +1742,14 @@ if [[ "$LAYOUT" == "2" ]]; then
     echo "[dry-run] would write the short Fulcrumaxe section of $TARGET/CLAUDE.md and $ENGINE_REL/PROTOCOL.md"
   else
     TL_BLOCK_TMP="$(mktemp)"
+    rm -f "$PF_TMP/CLAUDE.old" "$PF_TMP/PROTOCOL.old"
+    [[ ! -f "$TARGET/CLAUDE.md" ]] || cp "$TARGET/CLAUDE.md" "$PF_TMP/CLAUDE.old"
+    [[ ! -f "$TARGET/$ENGINE_REL/PROTOCOL.md" ]] || cp "$TARGET/$ENGINE_REL/PROTOCOL.md" "$PF_TMP/PROTOCOL.old"
     sed "s|${SOURCE_REPO}|${TARGET_REPO}|g" "$TL_SECTION_SRC" > "$TL_BLOCK_TMP"
     TL_RESULT="$(python3 "$ROOT_FILES_PY" block-apply "$TARGET/CLAUDE.md" "$TL_START_MARKER" "$TL_END_MARKER" "$TL_BLOCK_TMP")" || { rm -f "$TL_BLOCK_TMP"; exit "$ROOT_FILES_EXIT"; }
     rm -f "$TL_BLOCK_TMP"
     echo "CLAUDE.md Fulcrumaxe section: $TL_RESULT"
+    [[ "$TL_RESULT" != replaced ]] || fx_keep_replaced CLAUDE.md "$PF_TMP/CLAUDE.old"
     mkdir -p "$TARGET/$ENGINE_REL"
     fx_unlink "$TARGET/$ENGINE_REL/PROTOCOL.md"
     # Drop the legacy marker lines, then name the engine's paths in layout 2.
@@ -1750,6 +1761,7 @@ if [[ "$LAYOUT" == "2" ]]; then
       > "$TARGET/$ENGINE_REL/PROTOCOL.md"
     echo "$ENGINE_REL/PROTOCOL.md" >> "$PF_CREATED_FILE"
     echo "Wrote $ENGINE_REL/PROTOCOL.md"
+    fx_keep_replaced "$ENGINE_REL/PROTOCOL.md" "$PF_TMP/PROTOCOL.old"
   fi
 elif [[ -f "$TL_PROTOCOL_SRC" ]]; then
   if [[ "$DRY_RUN" == "true" ]]; then
@@ -1761,9 +1773,12 @@ elif [[ -f "$TL_PROTOCOL_SRC" ]]; then
   else
     TL_BLOCK_TMP="$(mktemp)"
     sed "s|${SOURCE_REPO}|${TARGET_REPO}|g" "$TL_PROTOCOL_SRC" > "$TL_BLOCK_TMP"
+    rm -f "$PF_TMP/CLAUDE.old"
+    [[ ! -f "$TARGET/CLAUDE.md" ]] || cp "$TARGET/CLAUDE.md" "$PF_TMP/CLAUDE.old"
     TL_RESULT="$(python3 "$ROOT_FILES_PY" block-apply "$TARGET/CLAUDE.md" "$TL_START_MARKER" "$TL_END_MARKER" "$TL_BLOCK_TMP")" || { rm -f "$TL_BLOCK_TMP"; exit "$ROOT_FILES_EXIT"; }
     rm -f "$TL_BLOCK_TMP"
     echo "CLAUDE.md team-lead-protocol section: $TL_RESULT"
+    [[ "$TL_RESULT" != replaced ]] || fx_keep_replaced CLAUDE.md "$PF_TMP/CLAUDE.old"
   fi
 fi
 
@@ -2441,8 +2456,11 @@ else
   else
     # The managed block is replaced between its markers on every run; the
     # adopter's own rules before and after it are kept.
+    rm -f "$PF_TMP/gitignore.old"
+    [[ ! -f "$GITIGNORE_DST" ]] || cp "$GITIGNORE_DST" "$PF_TMP/gitignore.old"
     GI_RESULT="$(python3 "$ROOT_FILES_PY" block-apply "$GITIGNORE_DST" "$GI_START_MARKER" "$GI_END_MARKER" "$GITIGNORE_TEMPLATE")" || exit "$ROOT_FILES_EXIT"
     echo ".gitignore managed block: $GI_RESULT"
+    [[ "$GI_RESULT" != replaced ]] || fx_keep_replaced .gitignore "$PF_TMP/gitignore.old"
     GITIGNORE_WRITTEN="true"
   fi
 fi
@@ -2456,6 +2474,11 @@ fi
 #      no longer ships). Not recorded: CLAUDE.md, settings.json, .gitignore
 #      (merged, not owned), engine-install.json and config/state files, and
 #      symlinks. No timestamp in the file, so a second run changes nothing.
+# Saved originals are a safety net on this machine, not something to commit.
+ORIG_DIR="$TARGET/.autonomous-team/adopted-originals"
+if [[ "$DRY_RUN" != "true" && -d "$ORIG_DIR" && ! -e "$ORIG_DIR/.gitignore" && ! -L "$ORIG_DIR/.gitignore" ]]; then
+  echo '*' > "$ORIG_DIR/.gitignore"
+fi
 if [[ "$DRY_RUN" == "true" ]]; then
   echo "[dry-run] would write: $TARGET/$MANIFEST_REL"
 else

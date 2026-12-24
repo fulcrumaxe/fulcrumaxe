@@ -588,6 +588,8 @@ OLD_ENGINE=021ea867a0cfddd20b354b95728c469ff57373dd
 # The documented /update, run as commands/update.md says, on an earlier root-layout
 # install in a folder with a space in its name. $1 of update_run is the expected exit.
 update_run() { local want="$1" rc=0; run bash "$P/scripts/update-apply.sh" --engine-root "$SRC" || rc=$?; [ "$rc" = "$want" ] || { echo "update exited $rc, not $want"; return 1; }; }
+# The records folder's names and contents. audit* is left out, unread: it is the
+# team's audit log, which tests do not touch.
 records_of() { (cd "$1" && find . ! -name 'audit*' | LC_ALL=C sort && find . -type f ! -name 'audit*' -exec cksum {} + | LC_ALL=C sort -k3); }
 documented_update_from_earlier() {
   local old="$WORK/old-engine" owner here E P STUB_ORIGIN HOME links_before cmd sums copy="$WORK/d copy"
@@ -609,11 +611,27 @@ documented_update_from_earlier() {
   [ ! -e "$owner" ] || { echo "the earlier engine wrote an owner file; this step proves nothing"; return 1; }
   links_before="$(links_of "$P")"
   [ "$(grep -c " $HOME/.widget-state/" <<<"$links_before")" -ge 3 ] || { echo "coldstart made no record links: $links_before"; return 1; }
+  # The person has changed an engine script, an agent card and CLAUDE.md, inside the
+  # engine's marked section and outside it, and committed.
+  [ -f "$P/scripts/preflight-full.sh" ] || { echo "no engine script to change"; return 1; }
+  echo '# mine: script' >> "$P/scripts/preflight-full.sh"
+  echo 'mine: card' >> "$P/.claude/agents/executor.md"
+  sed -i '/LOOP_BOOTSTRAP_TEAM_LEAD_PROTOCOL_START/a mine: inside the section' "$P/CLAUDE.md"
+  echo 'mine: outside the section' >> "$P/CLAUDE.md"
+  grep -qx 'mine: inside the section' "$P/CLAUDE.md" || { echo "CLAUDE.md has no engine section"; return 1; }
+  git -C "$P" add -A && git -C "$P" commit -q -m mine && git -C "$P" push -q origin main || return 1
   # The installed update script predates --preview-of: it previews, and the apply refuses.
-  # The preview's copy carries the record links: the records stay byte for byte.
+  # Stopping after the preview leaves the project and the records byte for byte, apart
+  # from the note that a preview was shown, and no copy behind.
+  local whole
   sums="$(records_of "$HOME/.widget-state")" || return 1
-  update_run 10 || return 1
+  whole="$(project_of "$P")" || return 1
+  rm -rf "$WORK/tmpcheck" && mkdir "$WORK/tmpcheck" || return 1
+  TMPDIR="$WORK/tmpcheck" update_run 10 || return 1
+  said 'you have changed since' && said '^  scripts/preflight-full.sh' || return 1
   [ "$(records_of "$HOME/.widget-state")" = "$sums" ] || { echo "the old script's preview changed the records"; diff <(printf '%s\n' "$sums") <(records_of "$HOME/.widget-state"); return 1; }
+  [ "$(project_of "$P")" = "$whole" ] || { echo "the preview changed the project"; diff <(printf '%s\n' "$whole") <(project_of "$P"); return 1; }
+  [ -z "$(ls -A "$WORK/tmpcheck")" ] || { echo "the preview left: $(ls -A "$WORK/tmpcheck")"; return 1; }
   # A real project that lies where a preview copy would, without every mark of one.
   local tmpd="$WORK/d tmp"
   rm -rf "$tmpd" && mkdir -p "$tmpd/gh-config" && cp -a "$P" "$tmpd/mirror" || return 1
@@ -627,6 +645,15 @@ documented_update_from_earlier() {
   cd "$P" || return 1
   update_run 0 || return 1
   [ "$(links_of "$P")" = "$links_before" ] || { echo "the update changed a link"; return 1; }
+  # Neither change is lost: the script's is saved aside and named, the card stays.
+  said 'changed-by-you: scripts/preflight-full.sh' && said "CLAUDE.md: the engine's text in it changed" || return 1
+  grep -qx '# mine: script' "$P"/.autonomous-team/adopted-originals/*/scripts/preflight-full.sh || { echo "the changed script was not saved"; return 1; }
+  grep -qx 'mine: inside the section' "$P"/.autonomous-team/adopted-originals/*/CLAUDE.md || { echo "CLAUDE.md was not saved"; return 1; }
+  grep -qx 'mine: outside the section' "$P/CLAUDE.md" || { echo "the person's own CLAUDE.md text is gone"; return 1; }
+  grep -qx 'mine: card' "$P/.claude/agents/executor.md" || { echo "the changed card was overwritten"; return 1; }
+  git -C "$P" add -A && git -C "$P" commit -q -m update && git -C "$P" push -q origin main || return 1
+  [ -z "$(git -C "$P" ls-files .autonomous-team/adopted-originals)" ] || { echo "saved originals were committed"; return 1; }
+  L=1 start_the_day || return 1
   # Now the new update script is installed. Its preview judges by the project itself,
   # names it, and writes neither an owner nor the records; a copy is refused.
   cp -a "$P" "$copy" || return 1
@@ -643,9 +670,57 @@ documented_update_from_earlier() {
   [ -n "$cmd" ] && ! grep -q 'mirror' <<<"$cmd" || { echo "no command naming the project: $cmd"; return 1; }
   run bash -c "$cmd" || return 1
   cd "$here" || return 1
-  update_run 10 && update_run 0 || return 1
+  # With the owner recorded: the new script's preview names a changed file, stopping
+  # there changes nothing, and the apply saves it aside.
+  echo '# mine: later' >> "$P/scripts/preflight-full.sh"
+  sed -i '/LOOP_BOOTSTRAP_TEAM_LEAD_PROTOCOL_START/a mine: later, inside' "$P/CLAUDE.md"
+  sums="$(records_of "$HOME/.widget-state")" || return 1
+  rm -f "$P/.autonomous-team/update-preview.json"
+  whole="$(project_of "$P")" || return 1
+  rm -rf "$WORK/tmpcheck" && mkdir "$WORK/tmpcheck" || return 1
+  TMPDIR="$WORK/tmpcheck" update_run 10 || return 1
+  said 'you have changed since' && said '^  scripts/preflight-full.sh' || return 1
+  said 'engine section the apply rewrites' && said '^  CLAUDE.md' || return 1
+  [ "$(records_of "$HOME/.widget-state")" = "$sums" ] || { echo "the preview changed the records"; return 1; }
+  [ "$(project_of "$P")" = "$whole" ] || { echo "the preview changed the project"; diff <(printf '%s\n' "$whole") <(project_of "$P"); return 1; }
+  [ -z "$(ls -A "$WORK/tmpcheck")" ] || { echo "the preview left: $(ls -A "$WORK/tmpcheck")"; return 1; }
+  update_run 0 || return 1
+  grep -qx '# mine: later' "$P"/.autonomous-team/adopted-originals/*/scripts/preflight-full.sh || { echo "the later change was not saved"; return 1; }
+  grep -qx 'mine: later, inside' "$P"/.autonomous-team/adopted-originals/*/CLAUDE.md || { echo "the later CLAUDE.md was not saved"; return 1; }
 }
+# A project's files, folders and links, without the note that a preview was shown.
+# The records behind its links are records_of's; audit files are left out unread.
+project_of() { (cd "$1" && find . ! -name 'audit*' ! -path ./.autonomous-team/update-preview.json -printf '%y %p %l\n' | LC_ALL=C sort && find . -type f ! -name 'audit*' ! -path ./.autonomous-team/update-preview.json -exec cksum {} + | LC_ALL=C sort -k3); }
 links_of() { find "$1" -path "$1/.claude/worktrees" -prune -o -type l -printf '%p %l\n' | LC_ALL=C sort; }
+# /update run from a linked worktree. Its .git is a file that leads to the real
+# repository: copied into the preview, `git init` and `git config` there would work on
+# that repository. The preview and the apply also hand the installer the same FX_*
+# variables.
+update_from_worktree() {
+  local newer="$WORK/newer-wt" main="$WORK/wt-main" wt="$WORK/wt linked" envlog="$WORK/wt-env" P E HOME STUB_ORIGIN config rc=0
+  local -x STUB_BEHIND=3
+  rm -rf "$newer" "$main" "$wt" "$envlog" "$WORK/homeW"
+  mkdir -p "$main" "$WORK/homeW"
+  export HOME="$WORK/homeW"
+  git init -q -b main "$main" && git -C "$main" config user.email person@example.com \
+    && git -C "$main" commit -q --allow-empty -m base || return 1
+  run bash "$SRC/loop-bootstrap/bootstrap.sh" --repo "$SLUG" --layout 1 "$main" >"$WORK/wt.log" || { tail -20 "$WORK/wt.log"; return 1; }
+  git -C "$main" add -A && git -C "$main" commit -q -m install && git -C "$main" worktree add -q -b side "$wt" || return 1
+  cp -a "$SRC" "$newer" && echo '# newer' >> "$newer/scripts/start-the-day.sh" \
+    && sed -i '1a [ -z "${FX_WALK_ENVLOG:-}" ] || echo "${FX_PROJECT_ROOT-unset} ${FX_LAYOUT-unset} ${FX_ENGINE_DIR-unset}" >> "$FX_WALK_ENVLOG"' "$newer/loop-bootstrap/bootstrap.sh" \
+    && git -C "$newer" add -A && git -C "$newer" commit -q -m newer || return 1
+  config="$(cat "$main/.git/config")"
+  cd "$wt" || return 1
+  FX_WALK_ENVLOG="$envlog" run bash "$wt/scripts/update-apply.sh" --engine-root "$newer" || rc=$?
+  [ "$(cat "$main/.git/config")" = "$config" ] || { echo "the preview changed the repository's config:"; diff <(printf '%s\n' "$config") "$main/.git/config"; return 1; }
+  [ "$rc" = 10 ] || { echo "preview exited $rc"; return 1; }
+  [ -z "$(git -C "$main" status --porcelain)" ] || { echo "the preview changed the main checkout"; return 1; }
+  FX_WALK_ENVLOG="$envlog" run bash "$wt/scripts/update-apply.sh" --engine-root "$newer" || return 1
+  grep -qx '# newer' "$wt/scripts/start-the-day.sh" || { echo "the worktree was not updated"; return 1; }
+  [ -z "$(git -C "$main" status --porcelain)" ] && ! grep -qx '# newer' "$main/scripts/start-the-day.sh" || { echo "the main checkout was changed"; return 1; }
+  [ "$(cat "$main/.git/config")" = "$config" ] || { echo "the update changed the repository's config"; return 1; }
+  [ "$(wc -l < "$envlog")" = 2 ] && [ "$(uniq "$envlog" | wc -l)" = 1 ] || { echo "preview and apply saw different FX_* values:"; cat "$envlog"; return 1; }
+}
 updated_from_earlier() {
   local old="$WORK/old-engine" owner here E P STUB_ORIGIN HOME
   rm -rf "$old" "$WORK/u" "$WORK/homeU" "$WORK/originU.git"
@@ -845,6 +920,7 @@ for L in "${LAYOUTS[@]}"; do
     step neighbour-untouched - neighbour_untouched
     step update-from-earlier-engine - updated_from_earlier
     step documented-update-from-earlier-engine - documented_update_from_earlier
+    step update-from-worktree - update_from_worktree
     step migrated-copy-leaves-the-original - migrated_copy
     step no-state-folder-stops scripts/start-the-day.sh no_state_dir
   fi

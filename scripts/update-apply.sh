@@ -420,11 +420,10 @@ else
   # it is: the records are this project's, and every command it prints must name it,
   # not a folder that is deleted on exit.
   PREVIEW_ARGS=()
-  OBJECTS=""
+  # In a subshell: what the library exports must not reach the preview's bootstrap,
+  # which has to see the same environment as the apply's.
   # shellcheck source=scripts/lib/project-root.sh
-  if source "$(dirname "${BASH_SOURCE[0]}")/lib/project-root.sh" 2>/dev/null; then
-    OBJECTS="$(fx_own_git_objects)"
-  fi
+  OBJECTS="$(source "$(dirname "${BASH_SOURCE[0]}")/lib/project-root.sh" 2>/dev/null && fx_own_git_objects)" || OBJECTS=""
   if [[ -d "$OBJECTS" ]] && grep -q -- '--preview-of' "$ENGINE_ROOT/loop-bootstrap/bootstrap.sh"; then
     printf '%s\n' "$OBJECTS" > "$MIRROR/.git/objects/info/alternates"
     PREVIEW_ARGS=(--preview-of "$REPO_ROOT")
@@ -563,6 +562,15 @@ DIFF_PY
     echo ""
   fi
 
+  # The engine's own sections of CLAUDE.md and .gitignore are rewritten in place.
+  SECTIONS_REPORT="$(sed -n "s/^\([^:]*\): the engine's text in it changed\..*/  \1/p" "$MIRROR_LOG")"
+  if [[ -n "$SECTIONS_REPORT" ]]; then
+    echo "Files whose engine section the apply rewrites. Text outside the section stays; the file as it"
+    echo "is now is saved under .autonomous-team/adopted-originals/ first:"
+    echo "$SECTIONS_REPORT"
+    echo ""
+  fi
+
   AGENT_REPORT="$(awk '/^[0-9]+ agent definition\(s\) have upstream updates you are not receiving:/{f=1} f&&/^==>/{f=0} f' "$MIRROR_LOG")"
   if [[ -n "$AGENT_REPORT" ]]; then
     echo "Upstream agent-definition updates this apply will NOT take:"
@@ -592,11 +600,10 @@ EOF
 Not covered by the preview above (disclosed, not claimed away):
 
   - An apply never takes the upstream content of a .claude/agents/*.md file
-    that differs from the engine's copy, and never updates CLAUDE.md at all
-    after the first install. Any such file is named in the report above; if
-    nothing is named, none are diverging. Taking those updates is a
+    that differs from the engine's copy. Any such file is named in the report
+    above; if nothing is named, none are diverging. Taking those updates is a
     separate, explicit --force run of bootstrap, because it also discards
-    local edits to them.
+    local edits to them. In CLAUDE.md only the engine's marked section changes.
   - The mirror run had gh de-authenticated so previewing could not create
     labels or open a team-log Issue on $TARGET_REPO. The two bootstrap steps
     gated on an authenticated gh are the bot_account merge into
