@@ -31,6 +31,13 @@ W="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"; S="$W/stub"
 A="$*"
 printf '%s\n' "${A//$'\n'/ }" >> "$S/calls"
 head_now="$(cat "$S/head" 2>/dev/null)"
+other=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+# A push that arrives right after GitHub answered a call containing $S/push_after.
+pushed() {
+  local at; at="$(cat "$S/push_after" 2>/dev/null)"
+  if [ -n "$at" ] && [[ "$A" == *"$at"* ]]; then echo "$other" > "$S/head"; rm -f "$S/push_after"; fi
+}
+trap pushed EXIT
 case "$A" in
   --fx-marker) echo "fx-test-gh stand-in" ;;
   "auth status"*) echo "Logged in to github.com account example-bot" ;;
@@ -66,7 +73,16 @@ case "$A" in
   "pr view"*"--json baseRefName"*) echo main ;;
   "pr view"*"--json baseRefOid"*) printf '%s\tmain\n' "$(git --git-dir="$W/origin.git" rev-parse main)" ;;
   "pr diff"*) echo README.md ;;
-  "pr merge"*) echo "${A//$'\n'/ }" >> "$S/merged" ;;
+  "pr merge"*)
+    # $S/answer_409: GitHub refuses once; "push" means the branch had moved.
+    if [ -f "$S/answer_409" ]; then
+      echo "${A//$'\n'/ }" >> "$S/answered_409"
+      [ "$(cat "$S/answer_409")" != push ] || echo "$other" > "$S/head"
+      rm -f "$S/answer_409"
+      echo "GraphQL: Head branch was modified. Review and try the merge again." >&2
+      exit 1
+    fi
+    echo "${A//$'\n'/ }" >> "$S/merged" ;;
   "pr list"*|"issue list"*) echo '[]' ;;
   "issue "*|"label "*) ;;
   *graphql*"discussion(number"*"--jq .data.repository.discussion.id"*) echo D_1 ;;
@@ -167,7 +183,7 @@ MERGE_LINE="pr merge --squash --match-head-commit $HEAD_SHA --delete-branch 77 -
 
 # The pull request as it was after Gate 1, and no trace of an earlier run.
 reset() {
-  rm -f "$STUB/calls" "$STUB/merged" "$STUB/unhandled"
+  rm -f "$STUB/calls" "$STUB/merged" "$STUB/unhandled" "$STUB/push_after" "$STUB/answer_409" "$STUB/answered_409"
   find "$P" -path '*/hook-events/done/*.json' -delete
   echo success > "$STUB/checks"; echo code-review-passed > "$STUB/labels"; echo "$HEAD_SHA" > "$STUB/head"
 }
@@ -216,6 +232,23 @@ reset; : > "$STUB/labels"; wrapper; refused $? "missing label: no merge call"
 reset; echo "$OTHER_SHA" > "$STUB/head"; wrapper; refused $? "a head without a test run: no merge call"
 reset; mv "$RECEIPT" "$WORK/receipt.saved"; wrapper; refused $? "missing receipt: no merge call"
 mv "$WORK/receipt.saved" "$RECEIPT"
+
+echo "=== a new commit while the wrapper runs ==="
+# The new commit has no test run and its checks are green.
+newer_commit() {
+  local rc="$1" name="$2"
+  refused "$rc" "$name: no merge call"
+  if ! grep -q 'got a new commit during the check' "$WORK/run.log"; then fail "$name: did not say why"; fi
+}
+reset; echo actions/variables/CI_DISABLED > "$STUB/push_after"; wrapper
+newer_commit $? "a push after the Two-Gate check, before CI is read"
+reset; echo /check-runs > "$STUB/push_after"; wrapper
+newer_commit $? "a push after CI is read, before the merge"
+reset; echo push > "$STUB/answer_409"; wrapper
+newer_commit $? "a 409 because of a push: no second attempt on the new commit"
+reset; echo same > "$STUB/answer_409"; wrapper
+merged_once $? "a 409 with the head unchanged: retried for the same commit"
+[ "$(cat "$STUB/answered_409" 2>/dev/null)" = "$MERGE_LINE" ] || fail "the refused attempt was not for the tested commit"
 
 echo "=== a bash without compgen ==="
 NOCOMP="BASH_ENV=$WORK/no-compgen.sh"
