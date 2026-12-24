@@ -18,9 +18,13 @@ import os
 import re
 import sys
 
+# A path may be written bare, or behind ./, a variable or a <placeholder>/.
 PATH = re.compile(
-    r"(?<![\w./-])((?:\.fulcrumaxe/engine/)?(?:scripts|hooks|fx_engine|templates|wiki)/[A-Za-z0-9_][A-Za-z0-9_./-]*)"
+    r"(?:(?<![\w./-])(?:\./|\$\{?\w+\}?/|<[^<>\s]+>/)|(?<![\w./-]))"
+    r"((?:\.fulcrumaxe/engine/)?(?:scripts|hooks|fx_engine|templates|wiki)/[A-Za-z0-9_][A-Za-z0-9_./-]*)"
 )
+MODULE = re.compile(r"(?<![\w-])-m\s+(fx_engine(?:\.[A-Za-z_]\w*)+)")
+FILE_SUFFIXES = {".sh", ".py", ".md", ".json", ".ts", ".tsx", ".js", ".toml", ".yml", ".yaml", ".txt"}
 COMMAND = re.compile(r"(?<![\w/.-])/(start-the-day|coldstart|update)(?![\w/.-])")
 
 
@@ -42,15 +46,26 @@ def misses(project: str, layout: int) -> tuple[dict[str, list[str]], int]:
         with open(doc, encoding="utf-8") as fh:
             for n, line in enumerate(fh, 1):
                 for m in PATH.finditer(line):
-                    # `scripts/lane-<N>.sh` or `scripts/ci/*.py` names a pattern, not a file.
-                    if line[m.end():m.end() + 1] in ("<", "*", "{", "$"):
+                    # `scripts/lane-<N>.sh` or `scripts/ci/*.py` names a pattern, not a
+                    # file. `**scripts/x.sh**` is bold, and x.sh is still checked.
+                    after = line[m.end():m.end() + 2]
+                    if after[:1] in ("<", "{", "$") or (
+                            after[:1] == "*" and (after != "**" or m.group(1)[-1] in "/-_")):
                         continue
                     path = m.group(1).rstrip(".-/")
                     checked += 1
                     full = os.path.join(project, path)
+                    stem, suffix = os.path.splitext(full)
                     # `fx_engine/redaction.redact` names a function in redaction.py.
-                    if not os.path.exists(full) and not os.path.isfile(os.path.splitext(full)[0] + ".py"):
+                    function = suffix and suffix not in FILE_SUFFIXES and os.path.isfile(stem + ".py")
+                    if not os.path.exists(full) and not function:
                         out.setdefault(rel_doc, []).append(f"{n}: {path}")
+                for m in MODULE.finditer(line):
+                    parts = m.group(1).split(".")
+                    checked += 1
+                    full = os.path.join(project, *parts)
+                    if not os.path.isfile(full + ".py") and not os.path.isdir(full):
+                        out.setdefault(rel_doc, []).append(f"{n}: -m {m.group(1)}")
                 if layout == 2:
                     for m in COMMAND.finditer(line):
                         out.setdefault(rel_doc, []).append(f"{n}: /{m.group(1)} (installed as /fx-{m.group(1)})")

@@ -1,83 +1,190 @@
-# Scripts that still use a self-derived root as the project. See scripts/ci/project-root-guard.py.
+# Files that find project data their own way. See scripts/ci/project-root-guard.py.
 # <count> <path> <reason>
-1 fx_engine/_repo.py Python, not moved to the resolver yet
-1 fx_engine/claude_spawn_tracker.py gate, merge or update path, not moved to the resolver yet
-1 fx_engine/loop_runs.py Python, not moved to the resolver yet
-1 fx_engine/next_work.py Python, not moved to the resolver yet
-1 fx_engine/orchestrator/dispatch.py Python, not moved to the resolver yet
-1 fx_engine/red_main_check.py Python, not moved to the resolver yet
-1 fx_engine/repo_root.py Python, not moved to the resolver yet
-7 fx_engine/spawn_diff.py gate, merge or update path, not moved to the resolver yet
-1 fx_engine/spawn_templates.py gate, merge or update path, not moved to the resolver yet
-1 fx_engine/stats/scheduled_jobs.py Python, not moved to the resolver yet
-1 fx_engine/trace_export.py Python, not moved to the resolver yet
-5 fx_engine/trigger.py Python, not moved to the resolver yet
-1 hooks/bash_retry_warn.py hooks take their root from hooks/repo_root.py or the engine; move to the resolver
-1 hooks/claude_execve_fence.py hooks take their root from hooks/repo_root.py or the engine; move to the resolver
-1 hooks/cosmetic_retry_breaker.py hooks take their root from hooks/repo_root.py or the engine; move to the resolver
-1 hooks/repo_scope_warn.py hooks take their root from hooks/repo_root.py or the engine; move to the resolver
-1 hooks/runaway_loop_guard.py hooks take their root from hooks/repo_root.py or the engine; move to the resolver
-1 hooks/sandbox.py hooks take their root from hooks/repo_root.py or the engine; move to the resolver
-7 scripts/append-loop-metrics.sh shell script, not moved to the resolver yet
-1 scripts/archive-test-spawned-metrics.sh gate, merge or update path, not moved to the resolver yet
-1 scripts/audit-registered-hooks.sh day-one script, not moved to the resolver yet
-1 scripts/backfill-accuracy.py Python, not moved to the resolver yet
-1 scripts/backfill-agent-runs.sh shell script, not moved to the resolver yet
-1 scripts/backfill-budget-spent.py Python, not moved to the resolver yet
-1 scripts/backfill-codex-runs.sh shell script, not moved to the resolver yet
-1 scripts/backfill-loop-metrics.sh shell script, not moved to the resolver yet
-1 scripts/build-proof-report.sh shell script, not moved to the resolver yet
-1 scripts/build-public-seed.sh shell script, not moved to the resolver yet
-1 scripts/capture-proof.sh shell script, not moved to the resolver yet
-1 scripts/check-bun-test-timeout.sh shell script, not moved to the resolver yet
-5 scripts/check-forbidden-identifiers.sh shell script, not moved to the resolver yet
-1 scripts/check-no-hardcoded-checkout-paths.sh shell script, not moved to the resolver yet
-1 scripts/check-tests-fixed-tmp-paths.sh shell script, not moved to the resolver yet
-1 scripts/check-tests-leave-tree-clean.sh shell script, not moved to the resolver yet
-1 scripts/check-tests-live-state-paths.sh shell script, not moved to the resolver yet
-1 scripts/check-tui-anti-patterns.sh shell script, not moved to the resolver yet
-1 scripts/check-wiki-index.sh shell script, not moved to the resolver yet
-1 scripts/codebase-index.py Python, not moved to the resolver yet
-1 scripts/codex-subagent-hook.sh shell script, not moved to the resolver yet
-2 scripts/coldstart-tutorial/tutor.sh shell script, not moved to the resolver yet
-1 scripts/data-completeness-check.sh shell script, not moved to the resolver yet
-1 scripts/e2e-verify.sh gate, merge or update path, not moved to the resolver yet
-1 scripts/gate-check.sh gate, merge or update path, not moved to the resolver yet
-1 scripts/hooks/engine-agent-start.sh shell script, not moved to the resolver yet
-1 scripts/hooks/post-merge.d/cross-file-pattern-check.sh gate, merge or update path, not moved to the resolver yet
-1 scripts/hooks/post-merge.d/red-main-check.sh gate, merge or update path, not moved to the resolver yet
-1 scripts/human-verify.sh shell script, not moved to the resolver yet
-1 scripts/install-enforcement-hooks.sh day-one script, not moved to the resolver yet
-3 scripts/install-pre-push-guard.sh shell script, not moved to the resolver yet
-2 scripts/install-sandbox-hook.sh day-one script, not moved to the resolver yet
-1 scripts/interactive-metrics-tick.sh shell script, not moved to the resolver yet
-3 scripts/lib/ci-status-check.sh gate, merge or update path, not moved to the resolver yet
-1 scripts/lib/cloud-merge-gate.sh gate, merge or update path, not moved to the resolver yet
-1 scripts/lib/external_intake_gate.py Python, not moved to the resolver yet
-2 scripts/lib/identity-resolve.sh shell script, not moved to the resolver yet
-1 scripts/lib/intake_baseline.py Python, not moved to the resolver yet
-1 scripts/lib/pr_head_baseline.py Python, not moved to the resolver yet
-1 scripts/lib/reconcile-grace.sh shell script, not moved to the resolver yet
-1 scripts/lib/state-dir.sh day-one script, not moved to the resolver yet
-1 scripts/lib/subshell-mutation-scan.sh shell script, not moved to the resolver yet
-1 scripts/lib/trust_id_resolver.py Python, not moved to the resolver yet
-1 scripts/lib/worktree-claims.sh shell script, not moved to the resolver yet
-1 scripts/loop-preflight.sh gate, merge or update path, not moved to the resolver yet
-2 scripts/preflight-fast.sh gate, merge or update path, not moved to the resolver yet
-1 scripts/preflight-full.sh gate, merge or update path, not moved to the resolver yet
-1 scripts/run-checklist.sh shell script, not moved to the resolver yet
-5 scripts/run-pr-tests.sh gate, merge or update path, not moved to the resolver yet
-3 scripts/schedule/dispatcher.sh shell script, not moved to the resolver yet
-1 scripts/schedule/jobs/heartbeat.sh shell script, not moved to the resolver yet
-1 scripts/setup-dev.sh shell script, not moved to the resolver yet
-1 scripts/setup-state-dir.sh day-one script, not moved to the resolver yet
-2 scripts/smoke-test.sh shell script, not moved to the resolver yet
-1 scripts/spec-acceptance-lint.py Python, not moved to the resolver yet
-3 scripts/start-the-day.sh day-one script, not moved to the resolver yet
-1 scripts/subagent-stop-hook.sh shell script, not moved to the resolver yet
-1 scripts/sweep-bugs.sh gate, merge or update path, not moved to the resolver yet
-1 scripts/sync-wiki.sh shell script, not moved to the resolver yet
-1 scripts/tui-local.sh shell script, not moved to the resolver yet
-5 scripts/update-apply.sh gate, merge or update path, not moved to the resolver yet
-2 scripts/update-check.sh gate, merge or update path, not moved to the resolver yet
-1 scripts/wiki-linkcheck.sh shell script, not moved to the resolver yet
+2 fx_engine/_repo.py uses its own location as the project; not moved yet
+1 fx_engine/_repo_planes.py names project data without the resolver; not moved yet
+1 fx_engine/agent_cards.py names project data without the resolver; not moved yet
+1 fx_engine/agent_log.py names project data without the resolver; not moved yet
+2 fx_engine/agent_profiler.py uses its own location as the project; not moved yet
+1 fx_engine/agent_retry.py names project data without the resolver; not moved yet
+1 fx_engine/agent_run.py names project data without the resolver; not moved yet
+1 fx_engine/agent_teams_substrate.py names project data without the resolver; not moved yet
+1 fx_engine/analyst_bug_filer.py names project data without the resolver; not moved yet
+1 fx_engine/api_routes.py names project data without the resolver; not moved yet
+1 fx_engine/audit_trail.py names project data without the resolver; not moved yet
+1 fx_engine/budget.py names project data without the resolver; not moved yet
+3 fx_engine/claude_spawn_tracker.py uses its own location as the project; gate, merge or update path, not moved yet
+1 fx_engine/config_watcher.py names project data without the resolver; not moved yet
+1 fx_engine/context_manager.py names project data without the resolver; not moved yet
+1 fx_engine/control_plane.py names project data without the resolver; not moved yet
+1 fx_engine/corpus_drift/report.py names project data without the resolver; not moved yet
+1 fx_engine/cost_tracker.py names project data without the resolver; not moved yet
+1 fx_engine/discussion_outbox.py names project data without the resolver; not moved yet
+1 fx_engine/fleet/project_name.py names project data without the resolver; not moved yet
+1 fx_engine/lessons.py names project data without the resolver; not moved yet
+1 fx_engine/loop_metrics_path.py names project data without the resolver; not moved yet
+2 fx_engine/loop_runs.py uses its own location as the project; not moved yet
+1 fx_engine/migrate_state_to_dir.py names project data without the resolver; not moved yet
+1 fx_engine/migrate_to_sqlite.py names project data without the resolver; not moved yet
+1 fx_engine/next_work.py uses its own location as the project; not moved yet
+1 fx_engine/orchestrator/agent_sdk_runner.py names project data without the resolver; not moved yet
+2 fx_engine/orchestrator/dispatch.py uses its own location as the project; not moved yet
+1 fx_engine/orchestrator/sdk_status.py names project data without the resolver; not moved yet
+1 fx_engine/plugin_loader.py names project data without the resolver; not moved yet
+1 fx_engine/project_config.py names project data without the resolver; not moved yet
+1 fx_engine/prompt_builder.py names project data without the resolver; not moved yet
+2 fx_engine/prompt_drift.py uses its own location as the project; not moved yet
+2 fx_engine/red_main_check.py uses its own location as the project; not moved yet
+1 fx_engine/registry.py names project data without the resolver; not moved yet
+1 fx_engine/repo_divergence.py names project data without the resolver; not moved yet
+1 fx_engine/repo_root.py uses its own location as the project; not moved yet
+1 fx_engine/role_card.py names project data without the resolver; not moved yet
+1 fx_engine/routers/api_loop.py names project data without the resolver; not moved yet
+1 fx_engine/routers/api_projects.py names project data without the resolver; not moved yet
+1 fx_engine/routers/obs_kpi.py names project data without the resolver; not moved yet
+1 fx_engine/routers/obs_registry.py names project data without the resolver; not moved yet
+1 fx_engine/routers/stats.py names project data without the resolver; not moved yet
+1 fx_engine/rpc_project_scope.py names project data without the resolver; not moved yet
+1 fx_engine/scheduled_jobs_status.py names project data without the resolver; not moved yet
+2 fx_engine/session_manager.py uses its own location as the project; not moved yet
+7 fx_engine/spawn_diff.py uses its own location as the project; gate, merge or update path, not moved yet
+1 fx_engine/spawn_guard.py names project data without the resolver; gate, merge or update path, not moved yet
+2 fx_engine/spawn_templates.py uses its own location as the project; gate, merge or update path, not moved yet
+2 fx_engine/state_paths.py uses its own location as the project; day-one script, not moved yet
+2 fx_engine/stats/scheduled_jobs.py uses its own location as the project; not moved yet
+1 fx_engine/stats_writer.py names project data without the resolver; not moved yet
+2 fx_engine/trace_export.py uses its own location as the project; not moved yet
+1 fx_engine/transcript_reader.py names project data without the resolver; not moved yet
+1 fx_engine/transcript_tailer.py names project data without the resolver; not moved yet
+6 fx_engine/trigger.py uses its own location as the project; not moved yet
+1 fx_engine/workflow_runner.py names project data without the resolver; not moved yet
+2 hooks/bash_retry_warn.py uses its own location as the project; not moved yet
+2 hooks/claude_execve_fence.py uses its own location as the project; not moved yet
+2 hooks/cosmetic_retry_breaker.py uses its own location as the project; not moved yet
+1 hooks/repo_root.py names project data without the resolver; not moved yet
+2 hooks/repo_scope_warn.py uses its own location as the project; not moved yet
+2 hooks/runaway_loop_guard.py uses its own location as the project; not moved yet
+2 hooks/sandbox.py uses its own location as the project; not moved yet
+1 hooks/sandbox_rules.py names project data without the resolver; not moved yet
+1 hooks/subagent_stop_dial_audit.py names project data without the resolver; not moved yet
+1 scripts/a11y-ui-files.sh names project data without the resolver; not moved yet
+7 scripts/append-loop-metrics.sh uses its own location as the project; not moved yet
+1 scripts/archive-test-spawned-metrics.sh uses its own location as the project; gate, merge or update path, not moved yet
+1 scripts/audit-project-scoping.py names project data without the resolver; not moved yet
+2 scripts/audit-registered-hooks.sh uses its own location as the project; day-one script, not moved yet
+1 scripts/audit_repo_plane.py names project data without the resolver; not moved yet
+2 scripts/backfill-accuracy.py uses its own location as the project; not moved yet
+1 scripts/backfill-agent-runs.sh uses its own location as the project; not moved yet
+1 scripts/backfill-budget-spent.py uses its own location as the project; not moved yet
+1 scripts/backfill-codex-runs.sh uses its own location as the project; not moved yet
+1 scripts/backfill-loop-metrics.sh uses its own location as the project; not moved yet
+1 scripts/build-proof-report.sh uses its own location as the project; not moved yet
+2 scripts/build-public-seed.sh uses its own location as the project; not moved yet
+1 scripts/capture-proof.sh uses its own location as the project; not moved yet
+1 scripts/check-bun-test-timeout.sh uses its own location as the project; not moved yet
+6 scripts/check-forbidden-identifiers.sh uses its own location as the project; not moved yet
+2 scripts/check-no-hardcoded-checkout-paths.sh uses its own location as the project; not moved yet
+1 scripts/check-pr-cli-touched.sh names project data without the resolver; not moved yet
+1 scripts/check-pr-dashboard-touched.sh names project data without the resolver; not moved yet
+1 scripts/check-tests-fixed-tmp-paths.sh uses its own location as the project; not moved yet
+1 scripts/check-tests-leave-tree-clean.sh uses its own location as the project; not moved yet
+2 scripts/check-tests-live-state-paths.sh uses its own location as the project; not moved yet
+1 scripts/check-tui-anti-patterns.sh uses its own location as the project; not moved yet
+1 scripts/check-wiki-index.sh uses its own location as the project; not moved yet
+2 scripts/codebase-index.py uses its own location as the project; not moved yet
+1 scripts/codex-subagent-hook.sh uses its own location as the project; not moved yet
+1 scripts/coldstart-interview/generate.py names project data without the resolver; not moved yet
+1 scripts/coldstart-interview/repo-signals.sh names project data without the resolver; not moved yet
+1 scripts/coldstart-interview/seed-backlog.py names project data without the resolver; not moved yet
+1 scripts/coldstart-project.sh names project data without the resolver; not moved yet
+3 scripts/coldstart-tutorial/tutor.sh uses its own location as the project; not moved yet
+1 scripts/coldstart-unified.sh names project data without the resolver; not moved yet
+1 scripts/coldstart.sh names project data without the resolver; not moved yet
+1 scripts/cron/backfill-agent-runs.sh names project data without the resolver; not moved yet
+1 scripts/data-completeness-check.sh uses its own location as the project; not moved yet
+1 scripts/docs-coverage.sh names project data without the resolver; not moved yet
+1 scripts/e2e-verify.sh uses its own location as the project; gate, merge or update path, not moved yet
+1 scripts/engine-plan-snapshot.py names project data without the resolver; not moved yet
+1 scripts/fx-doctor.sh names project data without the resolver; not moved yet
+1 scripts/gate-check.sh uses its own location as the project; gate, merge or update path, not moved yet
+1 scripts/gate1-invoke.sh names project data without the resolver; gate, merge or update path, not moved yet
+1 scripts/hook-staleness-check.sh names project data without the resolver; not moved yet
+1 scripts/hooks/engine-agent-start.sh uses its own location as the project; not moved yet
+1 scripts/hooks/post-merge.d/cross-file-pattern-check.sh uses its own location as the project; gate, merge or update path, not moved yet
+1 scripts/hooks/post-merge.d/red-main-check.sh uses its own location as the project; gate, merge or update path, not moved yet
+1 scripts/hooks/post-merge.d/tui-tester-sweep.sh names project data without the resolver; gate, merge or update path, not moved yet
+1 scripts/hooks/pre-merge.d/tui-tester-sweep.sh names project data without the resolver; gate, merge or update path, not moved yet
+1 scripts/human-verify.sh uses its own location as the project; not moved yet
+1 scripts/import-epic-tasks.py names project data without the resolver; not moved yet
+1 scripts/install-bash-retry-warn-hook.sh names project data without the resolver; day-one script, not moved yet
+2 scripts/install-enforcement-hooks.sh uses its own location as the project; day-one script, not moved yet
+3 scripts/install-pre-push-guard.sh uses its own location as the project; not moved yet
+3 scripts/install-sandbox-hook.sh uses its own location as the project; day-one script, not moved yet
+1 scripts/interactive-metrics-tick.sh uses its own location as the project; not moved yet
+1 scripts/lib/branch-name-guard.sh names project data without the resolver; not moved yet
+4 scripts/lib/ci-status-check.sh uses its own location as the project; gate, merge or update path, not moved yet
+2 scripts/lib/cloud-merge-gate.sh uses its own location as the project; gate, merge or update path, not moved yet
+1 scripts/lib/cloud-spawn-gate.sh names project data without the resolver; gate, merge or update path, not moved yet
+1 scripts/lib/cloud_decide.py names project data without the resolver; not moved yet
+1 scripts/lib/code-plane-pr.sh names project data without the resolver; not moved yet
+1 scripts/lib/coldstart-code-plane.sh names project data without the resolver; not moved yet
+1 scripts/lib/coldstart-halt-flow.sh names project data without the resolver; not moved yet
+1 scripts/lib/cross-file-detector.py names project data without the resolver; not moved yet
+1 scripts/lib/customer-ci-workflow.py names project data without the resolver; not moved yet
+1 scripts/lib/dashboard-ports.sh names project data without the resolver; not moved yet
+1 scripts/lib/engine_emit.py names project data without the resolver; not moved yet
+1 scripts/lib/external_intake_gate.py uses its own location as the project; gate, merge or update path, not moved yet
+1 scripts/lib/gh-label.sh names project data without the resolver; not moved yet
+1 scripts/lib/hook-event.sh names project data without the resolver; not moved yet
+3 scripts/lib/identity-resolve.sh uses its own location as the project; not moved yet
+2 scripts/lib/intake_baseline.py uses its own location as the project; not moved yet
+1 scripts/lib/orphan-triage.sh names project data without the resolver; not moved yet
+1 scripts/lib/panel-helpers.sh names project data without the resolver; not moved yet
+1 scripts/lib/panel-quorum.sh names project data without the resolver; not moved yet
+1 scripts/lib/persona.sh names project data without the resolver; not moved yet
+1 scripts/lib/pr-plane.sh names project data without the resolver; not moved yet
+2 scripts/lib/pr_head_baseline.py uses its own location as the project; not moved yet
+1 scripts/lib/preflight-common.sh names project data without the resolver; gate, merge or update path, not moved yet
+1 scripts/lib/project_test_command.py names project data without the resolver; not moved yet
+2 scripts/lib/reconcile-grace.sh uses its own location as the project; not moved yet
+1 scripts/lib/repo-resolve.sh names project data without the resolver; not moved yet
+1 scripts/lib/role-card.sh names project data without the resolver; not moved yet
+1 scripts/lib/route_discussion.py names project data without the resolver; not moved yet
+1 scripts/lib/security-trigger.sh names project data without the resolver; not moved yet
+1 scripts/lib/self-observe-gate.sh names project data without the resolver; gate, merge or update path, not moved yet
+1 scripts/lib/state-dir.sh uses its own location as the project; day-one script, not moved yet
+1 scripts/lib/stuck-pr-detect.sh names project data without the resolver; not moved yet
+1 scripts/lib/subagent_payload.py names project data without the resolver; not moved yet
+1 scripts/lib/subshell-mutation-scan.sh uses its own location as the project; not moved yet
+1 scripts/lib/trust_id_resolver.py uses its own location as the project; not moved yet
+1 scripts/lib/two-repo-mode.sh names project data without the resolver; not moved yet
+1 scripts/lib/verify-tree.sh names project data without the resolver; not moved yet
+1 scripts/lib/worktree-claims.sh uses its own location as the project; not moved yet
+1 scripts/loop-preflight.sh uses its own location as the project; gate, merge or update path, not moved yet
+1 scripts/mark-memories-hardwired.sh names project data without the resolver; not moved yet
+1 scripts/measure-spawn-context.sh names project data without the resolver; gate, merge or update path, not moved yet
+1 scripts/memory-triage/apply-tiers.sh names project data without the resolver; not moved yet
+1 scripts/pr-instruction-path-notice.sh names project data without the resolver; not moved yet
+2 scripts/preflight-fast.sh uses its own location as the project; gate, merge or update path, not moved yet
+1 scripts/preflight-full.sh uses its own location as the project; gate, merge or update path, not moved yet
+1 scripts/reap-worktrees.sh names project data without the resolver; not moved yet
+1 scripts/run-checklist.sh uses its own location as the project; not moved yet
+6 scripts/run-pr-tests.sh uses its own location as the project; gate, merge or update path, not moved yet
+1 scripts/run-scenarios.sh names project data without the resolver; not moved yet
+4 scripts/schedule/dispatcher.sh uses its own location as the project; not moved yet
+2 scripts/schedule/jobs/heartbeat.sh uses its own location as the project; not moved yet
+1 scripts/seed-memories.sh names project data without the resolver; not moved yet
+2 scripts/setup-dev.sh uses its own location as the project; not moved yet
+2 scripts/setup-state-dir.sh uses its own location as the project; day-one script, not moved yet
+2 scripts/smoke-test.sh uses its own location as the project; not moved yet
+1 scripts/spec-acceptance-lint.py uses its own location as the project; not moved yet
+3 scripts/start-the-day.sh uses its own location as the project; day-one script, not moved yet
+1 scripts/subagent-stop-hook.sh uses its own location as the project; not moved yet
+1 scripts/sweep-bugs.sh uses its own location as the project; gate, merge or update path, not moved yet
+1 scripts/sweep-premature-closes.py names project data without the resolver; gate, merge or update path, not moved yet
+1 scripts/sync-wiki.sh uses its own location as the project; not moved yet
+1 scripts/tail-agents.sh names project data without the resolver; not moved yet
+1 scripts/tui-local.sh uses its own location as the project; not moved yet
+1 scripts/uninstall-engine.sh names project data without the resolver; not moved yet
+6 scripts/update-apply.sh uses its own location as the project; gate, merge or update path, not moved yet
+3 scripts/update-check.sh uses its own location as the project; gate, merge or update path, not moved yet
+2 scripts/wiki-linkcheck.sh uses its own location as the project; not moved yet
