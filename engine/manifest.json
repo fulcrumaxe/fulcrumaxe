@@ -254,7 +254,7 @@
     "scripts/lib/two-gate-check.sh": "3a419d7ad0070b2e5dbec52ef087c77e3503df3497cae576afdea541bd9cbc83",
     "scripts/lib/two-repo-mode.sh": "2a481672a0af67cf1fa5e9868ff1f8dddd7176d1bc85e00f9c22e5dbc5f81e09",
     "scripts/lib/verify-tree.sh": "b71cae567bbc969fba6c6e2a1babf6f57a63d302ec6eff6d24ea467df52beef3",
-    "scripts/lib/working-principles.sh": "48d937431ae669e54570849517e5b544524fe47720f83cddd3e88384db70b81b",
+    "scripts/lib/working-principles.sh": "ac5d29bb596c1409868ed4fcdfc848fd5b54f3f8046b919fa260596ce20da102",
     "scripts/lib/worktree-claims.sh": "85fe2af274f14cb0da6f87e441f0b7081f4431a8ce6e98e3f4494b85e821c0c4",
     "scripts/lib/worktree-disk-guard.sh": "b34de1a5ccad5ea4adb0d71013c0fc10efb6e44df786739f42be6c0dfd5fa014",
     "scripts/lib/worktree-ground-check.sh": "1d997773618d2e5da653c1d3af148ba6419d4eb34869a0d9053e8020ae6b36a3",

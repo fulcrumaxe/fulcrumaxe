@@ -786,7 +786,9 @@ def _main_render(argv: list[str]) -> int:
     # not render an empty prompt. This is the "un-swallow" half of the fix —
     # the old code let any exception in the render path disappear.
     try:
-        rendered = sp.render()
+        from fx_engine import project_paths
+
+        rendered = project_paths.engine_refs(sp.render())
     except Exception as exc:
         print(f"prompt_builder: render failed for role '{role}': {exc}", file=sys.stderr)
         return 1

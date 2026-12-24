@@ -14,8 +14,8 @@ or mixes both). Rules are in the script. `--list` prints every use.
 |---|---|
 | engine | 1927 |
 | project | 440 |
-| unclear | 1258 |
-| files | 676 |
+| unclear | 1260 |
+| files | 677 |
 
 | File | engine | project | unclear |
 |---|---|---|---|
@@ -35,7 +35,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | fx_engine/orchestrator/cost_verification.py | 1 | 0 | 2 |
 | fx_engine/orchestrator/parity_experiment.py | 1 | 0 | 2 |
 | fx_engine/orchestrator/sdk_status.py | 1 | 0 | 2 |
-| fx_engine/project_paths.py | 0 | 0 | 2 |
+| fx_engine/project_paths.py | 0 | 0 | 3 |
 | fx_engine/prompt_builder.py | 2 | 0 | 5 |
 | fx_engine/prompt_drift.py | 1 | 0 | 2 |
 | fx_engine/repo_root.py | 0 | 0 | 12 |
@@ -445,6 +445,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_dashboard_lifecycle.sh | 3 | 0 | 0 |
 | tests/test_dashboard_server_no_llm.sh | 4 | 0 | 1 |
 | tests/test_data_completeness_graphql_injection.sh | 2 | 0 | 0 |
+| tests/test_day_walk.sh | 0 | 0 | 1 |
 | tests/test_dial_bypass_coverage.sh | 2 | 2 | 4 |
 | tests/test_dial_e2e.sh | 1 | 1 | 0 |
 | tests/test_dial_state_summary_job.sh | 2 | 0 | 1 |

@@ -47,7 +47,8 @@ def _load_repo() -> str:
     """Resolve the project repo slug for this installation.
 
     Resolution order:
-      1. .autonomous-team/project.json "repo" field (sibling of fx_engine/)
+      1. the project's .autonomous-team/project.json "repo" field (in layout 2
+         the project root, not the engine's folder)
       2. AUTONOMOUS_TEAM_REPO environment variable
       3. The origin remote in .git/config (D#2340) — a fork's origin is the
          adopter's own repo, and it is the only step that resolves in a clone
@@ -57,7 +58,12 @@ def _load_repo() -> str:
          open-source export, so a fallback here would default a forked
          adopter's tooling at this project's own repo, D#1870).
     """
-    repo_root = Path(__file__).resolve().parent.parent
+    try:
+        from fx_engine import project_paths
+    except ImportError:  # pragma: no cover - script-style invocation
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+        from fx_engine import project_paths
+    repo_root = Path(project_paths.root())
     try:
         with (repo_root / ".autonomous-team" / "project.json").open() as f:
             data = json.load(f)

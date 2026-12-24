@@ -33,7 +33,6 @@
 1 fx_engine/orchestrator/sdk_status.py names project data without the resolver; not moved yet
 1 fx_engine/plugin_loader.py names project data without the resolver; not moved yet
 1 fx_engine/project_config.py names project data without the resolver; not moved yet
-1 fx_engine/prompt_builder.py names project data without the resolver; not moved yet
 2 fx_engine/prompt_drift.py uses its own location as the project; not moved yet
 2 fx_engine/red_main_check.py uses its own location as the project; not moved yet
 1 fx_engine/registry.py names project data without the resolver; not moved yet
@@ -51,7 +50,7 @@
 2 fx_engine/session_manager.py uses its own location as the project; not moved yet
 7 fx_engine/spawn_diff.py uses its own location as the project; gate, merge or update path, not moved yet
 1 fx_engine/spawn_guard.py names project data without the resolver; gate, merge or update path, not moved yet
-2 fx_engine/spawn_templates.py uses its own location as the project; gate, merge or update path, not moved yet
+1 fx_engine/spawn_templates.py uses its own location as the project; gate, merge or update path, not moved yet
 2 fx_engine/state_paths.py uses its own location as the project; day-one script, not moved yet
 2 fx_engine/stats/scheduled_jobs.py uses its own location as the project; not moved yet
 1 fx_engine/stats_writer.py names project data without the resolver; not moved yet
