@@ -72,4 +72,18 @@ describe("mergeGated needs a test result for the head", () => {
     expect(merges().length).toBe(1);
     expect(merges()[0]).toContain(`--match-head-commit ${HEAD}`);
   }, 60_000);
+
+  it("takes no result from the environment, test mode or not", () => {
+    writeReceipt(state, "acme/widget", 77, HEAD);
+    const file = join(state, "gate1-receipts", "acme__widget", `77-${HEAD}.json`);
+    Object.assign(env, {
+      STEP5_TEST_MODE: "1",
+      GATE1_RECEIPT_JSON_77: readFileSync(file, "utf-8"),
+      GATE1_RECEIPT_HEAD_SHA_77: HEAD,
+      GATE1_RECEIPT_PR_BODY_77: "Gate 1: PASS",
+    });
+    rmSync(join(state, "gate1-receipts"), { recursive: true });
+    expect(mergeStep()).toContain("rc=6");
+    expect(merges()).toEqual([]);
+  }, 60_000);
 });

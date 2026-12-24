@@ -536,7 +536,8 @@ function _gate1Head(prNum: number): string {
       String(prNum),
       _CODE_REPO,
     ],
-    { timeout: 45_000, encoding: "utf-8", stdio: ["ignore", "pipe", "inherit"], env: process.env }
+    // No test mode here: the check never reads GATE1_RECEIPT_* stand-ins from the environment.
+    { timeout: 45_000, encoding: "utf-8", stdio: ["ignore", "pipe", "inherit"], env: { ...process.env, STEP5_TEST_MODE: "" } }
   );
   const head = r.status === 0 ? (r.stdout ?? "").trim() : "";
   return /^[0-9a-f]{40}$/.test(head) ? head : "";

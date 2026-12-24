@@ -424,7 +424,7 @@ _tests_refused "tests: none run" '[]' 'none was run'
 # The loop's merge paths take a PR on its labels; they ask this instead.
 STATE_T="$(mktemp -d)"
 _recorded() {
-  GATE1_RECEIPT_STATE_DIR="$STATE_T" GATE1_RECEIPT_HEAD_SHA_20031="$1" GATE1_RECEIPT_PR_BODY_20031="Gate 1: PASS" bash -c \
+  STEP5_TEST_MODE=1 GATE1_RECEIPT_STATE_DIR="$STATE_T"GATE1_RECEIPT_HEAD_SHA_20031="$1" GATE1_RECEIPT_PR_BODY_20031="Gate 1: PASS" bash -c \
     'source "$0"; gate1_loop_refuses 20031 test/repo; rc=$?; printf "%s %s" "$rc" "$GATE1_RECEIPT_CHECK_REASON"' "$LIB" 2>&1
 }
 _receipt_for_loop() { # <tests_run> <partial>: written for PR 20031
@@ -472,7 +472,7 @@ STATE_T="$STATE_BASE/state [old] *"
 mkdir -p "$STATE_T" "$PROJ_T/.autonomous-team"
 git -C "$PROJ_T" init -q
 _refuses() {
-  GATE1_RECEIPT_STATE_DIR="$STATE_T" GATE1_RECEIPT_HEAD_SHA_20031="$1" GATE1_RECEIPT_PR_BODY_20031="Gate 1: PASS" bash -c \
+  STEP5_TEST_MODE=1 GATE1_RECEIPT_STATE_DIR="$STATE_T"GATE1_RECEIPT_HEAD_SHA_20031="$1" GATE1_RECEIPT_PR_BODY_20031="Gate 1: PASS" bash -c \
     'source "$0"; gate1_loop_refuses 20031 test/repo "$1"; rc=$?; printf "%s %s%s" "$rc" "$GATE1_LOOP_HEAD" "$GATE1_RECEIPT_CHECK_REASON"' "$LIB" "$PROJ_T" 2>&1
 }
 _expect() { # <name> <head> <glob for the answer>
@@ -512,6 +512,23 @@ _set_aside "$GOOD_SHA"
 _expect "a run that left nothing refuses" "$GOOD_SHA" "0 Gate 1: no test run is recorded*"
 _put_receipt "$GOOD_SHA" 0
 _expect "a new passing run goes on again" "$GOOD_SHA" "1 $GOOD_SHA"
+# Outside test mode no GATE1_RECEIPT_* variable counts: not a receipt, a head, a
+# body, a ledger or a folder handed in through the environment.
+_set_aside "$GOOD_SHA"
+_json="$(_build_receipt "$GOOD_SHA" /tmp/t /tmp/op/run-pr-tests.sh "$GOOD_ROUTING" "$(_one ',"exit_code":0')" false | sed 's/"pr": 1,/"pr": 20031,/')"
+_no_mode() { # <STATE_DIR variable> [STEP5_TEST_MODE]
+  env STEP5_TEST_MODE="${2:-}" AUTONOMOUS_TEAM_STATE_DIR="$STATE_T" GATE1_RECEIPT_STATE_DIR="$1" \
+    GATE1_RECEIPT_HEAD_SHA_20031="$GOOD_SHA" GATE1_RECEIPT_PR_BODY_20031="Gate 1: PASS" GATE1_RECEIPT_JSON_20031="$_json" \
+    PATH="$STATE_BASE:$PATH" bash -c \
+    'source "$0"; gate1_loop_refuses 20031 test/repo "$1"; echo $?' "$LIB" "$PROJ_T" 2>/dev/null
+}
+printf '#!/bin/sh\necho %s\n' "$OTHER_SHA" > "$STATE_BASE/gh"; chmod +x "$STATE_BASE/gh"
+[ "$(_no_mode /nowhere 1)" = 1 ] && pass "loop: in test mode the stand-ins are read" || fail "loop: test mode" "$(_no_mode /nowhere 1)"
+[ "$(_no_mode /nowhere)" = 0 ] && pass "loop: without test mode a set variable does not get a merge" || fail "loop: no test mode" "$(_no_mode /nowhere)"
+_put_receipt "$OTHER_SHA" 0
+[ "$(_no_mode /nowhere)" = 1 ] && pass "loop: and the real receipt is read, from the real folder" || fail "loop: real receipt" "$(_no_mode /nowhere)"
+rm "$STATE_T/gate1-receipts/test__repo/20031-$OTHER_SHA.json"
+_put_receipt "$GOOD_SHA" 0
 printf 'not json' > "$PROJ_T/.autonomous-team/config.json"
 _expect "a config that cannot be read counts as a test command" "$OTHER_SHA" "0 Gate 1: no test run is recorded*"
 for _i in 1 2 3 4 5 6 7 8; do _put_receipt "$GOOD_SHA" 1; _set_aside "$GOOD_SHA"; done

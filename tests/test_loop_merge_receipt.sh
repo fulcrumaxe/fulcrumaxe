@@ -116,6 +116,17 @@ done
 
 step5 "$OLD_SHA"; expect "step5: CI passed on another commit than the tested one, no merge" 0
 
+# The team-lead loop has no test mode: a result handed in through the environment
+# is not one, whatever STEP5_TEST_MODE says.
+rm -rf "$AUTONOMOUS_TEAM_STATE_DIR/gate1-receipts"
+receipt 70 "$HEAD_SHA"
+JSON="$(cat "$AUTONOMOUS_TEAM_STATE_DIR/gate1-receipts/acme__widget/70-$HEAD_SHA.json")"
+rm -rf "$AUTONOMOUS_TEAM_STATE_DIR/gate1-receipts"
+export STEP5_TEST_MODE=1 GATE1_RECEIPT_JSON_70="$JSON" GATE1_RECEIPT_HEAD_SHA_70="$HEAD_SHA" GATE1_RECEIPT_PR_BODY_70="Gate 1: PASS"
+team_lead; expect "team_lead: a result in the environment does not get a merge" 0
+unset STEP5_TEST_MODE GATE1_RECEIPT_JSON_70 GATE1_RECEIPT_HEAD_SHA_70 GATE1_RECEIPT_PR_BODY_70
+receipt 70 "$HEAD_SHA"
+
 # An installed project with no test command is not merged automatically, even
 # with a receipt, and is told what to write.
 printf '%s\n' '{"layout": 1}' > "$P/.autonomous-team/engine-install.json"

@@ -548,6 +548,15 @@ gate1_loop_refuses() {
   GATE1_LOOP_HEAD=""
   local pr="$1" repo="$2" root="${3:-}" invoke
   invoke="$(dirname "$(dirname "${BASH_SOURCE[0]}")")/gate1-invoke.sh"
+  # GATE1_RECEIPT_* stand in for the receipt, the head and the folder. A loop
+  # merges on its own, so outside test mode it does not see them: an empty local
+  # hides whatever the environment holds, here and in everything called below.
+  if [ "${STEP5_TEST_MODE:-}" != "1" ]; then
+    local _g1rc_var
+    for _g1rc_var in $(compgen -v GATE1_RECEIPT_); do
+      case "$_g1rc_var" in GATE1_RECEIPT_CHECK_*) ;; *) local -x "$_g1rc_var=" ;; esac
+    done
+  fi
   if _g1rc_no_test_command "$root"; then
     GATE1_RECEIPT_CHECK_REASON='Gate 1: this project has no test command, so nothing is merged automatically. Add "tests": {"command": ["npm", "test"]} (your own command) to config.json in the project'\''s .autonomous-team folder and commit it'
     return 0

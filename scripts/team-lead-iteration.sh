@@ -643,7 +643,8 @@ else
         log "PR #$pr_num: the Gate 1 receipt check could not be loaded; not merging"
         continue
       fi
-      if gate1_loop_refuses "$pr_num" "$CODE_REPO" "$TRUSTED_ROOT"; then
+      # This loop has no test mode: the check never reads GATE1_RECEIPT_* stand-ins.
+      if STEP5_TEST_MODE="" gate1_loop_refuses "$pr_num" "$CODE_REPO" "$TRUSTED_ROOT"; then
         log "PR #$pr_num: not merging. $GATE1_RECEIPT_CHECK_REASON"
         continue
       fi

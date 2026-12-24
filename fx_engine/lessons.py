@@ -47,8 +47,10 @@ _LESSONS_DIR = Path(".autonomous-team/lessons")
 
 
 def _repo_root() -> Path:
-    """Return the repo root by walking up from this file."""
-    return Path(__file__).resolve().parent.parent
+    """The project the engine is installed in (lessons and their config are its own)."""
+    from fx_engine import project_paths  # local: this file also runs as a script
+
+    return project_paths.install_root()
 
 
 def _lessons_dir() -> Path:
