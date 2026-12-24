@@ -621,17 +621,10 @@ HUMAN_GATE=$(python3 "$REPO_ROOT/fx_engine/control_plane.py" get gates.human_app
 if [ "$AUTO_MERGE_GATE" = "false" ]; then
   log "auto_merge gate is off — skipping merge step"
 elif [ "$HUMAN_GATE" = "true" ]; then
-  # The owner's login lives in the project's config.json; the interview sets it.
-  BOSS=$(python3 -I -c 'import json,sys; v=json.load(open(sys.argv[1])).get("boss_github_username"); print(v if isinstance(v, str) else "")' \
-    "$(fx_own_project_root)/.autonomous-team/config.json" 2>/dev/null || true)
-  OWNER_NAME="the project owner"
-  [ -z "$BOSS" ] || OWNER_NAME="@$BOSS"
   log "human_approval_before_merge is on — posting wait comment, not merging"
-  for pr_entry in "${NEEDS_MERGE[@]+"${NEEDS_MERGE[@]}"}"; do
-    pr_num="${pr_entry%%:*}"
-    [ -z "$pr_num" ] && continue
-    dry "gh pr comment $pr_num --body 'All reviews passed. Waiting for $OWNER_NAME to merge.' --repo $CODE_REPO"
-  done
+  source "$SCRIPT_DIR/lib/owner-wait-comment.sh"
+  post_owner_wait_comments "$CODE_REPO" "$(fx_own_project_root)/.autonomous-team/config.json" "$DRY_RUN" \
+    "${NEEDS_MERGE[@]+"${NEEDS_MERGE[@]}"}"
 else
   for pr_entry in "${NEEDS_MERGE[@]+"${NEEDS_MERGE[@]}"}"; do
     pr_num="${pr_entry%%:*}"

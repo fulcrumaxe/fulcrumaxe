@@ -136,6 +136,9 @@ if (isinstance(measured_tree, dict)
         and (manifest.get("project_tests") or {}).get("arm") == "none"):
     # Nothing to run: lets the checker say so, and how to set a command.
     measured_tree = {**measured_tree, "project_no_tests": True}
+if (isinstance(measured_tree, dict)
+        and (manifest.get("project_tests") or {}).get("gate_unreadable") is True):
+    measured_tree = {**measured_tree, "project_gate_unreadable": True}
 
 head_reported = {
     "routing": manifest.get("routing", []),

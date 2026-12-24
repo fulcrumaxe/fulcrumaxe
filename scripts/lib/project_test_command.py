@@ -79,9 +79,12 @@ class GitSource:
 
 
 CONFIG = ".autonomous-team/config.json"
-EXAMPLE = '{"tests": {"command": ["npm", "test"]}}'
+# One key to add, not a whole file to paste over the other settings.
+EXAMPLE = '"tests": {"command": ["npm", "test"]}'
 NO_TESTS = ("This project declares no tests, so the merge gate will let nothing through. "
-            "Set the command in %s and commit it, for example: %s" % (CONFIG, EXAMPLE))
+            "Add this key to %s, keep the others, and commit it: %s" % (CONFIG, EXAMPLE))
+NOT_COMMITTED = ("The test command is not committed yet. The merge gate reads the committed "
+                 "one: commit %s." % CONFIG)
 
 
 def _argv(value, key):
@@ -189,12 +192,36 @@ def owned(base):
     return [e["path"] for e in files if isinstance(e, dict) and isinstance(e.get("path"), str)]
 
 
+def config_problem(root):
+    """Why config.json cannot be read, or "" (also when there is none)."""
+    try:
+        with open(os.path.join(root, CONFIG), "rb") as f:
+            raw = f.read()
+    except FileNotFoundError:
+        return ""
+    except OSError as e:
+        return "%s cannot be read: %s" % (CONFIG, e.strerror)
+    if raw.startswith(b"\xef\xbb\xbf"):
+        return "%s starts with a byte order mark; save it as UTF-8 without one" % CONFIG
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except UnicodeDecodeError:
+        return "%s is not UTF-8 text" % CONFIG
+    except ValueError as e:
+        return "%s is not valid JSON: %s" % (CONFIG, e)
+    return "" if isinstance(data, dict) else "%s is not a JSON object" % CONFIG
+
+
 def check(root):
     """Say what is wrong with the project's test command, if anything.
 
-    Exit 2 for a form the gate cannot read, 0 otherwise; no tests at all is said
-    but is not an error, the project may not have any yet.
+    Exit 2 for a form the gate cannot read, 0 otherwise; no tests at all, or a
+    command not committed yet, is said but is not an error.
     """
+    problem = config_problem(root)
+    if problem:
+        print("[tests] %s" % problem, file=sys.stderr)
+        return 2
     try:
         d = detect(WorkTreeSource(root))
     except ValueError as e:
@@ -202,6 +229,13 @@ def check(root):
         return 2
     if d["arm"] == "none":
         print("[tests] %s" % NO_TESTS)
+        return 0
+    try:
+        committed = detect(GitSource(root, "HEAD")).get("test")
+    except ValueError:
+        committed = None
+    if committed != d["test"]:
+        print("[tests] %s" % NOT_COMMITTED)
     return 0
 
 
@@ -209,6 +243,11 @@ def main(argv):
     args = argv[1:]
     if len(args) == 2 and args[1] == "check":
         return check(args[0])
+    if len(args) == 2 and args[1] == "config":
+        problem = config_problem(args[0])
+        if problem:
+            print("ERROR: %s" % problem, file=sys.stderr)
+        return 2 if problem else 0
     try:
         root = args[0]
         base_sha = args[args.index("--base") + 1]

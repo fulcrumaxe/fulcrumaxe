@@ -308,6 +308,13 @@ if rc_resolved == tr_resolved or rc_resolved.startswith(tr_resolved.rstrip("/") 
 # Shape already validated above (real bool); this is the value check.
 if partial is True:
     _mt = head_reported.get("measured_tree")
+    if isinstance(_mt, dict) and _mt.get("project_gate_unreadable") is True:
+        emit(
+            "partial",
+            "Gate 1: the project's test command in its config.json "
+            "cannot be read, so no test was run. gate1-invoke.sh says what is "
+            "wrong with it; fix it and commit it",
+        )
     if isinstance(_mt, dict) and _mt.get("project_gate_changed") is True:
         emit(
             "partial",
@@ -332,9 +339,9 @@ _tree = head_reported.get("measured_tree")
 _no_tests = ""
 if isinstance(_tree, dict) and _tree.get("project_no_tests") is True:
     _no_tests = (
-        ". This project declares no tests: set tests.command in the "
-        "project's config.json and commit it, for example "
-        '{"tests": {"command": ["npm", "test"]}}'
+        ". This project declares no tests: add this key to the project's "
+        "config.json, keep the others, and commit it: "
+        '"tests": {"command": ["npm", "test"]}'
     )
 
 for _entry in routing:

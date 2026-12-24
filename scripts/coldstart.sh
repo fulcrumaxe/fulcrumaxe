@@ -111,13 +111,11 @@ _coldstart_assert_boss_login() {
   cj="$repo_path/.autonomous-team/config.json"
   [[ -f "$cj" ]] || return 0
 
-  login="$(python3 -c "
-import json
-try:
-    print(json.load(open('$cj')).get('boss_github_username') or '')
-except Exception:
-    print('')
-" 2>/dev/null)"
+  # An unreadable or broken file is that, not a missing login.
+  python3 -I "$SCRIPT_DIR/lib/project_test_command.py" "$repo_path" config || return 1
+
+  login="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1])).get("boss_github_username") or "")' \
+    "$cj" 2>/dev/null)"
 
   if [[ -z "$login" ]]; then
     echo "ERROR (D#2558 guard): boss_github_username is missing or empty in" >&2
