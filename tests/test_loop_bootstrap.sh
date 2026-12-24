@@ -2317,9 +2317,12 @@ else
   fail "uninstall: a restore command names something that is not a run folder"
 fi
 if [[ "$PF_RC" -eq 0 ]] && grep -q "cp -a .autonomous-team/adopted-originals/" "$RUN_TMP/ud-un.out" && [[ ! -e "$D/scripts/setup-dev.sh" ]]; then
-  UD_HINT="$(grep -o 'cp -a .autonomous-team/adopted-originals/[^ ]*/\. \.' "$RUN_TMP/ud-un.out" | head -1)"
-  (cd "$D" && eval "$UD_HINT")
-  if [[ "$(cat "$D/scripts/setup-dev.sh")" == "$(printf '#!/bin/sh\necho "my own setup"\n')" && "$(cat "$D/fx_engine/server.py")" == 'print("my server")' ]]; then
+  # Every command offered has to work.
+  UD_BAD=0
+  while IFS= read -r UD_HINT; do
+    (cd "$D" && eval "$UD_HINT") || UD_BAD=1
+  done < <(grep -o 'cp -a .autonomous-team/adopted-originals/[^ ]*/\. \.' "$RUN_TMP/ud-un.out")
+  if [[ "$UD_BAD" -eq 0 && "$(cat "$D/scripts/setup-dev.sh")" == "$(printf '#!/bin/sh\necho "my own setup"\n')" && "$(cat "$D/fx_engine/server.py")" == 'print("my server")' ]]; then
     pass "uninstall: adopted paths are reported with a restore command that brings the user's originals back"
   else
     fail "uninstall: the restore command did not bring the originals back"
