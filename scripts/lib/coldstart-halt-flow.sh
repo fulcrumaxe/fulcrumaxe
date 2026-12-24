@@ -47,6 +47,9 @@ _INTERVIEW_QUESTIONS="$_HALT_REPO_ROOT/scripts/coldstart-interview/questions.jso
 _TUTOR="$_HALT_REPO_ROOT/scripts/coldstart-tutorial/tutor.sh"
 _SEED_BACKLOG="$_HALT_REPO_ROOT/scripts/coldstart-interview/seed-backlog.py"
 
+# shellcheck source=scripts/lib/identity-resolve.sh
+source "$_HALT_LIB_DIR/identity-resolve.sh"
+
 # --- beat 1: orient ---------------------------------------------------------
 
 _coldstart_halt_orient() {
@@ -79,18 +82,34 @@ EOF
 # --- beat 2: interview -------------------------------------------------------
 
 # Ask one question interactively (or return the manifest default when
-# non-interactive). $1=prompt $2=why $3=default
+# non-interactive). $1=prompt $2=why $3=default $4=question id
+# The answer is read from stdin, so a caller that loops over rows must feed
+# the loop through another descriptor, or the next row is taken as the answer.
 _coldstart_halt_ask() {
-  local prompt="$1" why="$2" default="$3" ans
+  local prompt="$1" why="$2" default="$3" qid="${4:-}" ans
   if [[ -n "$why" && "$why" != "null" ]]; then
     echo "  (why this matters: $why)" >&2
   fi
   if [[ "${COLDSTART_HALT_NONINTERACTIVE:-0}" -eq 1 ]]; then
-    echo "$default"
+    printf '%s\n' "$default"
     return 0
   fi
-  read -r -p "  $prompt [$default]: " ans || ans=""
-  echo "${ans:-$default}"
+  while :; do
+    # End of input takes the default and ends the asking.
+    IFS= read -r -p "  $prompt [$default]: " ans || { ans=""; break; }
+    if [[ "$ans" == *[[:cntrl:]]* ]]; then
+      echo "  That answer holds a tab, a line break or another control character. Please type it again." >&2
+      continue
+    fi
+    ans="${ans#"${ans%%[![:space:]]*}"}"
+    ans="${ans%"${ans##*[![:space:]]}"}"
+    if [[ "$qid" == "boss_github_username" && -n "$ans" ]] && ! _self_login_grammar_ok "$ans"; then
+      echo "  That is not a GitHub login (letters, digits and single hyphens, at most 39). Type it without @, or press Enter to leave it unset." >&2
+      continue
+    fi
+    break
+  done
+  printf '%s\n' "${ans:-$default}"
 }
 
 # Agent-driven handoff: prints orient copy + a structured HANDOFF block and
@@ -202,16 +221,19 @@ manifest_path, topic = sys.argv[1], sys.argv[2]
 d = json.load(open(manifest_path))
 t = next(t for t in d["topics"] if t["id"] == topic)
 for q in t["questions"]:
-    print("\t".join([q["id"], q.get("prompt", q["id"]), q.get("why", ""), str(q.get("default", ""))]))
+    # A separator that is not white space: read would run two tabs together and
+    # an empty "why" would move the default into its place.
+    print("\x1f".join([q["id"], q.get("prompt", q["id"]), q.get("why", ""), str(q.get("default", ""))]))
 PYEOF
 )"
     built="{}"
-    while IFS=$'\t' read -r qid qprompt qwhy qdefault; do
+    # The rows come in on descriptor 3, so the question itself reads the terminal.
+    while IFS=$'\x1f' read -r -u 3 qid qprompt qwhy qdefault; do
       [[ -z "$qid" ]] && continue
       local ans
-      ans="$(_coldstart_halt_ask "$qprompt" "$qwhy" "$qdefault")"
+      ans="$(_coldstart_halt_ask "$qprompt" "$qwhy" "$qdefault" "$qid")"
       built="$(python3 -c "import json,sys; d=json.loads(sys.argv[1]); d[sys.argv[2]]=sys.argv[3]; print(json.dumps(d))" "$built" "$qid" "$ans")"
-    done <<< "$qrows"
+    done 3<<< "$qrows"
 
     bash "$_INTERVIEW_HARNESS" --record-topic "$topic" --answers "$built" --session "$session" >/dev/null
   done

@@ -133,7 +133,11 @@ fi
 # ---------------------------------------------------------------------------
 echo ""
 echo "==> Repository settings"
-if ENABLE_ERR=$(gh api -X PATCH "repos/$TARGET_REPO" -F has_discussions=true 2>&1 >/dev/null); then
+# Turning Discussions on needs admin rights; reading whether they are on does
+# not. Exit 3 means: the labels are there, only Discussions could not be set.
+if [[ "$(gh api "repos/$TARGET_REPO" --jq .has_discussions 2>/dev/null || true)" == "true" ]]; then
+  echo "  [ok] GitHub Discussions already on for $TARGET_REPO"
+elif ENABLE_ERR=$(gh api -X PATCH "repos/$TARGET_REPO" -F has_discussions=true 2>&1 >/dev/null); then
   echo "  [ok] GitHub Discussions enabled for $TARGET_REPO"
 else
   {
@@ -141,5 +145,5 @@ else
     echo "  Without this, Discussions may still be off and the queue can never fill — enable it by hand:"
     echo "    gh api -X PATCH repos/$TARGET_REPO -F has_discussions=true"
   } >&2
-  exit 1
+  exit 3
 fi

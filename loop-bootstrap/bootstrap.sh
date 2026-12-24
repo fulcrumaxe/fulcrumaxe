@@ -2717,9 +2717,16 @@ print(d.get('repo', ''))
   if [[ -n "$RESOLVED_REPO" ]] && command -v gh >/dev/null 2>&1 && [[ -f "$(fx_eng)/scripts/bootstrap-github-labels.sh" ]]; then
     echo ""
     echo "==> Creating GitHub labels for $RESOLVED_REPO"
-    bash "$(fx_eng)/scripts/bootstrap-github-labels.sh" --repo "$RESOLVED_REPO" 2>/dev/null \
-      && echo "Labels created." \
-      || echo "Warning: label creation failed (no gh token? labels can be created later with: bash scripts/bootstrap-github-labels.sh)"
+    _LABELS_RC=0
+    bash "$(fx_eng)/scripts/bootstrap-github-labels.sh" --repo "$RESOLVED_REPO" 2>/dev/null || _LABELS_RC=$?
+    if [[ "$_LABELS_RC" -eq 0 ]]; then
+      echo "Labels created."
+    elif [[ "$_LABELS_RC" -eq 3 ]]; then
+      echo "Labels created."
+      echo "Warning: GitHub Discussions could not be turned on (admin rights needed). By hand: gh api -X PATCH repos/$RESOLVED_REPO -F has_discussions=true"
+    else
+      echo "Warning: label creation failed (no gh token? labels can be created later with: bash scripts/bootstrap-github-labels.sh)"
+    fi
   else
     echo ""
     echo "Note: GitHub labels not created (gh not available or repo unclear)."

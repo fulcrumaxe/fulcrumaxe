@@ -578,16 +578,24 @@ echo "=== coldstart.sh: labels ==="
 # before the WARN message below ever prints (D#1872 item 19a; reproduced
 # and fixed off PR #1880's README walkthrough).
 REPO_SLUG_FOR_LABELS="$(git -C "$REPO_PATH" remote get-url origin 2>/dev/null | sed -E 's#.*github\.com[:/]([^/]+/[^/.]+)(\.git)?$#\1#')" || true
+# Says what failed: exit 3 is the labels done and only Discussions not set.
+_coldstart_labels() {
+  local slug="$1" rc=0
+  bash "$REPO_ROOT/scripts/bootstrap-github-labels.sh" --repo "$slug" || rc=$?
+  if [[ "$rc" -eq 3 ]]; then
+    echo "[!] WARN: the labels on $slug are there, but GitHub Discussions could not be turned on (see above) — continuing." >&2
+  elif [[ "$rc" -ne 0 ]]; then
+    echo "[!] WARN: label bootstrap failed on $slug — continuing (re-run scripts/bootstrap-github-labels.sh later)." >&2
+  fi
+}
 if [[ -n "$REPO_SLUG_FOR_LABELS" ]]; then
-  bash "$REPO_ROOT/scripts/bootstrap-github-labels.sh" --repo "$REPO_SLUG_FOR_LABELS" || \
-    echo "[!] WARN: label bootstrap failed — continuing (re-run scripts/bootstrap-github-labels.sh later)." >&2
+  _coldstart_labels "$REPO_SLUG_FOR_LABELS"
 else
   echo "[!] WARN: no origin remote on $REPO_PATH — skipping label bootstrap. Run scripts/bootstrap-github-labels.sh --repo <owner/name> manually." >&2
 fi
 # The merge gate's labels live on the code repo's pull requests.
 if [[ -n "$CODE_REPO_ARG" ]]; then
-  bash "$REPO_ROOT/scripts/bootstrap-github-labels.sh" --repo "$CODE_REPO_ARG" || \
-    echo "[!] WARN: label bootstrap failed on $CODE_REPO_ARG — continuing (re-run scripts/bootstrap-github-labels.sh later)." >&2
+  _coldstart_labels "$CODE_REPO_ARG"
 fi
 echo ""
 
