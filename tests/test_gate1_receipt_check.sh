@@ -543,7 +543,7 @@ rm -rf "$STATE_BASE" "$PROJ_T"
 
 # ── No script may ask compgen: a bash built without completion has none, and
 # what it was meant to list (variables to clear) then stays as it is.
-_cg="$(grep -rnw compgen "$(dirname "$LIB")/.." | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#')"
+_cg="$(grep -rnw --exclude=no-compgen-names-guard.py compgen "$(dirname "$LIB")/.." | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#')"
 [ -z "$_cg" ] && pass "no compgen in scripts/" || fail "compgen in scripts/" "$_cg"
 
 # ── Teardown ─────────────────────────────────────────────────────────────
