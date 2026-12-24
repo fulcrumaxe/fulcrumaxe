@@ -52,6 +52,7 @@ from fx_engine import rpc_project_scope as _rpc_project_scope
 from fx_engine import fx_paths as _fx_paths
 from fx_engine import project_paths as _project_paths
 from fx_engine import project_key as _project_key
+from fx_engine import state_owner as _state_owner
 
 
 def _repo_root() -> Path:
@@ -145,6 +146,17 @@ def _log(msg: str) -> None:
     logger.info(msg)
 
 
+def _legacy_db_is_ours() -> bool:
+    """The old database sits outside any project, so whoever starts first proves nothing.
+    It came with the old default state folder: ours only if that is the folder in use and
+    it records this project as its owner."""
+    state = os.path.realpath(_state_paths.STATE_DIR)
+    if state != os.path.realpath(Path.home() / ".autonomous-forever-state"):
+        return False
+    owner = _state_owner._owner(state)
+    return bool(owner) and os.path.realpath(owner) == _project_key.project_root()
+
+
 def _migrate_legacy_db_path() -> None:
     """One-time migration of server.db from the pre-STATE_DIR location.
 
@@ -172,9 +184,16 @@ def _migrate_legacy_db_path() -> None:
             "Reconcile manually if the legacy file has data you need."
         )
         return
+    if not _legacy_db_is_ours():
+        _log(
+            f"An older session database is at {_LEGACY_DB_PATH} and nothing shows it is this "
+            f"project's, so it was left there; starting a new one at {db_path}. If it is this "
+            "project's, stop the server and copy it over the new one."
+        )
+        return
     db_path.parent.mkdir(parents=True, exist_ok=True)
     try:
-        # Copy first, verify the copy landed, then remove the original —
+        # Copy first, verify the copy landed, then rename the original —
         # safer than a bare rename if the two paths ever end up on
         # different filesystems (os.rename would raise; shutil.move
         # already falls back to copy+delete, but we want an explicit
@@ -182,8 +201,9 @@ def _migrate_legacy_db_path() -> None:
         shutil.copy2(_LEGACY_DB_PATH, db_path)
         if db_path.stat().st_size != _LEGACY_DB_PATH.stat().st_size:
             raise OSError("copied file size mismatch")
-        _LEGACY_DB_PATH.unlink()
-        _log(f"migrated legacy DB {_LEGACY_DB_PATH} -> {db_path}")
+        kept = _LEGACY_DB_PATH.with_name(f"server.db.moved-{_project_key.key()}")
+        _LEGACY_DB_PATH.rename(kept)
+        _log(f"migrated legacy DB {_LEGACY_DB_PATH} -> {db_path} (the original is kept as {kept})")
     except OSError as exc:
         _log(
             f"WARNING: failed to migrate legacy DB {_LEGACY_DB_PATH} -> "

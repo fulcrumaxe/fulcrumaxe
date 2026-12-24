@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -671,6 +672,35 @@ def test_db_path_resolves_under_state_dir(monkeypatch, tmp_path):
     assert server_mod._db_path().parent == tmp_path
 
 
+def test_migrate_legacy_db_path_leaves_a_database_nobody_can_show_is_ours(tmp_path, monkeypatch):
+    legacy = tmp_path / "legacy" / "server.db"
+    legacy.parent.mkdir(parents=True)
+    legacy.write_bytes(b"someone-elses-history")
+    new_path = tmp_path / "new-state" / "server.db"
+
+    monkeypatch.setattr(server_mod, "_LEGACY_DB_PATH", legacy)
+    monkeypatch.setattr(server_mod, "_db_path", lambda: new_path)
+    monkeypatch.setenv("AUTONOMOUS_TEAM_STATE_DIR", str(tmp_path / "new-state"))
+
+    server_mod._migrate_legacy_db_path()
+
+    assert legacy.read_bytes() == b"someone-elses-history"
+    assert not new_path.exists()
+
+
+@pytest.mark.parametrize("owner, ours", [("this", True), ("other", False), ("", False)])
+def test_legacy_db_is_ours_only_by_the_default_folders_owner_record(tmp_path, monkeypatch, owner, ours):
+    state = tmp_path / ".autonomous-forever-state"
+    state.mkdir()
+    if owner:
+        named = server_mod._project_key.project_root() if owner == "this" else str(tmp_path / "elsewhere")
+        (state / "owner-project").write_text(named + "\n")
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    monkeypatch.setattr(server_mod, "_state_paths", SimpleNamespace(STATE_DIR=state))
+
+    assert server_mod._legacy_db_is_ours() is ours
+
+
 def test_migrate_legacy_db_path_moves_old_file(tmp_path, monkeypatch):
     """A file at the pre-STATE_DIR legacy location is moved into place at the
     new db path, with no data loss, and the legacy file is removed."""
@@ -682,12 +712,15 @@ def test_migrate_legacy_db_path_moves_old_file(tmp_path, monkeypatch):
 
     monkeypatch.setattr(server_mod, "_LEGACY_DB_PATH", legacy)
     monkeypatch.setattr(server_mod, "_db_path", lambda: new_path)
+    monkeypatch.setattr(server_mod, "_legacy_db_is_ours", lambda: True)
 
     server_mod._migrate_legacy_db_path()
 
     assert not legacy.exists()
     assert new_path.exists()
     assert new_path.read_bytes() == b"legacy-session-history"
+    kept = list(legacy.parent.glob("server.db.moved-*"))
+    assert [k.read_bytes() for k in kept] == [b"legacy-session-history"]
 
 
 def test_migrate_legacy_db_path_noop_when_no_legacy_file(tmp_path, monkeypatch):

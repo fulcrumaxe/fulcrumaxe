@@ -32,42 +32,10 @@ log() { echo "[rollback-cutover] $*" >&2; }
 # Step 1: Stop the FastAPI process on :ASGI_PORT
 # ---------------------------------------------------------------------------
 
-_stopped=false
-
-# Try PID file first
-if [[ -f "$ASGI_PID_FILE" ]]; then
-  ASGI_PID=$(cat "$ASGI_PID_FILE" 2>/dev/null || true)
-  if [[ -n "$ASGI_PID" ]] && kill -0 "$ASGI_PID" 2>/dev/null; then
-    log "Stopping FastAPI on port $ASGI_PORT (PID $ASGI_PID)"
-    kill "$ASGI_PID" 2>/dev/null || true
-    sleep 1
-    if kill -0 "$ASGI_PID" 2>/dev/null; then
-      kill -9 "$ASGI_PID" 2>/dev/null || true
-      log "FastAPI (PID $ASGI_PID) force-killed"
-    else
-      log "FastAPI (PID $ASGI_PID) stopped"
-    fi
-    _stopped=true
-  else
-    log "FastAPI PID $ASGI_PID not found in process table (already stopped?)"
-  fi
-  rm -f "$ASGI_PID_FILE"
-fi
-
-# Belt-and-suspenders: kill by port if still running
-PORT_PID=$(lsof -ti tcp:"$ASGI_PORT" 2>/dev/null || true)
-if [[ -n "$PORT_PID" ]]; then
-  log "Found process on port $ASGI_PORT (PID $PORT_PID) — killing"
-  kill "$PORT_PID" 2>/dev/null || true
-  sleep 1
-  if kill -0 "$PORT_PID" 2>/dev/null; then
-    kill -9 "$PORT_PID" 2>/dev/null || true
-  fi
-  _stopped=true
-fi
-
-if [[ "$_stopped" != "true" ]]; then
-  log "No FastAPI process found on port $ASGI_PORT — nothing to stop"
+source "$REPO_ROOT/scripts/lib/own-process.sh"
+fx_stop_recorded "$ASGI_PID_FILE"
+if fx_port_busy "$ASGI_PORT"; then
+  log "$(fx_port_hint "$ASGI_PORT")"
 fi
 
 # ---------------------------------------------------------------------------

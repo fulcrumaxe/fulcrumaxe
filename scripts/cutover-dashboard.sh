@@ -68,30 +68,10 @@ fi
 # Step 2: Kill any stale :ASGI_PORT process (idempotency)
 # ---------------------------------------------------------------------------
 
-_kill_asgi_port() {
-  local pid
-  pid=$(lsof -ti tcp:"$ASGI_PORT" 2>/dev/null || true)
-  if [[ -n "$pid" ]]; then
-    log "Stopping existing process on port $ASGI_PORT (PID $pid)"
-    kill "$pid" 2>/dev/null || true
-    sleep 1
-    if kill -0 "$pid" 2>/dev/null; then
-      kill -9 "$pid" 2>/dev/null || true
-    fi
-  fi
-}
-_kill_asgi_port
-
-# Also kill by PID file if present (belt-and-suspenders for the idempotent case)
-if [[ -f "$ASGI_PID_FILE" ]]; then
-  OLD_PID=$(cat "$ASGI_PID_FILE" 2>/dev/null || true)
-  if [[ -n "$OLD_PID" ]] && kill -0 "$OLD_PID" 2>/dev/null; then
-    log "Stopping previous FastAPI process (PID $OLD_PID from PID file)"
-    kill "$OLD_PID" 2>/dev/null || true
-    sleep 1
-  fi
-  rm -f "$ASGI_PID_FILE"
-fi
+source "$REPO_ROOT/scripts/lib/own-process.sh"
+fx_stop_recorded "$ASGI_PID_FILE"
+# Checked before launching: a stranger on the port would answer /health for us.
+fx_port_busy "$ASGI_PORT" && die "$(fx_port_hint "$ASGI_PORT")"
 
 # ---------------------------------------------------------------------------
 # Step 3: Launch FastAPI on the new port
@@ -111,7 +91,7 @@ nohup env PYTHONPATH="$REPO_ROOT" \
     --log-level warning \
   > "$LOG_DIR/asgi.log" 2>&1 &
 ASGI_PID=$!
-echo "$ASGI_PID" > "$ASGI_PID_FILE"
+fx_record_process "$ASGI_PID_FILE" "$ASGI_PID"
 log "FastAPI PID: $ASGI_PID (log: $LOG_DIR/asgi.log)"
 
 # ---------------------------------------------------------------------------
