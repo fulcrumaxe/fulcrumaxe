@@ -132,6 +132,12 @@ worktree. In a project that only has the engine installed there is nothing to re
     CRITICAL: The worktree may have been created from a commit that predates recent merges.
     Always rebase to the current tip before writing any code.
 
+    Two repositories (`code_repo` set): your worktree can be behind the code repository.
+    Before you edit a file, take the current one from there:
+    `bash scripts/lib/code-plane-pr.sh default-ref` prints the ref, and
+    `bash scripts/lib/code-plane-pr.sh extract --ref <that ref>` prints a folder with its
+    tree (and on stderr the sha to pass as `--base-ref`). Edit copies of those files.
+
     git fetch origin
     MAIN_TIP=$(git rev-parse origin/{DEFAULT_BRANCH})
     BASE=$(git merge-base HEAD origin/{DEFAULT_BRANCH})

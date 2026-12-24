@@ -974,6 +974,8 @@ bash "$REPO_ROOT/scripts/lib/telemetry.sh" || true
 
 # No tests, or a command the gate cannot read: say it in the morning, not at merge.
 python3 -I "$REPO_ROOT/scripts/lib/project_test_command.py" "$OWN_ROOT" check || true
+# Two repositories: one line when the plans repository's copy of the code is behind.
+python3 -I "$REPO_ROOT/scripts/lib/code_copy.py" "$OWN_ROOT" --behind || true
 
 echo ""
 echo "==============================================================="
