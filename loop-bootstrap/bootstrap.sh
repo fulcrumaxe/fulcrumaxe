@@ -481,6 +481,17 @@ do_install() {
   # (a verify_tree_build tree, a Nix store path, a restrictive CI checkout).
   # Restore owner-write on the copy without touching the executable bit.
   chmod u+w "$dst"
+  case "$dst_dir" in
+    */.claude/agents|*/.claude/commands) engine_card_paths "$dst" ;;
+  esac
+}
+
+# engine_card_paths <file>: layout 2 only, and only for a copy of an engine card
+# or command this run has just made. A card already in the project is never
+# given to it: what a person wrote there names the person's own files.
+engine_card_paths() {
+  [[ "$LAYOUT" == "2" && ! -L "$1" ]] || return 0
+  python3 -I "$SCRIPT_DIR/card_paths.py" "$REPO_ROOT" "$ENGINE_REL" "$1"
 }
 
 # List, but do not install, agent files with an upstream update the target
@@ -512,6 +523,7 @@ do_install_agent() {
     rewrite_tmp="$(mktemp -d)"
     cp -P "$src" "$rewrite_tmp/$(basename "$src")"
     rewrite_tree_identifiers "$rewrite_tmp"
+    engine_card_paths "$rewrite_tmp/$(basename "$src")"
     if ! cmp -s "$rewrite_tmp/$(basename "$src")" "$dst"; then
       AGENT_UPSTREAM_UPDATES+=("$name")
       printf '%s\n' ".claude/agents/$name" >> "$PF_KEPT_FILE"
@@ -659,19 +671,15 @@ rewrite_tree_identifiers() {
   done < <(find "$dir" -type f -name "$name_glob" -print0 2>/dev/null)
 }
 
-# rewrite_command_paths <dir>: layout 2 only. The command docs name the
-# engine's scripts as scripts/X (where layout 1 has them); layout 2 keeps them
-# under $ENGINE_REL, so give the fx-*.md files there the same rewrite PROTOCOL.md
-# gets. A bare `scripts/` (a directory in prose) and "$ENGINE_ROOT/scripts/..."
-# (the engine checkout, not the project) are not touched.
-rewrite_command_paths() {
-  local dir="$1" f expr
+# rewrite_engine_paths <dir>: layout 2 only, for the preflight's staging folder
+# of engine copies (card_paths.py, as engine_card_paths does at install). Never
+# call it on a folder of the project.
+rewrite_engine_paths() {
+  local dir="$1"
+  local -a files=()
   [[ -d "$dir" ]] || return 0
-  expr="s|bash scripts/|bash ${ENGINE_REL}/scripts/|g;s|python3 scripts/|python3 ${ENGINE_REL}/scripts/|g;s|\`scripts/\([A-Za-z]\)|\`${ENGINE_REL}/scripts/\1|g"
-  while IFS= read -r -d '' f; do
-    [[ -L "$f" ]] && continue
-    pc_sed_i "$expr" "$f"
-  done < <(find "$dir" -type f -name 'fx-*.md' -print0 2>/dev/null)
+  mapfile -d '' files < <(find "$dir" -type f -name 'fx-*.md' -print0 2>/dev/null)
+  [[ ${#files[@]} -eq 0 ]] || python3 -I "$SCRIPT_DIR/card_paths.py" "$REPO_ROOT" "$ENGINE_REL" "${files[@]}"
 }
 
 echo "Bootstrapping autonomous loop into: $TARGET"
@@ -1039,7 +1047,7 @@ preflight_scan() {
       fx_dest "$d/"
       if [[ "$LAYOUT" == "2" && "$d" == .claude/* ]]; then
         rewrite_tree_identifiers "$stage/$d" 'fx-*.md'
-        [[ "$d" == .claude/commands ]] && rewrite_command_paths "$stage/$d"
+        rewrite_engine_paths "$stage/$d"
       else
         rewrite_tree_identifiers "$stage/${FX_D%/}"
       fi
@@ -2343,7 +2351,6 @@ if [[ "$DRY_RUN" != "true" ]]; then
     # Only the engine's own fx-* files; an agent or command of the project's is not ours to edit.
     rewrite_tree_identifiers "$TARGET/.claude/agents" 'fx-*.md'
     rewrite_tree_identifiers "$TARGET/.claude/commands" 'fx-*.md'
-    rewrite_command_paths "$TARGET/.claude/commands"
   else
     rewrite_tree_identifiers "$TARGET/.claude/agents"
     rewrite_tree_identifiers "$TARGET/.claude/commands"

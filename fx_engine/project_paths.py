@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from fx_engine import fx_paths
+from fx_engine import engine_text, fx_paths
 
 
 def root() -> str:
@@ -36,6 +36,31 @@ def main_root() -> str:
     if fx_paths.layout() == 2:
         return str(_rr._main_repo_root_from(Path(fx_paths.require_project_root())))
     return str(_rr.main_repo_root())
+
+
+def install_root() -> Path:
+    """The project this engine is installed in, told by where its files are.
+
+    Reads neither the current directory nor the environment, and never raises:
+    safe at import, and a repository nested inside the project cannot stand in
+    for it. Layout 2 is <root>/.fulcrumaxe/engine; otherwise the engine's own tree.
+    """
+    engine = Path(fx_paths._LIB_ENGINE)
+    if engine.name == "engine" and engine.parent.name == ".fulcrumaxe":
+        return engine.parent.parent
+    return engine
+
+
+def engine_refs(text: str) -> str:
+    """Engine-written *text* with the paths this project has (see engine_text).
+
+    Never pass it anything a person wrote: a task, a Spec, a note.
+    """
+    fx_paths.layout()  # a broken project, or another project's, is refused here
+    engine, project = Path(fx_paths._LIB_ENGINE), install_root()
+    if engine == project:
+        return text
+    return engine_text.installed_paths(text, str(engine), engine.relative_to(project).as_posix())
 
 
 def trusted_main_root() -> str:

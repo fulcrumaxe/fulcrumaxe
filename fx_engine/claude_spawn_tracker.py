@@ -40,6 +40,7 @@ from pathlib import Path
 # Allow running as a script from repo root: `python fx_engine/claude_spawn_tracker.py ...`
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from fx_engine import project_paths  # noqa: E402
 from fx_engine.blackboard import Blackboard  # noqa: E402
 
 # ---------------------------------------------------------------------------
@@ -90,7 +91,7 @@ class SpawnBlocked(Exception):
 
 def _load_config() -> dict:
     """Load spawn_breaker config from .autonomous-team/config.json."""
-    config_path = Path(__file__).resolve().parent.parent / ".autonomous-team" / "config.json"
+    config_path = project_paths.install_root() / ".autonomous-team" / "config.json"
     try:
         raw = json.loads(config_path.read_text())
         cfg = raw.get("spawn_breaker") or {}

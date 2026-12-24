@@ -248,9 +248,14 @@ def apply_host_execution(body: str, mode: str, *, pr: Optional[int] = None, pr_r
     A *body* with none of the sentinel/marker forms (most roles) is returned
     unchanged.
     """
+    from fx_engine import project_paths
+
     resolved = normalize_mode(mode)
-    body = body.replace(_HOST_EXECUTION_LINE_SENTINEL, host_execution_line(resolved))
-    body = body.replace(_OPERATOR_ROOT_SENTINEL, str(_repo_root()))
+    body = body.replace(_HOST_EXECUTION_LINE_SENTINEL,
+                        project_paths.engine_refs(host_execution_line(resolved)))
+    # The project, not the engine folder: the names behind it are written for the
+    # project's layout (.fulcrumaxe/engine/scripts/... in layout 2).
+    body = body.replace(_OPERATOR_ROOT_SENTINEL, str(project_paths.install_root()))
 
     if resolved == HOST:
         return body
@@ -270,6 +275,6 @@ def apply_host_execution(body: str, mode: str, *, pr: Optional[int] = None, pr_r
             out.append(body[start:])
             break
         end += len(HOST_EXEC_END)
-        out.append(_static_only_section(pr or 0, pr_repo))
+        out.append(project_paths.engine_refs(_static_only_section(pr or 0, pr_repo)))
         i = end
     return "".join(out)

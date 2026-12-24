@@ -43,11 +43,36 @@ _TEMPLATES_DIR = Path(__file__).parent / "spawn_templates"
 _FRAGMENTS_DIR = _TEMPLATES_DIR / "fragments"
 
 
+# Both slugs are written into shell commands in the prompt, so anything that is
+# not owner/name is refused. The refusal waits for render time: importing this
+# module must not fail on a project's settings.
+_REPO_SLUG = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+")
+_repo_problem = ""
+
+
+def _refused(problem: str) -> str:
+    global _repo_problem
+    _repo_problem = problem
+    return ""
+
+
+def _checked_repo(value: object, where: str) -> str:
+    if isinstance(value, str) and _REPO_SLUG.fullmatch(value):
+        return value
+    return _refused(f"{where} is not an owner/name repository: {str(value)[:80]!r}")
+
+
+def _require_repo() -> None:
+    if _repo_problem:
+        raise RuntimeError(f"fx_engine.spawn_templates: {_repo_problem}")
+
+
 def _load_repo() -> str:
     """Resolve the project repo slug for this installation.
 
     Resolution order:
-      1. .autonomous-team/project.json "repo" field (sibling of fx_engine/)
+      1. the project's .autonomous-team/project.json "repo" field (in layout 2
+         the project root, not the engine's folder)
       2. AUTONOMOUS_TEAM_REPO environment variable
       3. The origin remote in .git/config (D#2340) — a fork's origin is the
          adopter's own repo, and it is the only step that resolves in a clone
@@ -57,18 +82,28 @@ def _load_repo() -> str:
          open-source export, so a fallback here would default a forked
          adopter's tooling at this project's own repo, D#1870).
     """
-    repo_root = Path(__file__).resolve().parent.parent
     try:
-        with (repo_root / ".autonomous-team" / "project.json").open() as f:
+        from fx_engine import project_paths
+    except ImportError:  # pragma: no cover - script-style invocation
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+        from fx_engine import project_paths
+    repo_root = project_paths.install_root()
+    path = repo_root / ".autonomous-team" / "project.json"
+    try:
+        with path.open(encoding="utf-8") as f:
             data = json.load(f)
-        repo = data.get("repo")
-        if repo:
-            return repo
-    except (OSError, ValueError):
-        pass
+        if not isinstance(data, dict):
+            raise ValueError("not a JSON object")
+    except FileNotFoundError:
+        data = {}
+    except (OSError, ValueError) as exc:
+        return _refused(f"{path} cannot be read: {exc}")
+    repo = data.get("repo")
+    if repo:
+        return _checked_repo(repo, f"\"repo\" in {path}")
     env_repo = os.environ.get("AUTONOMOUS_TEAM_REPO")
     if env_repo:
-        return env_repo
+        return _checked_repo(env_repo, "AUTONOMOUS_TEAM_REPO")
     # Dual import: this module is also run as a script
     # (scripts/lint-spawn-prompt.sh calls `python3 fx_engine/spawn_templates.py`),
     # in which case sys.path[0] is fx_engine/ and the package path is unavailable.
@@ -78,7 +113,7 @@ def _load_repo() -> str:
         from _repo_remote import repo_slug_from_git_config
     repo = repo_slug_from_git_config(repo_root)
     if repo:
-        return repo
+        return _checked_repo(repo, "the origin remote")
     raise RuntimeError(
         "fx_engine.spawn_templates: could not resolve a repo slug. Set "
         "AUTONOMOUS_TEAM_REPO or add a \"repo\" field to "
@@ -108,6 +143,18 @@ def _load_fragment(name: str) -> str:
             "Create the fragment file or remove the {{{{include:{name}}}}} directive."
         )
     return frag_path.read_text(encoding="utf-8")
+
+
+def _engine_text(text: str) -> str:
+    """The paths and card names a layout 2 project has, in text the engine wrote.
+
+    Applied to templates and appendices before any value is put into them, so a
+    task or a Spec is never rewritten.
+    """
+    from fx_engine import project_paths
+    from fx_engine.role_card import rewrite_card_refs
+
+    return rewrite_card_refs(project_paths.engine_refs(text))
 
 
 def _expand_includes(template: str) -> tuple[str, list[str]]:
@@ -283,15 +330,21 @@ def _load_code_repo(base_repo: str) -> str:
     so an unreadable config degrades to "keep everything private" instead of
     to a public target.
     """
-    repo_root = Path(__file__).resolve().parent.parent
+    try:
+        from fx_engine import project_paths
+    except ImportError:  # pragma: no cover - script-style invocation
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+        from fx_engine import project_paths
+    repo_root = project_paths.install_root()
     try:
         from fx_engine._repo_planes import resolve_code_repo
     except ImportError:  # pragma: no cover - script-style invocation
         from _repo_planes import resolve_code_repo
     try:
-        return resolve_code_repo(base_repo, repo_root) or base_repo
+        code_repo = resolve_code_repo(base_repo, repo_root) or base_repo
     except (OSError, ValueError):  # pragma: no cover - unreadable config
         return base_repo
+    return _checked_repo(code_repo, "\"code_repo\" in the project's settings") if base_repo else ""
 
 
 def _make_repo_scope(repo: str, code_repo: str | None = None) -> str:
@@ -1045,6 +1098,7 @@ def render_body(
         If *role* is unknown or the template file is missing, or a fragment
         referenced via {{include:name}} does not exist.
     """
+    _require_repo()
     if role not in KNOWN_ROLES:
         raise ValueError(
             f"Unknown role '{role}'. Known roles: {', '.join(sorted(KNOWN_ROLES))}"
@@ -1135,7 +1189,7 @@ def render_body(
         from fx_engine.spawn_var_contract import assert_all_referenced_vars_supplied
         assert_all_referenced_vars_supplied(role, expanded_body, full_vars)
 
-    rendered = _substitute(expanded_body, full_vars, ignore_unknown=ignore_unknown)
+    rendered = _substitute(_engine_text(expanded_body), full_vars, ignore_unknown=ignore_unknown)
 
     if return_manifest:
         manifest = compute_manifest(role, fragment_names)
@@ -1183,6 +1237,7 @@ def render(
         is False), if the template references a variable not present in
         *vars* (when ignore_unknown is False), or if a fragment is missing.
     """
+    _require_repo()
     if role not in KNOWN_ROLES:
         raise ValueError(
             f"Unknown role '{role}'. Known roles: {', '.join(sorted(KNOWN_ROLES))}"
@@ -1278,18 +1333,18 @@ def render(
         assert_all_referenced_vars_supplied(role, expanded_body, full_vars)
 
     # Substitute variables in the expanded body.
-    rendered_body = _substitute(expanded_body, full_vars, ignore_unknown=ignore_unknown)
+    rendered_body = _substitute(_engine_text(expanded_body), full_vars, ignore_unknown=ignore_unknown)
 
     # Build mandatory appendices.
-    envelope = _ENVELOPE_BY_ROLE[role]
-    gate_checks = _GATE_CHECKS_BY_ROLE[role]
+    envelope = _engine_text(_ENVELOPE_BY_ROLE[role])
+    gate_checks = _engine_text(_GATE_CHECKS_BY_ROLE[role])
 
     sections = [
         rendered_body.rstrip(),
         "",
         "---",
         "## Repo Scope (mandatory)",
-        _REPO_SCOPE,
+        _engine_text(_REPO_SCOPE),
         "",
         "---",
         "## AGENT_OUTPUT Envelope (mandatory)",
@@ -1297,7 +1352,7 @@ def render(
         "",
         "---",
         "## Archive Protocol (mandatory)",
-        _ARCHIVE_PROTOCOL,
+        _engine_text(_ARCHIVE_PROTOCOL),
         "",
         "---",
         "## Control-Plane Gate Checks (mandatory)",
