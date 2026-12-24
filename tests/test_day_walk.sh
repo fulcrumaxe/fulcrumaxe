@@ -281,6 +281,17 @@ uninstall_preview() {
   run bash "$E/scripts/uninstall-engine.sh" --engine-root "$SRC" || rc=$?
   { [ "$rc" -eq 0 ] || [ "$rc" -eq 10 ]; } && said '^would remove [1-9][0-9]* file\(s\)' && said '^preview only'
 }
+# The real thing, last: no engine file is left, and no hook points at one.
+uninstall() {
+  run bash "$E/scripts/uninstall-engine.sh" --engine-root "$SRC" --apply || return 1
+  said '^removed [1-9][0-9]* file\(s\)' || return 1
+  if [ "$L" = 2 ]; then
+    # Records written while it ran are not the install's to delete.
+    ! find "$P/.fulcrumaxe" -type f ! -path '*/.autonomous-team/*' 2>/dev/null | grep -m5 . || { echo "engine files are left"; return 1; }
+  fi
+  ! grep -qE 'FULCRUMAXE:BEGIN|LOOP_BOOTSTRAP_TEAM_LEAD' "$P/CLAUDE.md" 2>/dev/null || { echo "CLAUDE.md still has the engine's section"; return 1; }
+  hook_files_exist
+}
 
 for L in "${LAYOUTS[@]}"; do
   echo "=== layout $L ==="
@@ -318,6 +329,7 @@ for L in "${LAYOUTS[@]}"; do
   step update-check scripts/update-check.sh update_check
   step update-preview scripts/update-apply.sh update_preview
   step uninstall-preview scripts/uninstall-engine.sh uninstall_preview
+  step uninstall scripts/uninstall-engine.sh uninstall
 done
 
 # An entry nobody reads would hide nothing and never come off.
