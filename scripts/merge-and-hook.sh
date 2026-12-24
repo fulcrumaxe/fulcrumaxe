@@ -111,8 +111,16 @@ else
   # Each of these can stand in for real evidence: the test results, the PR body,
   # labels' provenance, the CI result, the head, the dependents, the plane and
   # the merge call itself. Outside test mode none is read from the environment.
-  for _fx_var in $(compgen -v | grep -E '^(GATE1_RECEIPT_|TWO_GATE_PR_BODY_|CI_STATUS_|CI_PR_FILES_|CI_PROVENANCE_BLOCKED_|CI_KILL_SWITCH_|CI_MERGE_MODE$|CI_ENGINE_REPOS_EXTRA$|PR_DEP_|PR_DEPENDENTS_|PR_PLANE_|STEP5_TEST_MODE$)'); do
-    unset "$_fx_var"
+  # "${!PREFIX_@}" is the shell itself: compgen is missing from a bash built
+  # without completion, and the list it printed came out empty there.
+  for _fx_var in "${!GATE1_RECEIPT_@}" "${!TWO_GATE_PR_BODY_@}" "${!CI_STATUS_@}" \
+      "${!CI_PR_FILES_@}" "${!CI_PROVENANCE_BLOCKED_@}" "${!CI_KILL_SWITCH_@}" \
+      "${!PR_DEP_@}" "${!PR_DEPENDENTS_@}" "${!PR_PLANE_@}" \
+      CI_MERGE_MODE CI_ENGINE_REPOS_EXTRA STEP5_TEST_MODE; do
+    if ! unset -v "$_fx_var" || [[ -n "${!_fx_var+set}" ]]; then
+      echo "[merge-and-hook] ERROR: $_fx_var is set in the environment and cannot be cleared. Refusing to merge." >&2
+      exit 1
+    fi
   done
   unset _fx_var
 fi

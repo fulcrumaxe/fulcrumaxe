@@ -649,6 +649,31 @@ assert_not_contains "TG-8: gh pr merge NOT called" "GH_ARGS: pr merge" "$OUT_TG8
 unset TWO_GATE_PR_BODY_999
 rm -rf "$T_TG8"
 
+# ── TG-10/11: clearing must not depend on compgen, and must not fail quietly ─
+echo "Test TG-10: a bash without compgen still clears the handed-in evidence"
+T_TG10=$(mktemp -d)
+setup_stubs "$T_TG10" 0
+export TWO_GATE_PR_BODY_999="## Verification\nGate 1: PASS\nGate 2: PASS"
+OUT_TG10=$(compgen() { return 127; }; export -f compgen
+  STUB_HEAD_SHA="deadbeefdeadbeefdeadbeefdeadbeefdeadbeef" MERGE_GATE_TEST_MODE="" run_script "$T_TG10" --pr 999 2>&1)
+RC_TG10=$?
+assert_exit "TG-10: exits 1" 1 "$RC_TG10"
+assert_contains "TG-10: the Two-Gate check fails" "Two-Gate check FAILED" "$OUT_TG10"
+assert_not_contains "TG-10: gh pr merge NOT called" "GH_ARGS: pr merge" "$OUT_TG10"
+rm -rf "$T_TG10"
+
+echo "Test TG-11: a variable that cannot be cleared stops the merge"
+T_TG11=$(mktemp -d)
+setup_stubs "$T_TG11" 0
+OUT_TG11=$(unset() { return 1; }; export -f unset
+  MERGE_GATE_TEST_MODE="" run_script "$T_TG11" --pr 999 2>&1)
+RC_TG11=$?
+assert_exit "TG-11: exits 1" 1 "$RC_TG11"
+assert_contains "TG-11: says why" "cannot be cleared" "$OUT_TG11"
+assert_not_contains "TG-11: gh pr merge NOT called" "GH_ARGS: pr merge" "$OUT_TG11"
+builtin unset TWO_GATE_PR_BODY_999
+rm -rf "$T_TG11"
+
 # ── TG-9: test mode without a named gh stand-in merges nothing ───────────────
 echo "Test TG-9: test mode, gh stand-in not named — refused before any gh call"
 for TG9_CASE in unnamed wrong-path unmarked; do

@@ -172,7 +172,9 @@ def test_config_override_wins_over_package_json_and_gets_scratch_env(repo):
         {"tests": {"command": [
             "sh", "-c",
             "echo $AUTONOMOUS_TEAM_STATE_DIR > state.txt; echo \"${GATE1_NO_GH}|${MY_TOKEN-unset}|${GH_TOKEN-unset}\" > env.txt"]}}))
-    p, m = _run(repo, ["x.txt"], extra_env={"MY_TOKEN": "secret", "GH_TOKEN": "secret2"})
+    # As in a bash built without completion, where compgen does not exist.
+    p, m = _run(repo, ["x.txt"], extra_env={
+        "MY_TOKEN": "secret", "GH_TOKEN": "secret2", "BASH_FUNC_compgen%%": "() { return 127; }"})
     assert p.returncode == 0, p.stderr
     assert m["project_tests"]["arm"] == "config"
     assert (repo / "state.txt").read_text().strip() not in ("", str(Path.home()))

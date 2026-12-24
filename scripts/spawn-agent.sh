@@ -223,25 +223,34 @@ fi
 _ENV_SCRUB_ALLOWLIST=" CLAUDE_CODE_SSE_PORT  CLAUDECODE  CLAUDE_CODE_MESSAGING_SOCKET  CLAUDE_CODE_MESSAGING_TOKEN  CLAUDE_CODE_BRIDGE_SESSION_ID  CLAUDE_CODE_CHILD_SESSION  CLAUDE_CODE_SESSION_ID  CLAUDE_CODE_ENTRYPOINT  CLAUDE_CODE_EXECPATH  CLAUDE_PID  CLAUDE_EFFORT "
 
 _ENV_SCRUB_VARS=()
-while IFS= read -r _var; do
-  # Match patterns: ANTHROPIC_API_KEY | CLAUDE_* | *_API_KEY | *_TOKEN
-  if [[ "$_var" == "ANTHROPIC_API_KEY" ]] \
-     || [[ "$_var" == CLAUDE_* ]] \
-     || [[ "$_var" == *_API_KEY ]] \
-     || [[ "$_var" == *_TOKEN ]]; then
-    # Skip allow-listed vars (e.g. CLAUDE_CODE_SSE_PORT)
-    if [[ "$_ENV_SCRUB_ALLOWLIST" == *" $_var "* ]]; then
-      continue
+# Every variable name, one first letter at a time: "${!a@}" is the shell itself,
+# where compgen is missing from a bash built without completion.
+for _first in _ {a..z} {A..Z}; do
+  eval "_names=(\"\${!${_first}@}\")"
+  for _var in "${_names[@]}"; do
+    # Match patterns: ANTHROPIC_API_KEY | CLAUDE_* | *_API_KEY | *_TOKEN
+    if [[ "$_var" == "ANTHROPIC_API_KEY" ]] \
+       || [[ "$_var" == CLAUDE_* ]] \
+       || [[ "$_var" == *_API_KEY ]] \
+       || [[ "$_var" == *_TOKEN ]]; then
+      # Skip allow-listed vars (e.g. CLAUDE_CODE_SSE_PORT)
+      if [[ "$_ENV_SCRUB_ALLOWLIST" == *" $_var "* ]]; then
+        continue
+      fi
+      _ENV_SCRUB_VARS+=("$_var")
     fi
-    _ENV_SCRUB_VARS+=("$_var")
-  fi
-done < <(compgen -v)
+  done
+done
+unset _first _names
 
 _ENV_SCRUB_COUNT="${#_ENV_SCRUB_VARS[@]}"
 
 # Step 1: Unset in this process (for --dry-run-env-dump verification)
 for _var in "${_ENV_SCRUB_VARS[@]}"; do
-  unset "$_var"
+  if ! unset -v "$_var" || [[ -n "${!_var+set}" ]]; then
+    echo "[env-scrub] ERROR: $_var cannot be cleared. Refusing to spawn." >&2
+    exit 1
+  fi
 done
 unset _var
 
