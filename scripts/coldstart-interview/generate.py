@@ -13,6 +13,10 @@ Writes exactly two files into --out:
     config.json        -- dial defaults derived from the "autonomy" topic
     CLAUDE.project.md  -- a project-specific CLAUDE.md overlay (NOT the canonical file)
 
+A config.json already there is merged, not replaced: only the keys the answers
+speak to change, and every other key (the repositories, the tests block, the
+rest of the gates) is kept. One that cannot be read stops the run.
+
 Never writes to any engine-sync [include] path (scripts/*.sh, hooks/*.py,
 .claude/agents/*.md) or to the canonical CLAUDE.md body -- see
 test_generate.py::test_engine_boundary_guard.
@@ -30,6 +34,7 @@ import json
 import os
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 CORE_TOPIC_IDS = ("mode", "identity", "stack", "deploy", "autonomy", "mission")
@@ -346,6 +351,64 @@ def build_claude_overlay(resolved: dict) -> str:
     return "\n".join(lines)
 
 
+def read_existing_config(path: Path) -> dict:
+    """The config.json already in the output folder, {} when there is none."""
+    if not os.path.lexists(path):
+        return {}
+    problem = None
+    if path.is_symlink() or not path.is_file():
+        problem = "it is not a plain file"
+    else:
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            problem = str(exc)
+        else:
+            if isinstance(data, dict):
+                return data
+            problem = "it does not hold one JSON object"
+    raise ConfigGenerationError(
+        f"cannot read {path}: {problem}. Nothing was written; fix or move that file and run this again."
+    )
+
+
+def merge_config(existing: dict, new: dict) -> dict:
+    """`existing` with the values the answers speak to taken from `new`."""
+    merged = dict(existing)
+    for key, value in new.items():
+        old = existing.get(key)
+        if key in ("project", "gates") and isinstance(old, dict):
+            merged[key] = {**old, **value}
+        elif key == "dials" and isinstance(old, dict):
+            dials = dict(old)
+            for name, dial in value.items():
+                have = old.get(name)
+                if isinstance(have, dict):
+                    # Directives and a ceiling someone set stay; the level obeys that ceiling.
+                    dial = {**dial, **{k: v for k, v in have.items() if k != "level"}}
+                    level = value[name]["level"]
+                    ceiling = dial.get("ceiling")
+                    dial["level"] = min(level, ceiling) if isinstance(ceiling, int) else level
+                dials[name] = dial
+            merged[key] = dials
+        else:
+            merged[key] = value
+    return merged
+
+
+def write_atomically(path: Path, text: str) -> None:
+    mode = path.stat().st_mode & 0o777 if path.is_file() else 0o644
+    handle, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.chmod(temporary, mode)
+        os.replace(temporary, path)
+    finally:
+        if os.path.lexists(temporary):
+            os.unlink(temporary)
+
+
 def generate(
     answers_path: Path,
     out_dir: Path,
@@ -357,7 +420,14 @@ def generate(
     resolved = resolve_answers(manifest, answers)
     roles_map = load_roles_map(roles_map_path)
 
+    config_path = out_dir / "config.json"
+    overlay_path = out_dir / "CLAUDE.project.md"
+    existing = read_existing_config(config_path)
+
     config = build_config(resolved)
+    # A login set in the file by hand counts when the interview has none.
+    if not config["boss_github_username"] and existing.get("boss_github_username"):
+        config["boss_github_username"] = existing["boss_github_username"]
     # Fail closed before anything is written -- D#2558 AC12: a half-written
     # output dir on a rejected login would be worse than no output at all.
     _validate_boss_github_username(config["boss_github_username"])
@@ -365,16 +435,8 @@ def generate(
     overlay = build_claude_overlay(resolved)
 
     out_dir.mkdir(parents=True, exist_ok=True)
-
-    config_path = out_dir / "config.json"
-    overlay_path = out_dir / "CLAUDE.project.md"
-
-    with open(config_path, "w", encoding="utf-8") as f:
-        json.dump(config, f, indent=2, sort_keys=True)
-        f.write("\n")
-
-    with open(overlay_path, "w", encoding="utf-8") as f:
-        f.write(overlay)
+    write_atomically(config_path, json.dumps(merge_config(existing, config), indent=2, sort_keys=True) + "\n")
+    write_atomically(overlay_path, overlay)
 
 
 def main(argv=None) -> int:

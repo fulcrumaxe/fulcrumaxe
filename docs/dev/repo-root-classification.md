@@ -12,7 +12,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1948 |
+| engine | 1949 |
 | project | 429 |
 | unclear | 1276 |
 | files | 686 |
@@ -273,7 +273,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/interactive-metrics-tick.sh | 1 | 1 | 2 |
 | scripts/lib/ci-status-check.sh | 1 | 3 | 2 |
 | scripts/lib/coldstart-backlog.sh | 3 | 0 | 0 |
-| scripts/lib/coldstart-halt-flow.sh | 5 | 0 | 0 |
+| scripts/lib/coldstart-halt-flow.sh | 6 | 0 | 0 |
 | scripts/lib/coldstart-noninteractive.sh | 4 | 0 | 0 |
 | scripts/lib/discussion-merge-count.sh | 2 | 0 | 0 |
 | scripts/lib/engine_emit.py | 0 | 0 | 1 |

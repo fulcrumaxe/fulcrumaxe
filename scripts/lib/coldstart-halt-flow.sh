@@ -46,6 +46,7 @@ _INTERVIEW_HARNESS="$_HALT_REPO_ROOT/scripts/coldstart-interview/harness.sh"
 _INTERVIEW_QUESTIONS="$_HALT_REPO_ROOT/scripts/coldstart-interview/questions.json"
 _TUTOR="$_HALT_REPO_ROOT/scripts/coldstart-tutorial/tutor.sh"
 _SEED_BACKLOG="$_HALT_REPO_ROOT/scripts/coldstart-interview/seed-backlog.py"
+_GENERATE="$_HALT_REPO_ROOT/scripts/coldstart-interview/generate.py"
 
 # shellcheck source=scripts/lib/identity-resolve.sh
 source "$_HALT_LIB_DIR/identity-resolve.sh"
@@ -156,7 +157,9 @@ Open with the mission/vision question, not a stack checklist. Choose each follow
 adaptively from prior answers, the repo signals, and the domain. Treat questions.json
 as a coverage checklist, not a script -- every core topic needs an answer, but order,
 phrasing, and depth are yours to choose. Persist every answer via --record-topic as you
-go, confirm --coverage-check comes back empty, then --finish-session and run generate.py.
+go, confirm --coverage-check comes back empty, then --finish-session and put the answers into
+config.json (other settings there are kept):
+  python3 $_GENERATE --answers "$state_dir/coldstart/$session/answers.json" --out "$repo_path/.autonomous-team"
 
 GITHUB REPO STATE (D#2227): by the time you're reading this, preflight already
 checked -- if "$repo_path" has a github.com origin remote, gh confirmed the active
@@ -315,9 +318,8 @@ print(d.get('topics', {}).get('backlog', {}).get('seed_backlog', 'no'))
   fi
 
   cat <<EOF
-[coldstart] backlog seeding requested. Once you've run generate.py to produce
-this project's config.json (if you haven't already), seed its starter
-Discussion backlog with:
+[coldstart] backlog seeding requested. Once this project's config.json holds
+your answers (see above), seed its starter Discussion backlog with:
 
     python3 $_SEED_BACKLOG --answers $ans_path
 
@@ -328,16 +330,70 @@ GitHub failure it degrades to a local replay file and still exits 0.
 EOF
 }
 
+# --- the answers into the config ------------------------------------------
+
+# Run after an interview a person answered. generate.py merges, so the keys the
+# install wrote stay; when it refuses, say the one command that does it later.
+_coldstart_halt_apply() {
+  local repo_path="$1" session="$2"
+  local answers="${AUTONOMOUS_TEAM_STATE_DIR:-$HOME/.autonomous-forever-state}/coldstart/$session/answers.json"
+  local out="$repo_path/.autonomous-team"
+  [[ -f "$answers" && -d "$out" ]] || return 0
+  if python3 -I "$_GENERATE" --answers "$answers" --out "$out"; then
+    echo "[coldstart] your answers are now in $out/config.json (other settings there are kept); commit it with your files."
+  else
+    echo "[coldstart] your answers are stored but NOT yet in $out/config.json. Fix what is named above" >&2
+    echo "            (for the login: add \"boss_github_username\": \"<login>\" to that file), then run:" >&2
+    echo "    python3 $_GENERATE --answers $answers --out $out" >&2
+  fi
+}
+
+# The newest interview that was started and not finished, if there is one.
+_coldstart_halt_unfinished_session() {
+  python3 -I - "${AUTONOMOUS_TEAM_STATE_DIR:-$HOME/.autonomous-forever-state}/coldstart" <<'PYEOF'
+import json, os, sys
+
+root = sys.argv[1]
+names = sorted((n for n in os.listdir(root) if n.startswith("cs-")), reverse=True) if os.path.isdir(root) else []
+
+
+def load(name, file):
+    try:
+        with open(os.path.join(root, name, file), encoding="utf-8") as handle:
+            return json.load(handle)
+    except (OSError, ValueError):
+        return {}
+
+
+for name in names:
+    topics = load(name, "answers.json").get("topics", {})
+    if set(topics) - {"mode"}:
+        if not load(name, "timing.json").get("core_complete"):
+            print(name)
+        break
+PYEOF
+}
+
 # --- entry point: real run ---------------------------------------------------
 
 coldstart_halt_flow() {
   local repo_path="$1" project_name="$2" mode="$3"
-  local session
-  session="$(bash "$_INTERVIEW_HARNESS" --start-session)"
+  local session=""
+  # A person at a terminal picks up where they stopped; finished topics are kept.
+  if [[ -t 0 && "${COLDSTART_AGENT_DRIVEN:-0}" -ne 1 && "${COLDSTART_HALT_NONINTERACTIVE:-0}" -ne 1 ]]; then
+    session="$(_coldstart_halt_unfinished_session)"
+    if [[ -n "$session" ]]; then
+      echo "[coldstart] continuing the interview you stopped ($session); answered topics are not asked again."
+    fi
+  fi
+  [[ -n "$session" ]] || session="$(bash "$_INTERVIEW_HARNESS" --start-session)"
   echo "[coldstart] interview session: $session"
 
   _coldstart_halt_orient "$project_name" "$repo_path" "$mode"
   _coldstart_halt_interview "$project_name" "$session" "$mode" "$repo_path"
+  if [[ "${COLDSTART_AGENT_DRIVEN:-0}" -ne 1 && "${COLDSTART_HALT_NONINTERACTIVE:-0}" -ne 1 ]]; then
+    _coldstart_halt_apply "$repo_path" "$session"
+  fi
   _coldstart_halt_tutorial_offer "$session"
   _coldstart_halt_seed_backlog_offer "$session"
 }
