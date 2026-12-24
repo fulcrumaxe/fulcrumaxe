@@ -104,7 +104,12 @@ P=""; E=""; L=""
 step() {
   local name="$1" script="$2" rc=0 hollow=0 entry expected; shift 2
   RAN="$RAN|$L $name|"
-  if [ "$script" != - ]; then
+  # A script the install did not deliver has nothing to empty; its step has to fail.
+  if [ "$script" != - ] && [ ! -f "$E/$script" ]; then
+    if ( cd "$P" && "$@" ) >/dev/null 2>&1 </dev/null; then
+      FAIL=$((FAIL + 1)); echo "  FAIL: $name passes although $script is not installed"; return
+    fi
+  elif [ "$script" != - ]; then
     cp -p "$E/$script" "$WORK/saved"
     case "$script" in
       *.py) echo 'raise SystemExit(0)' > "$E/$script" ;;
@@ -136,9 +141,12 @@ OUT=""
 run() { local rc=0; OUT="$("$@" 2>&1)" || rc=$?; printf '%s\n' "$OUT"; return "$rc"; }
 said() { grep -qE -- "$1" <<<"$OUT" || { echo "the step did not say: $1"; return 1; }; }
 
-# Files the engine folder holds, caches aside: nothing in a day may add to them
-# in layout 2, where that folder is the engine's and not the project.
-engine_files() { (cd "$E" && find . \( -name __pycache__ -o -name .venv -o -name .git \) -prune -o -type f -print | LC_ALL=C sort); }
+# Files the engine folder holds and what is in them, caches aside: nothing in a
+# day may add or change one in layout 2, where that folder is not the project.
+engine_files() {
+  (cd "$E" && find . \( -name __pycache__ -o -name .venv -o -name .git \) -prune -o -type f -exec sha256sum {} + \
+    | awk '{print $2 " " $1}' | LC_ALL=C sort)
+}
 engine_untouched() { diff <(cat "$WORK/engine.before") <(engine_files); }
 
 coldstart() { COLDSTART_STATE_ROOT="$HOME" bash "$E/scripts/coldstart.sh" --path "$P" --name widget --mode existing; }
@@ -159,6 +167,7 @@ PY
 coldstart_wiring() { set_owner && run coldstart && said 'boss_github_username is configured and valid'; }
 # The project's settings must carry the sandbox hook for every tool it guards.
 guard_registered() {
+  hook_files_exist || return 1
   python3 - "$P/.claude/settings.json" <<'PY'
 import json, sys
 have = {e.get("matcher") for e in json.load(open(sys.argv[1]))["hooks"]["PreToolUse"]
@@ -192,9 +201,39 @@ guard_refuses() {
   rmdir "$wt"
   return "$bad"
 }
+# Every command registered for a hook, in either settings file, must name files
+# that exist: python exits 2 on a missing one, which a hook reads as "block".
+hook_files_exist() {
+  CLAUDE_PROJECT_DIR="$P" python3 - <<'PY'
+import json, os, re, sys
+root, missing = os.environ["CLAUDE_PROJECT_DIR"], []
+for name in ("settings.json", "settings.local.json"):
+    path = os.path.join(root, ".claude", name)
+    if not os.path.isfile(path):
+        continue
+    for event, entries in json.load(open(path)).get("hooks", {}).items():
+        for hook in (h for e in entries for h in e.get("hooks", [])):
+            command = hook.get("command", "")
+            for script in re.findall(r"[^\s\"']+\.(?:py|sh)\b", command):
+                if not os.path.isfile(os.path.join(root, script.replace("$CLAUDE_PROJECT_DIR", root))):
+                    missing.append(f"{name} {event}: no such file: {command}")
+print("\n".join(missing), end="")
+sys.exit(1 if missing else 0)
+PY
+}
+# The morning with its sweeps. The stubs above keep them away from this
+# machine's processes, services and network. A sweep reports a failure in the
+# output and still exits 0, so the output is read.
 start_the_day() {
   rm -f "$P"/.autonomous-team/PLAN-*.md
-  run bash "$E/scripts/start-the-day.sh" --no-sweeps || return 1
+  run bash "$E/scripts/start-the-day.sh" || return 1
+  hook_files_exist || return 1
+  # "STALENESS: UNREACHABLE" is the advisory that the code plane cannot be asked,
+  # which here it cannot: there is no network.
+  if grep -v 'STALENESS: UNREACHABLE' <<<"$OUT" \
+    | grep -E "FAILED|failed|can't open file|Traceback|No such file or directory|Less than 4 symlinks"; then
+    echo "a part of the morning failed"; return 1
+  fi
   test -s "$P/.autonomous-team/PLAN-$(date +%F).md" || { echo "no plan for today in the project"; return 1; }
   said 'Ready to drive' || return 1
   ! grep -qE 'setup-state-dir failed|No PLAN-\*\.md file found|duckdb read failed' <<<"$OUT" && { [ "$L" = 1 ] || engine_untouched; }
@@ -215,12 +254,17 @@ gate1() {
 }
 merge() {
   rm -f "$WORK/merged"
+  find "$P" -path '*/hook-events/done/*.json' -delete
   STUB_SHA="$(cat "$WORK/sha$L")" AUTONOMOUS_TEAM_LOG_FILE="$WORK/team$L.log" MERGE_AND_HOOK_LOG_DIR="$WORK" \
     CI_STATUS_TEST_MODE=1 CI_KILL_SWITCH_OVERRIDE=HTTP_404 CI_ENGINE_REPOS_EXTRA="$SLUG" \
     CI_STATUS_TEST_AUDIT_FILE="$WORK/audit$L.jsonl" CI_MERGE_PROBE_ATTEMPTS=1 CI_MERGE_PROBE_INTERVAL=0 CI_MAX_WAIT_SECONDS=15 \
     PR_DEPENDENTS_TEST_MODE=1 PR_DEP_HEADREF_77=add-thing PR_DEP_OPEN_LIST_JSON='[]' \
     PR_PLANE_RESOLVE_OVERRIDE_NAME=discussion PR_PLANE_RESOLVE_OVERRIDE_REPO="$SLUG" \
-    bash "$E/scripts/merge-and-hook.sh" --pr 77 && grep -qE "^pr merge .* 77 --repo $SLUG" "$WORK/merged"
+    bash "$E/scripts/merge-and-hook.sh" --pr 77 || return 1
+  grep -qE "^pr merge .* 77 --repo $SLUG" "$WORK/merged" || { echo "the merge was not asked for"; return 1; }
+  # The wrapper does not fail when its post-merge hook does nothing; its marker does.
+  find "$P" -path '*/hook-events/done/*.json' -exec grep -lE '"pr(_number)?": *"?77\b' {} + 2>/dev/null \
+    | grep -q . || { echo "the post-merge hook recorded nothing for pull request 77"; return 1; }
 }
 update_check() {
   local rc=0

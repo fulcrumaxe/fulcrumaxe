@@ -27,6 +27,7 @@ bad()  { echo "FAIL: $1"; [[ -n "${2:-}" ]] && echo "      $2"; FAIL=$((FAIL + 1
 P="$T/proj"
 mkdir -p "$P/scripts" "$P/hooks" "$P/fx_engine" "$P/.claude" "$P/.autonomous-team" "$T/home"
 cp "$REPO_ROOT/scripts/install-sandbox-hook.sh" "$REPO_ROOT/scripts/audit-registered-hooks.sh" "$P/scripts/"
+mkdir -p "$P/scripts/lib"; cp "$REPO_ROOT/scripts/lib/project-root.sh" "$(dirname "$REPO_ROOT/scripts/lib/project-root.sh")/fx-paths.sh" "$P/scripts/lib/"
 cp "$REPO_ROOT"/hooks/*.py "$P/hooks/"
 cp "$REPO_ROOT"/fx_engine/*.py "$P/fx_engine/"
 cp "$REPO_ROOT/.gitignore" "$P/.gitignore"
@@ -43,6 +44,7 @@ git -C "$P" -c user.email=t@t -c user.name=t commit -q -m base
 BLOCK="$T/block.sh"
 {
   echo 'SELFHEAL_WARNS=()'
+  echo 'REPO_ROOT="$PWD"'   # the engine tree; here the fixture itself
   sed -n '/^# 2\. Sandbox hook/,/^# 4\. Dashboard ports/p' "$REPO_ROOT/scripts/start-the-day.sh" | sed '$d'
   echo 'printf "WARNS:%s\n" "${#SELFHEAL_WARNS[@]}"'
 } > "$BLOCK"
@@ -85,6 +87,7 @@ reset_proj() {  # $1=dir; fresh repo with an EMPTY tracked settings file
   local d="$1"
   rm -rf "$d"; mkdir -p "$d/scripts" "$d/hooks" "$d/fx_engine" "$d/.claude" "$d/.autonomous-team"
   cp "$REPO_ROOT/scripts/install-sandbox-hook.sh" "$REPO_ROOT/scripts/audit-registered-hooks.sh" "$d/scripts/"
+  mkdir -p "$d/scripts/lib"; cp "$REPO_ROOT/scripts/lib/project-root.sh" "$(dirname "$REPO_ROOT/scripts/lib/project-root.sh")/fx-paths.sh" "$d/scripts/lib/"
   cp "$REPO_ROOT"/hooks/*.py "$d/hooks/"; cp "$REPO_ROOT"/fx_engine/*.py "$d/fx_engine/"
   cp "$REPO_ROOT/.gitignore" "$d/.gitignore"
   echo '{}' > "$d/.claude/settings.json"; echo '{}' > "$d/.autonomous-team/config.json"
@@ -208,6 +211,7 @@ if echo "$OUTJ" | grep -q 'Gate values correct'; then bad "corrupt config.json s
 # Installer default (coldstart/operator) still targets the tracked file.
 P2="$T/proj2"; mkdir -p "$P2/scripts" "$P2/hooks" "$P2/.claude"
 cp "$REPO_ROOT/scripts/install-sandbox-hook.sh" "$P2/scripts/"; cp "$REPO_ROOT"/hooks/*.py "$P2/hooks/"
+mkdir -p "$P2/scripts/lib"; cp "$REPO_ROOT/scripts/lib/project-root.sh" "$(dirname "$REPO_ROOT/scripts/lib/project-root.sh")/fx-paths.sh" "$P2/scripts/lib/"
 (cd "$P2" && HOME="$T/home" bash scripts/install-sandbox-hook.sh >/dev/null 2>&1)
 if grep -q 'sandbox.py' "$P2/.claude/settings.json" && [[ ! -e "$P2/.claude/settings.local.json" ]]; then ok "default install still writes tracked settings.json"
 else bad "default install target changed"; fi

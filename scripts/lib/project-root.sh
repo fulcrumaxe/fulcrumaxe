@@ -47,6 +47,19 @@ fx_project_root() {
   fi
 }
 
+# The project this engine is installed in, whatever the cwd or the environment
+# say: in layout 2 the folder holding .fulcrumaxe/engine, in layout 1 the engine
+# tree itself. For scripts that pull, install hooks or write state, where another
+# repository's cwd must never redirect them.
+fx_own_project_root() {
+  local engine="$_FX_PROJECT_ROOT_LIB_ENGINE"
+  if [ "$(basename "$engine")" = engine ] && [ "$(basename "$(dirname "$engine")")" = .fulcrumaxe ]; then
+    dirname "$(dirname "$engine")"
+  else
+    printf '%s\n' "$engine"
+  fi
+}
+
 # git with every discovery-altering variable removed. Keep in step with
 # _GIT_DISCOVERY_VARS in fx_engine/repo_root.py.
 _fx_git() {

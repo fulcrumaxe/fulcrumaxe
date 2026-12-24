@@ -135,6 +135,7 @@ HOOK="$GITDIR/hooks/pre-push"
 # operator runs it, so copy it into the fixture and run it there.
 mkdir -p "$WORK/scripts"
 cp "$INSTALLER" "$WORK/scripts/install-pre-push-guard.sh"
+mkdir -p "$WORK/scripts/lib"; cp "$(dirname "$INSTALLER")/lib/project-root.sh" "$(dirname "$INSTALLER")/lib/fx-paths.sh" "$WORK/scripts/lib/"
 
 # ── Test 1: install writes one executable hook, exit 0 ────────────────────
 TEST_NAME="first install: exit 0, one executable .git/hooks/pre-push"
@@ -258,6 +259,7 @@ FOREIGN="$(make_fixture foreign)"
 FOREIGN_GITDIR="$(git -C "$FOREIGN" rev-parse --absolute-git-dir)"
 mkdir -p "$FOREIGN/scripts" "$FOREIGN_GITDIR/hooks"
 cp "$INSTALLER" "$FOREIGN/scripts/install-pre-push-guard.sh"
+mkdir -p "$FOREIGN/scripts/lib"; cp "$(dirname "$INSTALLER")/lib/project-root.sh" "$(dirname "$INSTALLER")/lib/fx-paths.sh" "$FOREIGN/scripts/lib/"
 printf '#!/bin/sh\n# somebody else got here first\nexit 0\n' > "$FOREIGN_GITDIR/hooks/pre-push"
 chmod 755 "$FOREIGN_GITDIR/hooks/pre-push"
 FOREIGN_SUM="$(cksum < "$FOREIGN_GITDIR/hooks/pre-push")"
@@ -277,6 +279,7 @@ HP="$(make_fixture hookspath)"
 HP_GITDIR="$(git -C "$HP" rev-parse --absolute-git-dir)"
 mkdir -p "$HP/scripts" "$HP/elsewhere-hooks"
 cp "$INSTALLER" "$HP/scripts/install-pre-push-guard.sh"
+mkdir -p "$HP/scripts/lib"; cp "$(dirname "$INSTALLER")/lib/project-root.sh" "$(dirname "$INSTALLER")/lib/fx-paths.sh" "$HP/scripts/lib/"
 git -C "$HP" config core.hooksPath "$HP/elsewhere-hooks"
 OUT10="$(bash "$HP/scripts/install-pre-push-guard.sh" 2>&1)"
 RC10=$?

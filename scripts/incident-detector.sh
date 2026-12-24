@@ -19,9 +19,10 @@
 
 set -euo pipefail
 
+ENGINE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 cd "$REPO_ROOT"
-source "${REPO_ROOT}/scripts/lib/repo-resolve.sh"
+source "${ENGINE_ROOT}/scripts/lib/repo-resolve.sh"
 REPO="$(_resolve_repo)"
 
 DRY_RUN=false
@@ -52,7 +53,7 @@ CB_STATUS=""
 CB_TRIPPED_ROLES="[]"
 CB_TRIPPED_COUNT=0
 
-if python3 fx_engine/circuit_breaker.py status --json > /tmp/cb-status.json 2>/dev/null; then
+if python3 "$ENGINE_ROOT/fx_engine/circuit_breaker.py" status --json > /tmp/cb-status.json 2>/dev/null; then
   CB_STATUS=$(cat /tmp/cb-status.json)
   # Extract tripped roles — expects {"tripped_roles": ["executor", ...], ...}
   CB_TRIPPED_ROLES=$(python3 -c "
@@ -86,7 +87,7 @@ fi
 STALLED_SUBSYSTEMS="[]"
 STALLED_COUNT=0
 
-if python3 fx_engine/health_monitor.py check --json > /tmp/health-status.json 2>/dev/null; then
+if python3 "$ENGINE_ROOT/fx_engine/health_monitor.py" check --json > /tmp/health-status.json 2>/dev/null; then
   # Extract stalled subsystems — expects {"subsystems": {"name": {"status": "stalled", "stalled_since": ...}}}
   STALLED_JSON=$(python3 -c "
 import json, sys

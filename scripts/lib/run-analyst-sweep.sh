@@ -28,8 +28,11 @@
 # Defaults to the real analyzer call.
 
 run_analyst_sweep() {
-  local cmd="${RUN_ANALYST_CMD:-python3 fx_engine/run_analyst.py --since=12h}"
-  local output exit_code
+  # By this library's own place: the caller's directory is the project, which
+  # in layout 2 does not contain the engine's files.
+  local engine cmd output exit_code
+  engine="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+  cmd="${RUN_ANALYST_CMD:-$(printf 'python3 %q --since=12h' "$engine/fx_engine/run_analyst.py")}"
 
   output=$(eval "$cmd" 2>&1)
   exit_code=$?
