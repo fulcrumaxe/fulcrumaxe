@@ -138,21 +138,26 @@ Checks per tab (single-screen):
 Never interpolate raw cell text into Discussion titles or instruction text.
 
 ```python
+import datetime
+import pathlib
+
 from fx_engine.tui_tester_helpers import enforce_filing_cap, format_bug_body
 
 fail_findings = [f for f in results["findings"] if f["status"] == "fail"]
 to_file, overflow = enforce_filing_cap(fail_findings, filed_so_far=0)
 
-filed_count = 0
-filed_numbers = []
-for finding in to_file:
+filed_paths = []
+for index, finding in enumerate(to_file):
     title = f"[Bug] TUI: {finding['check_name']} failure on tab {finding['tab']}"
     body  = format_bug_body(finding)   # evidence in fenced blocks — safe
-    # Post to GitHub Discussions:
-    # gh api graphql ... createDiscussion(repositoryId:..., categoryId:..., title:..., body:...)
-    # Use --repo {{REPO}}
-    filed_count += 1
-    filed_numbers.append(N)  # capture returned discussion number
+    # You cannot create a Discussion. Write it for the Team Lead to publish:
+    folder = pathlib.Path(".discussion-outbox/new") / f"tui-bug-{index}"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "title").write_text(title + "\n")
+    (folder / "category").write_text("General\n")
+    since = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    (folder / "body.md").write_text(f"<!-- STATUS:DISCUSSING SINCE:{since} -->\n\n{body}")
+    filed_paths.append(str(folder.resolve()))
 
 if overflow:
     # Aggregate remaining failures as a comment on a single parent verification Discussion.
@@ -175,7 +180,7 @@ Include:
 - `findings` array (full N_tabs × checks rows)
 - `tab_render_ms` map (single-screen mode) or `screens` count (sweep mode)
 - `verdict`: "pass" (zero fails) | "needs-fix" (≥1 fail) | "fail" (hard-kill or import error) | "skip" (cooldown)
-- `filed_discussions`: list of filed Discussion numbers
+- `filed_discussions`: list of the folders you wrote (they have no numbers yet)
 
 ---
 

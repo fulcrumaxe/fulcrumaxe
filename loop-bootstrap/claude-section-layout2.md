@@ -10,6 +10,8 @@ files are not touched. Its agents are `.claude/agents/fx-*.md` and its commands 
 Commands: `/fx-start-the-day` (morning ritual), `/fx-coldstart` (onboarding), `/fx-update`
 (bring the engine current).
 
+**A new idea gets a Spec first.** A new idea goes to `project-manager`, which writes the Discussion and the Spec. Publish it if it is new, show it to the person and wait for their yes. Only then start an `executor`, with `--discussion <N>`. Never write the Spec yourself in an executor's brief.
+
 The Team Lead protocol, the merge rules and the hard stops are in
 `.fulcrumaxe/engine/PROTOCOL.md`:
 

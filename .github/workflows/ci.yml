@@ -683,6 +683,14 @@ jobs:
       - name: Walk a first day with the installed scripts, layout 1 and layout 2
         run: bash tests/test_day_walk.sh
 
+      - name: An executor starts only against a Discussion with a Spec
+        run: bash tests/test_spawn_needs_discussion.sh
+
+      - name: A new Discussion is published by the Team Lead, in the plans repo
+        env:
+          AUTONOMOUS_TEAM_STATE_DIR: ${{ runner.temp }}/publish-test-state
+        run: python3 -m pytest -q tests/test_publish_discussions.py
+
       - name: An owner login that is not set yet trusts nobody extra
         run: bash tests/test_unset_owner_trust.sh
 

@@ -101,7 +101,8 @@ Identify stale wiki pages and CHANGELOG entries caused by this PR, edit them in 
       Human-voice rule: developer-Slack tone. No "Spec", "Discussion #N", or jargon
       a new operator wouldn't understand.
    e. If the change is large enough to need a brand-new wiki page, DO NOT create it here.
-      File a follow-up [Doc] Discussion instead and skip to step 5.
+      Write a follow-up [Doc] Discussion to `.discussion-outbox/new/<short-name>/`
+      (`title`, `category`, `body.md`) for the Team Lead to publish, and skip to step 5.
 
 5. Update CHANGELOG if the PR touches user-facing surfaces:
    - New CLI flag or command -> add entry under "## Unreleased" in `$DEST/wiki/Changelog.md`

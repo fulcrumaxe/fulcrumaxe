@@ -25,6 +25,10 @@ Today's items may already be partially done from yesterday's late-session work â
 
 ## Step 3: Drive immediately
 
+**A new idea gets a Spec first.** A new idea goes to `project-manager`, which writes the Discussion and the Spec. Publish it if it is new, show it to the person and wait for their yes. Only then start an `executor`, with `--discussion <N>`. Never write the Spec yourself in an executor's brief. This yes is the one thing to ask for.
+
+**Publishing a new Discussion.** An agent cannot create a Discussion: it writes `title`, `category` and `body.md` under `.discussion-outbox/new/<name>/` and reports the path. List what is waiting with `python3 scripts/publish-discussions.py list`, read the three files, then publish from the main checkout with `python3 scripts/publish-discussions.py publish <folder>`. It goes to the plans repo named in the config, never the code repo. A line marked NOT POSTED is text for an existing Discussion that nothing posted: have the `project-manager` post it.
+
 Per the plan's "morning ritual" section:
 
 - Do NOT add new work until P0 / P1 items are closed
