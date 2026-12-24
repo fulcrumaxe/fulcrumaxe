@@ -178,6 +178,20 @@ export function repoRoot(): string {
 }
 
 /**
+ * Absolute path of the engine folder this module was loaded from: where the
+ * engine's own scripts/ live. It is the checkout root when the engine is the
+ * checkout, and <project>/.fulcrumaxe/engine when it is installed in a folder of
+ * a project, where repoRoot() answers with the project. In a linked working tree
+ * it is that tree's engine.
+ *
+ * No override and no current directory: AF_REPO_ROOT names the project, never
+ * the engine. Never throws.
+ */
+export function engineRoot(): string {
+  return _MODULE_ANCHOR;
+}
+
+/**
  * Absolute path of the checkout a linked working tree was branched from.
  * Outside a linked working tree this equals repoRoot(). Never throws.
  */
