@@ -61,9 +61,17 @@ def pytest_unconfigure(config):
 
 
 @pytest.fixture(autouse=True)
-def no_real_claude(monkeypatch):
+def no_real_claude():
     """os.exec* fails, subprocess refuses the installed claude, and what a child
     process finds as claude is a stand-in that only fails."""
+    # A patcher of its own: asking for the `monkeypatch` fixture here would set
+    # it up before every test's own fixtures and so undo it after them.
+    with pytest.MonkeyPatch.context() as patcher:
+        _guard(patcher)
+        yield
+
+
+def _guard(monkeypatch):
     monkeypatch.setenv("CLAUDE_BIN", _STAND_IN)
     monkeypatch.setenv("AF_CLAUDE_BIN", _STAND_IN)
     monkeypatch.setenv("PATH", f"{os.path.dirname(_STAND_IN)}{os.pathsep}{os.environ.get('PATH', os.defpath)}")
