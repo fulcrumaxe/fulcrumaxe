@@ -435,6 +435,7 @@ print(json.dumps({
     AUTONOMOUS_TEAM_STATE_DIR="$tmpdir/state" \
     MERGE_AND_HOOK_LOG_DIR="$tmpdir/logs" \
     CI_STATUS_TEST_MODE=1 \
+    MERGE_GATE_TEST_MODE="${MERGE_GATE_TEST_MODE-1}" \
     CI_KILL_SWITCH_OVERRIDE="${CI_KILL_SWITCH_OVERRIDE:-HTTP_404}" \
     CI_STATUS_TEST_AUDIT_FILE="$tmpdir/state/audit.jsonl" \
     CI_MERGE_PROBE_ATTEMPTS="${CI_MERGE_PROBE_ATTEMPTS:-1}" \
@@ -617,6 +618,21 @@ assert_contains "TG-6: reason names the absent receipt" "receipt absent" "$OUT_T
 assert_not_contains "TG-6: gh pr merge NOT called" "GH_ARGS:" "$OUT_TG6"
 unset TWO_GATE_PR_BODY_999
 rm -rf "$T_TG6"
+
+# ── TG-7: a receipt handed in through GATE1_RECEIPT_*, outside test mode ─────
+# run_script injects an authorizing receipt and head; without test mode the
+# wrapper must not see them, and no receipt is recorded anywhere else.
+echo "Test TG-7: GATE1_RECEIPT_* set, not test mode, no receipt — merge refused"
+T_TG7=$(mktemp -d)
+setup_stubs "$T_TG7" 0
+export TWO_GATE_PR_BODY_999="## Verification\nGate 1: PASS\nGate 2: PASS"
+OUT_TG7=$(STUB_HEAD_SHA="deadbeefdeadbeefdeadbeefdeadbeefdeadbeef" MERGE_GATE_TEST_MODE="" run_script "$T_TG7" --pr 999 2>&1)
+RC_TG7=$?
+assert_exit "TG-7: exits 1" 1 "$RC_TG7"
+assert_contains "TG-7: reason names the absent receipt" "receipt absent" "$OUT_TG7"
+assert_not_contains "TG-7: gh pr merge NOT called" "GH_ARGS:" "$OUT_TG7"
+unset TWO_GATE_PR_BODY_999
+rm -rf "$T_TG7"
 
 # ── Test HG7-1: no --discussion flag, but PR body has a resolvable Closes D#N,
 #    Discussion is provenance:external, security-review-passed ABSENT — merge

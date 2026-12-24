@@ -75,7 +75,8 @@
 #     N/A anyway, that is rejected regardless of ledger coverage — item 14,
 #     the exact D#2571 shape.
 #
-# Test-mode overrides (mirrors two-gate-check.sh's TWO_GATE_PR_BODY_<PR>):
+# Test-mode overrides (mirrors two-gate-check.sh's TWO_GATE_PR_BODY_<PR>).
+# merge-and-hook.sh and gate1_loop_refuses drop them outside their test mode:
 #   GATE1_RECEIPT_PR_BODY_<PR>    PR body text (literal \n for newlines)
 #   GATE1_RECEIPT_HEAD_SHA_<PR>   PR's current head sha, skips `gh pr view`
 #   GATE1_RECEIPT_JSON_<PR>       the receipt's raw JSON text, skips both

@@ -93,6 +93,13 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+# GATE1_RECEIPT_* stand in for the recorded test results, the head they belong
+# to and the folder they lie in. A merge does not read them from the environment
+# unless a test says it is one (the loop's merge paths have the same rule).
+if [[ "${MERGE_GATE_TEST_MODE:-}" != "1" ]]; then
+  for _g1rc_var in $(compgen -v GATE1_RECEIPT_); do unset "$_g1rc_var"; done
+  unset _g1rc_var
+fi
 # shellcheck disable=SC1091  # scripts/lib/project-root.sh
 source "$SCRIPT_DIR/lib/project-root.sh" || exit 1
 PROJECT_ROOT="$(fx_project_root)" || exit 1
