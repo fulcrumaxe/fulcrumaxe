@@ -572,10 +572,13 @@ fi
 
 # 6. Reap stale polling shells aged >30min (until...sleep patterns)
 # etime format from ps: [[DD-]HH:]MM:SS or HH:MM:SS — match minutes ≥ 30 or any hours/days
+# Only shells started inside this project: another project waits the same way.
+# shellcheck source=scripts/lib/own-process.sh
+source "$SCRIPT_DIR/lib/own-process.sh"
 REAPED_PIDS=()
 while IFS= read -r line; do
   pid=$(echo "$line" | awk '{print $1}')
-  if [ -n "$pid" ] && [ "$pid" != "$$" ]; then
+  if [ -n "$pid" ] && [ "$pid" != "$$" ] && fx_process_is_ours "$pid"; then
     kill "$pid" 2>/dev/null && REAPED_PIDS+=("$pid") || true
   fi
 done < <(ps -eo pid,etime,command 2>/dev/null \
@@ -838,6 +841,9 @@ except Exception as e:
   # call too: a hang before that script's own timeouts land would otherwise
   # stall the morning sweep the same way the unguarded calls inside it did.
   timeout --kill-after=5s 180 bash "$REPO_ROOT/scripts/hook-staleness-check.sh" 2>&1 | sed 's/^/    /' || true
+  else
+  echo ""
+  echo "  Engine version: not checked (update-check.sh does not work on this layout yet)"
   fi
 fi
 
@@ -969,6 +975,9 @@ fi
 # gates.telemetry_report is false, and a failed send here must never break
 # the ritual's exit code.
 bash "$REPO_ROOT/scripts/lib/telemetry.sh" || true
+
+# No tests, or a command the gate cannot read: say it in the morning, not at merge.
+python3 -I "$REPO_ROOT/scripts/lib/project_test_command.py" "$OWN_ROOT" check || true
 
 echo ""
 echo "==============================================================="

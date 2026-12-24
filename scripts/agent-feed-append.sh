@@ -146,7 +146,7 @@ fi
 # invocations (two concurrent callers, or two copies of a test suite that
 # exercises this script) land in the same error branch at once (D#2254).
 APPEND_EXIT=0
-_APPEND_ERR_FILE="$(mktemp /tmp/agent-feed-append-err.XXXXXX)"
+_APPEND_ERR_FILE="$(mktemp "${TMPDIR:-/tmp}/agent-feed-append-err.XXXXXX")"
 python3 -c "
 import sys, json, os
 sys.path.insert(0, os.path.join(os.path.dirname('$SCRIPT_DIR'), ''))

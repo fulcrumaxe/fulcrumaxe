@@ -149,6 +149,9 @@ def problem(receipt):
     if not isinstance(tests, list) or not isinstance(routing, list):
         return "the receipt records no readable list of tests"
     if head.get("partial") is not False:
+        tree = head.get("measured_tree")
+        if isinstance(tree, dict) and tree.get("project_gate_unreadable") is True:
+            return "the project's test command cannot be read, so no test was run"
         return "the test run did not finish"
     for entry in tests:
         if not isinstance(entry, dict):
@@ -358,6 +361,13 @@ if rc_resolved == tr_resolved or rc_resolved.startswith(tr_resolved.rstrip("/") 
 # Shape already validated above (real bool); this is the value check.
 if partial is True:
     _mt = head_reported.get("measured_tree")
+    if isinstance(_mt, dict) and _mt.get("project_gate_unreadable") is True:
+        emit(
+            "partial",
+            "Gate 1: the project's test command in its config.json "
+            "cannot be read, so no test was run. gate1-invoke.sh says what is "
+            "wrong with it; fix it and commit it",
+        )
     if isinstance(_mt, dict) and _mt.get("project_gate_changed") is True:
         emit(
             "partial",
@@ -378,6 +388,15 @@ if partial is True:
 # the same diff -- the exact PR #123 / PR #200 shape one layer up. Checked
 # BEFORE the all-null ledger check below, so a .py file never needs (and
 # never gets) ledger cover regardless of its neighbors.
+_tree = head_reported.get("measured_tree")
+_no_tests = ""
+if isinstance(_tree, dict) and _tree.get("project_no_tests") is True:
+    _no_tests = (
+        ". This project declares no tests: add this key to the project's "
+        "config.json, keep the others, and commit it: "
+        '"tests": {"command": ["npm", "test"]}'
+    )
+
 for _entry in routing:
     if _entry.get("suite") is None and _entry.get("file", "").endswith(".py"):
         emit(
@@ -385,7 +404,7 @@ for _entry in routing:
             f"Gate 1: {_entry.get('file')} is a .py module routing to no "
             "suite -- never eligible for scripts/ci/gate1-routing-"
             "ledger.json, and an unrelated file in the same PR routing to "
-            "a real suite does not change that",
+            "a real suite does not change that" + _no_tests,
         )
 
 # --- unrouted vs N/A, non-.py files (items 14, 17, 18) ---
@@ -413,7 +432,7 @@ if all_null and null_entries:
             "unrouted",
             f"Gate 1: {unledgered[0]} routes to no suite and is not covered "
             "by scripts/ci/gate1-routing-ledger.json -- unrouted status "
-            "never authorizes a merge, whatever the PR body claims",
+            "never authorizes a merge, whatever the PR body claims" + _no_tests,
         )
 
 gate1_line = re.search(

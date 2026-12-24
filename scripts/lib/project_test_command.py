@@ -21,6 +21,10 @@ Detection order, first match wins:
   4. cargo / go   Cargo.toml -> cargo test; go.mod -> go test ./...
   5. none     nothing declared
 
+``project_test_command.py ROOT check`` reads the files on disk instead and says
+what is missing or malformed (used by coldstart and start-the-day);
+``ROOT run`` runs those commands (preflight in an installed project).
+
 FIELD: gate | arm | install | test | owned | json.
   gate   "off" (no install stamp at BASE: not a customer repo),
          "changed:<what>" (the head changes the stamp or the detected
@@ -31,6 +35,7 @@ Exit 0 on a decision; exit 2 when an explicit tests.command / tests.install
 at BASE is malformed. argv fields print NUL-separated.
 """
 import json
+import os
 import subprocess
 import sys
 
@@ -74,19 +79,50 @@ class GitSource:
                    and f.endswith(".py") for f in self.files)
 
 
+CONFIG = ".autonomous-team/config.json"
+# One key to add, not a whole file to paste over the other settings.
+EXAMPLE = '"tests": {"command": ["npm", "test"]}'
+NO_TESTS = ("This project declares no tests, so the merge gate will let nothing through. "
+            "Add this key to %s, keep the others, and commit it: %s" % (CONFIG, EXAMPLE))
+NOT_COMMITTED = ("The test command is not committed yet. The merge gate reads the committed "
+                 "one: commit %s." % CONFIG)
+
+
 def _argv(value, key):
     if (not isinstance(value, list) or not value
             or not all(isinstance(x, str) and x for x in value)):
         raise ValueError(
-            "tests.%s in .autonomous-team/config.json must be a non-empty "
-            "list of non-empty strings (an argv list, not a shell string)" % key)
+            "tests.%s in %s must be a non-empty list of non-empty strings (an argv "
+            "list, not a shell string), for example: %s" % (key, CONFIG, EXAMPLE))
     return value
 
 
+class WorkTreeSource(GitSource):
+    """The files as they are on disk, for checking what a person just typed."""
+
+    def __init__(self, root):
+        self.root, self.sha = root, None
+        out = self._git("ls-files", "-z", "--cached", "--others", "--exclude-standard")
+        self.files = set((out or b"").decode("utf-8", "replace").split("\0")) - {""}
+        if os.path.isfile(os.path.join(root, CONFIG)):
+            self.files.add(CONFIG)
+
+    def text(self, name):
+        try:
+            with open(os.path.join(self.root, name), encoding="utf-8", errors="replace") as f:
+                return f.read()
+        except OSError:
+            return ""
+
+
 def detect(src):
-    cfg = src.json(".autonomous-team/config.json")
+    cfg = src.json(CONFIG)
+    if cfg is None and src.has(CONFIG):
+        raise ValueError("%s is not a JSON object; nothing in it can be read" % CONFIG)
     tests = cfg.get("tests") if cfg else None
-    if isinstance(tests, dict) and "command" in tests:
+    if tests is not None and not isinstance(tests, dict):
+        raise ValueError("tests in %s must be an object, for example: %s" % (CONFIG, EXAMPLE))
+    if tests and "command" in tests:
         out = {"arm": "config", "test": _argv(tests["command"], "command"),
                "install": None}
         if "install" in tests:
@@ -157,8 +193,88 @@ def owned(base):
     return [e["path"] for e in files if isinstance(e, dict) and isinstance(e.get("path"), str)]
 
 
+def config_problem(root):
+    """Why config.json cannot be read, or "" (also when there is none)."""
+    try:
+        with open(os.path.join(root, CONFIG), "rb") as f:
+            raw = f.read()
+    except FileNotFoundError:
+        return ""
+    except OSError as e:
+        return "%s cannot be read: %s" % (CONFIG, e.strerror)
+    if raw.startswith(b"\xef\xbb\xbf"):
+        return "%s starts with a byte order mark; save it as UTF-8 without one" % CONFIG
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except UnicodeDecodeError:
+        return "%s is not UTF-8 text" % CONFIG
+    except ValueError as e:
+        return "%s is not valid JSON: %s" % (CONFIG, e)
+    return "" if isinstance(data, dict) else "%s is not a JSON object" % CONFIG
+
+
+def check(root):
+    """Say what is wrong with the project's test command, if anything.
+
+    Exit 2 for a form the gate cannot read, 0 otherwise; no tests at all, or a
+    command not committed yet, is said but is not an error.
+    """
+    problem = config_problem(root)
+    if problem:
+        print("[tests] %s" % problem, file=sys.stderr)
+        return 2
+    try:
+        d = detect(WorkTreeSource(root))
+    except ValueError as e:
+        print("[tests] %s" % e, file=sys.stderr)
+        return 2
+    if d["arm"] == "none":
+        print("[tests] %s" % NO_TESTS)
+        return 0
+    try:
+        committed = detect(GitSource(root, "HEAD")).get("test")
+    except ValueError:
+        committed = None
+    if committed != d["test"]:
+        print("[tests] %s" % NOT_COMMITTED)
+    return 0
+
+
+def run(root):
+    """Run the project's install and test commands on the files as they are."""
+    try:
+        d = detect(WorkTreeSource(root))
+    except ValueError as e:
+        print("[tests] %s" % e, file=sys.stderr)
+        return 2
+    if d["arm"] == "none":
+        print("[WARN] %s" % NO_TESTS)
+        return 0
+    for argv in (d["install"], d["test"]):
+        if not argv:
+            continue
+        print("[tests] %s" % " ".join(argv), flush=True)
+        try:
+            rc = subprocess.call(argv, cwd=root)
+        except OSError as e:
+            print("[tests] cannot run %s: %s" % (argv[0], e.strerror), file=sys.stderr)
+            return 1
+        if rc:
+            return 1
+    return 0
+
+
 def main(argv):
     args = argv[1:]
+    if len(args) == 2 and args[1] == "run":
+        return run(args[0])
+    if len(args) == 2 and args[1] == "check":
+        return check(args[0])
+    if len(args) == 2 and args[1] == "config":
+        problem = config_problem(args[0])
+        if problem:
+            print("ERROR: %s" % problem, file=sys.stderr)
+        return 2 if problem else 0
     try:
         root = args[0]
         base_sha = args[args.index("--base") + 1]
