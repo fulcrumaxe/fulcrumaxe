@@ -61,6 +61,8 @@ DRY_RUN=false
 RESUME=false
 FORCE=false
 EXTRA_COLDSTART_ARGS=()
+CODE_REPO_ARG=""
+CODE_BRANCH_ARG=""
 MODE_SEEN=false
 LANGUAGE_SEEN=false
 
@@ -95,6 +97,12 @@ while [[ $# -gt 0 ]]; do
       LANGUAGE="${2:-}"; shift 2 || { echo "ERROR: --language requires a value" >&2; exit 1; } ;;
     --backlog)
       BACKLOG="${2:-}"; shift 2 || { echo "ERROR: --backlog requires a value" >&2; exit 1; } ;;
+    --code-repo)
+      [[ -n "$CODE_REPO_ARG" ]] && { echo "ERROR: --code-repo specified more than once" >&2; exit 1; }
+      CODE_REPO_ARG="${2:-}"; shift 2 || { echo "ERROR: --code-repo requires OWNER/NAME" >&2; exit 1; } ;;
+    --code-default-branch)
+      [[ -n "$CODE_BRANCH_ARG" ]] && { echo "ERROR: --code-default-branch specified more than once" >&2; exit 1; }
+      CODE_BRANCH_ARG="${2:-}"; shift 2 || { echo "ERROR: --code-default-branch requires a value" >&2; exit 1; } ;;
     --dry-run) DRY_RUN=true; shift ;;
     --resume) RESUME=true; shift ;;
     --force) FORCE=true; shift ;;
@@ -103,6 +111,9 @@ while [[ $# -gt 0 ]]; do
 Usage: bash scripts/coldstart-unified.sh --repo OWNER/NAME --path /path/to/target \
     --name PROJECT_NAME [--mode existing|new] [--language rust|python|typescript|polyglot] \
     [--backlog <epics-dir>] [--dry-run] [--resume] [--force]
+    [--code-repo OWNER/NAME --code-default-branch BRANCH]
+
+With --code-repo, --repo holds the plans and --code-repo the code and PRs.
 
 Runs loop-bootstrap/bootstrap.sh's population followed by scripts/coldstart.sh's
 provisioning against the same target repo, in that order. --repo and --path are
@@ -121,6 +132,25 @@ if [[ -z "$TARGET_REPO" || -z "$TARGET_PATH" ]]; then
 fi
 if [[ -z "$PROJECT_NAME" ]]; then
   PROJECT_NAME="$(basename "$TARGET_PATH")"
+fi
+
+# Two-repo mode is checked here: the population step already creates labels and
+# the team log on GitHub, so coldstart.sh's own check would come too late.
+CODE_PLANE_ARGS=()
+if [[ -n "$CODE_REPO_ARG" || -n "$CODE_BRANCH_ARG" ]]; then
+  if [[ -z "$CODE_REPO_ARG" || -z "$CODE_BRANCH_ARG" ]]; then
+    echo "ERROR: --code-repo and --code-default-branch must be given together" >&2
+    exit 1
+  fi
+  # shellcheck source=scripts/lib/coldstart-code-plane.sh
+  source "$SCRIPT_DIR/lib/coldstart-code-plane.sh"
+  if [[ "$DRY_RUN" == "true" ]]; then
+    coldstart_code_plane_validate "$CODE_REPO_ARG" "$CODE_BRANCH_ARG" || exit 1
+  else
+    coldstart_code_plane_precheck "$TARGET_REPO" "$CODE_REPO_ARG" "$CODE_BRANCH_ARG" || exit 1
+    coldstart_code_plane_remote_check "$TARGET_PATH" "$CODE_REPO_ARG" || exit 1
+  fi
+  CODE_PLANE_ARGS=(--code-repo "$CODE_REPO_ARG" --code-default-branch "$CODE_BRANCH_ARG")
 fi
 
 # ---------------------------------------------------------------------------
@@ -226,7 +256,7 @@ fi
 
 if [[ "$DRY_RUN" == "true" ]]; then
   echo "=== coldstart-unified: step 2 of 2 — provision (scripts/coldstart.sh), --dry-run ==="
-  bash "$COLDSTART_SH" --path "$TARGET_PATH" --name "$PROJECT_NAME" --mode "$MODE" --dry-run
+  bash "$COLDSTART_SH" --path "$TARGET_PATH" --name "$PROJECT_NAME" --mode "$MODE" --dry-run "${CODE_PLANE_ARGS[@]}"
   echo ""
   echo "coldstart-unified --dry-run: both steps planned, no mutations made."
   exit 0
@@ -279,5 +309,5 @@ echo ""
 echo "=== coldstart-unified: step 2 of 2 — provision (scripts/coldstart.sh) ==="
 COLDSTART_ARGS=(--path "$TARGET_PATH" --name "$PROJECT_NAME" --mode "$MODE" --language "$LANGUAGE")
 [[ -n "$BACKLOG" ]] && COLDSTART_ARGS+=(--backlog "$BACKLOG")
-COLDSTART_ARGS+=("${EXTRA_COLDSTART_ARGS[@]}")
+COLDSTART_ARGS+=("${EXTRA_COLDSTART_ARGS[@]}" "${CODE_PLANE_ARGS[@]}")
 bash "$COLDSTART_SH" "${COLDSTART_ARGS[@]}"

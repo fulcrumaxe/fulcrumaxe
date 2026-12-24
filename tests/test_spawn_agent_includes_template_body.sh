@@ -101,6 +101,10 @@ export AUTONOMOUS_TEAM_STATE_DIR="$TEST_DIR/state"
 # reproducing "only a stale cached body is available" — discussion_cache.py's
 # stale_fallback path needs a pre-existing row to fall back to, and with
 # AUTONOMOUS_TEAM_STATE_DIR isolated above there is otherwise no row at all.
+mkdir -p "$TEST_DIR/project/.autonomous-team"
+printf '{"repo": "acme/widget"}' > "$TEST_DIR/project/.autonomous-team/config.json"
+export AUTONOMOUS_TEAM_REPO_ROOT="$TEST_DIR/project"
+
 python3 -c "
 import sys
 sys.path.insert(0, '$REPO_ROOT')

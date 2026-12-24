@@ -34,18 +34,17 @@
 
 import { readFileSync, existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { repoRoot as checkoutRoot } from "../config/repo-root.js";
 
 // ---------------------------------------------------------------------------
 // Path helpers
 // ---------------------------------------------------------------------------
 
 /**
- * Repo root — AF_REPO_ROOT env, or walk up 4 dirs from this file.
- * In worktree: AF_REPO_ROOT must be set to point to the real repo.
+ * Repo root — AF_REPO_ROOT env, or the checkout.
  */
 function repoRoot(): string {
-  return process.env.AF_REPO_ROOT
-    ?? join(new URL(import.meta.url).pathname, "..", "..", "..", "..", "..");
+  return process.env.AF_REPO_ROOT ?? checkoutRoot();
 }
 
 /**

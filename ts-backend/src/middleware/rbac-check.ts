@@ -18,7 +18,8 @@
  */
 
 import type { Context } from "hono";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
+import { engineRoot } from "../config/repo-root.js";
 import { RBACManager } from "../rbac/rbac.js";
 import { extractBearer } from "./auth.js";
 
@@ -27,17 +28,23 @@ import { extractBearer } from "./auth.js";
 // Same config file as Python deps/rbac.py _CONFIG_FILE.
 // ---------------------------------------------------------------------------
 
-// ts-backend/src/middleware/ -> ts-backend/src/ -> ts-backend/ -> repo root
-const REPO_ROOT = join(import.meta.dir, "..", "..", "..");
-const CONFIG_FILE = join(REPO_ROOT, ".autonomous-team", "config.json");
+// The rules are the project's. With the engine in <project>/.fulcrumaxe/engine
+// that is two folders above the engine, never the engine's own config. Told by
+// where this code lies: no environment variable and no git, so neither can point
+// the check at another folder or at none.
+const ENGINE = engineRoot();
+const PROJECT_ROOT =
+  basename(ENGINE) === "engine" && basename(dirname(ENGINE)) === ".fulcrumaxe" ? dirname(dirname(ENGINE)) : ENGINE;
+const CONFIG_FILE = join(PROJECT_ROOT, ".autonomous-team", "config.json");
 
 let _rbacManager: RBACManager | null = null;
 
 function getRbacManager(): RBACManager {
-  if (_rbacManager === null) {
-    _rbacManager = new RBACManager(CONFIG_FILE);
-  }
-  return _rbacManager;
+  if (_rbacManager !== null) return _rbacManager;
+  const manager = new RBACManager(CONFIG_FILE);
+  // Rules that cannot be read are not kept: a repaired file counts without a restart.
+  if (!manager.isUnreadable) _rbacManager = manager;
+  return manager;
 }
 
 /**

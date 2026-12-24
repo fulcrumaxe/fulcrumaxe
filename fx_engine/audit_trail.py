@@ -55,14 +55,13 @@ if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
 _ROTATION_BYTES = 10 * 1024 * 1024  # 10 MB
-_SEEN_DB_PATH = Path(".autonomous-team/hook-events/seen.sqlite")
 
 
 def _resolve_seen_db_audit() -> Path:
-    """Resolve seen.sqlite path relative to repo root."""
-    here = Path(__file__).resolve().parent
-    repo_root = here.parent
-    return repo_root / _SEEN_DB_PATH
+    """Resolve seen.sqlite in the project the engine is installed in."""
+    from fx_engine import project_paths  # local: this file also runs as a script
+
+    return project_paths.install_root() / ".autonomous-team" / "hook-events" / "seen.sqlite"
 
 
 def _check_seen_audit(event_id: str, hook: str) -> bool:

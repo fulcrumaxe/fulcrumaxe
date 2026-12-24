@@ -41,18 +41,48 @@ def isolated_db(monkeypatch, tmp_path: Path):
     """
     scratch_db = tmp_path / "discussion_cache.db"
     monkeypatch.setattr(dc, "_db_path", lambda: scratch_db)
+    _project(tmp_path, "acme/widget")
+    monkeypatch.setenv("AUTONOMOUS_TEAM_REPO_ROOT", str(tmp_path))
     return tmp_path
+
+
+def _project(root: Path, repo: str) -> None:
+    (root / ".autonomous-team").mkdir(exist_ok=True)
+    (root / ".autonomous-team" / "config.json").write_text(f'{{"repo": "{repo}"}}')
+
+
+def test_a_row_for_another_project_is_not_used(isolated_db, monkeypatch):
+    calls = _fetch_counter(monkeypatch, None)
+    _seed_row(7, "FROM ACME", dc._now_iso())
+    assert dc.get_body(7) == "FROM ACME"
+    dc.invalidate(7)
+    assert dc.get_body(7) == "FROM ACME"  # the fetch fails: stale, and still this project's
+    _project(isolated_db, "other/project")
+    assert dc.get_body(7) == ""
+    assert dc.get(7) == {}
+    assert calls["n"] == 3  # the invalidated row, then get_body and get for the other project
+
+
+def test_without_a_repo_of_its_own_nothing_is_read(isolated_db, monkeypatch, capsys):
+    calls = _fetch_counter(monkeypatch, None)
+    _seed_row(8, "CACHED", dc._now_iso())
+    (isolated_db / ".autonomous-team" / "config.json").write_text("{}")
+    monkeypatch.setenv("AUTONOMOUS_TEAM_REPO", "environment/must-not-win")
+    assert dc.get_body(8) == ""
+    assert dc.list_open() == []
+    assert calls["n"] == 0
+    assert "No Discussions are read" in capsys.readouterr().err
 
 
 def _seed_row(number: int, body: str, cached_at: str) -> None:
     """Write a cache row directly, bypassing _fetch_one, with an explicit cached_at."""
     with dc._conn() as con:
         con.execute(
-            "INSERT INTO discussion_cache(number, body, title, labels, updated_at, cached_at) "
-            "VALUES(?,?,?,?,?,?) "
+            "INSERT INTO discussion_cache(number, body, title, labels, updated_at, cached_at, fx_stamp) "
+            "VALUES(?,?,?,?,?,?,?) "
             "ON CONFLICT(number) DO UPDATE SET "
-            "  body=excluded.body, cached_at=excluded.cached_at",
-            (number, body, "", "[]", "", cached_at),
+            "  body=excluded.body, cached_at=excluded.cached_at, fx_stamp=excluded.fx_stamp",
+            (number, body, "", "[]", "", cached_at, f"acme/widget {cached_at}"),
         )
 
 

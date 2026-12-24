@@ -479,6 +479,10 @@ jobs:
           bash tests/test_merge_and_hook_product_pr.sh
           bash tests/test_product_item_skip.sh
 
+      - name: Tokens, keys and Gate 1 stand-ins on a bash without compgen
+        if: ${{ !cancelled() }}
+        run: bash tests/test_bash_without_compgen.sh
+
       # The project folder is the person's: every step that runs against it is
       # run in throwaway repositories and must leave it byte for byte.
       - name: The project folder is never changed under the person
@@ -516,6 +520,10 @@ jobs:
       - name: CI-status merge gate suite (ci-status-check)
         if: ${{ !cancelled() }}
         run: bash tests/test_ci_status_check.sh
+
+      - name: CI-status gate takes the required checks from the right place
+        if: ${{ !cancelled() }}
+        run: bash tests/test_ci_status_required_source.sh
 
       # D#2598: tests/test_commands_twin_divergence.sh drives the real
       # scripts/ci/commands-twin-divergence-guard.sh through hermetic
@@ -621,8 +629,11 @@ jobs:
       - name: The layout 2 guards refuse what they are for
         run: bash tests/test_layout2_guards.sh
 
+      - name: Start of day and spawn read the project's files when installed
+        run: bash tests/test_layout2_start_spawn_roots.sh
+
       - name: A builder's prompt takes the project's own settings
-        run: AUTONOMOUS_TEAM_STATE_DIR="$(mktemp -d)" python3 -m pytest -q fx_engine/tests/test_project_paths_lazy.py fx_engine/tests/test_spawn_project_settings.py
+        run: AUTONOMOUS_TEAM_STATE_DIR="$(mktemp -d)" python3 -m pytest -q fx_engine/tests/test_project_paths_lazy.py fx_engine/tests/test_spawn_project_settings.py fx_engine/tests/test_state_owner.py
 
       - name: The sandbox hook installer registers what it says
         run: bash tests/test_install_sandbox_hook.sh
@@ -670,6 +681,14 @@ jobs:
         run: |
           bash tests/test_merge_real_user.sh
           FX_TEST_LAYOUT=2 bash tests/test_merge_real_user.sh
+
+      - name: In layout 2 the gates read the project
+        run: bash tests/test_layout2_gate_roots.sh
+
+      - name: A fresh two-repository install writes both repos
+        run: |
+          bash tests/test_coldstart_two_repo_layout2.sh
+          bash tests/test_coldstart_code_plane.sh
 
   # Runs the always-on preflight gates in CI itself (D#2271/D#2289 PR-b).
   # Before this job existed, no CI job invoked preflight at all — an

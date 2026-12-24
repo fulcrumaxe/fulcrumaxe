@@ -115,6 +115,35 @@ export function matchRule(rule: string, method: string, path: string): boolean {
   return fnmatch(path, rulePath);
 }
 
+const UNREADABLE_ROLE = "(unreadable)";
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+/**
+ * What is wrong with the section, naming the key, or null. Mirrors Python _rbac_problem():
+ * "roles" and "keys" may be left out, not garbled.
+ */
+function rbacProblem(rbac: unknown): string | null {
+  if (!isObject(rbac)) return "rbac is not an object";
+  const roles = rbac["roles"] ?? {};
+  const keys = rbac["keys"] ?? {};
+  if (!isObject(roles)) return "rbac.roles is not an object";
+  if (!isObject(keys)) return "rbac.keys is not an object";
+  if (!Object.values(keys).every((role) => typeof role === "string")) {
+    return "rbac.keys has a value that is not a role name";
+  }
+  for (const [name, def] of Object.entries(roles)) {
+    if (!isObject(def)) return `rbac.roles.${name} is not an object`;
+    const allow = def["allow"] ?? [];
+    if (!Array.isArray(allow) || !allow.every((rule) => typeof rule === "string")) {
+      return `rbac.roles.${name}.allow is not a list of rules`;
+    }
+  }
+  return null;
+}
+
 // ---------------------------------------------------------------------------
 // RBACManager
 // ---------------------------------------------------------------------------
@@ -124,27 +153,47 @@ export class RBACManager {
   private roles: Record<string, RoleDefinition> = {};
   private tokenHashes: Map<string, string> = new Map(); // hash → role name
   private _enabled = false;
+  private unreadable = false;
 
   constructor(configPath: string) {
     this.configPath = configPath;
     this.load();
   }
 
+  /** Rules that cannot be read deny every token; they never allow. */
+  private refuseAll(why: string): void {
+    this._enabled = true;
+    this.unreadable = true;
+    console.error(`rbac: ${this.configPath} ${why}. Every request with a token is refused until it is repaired.`);
+  }
+
   private load(): void {
     let raw: ConfigJson;
     try {
-      const text = readFileSync(this.configPath, "utf8");
-      raw = JSON.parse(text) as ConfigJson;
-    } catch {
-      return; // Missing or invalid config — backward-compatible allow-all mode
+      raw = JSON.parse(readFileSync(this.configPath, "utf8")) as ConfigJson;
+    } catch (err) {
+      // No config file at all → backward-compatible allow-all mode.
+      if ((err as { code?: string }).code === "ENOENT") return;
+      this.refuseAll("cannot be read as JSON");
+      return;
+    }
+    if (!isObject(raw)) {
+      this.refuseAll("does not hold a JSON object");
+      return;
     }
 
     const rbac = raw.rbac;
-    if (!rbac) {
+    if (!rbac || (Array.isArray(rbac) && rbac.length === 0)) {
       return; // No rbac section → backward-compatible allow-all mode
+    }
+    const problem = rbacProblem(rbac);
+    if (problem !== null) {
+      this.refuseAll(`has an "rbac" section of the wrong shape (${problem})`);
+      return;
     }
 
     this._enabled = true;
+    console.error(`rbac: role rules read from ${this.configPath}. Restart after changing them.`);
 
     // Merge built-in roles with any overrides from config
     this.roles = { ...BUILT_IN_ROLES };
@@ -166,9 +215,16 @@ export class RBACManager {
     return this._enabled;
   }
 
+  /** True when the rules could not be read, so every token is refused. */
+  get isUnreadable(): boolean {
+    return this.unreadable;
+  }
+
   /** Return the role name for token, or null if unknown. */
   getRoleForToken(token: string): string | null {
     if (!this._enabled) return null;
+    // A role no table holds, so callers go on to check() and are refused.
+    if (this.unreadable) return UNREADABLE_ROLE;
     const h = sha256(token);
     return this.tokenHashes.get(h) ?? null;
   }
@@ -196,7 +252,7 @@ export class RBACManager {
     const role = this.roles[roleName];
     if (!role) return false; // Unknown role → DENY
 
-    for (const rule of role.allow) {
+    for (const rule of role.allow ?? []) {
       if (matchRule(rule, method, path)) return true;
     }
     return false;

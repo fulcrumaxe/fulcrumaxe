@@ -13,7 +13,10 @@
 #
 # See wiki/Persona-Layer.md for full documentation.
 
-PERSONA_DIR="${PERSONA_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/.autonomous-team/personas}"
+# shellcheck source=scripts/lib/project-root.sh
+source "$(dirname "${BASH_SOURCE[0]}")/project-root.sh"
+# Personas are the project's, not the engine folder's.
+PERSONA_DIR="${PERSONA_DIR:-$(fx_own_project_root)/.autonomous-team/personas}"
 
 # persona_voice_block <role>
 # Prints the ## Voice markdown block to stdout, or nothing if no persona file exists.

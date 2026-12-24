@@ -54,6 +54,7 @@ import json
 import os
 import re
 import sys
+from pathlib import Path
 
 AGENT_ID_RE = re.compile(r'^[A-Za-z0-9_-]{1,64}$')
 SESSION_ID_RE = re.compile(r'^[A-Za-z0-9_-]{1,64}$')
@@ -416,8 +417,9 @@ def extract_source_signals(envelope, repo_root):
     if not isinstance(envelope, dict):
         return 0, ""
     try:
-        if repo_root and repo_root not in sys.path:
-            sys.path.insert(0, repo_root)
+        engine = str(Path(__file__).resolve().parents[2])  # repo_root is the project's
+        if engine not in sys.path:
+            sys.path.insert(0, engine)
         from fx_engine.envelope_check import extract_claimed_artifact, extract_sources_count
         return extract_sources_count(envelope), extract_claimed_artifact(envelope) or ""
     except Exception:

@@ -46,9 +46,10 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # the main checkout the payload was originally captured under.
 # The override is the test seam for the project data too (the stats dir below).
 PROJECT_ROOT="${SUBAGENT_STOP_REPO_ROOT_OVERRIDE:-}"
-REPO_ROOT="${SUBAGENT_STOP_REPO_ROOT_OVERRIDE:-$(cd "$SCRIPT_DIR/.." && pwd)}"
 # shellcheck disable=SC1091  # scripts/lib/project-root.sh
 source "$SCRIPT_DIR/lib/project-root.sh" || exit 1
+# Claude Code files transcripts under the project's path, not the engine folder's.
+REPO_ROOT="${SUBAGENT_STOP_REPO_ROOT_OVERRIDE:-$(fx_own_project_root)}"
 [ -n "$PROJECT_ROOT" ] || PROJECT_ROOT="$(fx_project_root)" || exit 1
 
 # ── 1. Parse stdin JSON ────────────────────────────────────────────────────────

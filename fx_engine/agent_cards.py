@@ -35,12 +35,10 @@ from typing import Optional
 # Allow running as a script from repo root: `python fx_engine/agent_cards.py ...`
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from fx_engine import project_paths  # noqa: E402
 from fx_engine.workflow_runner import WorkflowRunner, WorkflowNotFoundError  # noqa: E402
 from fx_engine.plugin_loader import PluginLoader  # noqa: E402
 
-
-# Default path to agent card files, relative to repo root.
-_DEFAULT_AGENTS_DIR = Path(".autonomous-team/agents")
 
 
 class AgentNotFoundError(FileNotFoundError):
@@ -65,9 +63,8 @@ class AgentCards:
         plugin_loader: Optional[PluginLoader] = None,
     ) -> None:
         if agents_dir is None:
-            here = Path(__file__).resolve().parent
-            repo_root = here.parent
-            self._dir = repo_root / _DEFAULT_AGENTS_DIR
+            # The cards are the project's, not the engine folder's.
+            self._dir = project_paths.install_root() / ".autonomous-team" / "agents"
         else:
             self._dir = Path(agents_dir).resolve()
         self._plugin_loader = plugin_loader

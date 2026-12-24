@@ -12,10 +12,10 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1937 |
+| engine | 1941 |
 | project | 431 |
-| unclear | 1262 |
-| files | 680 |
+| unclear | 1275 |
+| files | 684 |
 
 | File | engine | project | unclear |
 |---|---|---|---|
@@ -29,6 +29,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | fx_engine/cli.py | 1 | 0 | 2 |
 | fx_engine/cloud_ceiling.py | 2 | 0 | 2 |
 | fx_engine/codex_run_backfill.py | 1 | 0 | 2 |
+| fx_engine/discussion_cache.py | 0 | 0 | 1 |
 | fx_engine/engine_text.py | 0 | 0 | 1 |
 | fx_engine/envelope_check.py | 2 | 0 | 2 |
 | fx_engine/loop_metrics_path.py | 1 | 0 | 3 |
@@ -54,7 +55,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | fx_engine/stats_reader.py | 1 | 0 | 2 |
 | fx_engine/test_api.py | 1 | 0 | 1 |
 | fx_engine/test_audit_trail_search.py | 1 | 4 | 0 |
-| fx_engine/test_discussion_cache.py | 1 | 0 | 1 |
+| fx_engine/test_discussion_cache.py | 1 | 0 | 2 |
 | fx_engine/test_server.py | 1 | 0 | 1 |
 | fx_engine/test_status_page.py | 1 | 0 | 2 |
 | fx_engine/tests/test_a2a_broker.py | 1 | 0 | 1 |
@@ -75,8 +76,8 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | fx_engine/tests/test_cost_pricing.py | 1 | 0 | 2 |
 | fx_engine/tests/test_dep_graph.py | 1 | 0 | 2 |
 | fx_engine/tests/test_dial_control_rpc.py | 1 | 1 | 0 |
-| fx_engine/tests/test_discussion_cache.py | 1 | 0 | 2 |
-| fx_engine/tests/test_discussion_cache_cli.py | 2 | 1 | 0 |
+| fx_engine/tests/test_discussion_cache.py | 1 | 0 | 3 |
+| fx_engine/tests/test_discussion_cache_cli.py | 2 | 1 | 1 |
 | fx_engine/tests/test_discussion_status_set.py | 3 | 0 | 0 |
 | fx_engine/tests/test_duckdb_writers.py | 1 | 0 | 1 |
 | fx_engine/tests/test_duckdb_writers_proc.py | 1 | 0 | 1 |
@@ -232,7 +233,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/coldstart-interview/tests/test_generate.py | 4 | 4 | 1 |
 | scripts/coldstart-project.sh | 2 | 0 | 1 |
 | scripts/coldstart-unified.sh | 2 | 0 | 1 |
-| scripts/coldstart.sh | 7 | 0 | 1 |
+| scripts/coldstart.sh | 8 | 0 | 1 |
 | scripts/compute-pr-defect-density.sh | 1 | 0 | 1 |
 | scripts/count-claim-scan-git-calls.sh | 0 | 0 | 1 |
 | scripts/cron/backfill-agent-runs.sh | 1 | 0 | 2 |
@@ -322,7 +323,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/replay-hook-event.sh | 1 | 0 | 0 |
 | scripts/rollback-cutover.sh | 1 | 0 | 0 |
 | scripts/run-checklist.sh | 10 | 1 | 3 |
-| scripts/run-pr-tests.sh | 21 | 5 | 26 |
+| scripts/run-pr-tests.sh | 21 | 5 | 28 |
 | scripts/run-scenarios.sh | 1 | 0 | 1 |
 | scripts/schedule/dispatcher.sh | 5 | 3 | 0 |
 | scripts/schedule/jobs/corpus-drift-audit.sh | 4 | 0 | 0 |
@@ -337,14 +338,14 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/spawn-browser-tester.sh | 4 | 0 | 3 |
 | scripts/spawn-hourly-stats.sh | 5 | 0 | 0 |
 | scripts/spawn-run-analyst-if-stale.sh | 3 | 0 | 0 |
-| scripts/spec-acceptance-lint.py | 2 | 1 | 2 |
+| scripts/spec-acceptance-lint.py | 2 | 0 | 1 |
 | scripts/spec-context-oracle.py | 1 | 0 | 1 |
 | scripts/start-dashboard.sh | 6 | 0 | 3 |
 | scripts/start-live-analyst.sh | 3 | 0 | 0 |
 | scripts/start-the-day.sh | 32 | 0 | 3 |
 | scripts/stop-dashboard.sh | 1 | 0 | 0 |
 | scripts/stop-live-analyst.sh | 1 | 0 | 0 |
-| scripts/subagent-stop-hook.sh | 1 | 0 | 3 |
+| scripts/subagent-stop-hook.sh | 0 | 0 | 4 |
 | scripts/sweep-bugs.sh | 7 | 1 | 5 |
 | scripts/sweep-hook-events.sh | 1 | 0 | 0 |
 | scripts/sweep-jsonl.sh | 3 | 0 | 1 |
@@ -369,7 +370,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/tui-local.sh | 1 | 1 | 0 |
 | scripts/tui-tester/pilot-sweep.py | 1 | 0 | 2 |
 | scripts/tui-tester/tmux-sweep.sh | 2 | 0 | 1 |
-| scripts/update-apply.sh | 4 | 5 | 10 |
+| scripts/update-apply.sh | 4 | 5 | 14 |
 | scripts/update-check.sh | 3 | 2 | 0 |
 | scripts/visual-verify.sh | 1 | 1 | 0 |
 | scripts/wiki-linkcheck.sh | 1 | 1 | 0 |
@@ -437,6 +438,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_coldstart_repo_visibility.sh | 5 | 1 | 0 |
 | tests/test_coldstart_state_containment.sh | 5 | 0 | 1 |
 | tests/test_coldstart_state_dir_guard.sh | 2 | 0 | 0 |
+| tests/test_coldstart_two_repo_layout2.sh | 1 | 1 | 1 |
 | tests/test_commands_twin_divergence.sh | 3 | 0 | 0 |
 | tests/test_completion_block.py | 1 | 0 | 1 |
 | tests/test_cross_file_detector.py | 7 | 0 | 3 |
@@ -450,6 +452,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_dial_bypass_coverage.sh | 2 | 2 | 4 |
 | tests/test_dial_e2e.sh | 1 | 1 | 0 |
 | tests/test_dial_state_summary_job.sh | 2 | 0 | 1 |
+| tests/test_discussion_cache.py | 0 | 0 | 1 |
 | tests/test_discussion_close_guard.sh | 2 | 0 | 0 |
 | tests/test_discussion_merge_count.sh | 7 | 0 | 1 |
 | tests/test_dispatcher_manifest_change.sh | 2 | 0 | 0 |
@@ -490,6 +493,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_interactive_metrics.sh | 6 | 0 | 0 |
 | tests/test_kpi_api.py | 1 | 1 | 0 |
 | tests/test_layout2_gate1_merge.sh | 4 | 0 | 1 |
+| tests/test_layout2_gate_roots.sh | 2 | 0 | 0 |
 | tests/test_layout2_guards.sh | 1 | 0 | 0 |
 | tests/test_loop_bootstrap.sh | 25 | 2 | 25 |
 | tests/test_loop_bootstrap_extended.sh | 35 | 3 | 5 |
@@ -499,7 +503,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_loop_merge_sha_pin.sh | 3 | 0 | 4 |
 | tests/test_loop_metrics_path.sh | 7 | 2 | 3 |
 | tests/test_loop_phased_step5.sh | 10 | 0 | 33 |
-| tests/test_loop_preflight.sh | 2 | 0 | 0 |
+| tests/test_loop_preflight.sh | 3 | 0 | 0 |
 | tests/test_loop_snapshot_interpreter.py | 2 | 0 | 0 |
 | tests/test_memory_triage.sh | 5 | 0 | 1 |
 | tests/test_merge_and_hook.sh | 21 | 0 | 0 |
@@ -632,7 +636,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_spawn_agent_dry_run_worktree_path.sh | 7 | 0 | 0 |
 | tests/test_spawn_agent_file_scope.sh | 2 | 0 | 3 |
 | tests/test_spawn_agent_hook_event_id.sh | 2 | 0 | 2 |
-| tests/test_spawn_agent_includes_template_body.sh | 4 | 0 | 3 |
+| tests/test_spawn_agent_includes_template_body.sh | 4 | 0 | 4 |
 | tests/test_spawn_agent_pr_amend_e2e.sh | 4 | 0 | 0 |
 | tests/test_spawn_agent_pr_branch_validation.sh | 2 | 0 | 4 |
 | tests/test_spawn_agent_readonly_claims.sh | 9 | 1 | 2 |

@@ -37,7 +37,7 @@ if [[ -z "${AUTONOMOUS_TEAM_STATE_DIR:-}" ]]; then
   _STATE_DIR_PROJECT_JSON="$_STATE_DIR_REPO_ROOT/.autonomous-team/project.json"
 
   if [[ -f "$_STATE_DIR_PROJECT_JSON" ]]; then
-    _STATE_DIR_VAL=$(python3 -c "
+    _STATE_DIR_VAL=$(python3 -I -c "
 import json, sys
 try:
     d = json.load(open(sys.argv[1]))

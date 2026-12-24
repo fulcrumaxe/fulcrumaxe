@@ -114,10 +114,9 @@ def _load_repo() -> str:
     repo = repo_slug_from_git_config(repo_root)
     if repo:
         return _checked_repo(repo, "the origin remote")
-    raise RuntimeError(
-        "fx_engine.spawn_templates: could not resolve a repo slug. Set "
-        "AUTONOMOUS_TEAM_REPO or add a \"repo\" field to "
-        ".autonomous-team/project.json."
+    return _refused(
+        "could not resolve a repo slug. Set AUTONOMOUS_TEAM_REPO or add a "
+        "\"repo\" field to .autonomous-team/project.json."
     )
 
 

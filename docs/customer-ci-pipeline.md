@@ -71,6 +71,33 @@ hand on GitHub. To change the command the merge gate runs as well, set
 `tests.command` (and optionally `tests.install`) in
 `.autonomous-team/config.json` as argument lists.
 
+When the merge gate runs tests on your own computer, they are the pull
+request's code, so it first removes keys and tokens from the environment, and
+prints the names it removed:
+
+- always (upper or lower case): names ending in `_TOKEN`, `_API_KEY`,
+  `_SECRET`, `_SECRET_KEY`, `_ACCESS_KEY`, `_PASSWORD`, `_PASSWD`, `_PAT`,
+  `_CREDENTIALS` or `_DSN`; names containing `DATABASE_URL`; `PGPASSWORD`,
+  `REDIS_URL`, `POSTGRES_URL`, `MONGODB_URI` and `MYSQL_URL` (they could point
+  to a real database);
+- any variable, whatever its name, whose value is an address with a user and
+  password in it (`scheme://user:password@host`), and any variable whose name a
+  shell cannot hold (`a-b_TOKEN`);
+- kept: public names (`NEXT_PUBLIC_*`, `VITE_*`, `REACT_APP_*`, `PUBLIC_*`,
+  `EXPO_PUBLIC_*`, `NUXT_PUBLIC_*`, `GATSBY_*`, `*_PUBLIC_KEY`,
+  `*_PUBLISHABLE_KEY`, `*_ANON_KEY`), `CACHE_KEY`, `SORT_KEY`,
+  `PARTITION_KEY`, `IDEMPOTENCY_KEY`, `AWS_REGION`, `AWS_PROFILE`,
+  `AWS_ENDPOINT_URL`, `AWS_CA_BUNDLE`, `*_BASE_URL`, `GH_REPO`;
+- then removed: other `*_KEY` names, names starting with `ANTHROPIC_`,
+  `OPENAI_`, `AWS_` or `GH_`, `SSH_AUTH_SOCK`, `BASH_ENV` and `ENV`.
+
+If your tests really need one of these, list it by name:
+`"tests": {"command": [...], "keep_env": ["TEST_DB_PASSWORD"]}`. The list is
+read from the base branch, every run prints the names it kept, and a pull
+request that changes the list has to be merged by a person. This is tidying up,
+not a fence: the tests run as your user and could read the parent process's
+environment, or files in your home folder.
+
 ## Turn it off
 
 Delete the file in a pull request, and merge that pull request with

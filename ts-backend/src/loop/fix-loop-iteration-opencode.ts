@@ -31,6 +31,7 @@
  */
 
 import { join } from "node:path";
+import { repoRoot as checkoutRoot } from "../config/repo-root.js";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { runSpawnAgent } from "../spawn/spawn-agent.js";
@@ -158,8 +159,7 @@ export interface FixLoopIterationResult {
 function defaultRepoRoot(): string {
   // This file: ts-backend/src/loop/fix-loop-iteration-opencode.ts
   // Walk up: loop → src → ts-backend → repo_root
-  const here = new URL(import.meta.url).pathname;
-  return join(here, "..", "..", "..", "..", "..");
+  return checkoutRoot();
 }
 
 /** Ensure dir is a valid git repo with an initial commit. */
@@ -178,13 +178,15 @@ function ensureGitRepo(dir: string): void {
 }
 
 /** Minimal config.json — satisfies the pre-spawn-check concurrency cap check. */
-const MINIMAL_CONFIG = JSON.stringify({
-  repo: resolveRepo(),
-  max_concurrent_agents: 8,
-  dials: {
-    "agent.spawn": { level: 5, ceiling: 5 },
-  },
-});
+function minimalConfig(): string {
+  return JSON.stringify({
+    repo: resolveRepo(),
+    max_concurrent_agents: 8,
+    dials: {
+      "agent.spawn": { level: 5, ceiling: 5 },
+    },
+  });
+}
 
 /**
  * Capture the executor's change as a real git diff.
@@ -364,7 +366,7 @@ export async function runFixLoopIteration(
   if (!configPath) {
     const cfgFile = join(scratchDir, "_config", "config.json");
     mkdirSync(join(scratchDir, "_config"), { recursive: true });
-    writeFileSync(cfgFile, MINIMAL_CONFIG);
+    writeFileSync(cfgFile, minimalConfig());
     configPath = cfgFile;
   }
 

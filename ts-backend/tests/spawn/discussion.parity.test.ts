@@ -18,7 +18,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from "bun:test";
-import { mkdirSync, rmSync, existsSync } from "node:fs";
+import { mkdirSync, rmSync, existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
@@ -30,6 +30,7 @@ import {
   getBody,
   getDiscussion,
   invalidate,
+  listOpen,
   getStats,
   nowIso,
   isFresh,
@@ -62,9 +63,22 @@ function setupTempState(): void {
   originalCacheDb = process.env["DISCUSSION_CACHE_DB_PATH"];
   process.env["AUTONOMOUS_TEAM_STATE_DIR"] = tempDir;
   process.env["DISCUSSION_CACHE_DB_PATH"] = join(tempDir, "discussion_cache.db");
+  originalRepoRoot = process.env["AF_REPO_ROOT"];
+  nameRepo("acme/widget");
 }
 
+/** Make the temp dir the project, naming *repo*; the cache reads nothing without one. */
+function nameRepo(repo: string): void {
+  mkdirSync(join(tempDir, ".autonomous-team"), { recursive: true });
+  writeFileSync(join(tempDir, ".autonomous-team", "config.json"), JSON.stringify({ repo }));
+  process.env["AF_REPO_ROOT"] = tempDir;
+}
+
+let originalRepoRoot: string | undefined;
+
 function teardownTempState(): void {
+  if (originalRepoRoot !== undefined) process.env["AF_REPO_ROOT"] = originalRepoRoot;
+  else delete process.env["AF_REPO_ROOT"];
   if (originalStateDir !== undefined) {
     process.env["AUTONOMOUS_TEAM_STATE_DIR"] = originalStateDir;
   } else {
@@ -83,20 +97,8 @@ function teardownTempState(): void {
 /** Pre-seed a discussion row in the TS cache DB, then copy it to a second path for Python parity. */
 function seedRow(record: DiscussionRecord, cachedAt?: string): void {
   const db = openDb();
-  // Insert with explicit cached_at if provided (to control freshness)
-  if (cachedAt !== undefined) {
-    const labelsJson = JSON.stringify(record.labels ?? []);
-    db.run(
-      "INSERT INTO discussion_cache(number, body, title, labels, updated_at, cached_at) " +
-        "VALUES(?,?,?,?,?,?) " +
-        "ON CONFLICT(number) DO UPDATE SET " +
-        "  body=excluded.body, title=excluded.title, labels=excluded.labels, " +
-        "  updated_at=excluded.updated_at, cached_at=excluded.cached_at",
-      [record.number, record.body, record.title, labelsJson, record.updated_at, cachedAt]
-    );
-  } else {
-    cacheRow(db, record);
-  }
+  // An explicit cached_at controls freshness.
+  cacheRow(db, record, cachedAt);
   db.close();
 }
 
@@ -451,6 +453,38 @@ describe("discussion-cache: DB operations", () => {
     expect(row!.body).toBe("new body");
   });
 
+  it("a row cached for another repo, or rewritten by another program, is not used", () => {
+    const record: DiscussionRecord = { number: 9001, title: "t", body: "from acme", labels: [], updated_at: "" };
+    seedRow(record, nowIso());
+    // No gh that could answer: what comes back can only be the cached row.
+    const path = process.env["PATH"];
+    process.env["PATH"] = tempDir;
+    try {
+      expect(getBody(9001)).toBe("from acme");
+      invalidate(9001);
+      expect(getBody(9001)).toBe("from acme"); // stale, and still this repo's
+      nameRepo("other/project");
+      expect(getBody(9001)).toBe("");
+      expect(getDiscussion(9001)).toEqual({});
+      expect(listOpen()).toEqual([]);
+      nameRepo("acme/widget");
+      const db = openDb();
+      db.run("UPDATE discussion_cache SET body = 'foreign', cached_at = '2030-01-01T00:00:00Z' WHERE number = 9001");
+      db.close();
+      expect(getBody(9001)).toBe("");
+    } finally {
+      process.env["PATH"] = path;
+    }
+  });
+
+  it("reads nothing when the project names no repo", () => {
+    seedRow({ number: 9002, title: "t", body: "cached", labels: [], updated_at: "" }, nowIso());
+    rmSync(join(tempDir, ".autonomous-team", "config.json"));
+    expect(getBody(9002)).toBe("");
+    expect(getDiscussion(9002)).toEqual({});
+    expect(listOpen()).toEqual([]);
+  });
+
   it("getBody returns empty string for missing number", () => {
     // No GraphQL — will fail fetch, no stale row → returns ""
     // We don't seed, so it will try to fetch and get nothing
@@ -598,6 +632,50 @@ describe("parity: discussion-cache CLI stats", () => {
     expect("misses" in pyStats).toBe(true);
     expect("total" in pyStats).toBe(true);
     expect("hit_ratio" in pyStats).toBe(true);
+  });
+});
+
+describe("parity: one cache file, two projects", () => {
+  beforeEach(setupTempState);
+  afterEach(teardownTempState);
+
+  /** A PATH whose only gh answers discussion 500 with *body*. */
+  function withGh(body: string): string {
+    const bin = join(tempDir, "bin");
+    mkdirSync(bin, { recursive: true });
+    const answer = { data: { repository: { discussion: { title: "t", body, updatedAt: "", labels: { nodes: [] } } } } };
+    writeFileSync(join(bin, "gh"), `#!/bin/sh\ncat <<'EOF'\n${JSON.stringify(answer)}\nEOF\n`, { mode: 0o755 });
+    return `${bin}:${process.env["PATH"]}`;
+  }
+
+  function noGh<T>(run: () => T): T {
+    const path = process.env["PATH"];
+    process.env["PATH"] = tempDir;
+    try {
+      return run();
+    } finally {
+      process.env["PATH"] = path;
+    }
+  }
+
+  it("what TypeScript cached for one project, Python does not show another", () => {
+    seedRow({ number: 500, title: "t", body: "from acme", labels: [], updated_at: "" }, nowIso());
+    expect(runPython("discussion_cache.py", ["get-body", "500"]).stdout).toBe("from acme");
+    nameRepo("other/project");
+    const failing = join(tempDir, "failing");
+    mkdirSync(failing, { recursive: true });
+    writeFileSync(join(failing, "gh"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    const other = runPython("discussion_cache.py", ["get-body", "500"], { PATH: `${failing}:${process.env["PATH"]}` });
+    expect(other.stdout).toBe("");
+    expect(other.status).toBe(1);
+  });
+
+  it("what Python cached for one project, TypeScript does not show another", () => {
+    const filled = runPython("discussion_cache.py", ["get-body", "500"], { PATH: withGh("from acme") });
+    expect(filled.stdout).toBe("from acme");
+    expect(noGh(() => getBody(500))).toBe("from acme");
+    nameRepo("other/project");
+    expect(noGh(() => getBody(500))).toBe("");
   });
 });
 

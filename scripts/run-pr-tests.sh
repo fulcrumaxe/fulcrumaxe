@@ -72,8 +72,8 @@
 # scripts/lib/project_test_command.py: tests.command in
 # .autonomous-team/config.json, package.json scripts.test, pytest, cargo, go),
 # bounded by RUN_PR_TESTS_PROJECT_TIMEOUT (default 900s, install + test share
-# it) with the same scratch AUTONOMOUS_TEAM_STATE_DIR, no *_TOKEN variables
-# and an empty GH_CONFIG_DIR. The gate is read from the base only: without a base sha
+# it) with the same scratch AUTONOMOUS_TEAM_STATE_DIR, no keys or tokens (that
+# goes for every suite, see below) and an empty GH_CONFIG_DIR. The gate is read from the base only: without a base sha
 # project mode is OFF, and a PR that changes the stamp or the detected command
 # gets no project run (a person must merge it). Engine-owned paths (the base's
 # .autonomous-team/engine-files.json, fx_engine/) keep engine routing. A
@@ -100,9 +100,20 @@
 
 set -euo pipefail
 
+# A variable whose name no shell can hold (a-b_TOKEN, npm's //registry/:_authToken)
+# cannot be unset from here, so it would reach every test. Start over without them.
+mapfile -d '' -t _ODD_ENV < <(python3 -I -c 'import os, re, sys
+for name in os.environ:
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
+        sys.stdout.write("-u\0" + name + "\0")')
+if [ ${#_ODD_ENV[@]} -gt 0 ]; then
+  printf '[run-pr-tests] removed a variable whose name no shell can hold: %q\n' "${_ODD_ENV[@]}" | grep -v -- ': -u$' >&2 || true
+  exec env "${_ODD_ENV[@]}" bash "${BASH_SOURCE[0]}" "$@"
+fi
+
 # JSON-escape a string for embedding as a JSON string literal.
 _json_str() {
-  printf '%s' "$1" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))'
+  printf '%s' "$1" | python3 -I -c 'import json,sys; print(json.dumps(sys.stdin.read()))'
 }
 
 # PR_NUMBER is the sole positional argument. Optional flags (D#2566
@@ -234,7 +245,7 @@ if [ "$_TREE_GUARD_RC" -ne 0 ]; then
   fi
   exit 6
 fi
-MEASURED_TREE_JSON="$(python3 -c 'import json,sys; print(json.dumps({"path": sys.argv[1], "head_sha": sys.argv[2], "pr_head_sha": sys.argv[3]}))' "$REPO_ROOT" "$TREE_HEAD_SHA" "$PR_HEAD_SHA")"
+MEASURED_TREE_JSON="$(python3 -I -c'import json,sys; print(json.dumps({"path": sys.argv[1], "head_sha": sys.argv[2], "pr_head_sha": sys.argv[3]}))' "$REPO_ROOT" "$TREE_HEAD_SHA" "$PR_HEAD_SHA")"
 
 # Suites denylisted from the generic tests/*.sh auto-run rule below (D#2132
 # PR-b, triaged by D#2152). A denylisted file still appears in `routing`,
@@ -339,8 +350,9 @@ _PROJECT_BASE=""
 # base when it targets the default branch, else the default branch tip (a stacked
 # PR's gate is never read from its parent). Any failed lookup leaves it empty,
 # which keeps project mode off (fail closed).
-if [ -z "$PR_BASE_SHA_ARG" ] && [ "$NO_PR_BASE" != true ] \
-   && [ -f "$REPO_ROOT/.autonomous-team/engine-install.json" ]; then
+_STAMPED=false
+[ ! -f "$REPO_ROOT/.autonomous-team/engine-install.json" ] || _STAMPED=true
+if [ -z "$PR_BASE_SHA_ARG" ] && [ "$NO_PR_BASE" != true ] && [ "$_STAMPED" = true ]; then
   PR_BASE_SHA_ARG="$(pr_base_derive "$PR_NUMBER" "$REPO")"
   [[ "$PR_BASE_SHA_ARG" =~ ^[0-9a-f]{40}$ ]] || PR_BASE_SHA_ARG=""
 fi
@@ -349,6 +361,71 @@ if [ -n "$PR_BASE_SHA_ARG" ] && ! [[ "$PR_BASE_SHA_ARG" =~ ^[0-9a-f]{40}$ ]]; th
 elif [ -n "$PR_BASE_SHA_ARG" ]; then
   _PROJECT_BASE="$(git -C "$REPO_ROOT" merge-base "$PR_BASE_SHA_ARG" "$TREE_HEAD_SHA" 2>/dev/null || true)"
 fi
+# Every suite below runs the pull request's code: the project's own command, and
+# the engine's suites, to which a pull request can add files. So the whole run
+# loses keys and tokens here, after the last `gh` call. This is tidying up, not
+# a fence: the tests run as the same user and could read the parent process's
+# environment, or files in the home folder.
+# python3 lists the names: not every bash has the completion builtin, and a list
+# that silently came out empty removed nothing. No list, no run.
+if ! _ENV_NAMES="$(python3 -I -c 'import os; print("\n".join(os.environ))')" || [ -z "$_ENV_NAMES" ]; then
+  echo "run-pr-tests: cannot list the environment variables, so keys and tokens cannot be removed; no test is run" >&2
+  exit 1
+fi
+# tests.keep_env in the BASE's config, never the pull request's.
+_PROJECT_KEEP=""
+if [ -n "$_PROJECT_BASE" ]; then
+  _PROJECT_KEEP="$(python3 -I "$_PTC" "$REPO_ROOT" --base "$_PROJECT_BASE" keep-env)" || exit 1
+fi
+[ -z "$_PROJECT_KEEP" ] || echo "[run-pr-tests] tests.keep_env (base config) leaves these in the test environment: $_PROJECT_KEEP" >&2
+_ENV_REMOVED=()
+# scheme://user:password@host, whatever the variable is called.
+_URL_WITH_PASSWORD='[A-Za-z][A-Za-z0-9+.-]*://[^/?#[:space:]]*:[^/?#[:space:]]*@'
+while IFS= read -r _v; do
+  case " $_PROJECT_KEEP " in *" $_v "*) continue ;; esac
+  # Only a name this shell holds can be read or unset (the others are gone, see the top).
+  [[ "$_v" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] && [ -n "${!_v+set}" ] || continue
+  _drop=false
+  case "${_v^^}" in
+    # Secrets by name, also under a public prefix.
+    *_TOKEN | *_API_KEY | *_SECRET | *_SECRET_KEY | *_ACCESS_KEY | *_PASSWORD | *_PASSWD | *_PAT | *_CREDENTIALS | *_DSN | \
+      PGPASSWORD | *DATABASE_URL* | REDIS_URL | POSTGRES_URL | MONGODB_URI | MYSQL_URL) _drop=true ;;
+    # Meant to be public, or only says where something is.
+    NEXT_PUBLIC_* | VITE_* | REACT_APP_* | PUBLIC_* | EXPO_PUBLIC_* | NUXT_PUBLIC_* | GATSBY_*) ;;
+    *_PUBLIC_KEY | *_PUBLISHABLE_KEY | *_ANON_KEY | CACHE_KEY | SORT_KEY | PARTITION_KEY | IDEMPOTENCY_KEY) ;;
+    AWS_REGION | AWS_PROFILE | AWS_ENDPOINT_URL | AWS_CA_BUNDLE | *_BASE_URL | GH_REPO | GH_CONFIG_DIR) ;;
+    # BASH_ENV and ENV would let a child shell load the exports again.
+    *_KEY | ANTHROPIC_* | OPENAI_* | AWS_* | GH_* | SSH_AUTH_SOCK | BASH_ENV | ENV) _drop=true ;;
+  esac
+  if [ "$_drop" = false ] && ! [[ "${!_v}" =~ $_URL_WITH_PASSWORD ]]; then
+    continue
+  fi
+  if ! unset -v "$_v" 2>/dev/null; then
+    echo "run-pr-tests: cannot remove $_v from the environment; no test is run" >&2
+    exit 1
+  fi
+  _ENV_REMOVED+=("$_v")
+done <<<"$_ENV_NAMES"
+[ ${#_ENV_REMOVED[@]} -eq 0 ] || echo "[run-pr-tests] removed from the environment before any test runs: ${_ENV_REMOVED[*]}" >&2
+# In an installed project the engine's suites get no gh login and no live state either.
+# The base says whether it is one, never the pull request's own tree; with no base
+# it counts as one.
+_SUITE_STATE_DIR=""
+if [ -z "$_PROJECT_BASE" ] ||
+   [ "$(python3 -I "$_PTC" "$REPO_ROOT" --base "$_PROJECT_BASE" stamped 2>/dev/null)" != no ]; then
+  # The record of flaky tests stays where it was: it has to outlive this run.
+  if [ -z "${FLAKY_HISTORY_PATH:-}" ]; then
+    FLAKY_HISTORY_PATH="$(python3 -I -c 'import sys
+sys.path.insert(0, sys.argv[1])
+from fx_engine.flaky_sentinel import _history_path
+print(_history_path())' "$SCRIPT_DIR/.." 2>/dev/null)" || FLAKY_HISTORY_PATH=""
+    [ -z "$FLAKY_HISTORY_PATH" ] || export FLAKY_HISTORY_PATH
+  fi
+  _SUITE_STATE_DIR=$(mktemp -d)
+  mkdir -p "$_SUITE_STATE_DIR/gh-empty"
+  export GATE1_NO_GH=1 GH_CONFIG_DIR="$_SUITE_STATE_DIR/gh-empty" AUTONOMOUS_TEAM_STATE_DIR="$_SUITE_STATE_DIR"
+fi
+
 if [ -z "$_PROJECT_BASE" ]; then
   if [ -f "$REPO_ROOT/.autonomous-team/engine-install.json" ]; then
     echo "[run-pr-tests] project tests off: no resolvable --pr-base-sha, so the gate cannot be read from the base (fail closed); files route by the engine layout" >&2
@@ -386,7 +463,7 @@ else
         mapfile -d '' PROJECT_INSTALL_ARGV < <(python3 -I "$_PTC" "$REPO_ROOT" --base "$_PROJECT_BASE" install)
         mapfile -d '' PROJECT_TEST_ARGV < <(python3 -I "$_PTC" "$REPO_ROOT" --base "$_PROJECT_BASE" test)
         mapfile -d '' PROJECT_OWNED < <(python3 -I "$_PTC" "$REPO_ROOT" --base "$_PROJECT_BASE" owned)
-        PROJECT_TESTS_JSON="$(python3 -c 'import json,sys; print(",\"project_tests\":"+json.dumps({"detected":True,"arm":sys.argv[1],"gate_from":"base","command":sys.argv[2:]}))' "$PROJECT_ARM" "${PROJECT_TEST_ARGV[@]}")"
+        PROJECT_TESTS_JSON="$(python3 -I -c'import json,sys; print(",\"project_tests\":"+json.dumps({"detected":True,"arm":sys.argv[1],"gate_from":"base","command":sys.argv[2:]}))' "$PROJECT_ARM" "${PROJECT_TEST_ARGV[@]}")"
         echo "[run-pr-tests] customer repo: running the base's project tests via $PROJECT_ARM (${PROJECT_TEST_ARGV[*]}) against the PR tree" >&2
       fi
       ;;
@@ -558,7 +635,7 @@ if [ ${#UNROUTED_FILES[@]} -gt 0 ]; then
   echo "[run-pr-tests] no suite claims: ${UNROUTED_FILES[*]}" >&2
 fi
 
-ROUTING_JSON=$(python3 -c '
+ROUTING_JSON=$(python3 -I -c '
 import json, sys
 # Always split (never guard on "argv is falsy -> []"): by this point in the
 # script CHANGED_FILES is non-empty, so there is always >=1 file, and a
@@ -753,8 +830,8 @@ fi
 # Customer project's own tests (PROJECT_MODE only). Install first when the
 # arm needs one; a failed install fails the run and the test command is not
 # attempted against a half-installed tree. Install and test share ONE budget
-# (RUN_PR_TESTS_PROJECT_TIMEOUT, default 900s). The project command gets no
-# token: every *_TOKEN variable is unset and GH_CONFIG_DIR points at an empty
+# (RUN_PR_TESTS_PROJECT_TIMEOUT, default 900s). Keys and tokens are already
+# gone (see above), and GH_CONFIG_DIR points at an empty
 # dir, so `gh` has no stored credential from the config dir. (GATE1_NO_GH=1 is
 # only a marker for the child; a credential in the system keyring is out of
 # reach of any env trick here -- only GATE1_RUNNER_UID containment closes that.)
@@ -763,14 +840,6 @@ if [ "$PROJECT_MODE" = "true" ]; then
   _PROJECT_TIMEOUT="${RUN_PR_TESTS_PROJECT_TIMEOUT:-900}"
   _PROJECT_T0=$(date +%s)
   _PROJECT_ENV=(env)
-  # Every variable name by first letter, not from compgen (a bash built without
-  # completion has none, and the tokens stayed).
-  for _first in _ {a..z} {A..Z}; do
-    eval "_names=(\"\${!${_first}@}\")"
-    for _v in "${_names[@]}"; do
-      [[ "$_v" == *_TOKEN ]] && _PROJECT_ENV+=(-u "$_v")
-    done
-  done
   mkdir -p "$PROJECT_STATE_DIR/gh-empty"
   _PROJECT_ENV+=(GATE1_NO_GH=1 GH_CONFIG_DIR="$PROJECT_STATE_DIR/gh-empty" AUTONOMOUS_TEAM_STATE_DIR="$PROJECT_STATE_DIR")
   _PROJECT_INSTALL_OK=true
@@ -981,5 +1050,10 @@ if [ "$PROJECT_GATE_CHANGED" = "true" ]; then
 fi
 echo "$_FINAL_MANIFEST"
 _emit_manifest_out "$_FINAL_MANIFEST"
+
+if [ "$AGGREGATE_EXIT" -ne 0 ] && [ ${#_ENV_REMOVED[@]} -gt 0 ]; then
+  echo "[run-pr-tests] These variables were removed before the tests: ${_ENV_REMOVED[*]}. If your tests need one, add its name to tests.keep_env in .autonomous-team/config.json on the base branch. Database addresses, passwords and SSH_AUTH_SOCK are removed on purpose: they can reach a real database or server." >&2
+fi
+[ -z "$_SUITE_STATE_DIR" ] || rm -rf "$_SUITE_STATE_DIR"
 
 exit $AGGREGATE_EXIT

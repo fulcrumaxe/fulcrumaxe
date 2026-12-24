@@ -223,25 +223,30 @@ fi
 _ENV_SCRUB_ALLOWLIST=" CLAUDE_CODE_SSE_PORT  CLAUDECODE  CLAUDE_CODE_MESSAGING_SOCKET  CLAUDE_CODE_MESSAGING_TOKEN  CLAUDE_CODE_BRIDGE_SESSION_ID  CLAUDE_CODE_CHILD_SESSION  CLAUDE_CODE_SESSION_ID  CLAUDE_CODE_ENTRYPOINT  CLAUDE_CODE_EXECPATH  CLAUDE_PID  CLAUDE_EFFORT "
 
 _ENV_SCRUB_VARS=()
-# Every variable name, one first letter at a time: "${!a@}" is the shell itself,
-# where compgen is missing from a bash built without completion.
-for _first in _ {a..z} {A..Z}; do
-  eval "_names=(\"\${!${_first}@}\")"
-  for _var in "${_names[@]}"; do
-    # Match patterns: ANTHROPIC_API_KEY | CLAUDE_* | *_API_KEY | *_TOKEN
-    if [[ "$_var" == "ANTHROPIC_API_KEY" ]] \
-       || [[ "$_var" == CLAUDE_* ]] \
-       || [[ "$_var" == *_API_KEY ]] \
-       || [[ "$_var" == *_TOKEN ]]; then
-      # Skip allow-listed vars (e.g. CLAUDE_CODE_SSE_PORT)
-      if [[ "$_ENV_SCRUB_ALLOWLIST" == *" $_var "* ]]; then
-        continue
-      fi
-      _ENV_SCRUB_VARS+=("$_var")
+# python3 lists the names: not every bash has the completion builtin, and a list
+# that silently came out empty started the agent with every key and token. No
+# list, no spawn. This only cleans the environment: the agent runs as the same
+# user and can still read files in the home folder.
+if ! _ENV_NAMES="$(python3 -I -c 'import os; print("\n".join(os.environ))')" || [[ -z "$_ENV_NAMES" ]]; then
+  echo "spawn-agent: cannot list the environment variables, so keys and tokens cannot be removed; not spawning" >&2
+  exit 1
+fi
+while IFS= read -r _var; do
+  # Only real variable names: anything else cannot be unset and must not end up in the unset line.
+  [[ "$_var" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
+  # Match patterns: ANTHROPIC_API_KEY | CLAUDE_* | *_API_KEY | *_TOKEN
+  if [[ "$_var" == "ANTHROPIC_API_KEY" ]] \
+     || [[ "$_var" == CLAUDE_* ]] \
+     || [[ "$_var" == *_API_KEY ]] \
+     || [[ "$_var" == *_TOKEN ]]; then
+    # Skip allow-listed vars (e.g. CLAUDE_CODE_SSE_PORT)
+    if [[ "$_ENV_SCRUB_ALLOWLIST" == *" $_var "* ]]; then
+      continue
     fi
-  done
-done
-unset _first _names
+    _ENV_SCRUB_VARS+=("$_var")
+  fi
+done <<<"$_ENV_NAMES"
+unset _ENV_NAMES
 
 _ENV_SCRUB_COUNT="${#_ENV_SCRUB_VARS[@]}"
 

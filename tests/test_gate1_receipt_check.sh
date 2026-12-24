@@ -112,6 +112,7 @@ except Exception:
   (
     # shellcheck disable=SC1090
     source "$LIB"
+    export STEP5_TEST_MODE=1
     export "GATE1_RECEIPT_PR_BODY_${pr}=${body}"
     export "GATE1_RECEIPT_HEAD_SHA_${pr}=${head_sha}"
     export "GATE1_RECEIPT_JSON_${pr}=${receipt_json}"
@@ -542,7 +543,7 @@ rm -rf "$STATE_BASE" "$PROJ_T"
 
 # ── No script may ask compgen: a bash built without completion has none, and
 # what it was meant to list (variables to clear) then stays as it is.
-_cg="$(grep -rnw compgen "$(dirname "$LIB")/.." | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#')"
+_cg="$(grep -rnw --exclude=no-compgen-names-guard.py compgen "$(dirname "$LIB")/.." | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#')"
 [ -z "$_cg" ] && pass "no compgen in scripts/" || fail "compgen in scripts/" "$_cg"
 
 # ── Teardown ─────────────────────────────────────────────────────────────

@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+# tests/test_coldstart_two_repo_layout2.sh -- a fresh two-repository install in
+# the installed layout: coldstart-unified.sh --code-repo writes both repos into
+# config.json, project.json and the state folder's copy, a second run changes
+# none of them, and a wrong pair stops before anything is written.
+#
+# No network: gh is a stand-in, first on PATH, that logs every call.
+# HARD RULE: no `claude`, no /loop.
+set -uo pipefail
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+T="$(mktemp -d "${TMPDIR:-/tmp}/coldstart-2r.XXXXXX")"
+trap 'rm -rf "$T"' EXIT
+PASS=0; FAIL=0
+ok()  { PASS=$((PASS + 1)); echo "  PASS: $1"; }
+bad() { FAIL=$((FAIL + 1)); echo "  FAIL: $1"; }
+check() { if [[ "$2" == "$3" ]]; then ok "$1"; else bad "$1: want [$2] got [$3]"; fi; }
+
+mkdir -p "$T/bin" "$T/eng"
+cat > "$T/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >> "$GH_LOG"
+[ "${1:-} ${2:-}" = "auth status" ] && exit 0
+case "${1:-} ${2:-} ${4:-}" in
+  "api repos/acme/plans .permissions.push"|"api repos/acme/code .permissions.push") echo true; exit 0 ;;
+  "api repos/acme/readonly .permissions.push") echo false; exit 0 ;;
+  "api repos/acme/plans .full_name") echo acme/plans; exit 0 ;;
+esac
+exit 1
+STUB
+chmod +x "$T/bin/gh"
+for d in .claude scripts loop-bootstrap fx_engine hooks agents commands open-source engine schemas templates; do
+  [[ -e "$REPO_ROOT/$d" ]] && cp -r "$REPO_ROOT/$d" "$T/eng/$d"
+done
+cp "$REPO_ROOT/requirements.txt" "$T/eng/" 2>/dev/null || true
+mkdir -p "$T/eng/.venv/bin"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$T/eng/.venv/bin/python3"; chmod +x "$T/eng/.venv/bin/python3"
+
+fresh() { # case name
+  D="$T/$1"
+  mkdir -p "$D/repo" "$D/root" "$D/home"
+  git -C "$D/repo" init -q -b main
+  git -C "$D/repo" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m init
+  git -C "$D/repo" remote add origin https://github.com/acme/plans.git
+  : > "$D/gh.log"
+  # The fetch of the code remote goes to a local repo instead of github.com.
+  git init -q --bare "$D/code.git"
+  git -C "$D/repo" push -q "$D/code.git" HEAD:refs/heads/trunk
+  printf '[url "%s"]\n\tinsteadOf = https://github.com/acme/code.git\n' "$D/code.git" > "$D/home/.gitconfig"
+}
+remote() { git -C "$D/repo" config --get remote.code-plane.url 2>/dev/null || echo none; }
+run() { # script args...
+  local script="$1"; shift
+  (
+    unset LOOP_BOOTSTRAP_LAYOUT AUTONOMOUS_TEAM_STATE_DIR AUTONOMOUS_TEAM_REPO
+    exec 0</dev/null
+    timeout 300 env HOME="$D/home" COLDSTART_STATE_ROOT="$D/root" PATH="$T/bin:$PATH" GH_LOG="$D/gh.log" \
+      GH_TOKEN=invalid GITHUB_TOKEN=invalid GH_HOST=invalid.localhost BOOTSTRAP_SKIP_TEAMLOG=1 \
+      bash "$T/eng/scripts/$script" "$@" > "$D/out.log" 2>&1
+  )
+  RC=$?
+}
+unified() { run coldstart-unified.sh --repo acme/plans --path "$D/repo" --name widget --mode existing "$@"; }
+key() { python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1])).get(sys.argv[2], "<unset>"))' "$1" "$2" 2>/dev/null || echo "<no file>"; }
+files() { printf '%s\n' "$D/repo/.autonomous-team/config.json" "$D/repo/.autonomous-team/project.json" "$D/root/.widget-state/project.json"; }
+
+echo "--- fresh two-repository install ---"
+fresh good
+unified --code-repo acme/code --code-default-branch trunk
+[[ -d "$D/repo/.fulcrumaxe/engine" ]] && ok "installed layout" || { bad "no .fulcrumaxe/engine"; tail -20 "$D/out.log"; }
+while read -r f; do
+  n="${f#"$D"/}"
+  check "$n repo" acme/plans "$(key "$f" repo)"
+  check "$n code_repo" acme/code "$(key "$f" code_repo)"
+  check "$n code_default_branch" trunk "$(key "$f" code_default_branch)"
+done < <(files)
+grep -q 'label.*acme/code' "$D/gh.log" && ok "labels asked for on the code repo" || bad "no label call for the code repo"
+
+check "code-plane remote added" https://github.com/acme/code.git "$(remote)"
+git -C "$D/repo" rev-parse -q --verify refs/remotes/code-plane/trunk >/dev/null && ok "and fetched" || bad "code-plane/trunk not fetched"
+
+echo "--- second run changes nothing ---"
+before="$(files | xargs sha256sum)"
+unified --code-repo acme/code --code-default-branch trunk
+check "the three files are byte-identical" "$before" "$(files | xargs sha256sum)"
+
+refused() { # description, code repo args...
+  local desc="$1"; shift
+  unified "$@"
+  if [[ $RC -ne 0 && ! -e "$D/repo/.autonomous-team" && ! -e "$D/repo/.fulcrumaxe" ]] \
+     && ! grep -qE '^(label|issue) ' "$D/gh.log"; then
+    ok "$desc"
+  else
+    bad "$desc (rc=$RC)"; tail -5 "$D/out.log"
+  fi
+}
+echo "--- refused before anything is created ---"
+fresh same; refused "both names equal" --code-repo ACME/Plans --code-default-branch main
+fresh norepo; refused "code repo missing" --code-default-branch main
+fresh nobranch; refused "branch missing" --code-repo acme/code
+fresh gone; refused "code repo not reachable" --code-repo acme/nothere --code-default-branch main
+fresh ro; refused "no push access to the code repo" --code-repo acme/readonly --code-default-branch main
+
+fresh other; git -C "$D/repo" remote add code-plane https://github.com/acme/elsewhere.git
+refused "a code-plane remote that points elsewhere" --code-repo acme/code --code-default-branch main
+check "and it is left as it was" https://github.com/acme/elsewhere.git "$(remote)"
+
+echo "--- coldstart.sh on its own refuses the same way ---"
+fresh direct
+run coldstart.sh --path "$D/repo" --name widget --mode existing --code-repo acme/nothere --code-default-branch main
+[[ $RC -ne 0 && ! -e "$D/repo/.autonomous-team" ]] && ok "stops before writing" || bad "rc=$RC"
+
+echo ""
+echo "coldstart two-repo, installed layout: $PASS passed, $FAIL failed"
+[[ "$FAIL" -eq 0 ]]

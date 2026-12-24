@@ -145,7 +145,7 @@ _ni_wiring() {
 # Not journalled: it is idempotent and cheap, and the flags are not part of the
 # journal key, so a changed value must take effect on a resumed run.
 _ni_code_plane() {
-  coldstart_code_plane_apply "$REPO_PATH" "$CODE_REPO_ARG" "$CODE_BRANCH_ARG"
+  coldstart_code_plane_apply "$REPO_PATH" "$CODE_REPO_ARG" "$CODE_BRANCH_ARG" "$STATE_DIR"
 }
 
 _ni_deps() { bash "$REPO_ROOT/scripts/bootstrap-deps.sh"; }

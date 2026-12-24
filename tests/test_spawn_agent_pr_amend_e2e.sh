@@ -69,6 +69,7 @@ summarize_and_exit() {
   echo
   echo "PASS: $PASS  FAIL: $FAIL  SKIP: $SKIP"
   [ "$FAIL" -eq 0 ] || exit 1
+  [ "$PASS" -gt 0 ] || echo "SKIPPED: nothing was tested here (see the SKIP lines above)"
   exit 0
 }
 

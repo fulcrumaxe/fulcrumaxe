@@ -15,7 +15,9 @@
 set -uo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-cd "$REPO_DIR"
+source "$REPO_DIR/scripts/lib/project-root.sh" || exit 1
+# Run from the project; the engine's own files are called by their full path.
+cd "$(fx_own_project_root)" || exit 1
 
 TIMESTAMP=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
 ERRORS='[]'
@@ -30,7 +32,7 @@ REGISTRY_JSON='{}'
 # Helper: append an error string to ERRORS json array
 add_error() {
   local msg="$1"
-  ERRORS=$(python3 -c "
+  ERRORS=$(python3 -I -c "
 import json, sys
 errs = json.loads(sys.argv[1])
 errs.append(sys.argv[2])
@@ -39,7 +41,7 @@ print(json.dumps(errs))
 }
 
 # Step 1: Initialize budget (idempotent)
-if INIT_OUT=$(python3 fx_engine/budget.py init 2>&1); then
+if INIT_OUT=$(python3 "$REPO_DIR/fx_engine/budget.py" init 2>&1); then
   : # success
 else
   add_error "budget.py init failed: $INIT_OUT"
@@ -69,12 +71,12 @@ fi
 # starts. That failure has nothing to do with JSON parsing, so it must not
 # be recorded as a parse error, and it must not be swallowed by a stderr
 # redirect that leaves no trace anywhere.
-if SYNC_OUT=$(python3 fx_engine/registry.py sync 2>&1); then
+if SYNC_OUT=$(python3 "$REPO_DIR/fx_engine/registry.py" sync 2>&1); then
   QS_FILE=$(mktemp)
   QS_ERR=$(mktemp)
-  if python3 fx_engine/registry.py queue-summary > "$QS_FILE" 2>"$QS_ERR"; then
+  if python3 "$REPO_DIR/fx_engine/registry.py" queue-summary >"$QS_FILE" 2>"$QS_ERR"; then
     REG_PARSE_ERR=$(mktemp)
-    if REG_SUMMARY=$(python3 -c "
+    if REG_SUMMARY=$(python3 -I -c "
 import json, sys
 qs = json.load(sys.stdin)
 buckets = qs.get('buckets', {})
@@ -110,11 +112,11 @@ else
 fi
 
 # Step 2.5: Warm up context manager cache (ensures context file exists before agents read it)
-python3 fx_engine/context_manager.py show > /dev/null 2>&1 || add_error "context_manager warmup failed"
+python3 "$REPO_DIR/fx_engine/context_manager.py" show > /dev/null 2>&1 || add_error "context_manager warmup failed"
 
 # Step 3: Read feature gate states via control_plane show
-if CP_OUT=$(python3 fx_engine/control_plane.py show 2>/dev/null); then
-  if PARSED_GATES=$(python3 -c "
+if CP_OUT=$(python3 "$REPO_DIR/fx_engine/control_plane.py" show 2>/dev/null); then
+  if PARSED_GATES=$(python3 -I -c "
 import json, sys
 data = json.loads(sys.argv[1])
 print(json.dumps(data.get('gates', {})))
@@ -129,8 +131,8 @@ else
 fi
 
 # Step 4: Get current budget status
-if BUDGET_OUT=$(python3 fx_engine/budget.py status 2>/dev/null); then
-  if PARSED_BUDGET=$(python3 -c "
+if BUDGET_OUT=$(python3 "$REPO_DIR/fx_engine/budget.py" status 2>/dev/null); then
+  if PARSED_BUDGET=$(python3 -I -c "
 import json, sys
 data = json.loads(sys.argv[1])
 # Compute 'allowed': budget not exceeded
@@ -162,14 +164,14 @@ fi
 # cannot run is not evidence that the sync is broken, and a preflight that
 # stops the loop because a helper script is missing is a worse failure than
 # the drift it was watching for.
-ENGINE_SYNC_JSON=$(bash scripts/engine-sync/inbound/alarm.sh 2>/dev/null)
+ENGINE_SYNC_JSON=$(bash "$REPO_DIR/scripts/engine-sync/inbound/alarm.sh" 2>/dev/null)
 [ -z "$ENGINE_SYNC_JSON" ] && ENGINE_SYNC_JSON='{"status":"undecidable","behind":null,"halt":false}'
 
 # Assemble final JSON summary. GATES_JSON/BUDGET_JSON/REGISTRY_JSON/ERRORS are
 # each guaranteed valid JSON by the steps above, so this should never fail —
 # but if it somehow does, fall back to a summary that reads as BLOCKING
 # (gates.loop_enabled=false, budget.allowed=false), never a permissive one.
-SUMMARY=$(python3 -c "
+SUMMARY=$(python3 -I -c "
 import json, sys
 print(json.dumps({
     'timestamp': sys.argv[1],
@@ -183,7 +185,7 @@ print(json.dumps({
 
 if [ -z "$SUMMARY" ]; then
   add_error "summary assembly failed — falling back to a blocking summary"
-  SUMMARY=$(python3 -c "
+  SUMMARY=$(python3 -I -c "
 import json, sys
 errs = sys.argv[2]
 try:
@@ -210,7 +212,7 @@ echo "$SUMMARY"
 # A successful read that finds the key absent still defaults to true (an
 # unconfigured gate is "on" by convention) — only a FAILED read defaults to
 # false, so a broken pipeline stops the loop instead of waving it through.
-if LOOP_ENABLED=$(echo "$SUMMARY" | python3 -c "
+if LOOP_ENABLED=$(echo "$SUMMARY" | python3 -I -c "
 import json, sys
 d = json.load(sys.stdin)
 gates = d.get('gates', {})
@@ -228,7 +230,7 @@ if [ "$LOOP_ENABLED" = "false" ]; then
 fi
 
 # Check budget allowed (same fail-closed rule as above).
-if BUDGET_ALLOWED=$(echo "$SUMMARY" | python3 -c "
+if BUDGET_ALLOWED=$(echo "$SUMMARY" | python3 -I -c "
 import json, sys
 d = json.load(sys.stdin)
 budget = d.get('budget', {})
@@ -256,7 +258,7 @@ fi
 # have; this one protects against building on a stale base, which is
 # recoverable. Stopping all work because a JSON parse failed would be the
 # larger outage.
-if ENGINE_SYNC_HALT=$(echo "$SUMMARY" | python3 -c "
+if ENGINE_SYNC_HALT=$(echo "$SUMMARY" | python3 -I -c "
 import json, sys
 d = json.load(sys.stdin)
 print('true' if d.get('engine_sync', {}).get('halt') else 'false')
@@ -267,7 +269,7 @@ else
 fi
 
 if [ "$ENGINE_SYNC_HALT" = "true" ]; then
-  echo "[loop-preflight] engine-sync has not cleared its staleness for $(echo "$SUMMARY" | python3 -c "
+  echo "[loop-preflight] engine-sync has not cleared its staleness for $(echo "$SUMMARY" | python3 -I -c "
 import json, sys
 print(json.load(sys.stdin).get('engine_sync', {}).get('consecutive_failures', '?'))
 " 2>/dev/null) consecutive checks — skipping iteration." >&2

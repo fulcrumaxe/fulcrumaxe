@@ -159,7 +159,7 @@ run_case() {
     CI_MERGE_PROBE_ATTEMPTS=1 CI_MERGE_PROBE_INTERVAL=0 \
     PR_DEPENDENTS_TEST_MODE=1 PR_DEP_HEADREF_77="$head_ref" PR_DEP_OPEN_LIST_JSON='[]' \
     TWO_GATE_PR_BODY_77='Gate 1: PASS\nGate 2: PASS' \
-    GATE1_RECEIPT_HEAD_SHA_77="$RECEIPT_SHA" \
+    STEP5_TEST_MODE=1 GATE1_RECEIPT_HEAD_SHA_77="$RECEIPT_SHA" \
     GATE1_RECEIPT_JSON_77="$(make_receipt 77 "${plane_repo:-$DISC_REPO}")" \
     ${plane_env[@]+"${plane_env[@]}"} \
     bash "$SANDBOX/scripts/merge-and-hook.sh" --pr 77 2>&1)" || RC=$?

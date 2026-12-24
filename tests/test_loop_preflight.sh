@@ -68,7 +68,8 @@ echo "=== test_loop_preflight ==="
 # reconfigure them without regenerating the fixture tree.
 build_fixture() {
   local fixture_dir="$1" script_src="$2"
-  mkdir -p "$fixture_dir/scripts" "$fixture_dir/fx_engine"
+  mkdir -p "$fixture_dir/scripts/lib" "$fixture_dir/fx_engine"
+  cp "$REPO_ROOT/scripts/lib/project-root.sh" "$REPO_ROOT/scripts/lib/fx-paths.sh" "$fixture_dir/scripts/lib/"
   cp "$script_src" "$fixture_dir/scripts/loop-preflight.sh"
   chmod +x "$fixture_dir/scripts/loop-preflight.sh"
 

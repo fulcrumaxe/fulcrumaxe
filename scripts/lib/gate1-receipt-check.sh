@@ -75,8 +75,8 @@
 #     N/A anyway, that is rejected regardless of ledger coverage — item 14,
 #     the exact D#2571 shape.
 #
-# Test-mode overrides (mirrors two-gate-check.sh's TWO_GATE_PR_BODY_<PR>).
-# merge-and-hook.sh and gate1_loop_refuses drop them outside their test mode:
+# Test-mode overrides (mirrors two-gate-check.sh's TWO_GATE_PR_BODY_<PR>), read
+# only with STEP5_TEST_MODE=1 or MERGE_GATE_TEST_MODE=1:
 #   GATE1_RECEIPT_PR_BODY_<PR>    PR body text (literal \n for newlines)
 #   GATE1_RECEIPT_HEAD_SHA_<PR>   PR's current head sha, skips `gh pr view`
 #   GATE1_RECEIPT_JSON_<PR>       the receipt's raw JSON text, skips both
@@ -462,6 +462,15 @@ gate1_receipt_check() {
   GATE1_RECEIPT_CHECK_REASON=""
   GATE1_RECEIPT_CHECK_STATE=""
   local pr="$1" repo="$2" pinned="${3:-}"
+
+  # GATE1_RECEIPT_* stand in for the receipt, the head and the folder, so outside
+  # test mode a value left in the environment does not count, whoever calls.
+  if [ "${STEP5_TEST_MODE:-}" != "1" ] && [ "${MERGE_GATE_TEST_MODE:-}" != "1" ]; then
+    local _g1rc_var
+    for _g1rc_var in "${!GATE1_RECEIPT_@}"; do
+      case "$_g1rc_var" in GATE1_RECEIPT_CHECK_*) ;; *) local -x "$_g1rc_var=" ;; esac
+    done
+  fi
 
   # A caller that merges passes the one commit it is judging. The test-mode
   # stand-in still wins; outside test mode it has been cleared.

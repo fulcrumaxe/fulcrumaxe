@@ -25,7 +25,7 @@ Detection order, first match wins:
 what is missing or malformed (used by coldstart and start-the-day);
 ``ROOT run`` runs those commands (preflight in an installed project).
 
-FIELD: gate | arm | install | test | owned | json.
+FIELD: gate | arm | install | test | owned | keep-env | json.
   gate   "off" (no install stamp at BASE: not a customer repo),
          "changed:<what>" (the head changes the stamp or the detected
          command), or "ok".
@@ -36,6 +36,7 @@ at BASE is malformed. argv fields print NUL-separated.
 """
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -182,6 +183,13 @@ def gate(base, head):
         return "changed:tests.command/tests.install"
     if head_d != base_d:
         return "changed:the project's test command"
+    # A new name here hands that key to every later pull request's tests.
+    try:
+        if keep_env(head) != keep_env(base):
+            return "changed:tests.keep_env"
+    except ValueError:
+        keep_env(base)  # a malformed base list raises -> caller exits
+        return "changed:tests.keep_env"
     return "ok"
 
 
@@ -191,6 +199,18 @@ def owned(base):
     if not isinstance(files, list):
         return []
     return [e["path"] for e in files if isinstance(e, dict) and isinstance(e.get("path"), str)]
+
+
+def keep_env(base):
+    """tests.keep_env at BASE: variables the test command keeps although their
+    names look like keys or tokens."""
+    cfg = base.json(CONFIG)
+    tests = cfg.get("tests") if cfg else None
+    names = tests.get("keep_env", []) if isinstance(tests, dict) else []
+    if (not isinstance(names, list)
+            or not all(isinstance(n, str) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", n) for n in names)):
+        raise ValueError("tests.keep_env in %s must be a list of variable names" % CONFIG)
+    return names
 
 
 def config_problem(root):
@@ -317,6 +337,14 @@ def main(argv):
         if field == "owned":
             for p in owned(base):
                 sys.stdout.write(p + "\0")
+            return 0
+        if field == "stamped":
+            # "no" only for a base that can be read and has no stamp.
+            known = base.files and not base.has(".autonomous-team/engine-install.json")
+            sys.stdout.write("no" if known else "yes")
+            return 0
+        if field == "keep-env":
+            sys.stdout.write(" ".join(keep_env(base)))
             return 0
         d = detect(base)
     except ValueError as e:

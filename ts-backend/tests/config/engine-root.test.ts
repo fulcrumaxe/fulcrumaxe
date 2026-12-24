@@ -55,6 +55,18 @@ describe("engineRoot()", () => {
     expect(ask(engine, { AF_REPO_ROOT: root })).toEqual([engine, root]);
   });
 
+  it("does not take the repository around an engine folder that has no .git of its own", () => {
+    const { engine } = project("vendor/fulcrumaxe");
+    expect(ask(engine, {})).toEqual([engine, engine]);
+  });
+
+  it("lets AUTONOMOUS_TEAM_REPO_ROOT win over AF_REPO_ROOT", () => {
+    const { root, engine } = project(".");
+    expect(ask(engine, { AUTONOMOUS_TEAM_REPO_ROOT: join(root, "a"), AF_REPO_ROOT: join(root, "b") })[1]).toBe(
+      join(root, "a"),
+    );
+  });
+
   it("is the worktree's own engine in a builder's worktree", () => {
     const { root } = project(".fulcrumaxe/engine");
     const wt = join(tmp, "builder");

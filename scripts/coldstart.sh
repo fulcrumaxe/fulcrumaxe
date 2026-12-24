@@ -447,6 +447,12 @@ if [[ "$RESUME" -eq 0 ]]; then
     echo "[ok] gh account can see $COLDSTART_REPO_SLUG"
     echo ""
   fi
+
+  # Two-repo mode: both repos, before anything is written here or on GitHub.
+  if [[ -n "$CODE_REPO_ARG" ]]; then
+    coldstart_code_plane_precheck "$COLDSTART_REPO_SLUG" "$CODE_REPO_ARG" "$CODE_BRANCH_ARG" || exit 1
+    coldstart_code_plane_remote_check "$REPO_PATH" "$CODE_REPO_ARG" || exit 1
+  fi
 fi
 
 # ---------------------------------------------------------------------------
@@ -487,7 +493,8 @@ echo ""
 
 if [[ -n "$CODE_REPO_ARG" ]]; then
   echo "=== coldstart.sh: code plane ==="
-  coldstart_code_plane_apply "$REPO_PATH" "$CODE_REPO_ARG" "$CODE_BRANCH_ARG" || exit 1
+  coldstart_code_plane_apply "$REPO_PATH" "$CODE_REPO_ARG" "$CODE_BRANCH_ARG" "$STATE_DIR" || exit 1
+  coldstart_code_plane_remote_add "$REPO_PATH" "$CODE_REPO_ARG" || exit 1
   echo ""
 fi
 
@@ -574,6 +581,11 @@ if [[ -n "$REPO_SLUG_FOR_LABELS" ]]; then
     echo "[!] WARN: label bootstrap failed — continuing (re-run scripts/bootstrap-github-labels.sh later)." >&2
 else
   echo "[!] WARN: no origin remote on $REPO_PATH — skipping label bootstrap. Run scripts/bootstrap-github-labels.sh --repo <owner/name> manually." >&2
+fi
+# The merge gate's labels live on the code repo's pull requests.
+if [[ -n "$CODE_REPO_ARG" ]]; then
+  bash "$REPO_ROOT/scripts/bootstrap-github-labels.sh" --repo "$CODE_REPO_ARG" || \
+    echo "[!] WARN: label bootstrap failed on $CODE_REPO_ARG — continuing (re-run scripts/bootstrap-github-labels.sh later)." >&2
 fi
 echo ""
 

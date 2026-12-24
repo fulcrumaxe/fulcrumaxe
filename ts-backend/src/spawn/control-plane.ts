@@ -28,6 +28,7 @@
 
 import { readFileSync, writeFileSync, mkdirSync, existsSync, openSync, closeSync, renameSync } from "node:fs";
 import { join, dirname, resolve } from "node:path";
+import { _internal as checkout } from "../config/repo-root.js";
 
 // ---------------------------------------------------------------------------
 // Per-gate type metadata — mirrors _GATE_TYPES in control_plane.py
@@ -246,10 +247,9 @@ function _nowIso(): string {
 function _resolveConfigPath(): string {
   const override = process.env.AF_CONTROL_PLANE_CONFIG;
   if (override) return resolve(override);
-  // src/spawn/ → up 4 levels → repo_root
-  const here = dirname(new URL(import.meta.url).pathname);
-  const repoRoot = resolve(here, "..", "..", "..", "..");
-  return join(repoRoot, ".autonomous-team", "config.json");
+  // The project's config, as in control_plane.py: in layout 2 the engine's own
+  // folder has none, and no environment variable but the one above moves it.
+  return join(checkout._deriveRepoRoot(), ".autonomous-team", "config.json");
 }
 
 /**

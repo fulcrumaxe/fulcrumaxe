@@ -37,6 +37,7 @@
  */
 
 import { join } from "node:path";
+import { repoRoot as checkoutRoot } from "../config/repo-root.js";
 import { mkdirSync, existsSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { extractStatus, getSections } from "../spawn/discussion-status.js";
@@ -168,8 +169,7 @@ export interface DiscussionIterationResult {
 function defaultRepoRoot(): string {
   // This file: ts-backend/src/loop/discussion-driven-iteration.ts
   // Walk up: loop → src → ts-backend → repo_root
-  const here = new URL(import.meta.url).pathname;
-  return join(here, "..", "..", "..", "..", "..");
+  return checkoutRoot();
 }
 
 /** Slugify a title into a branch-safe string (lowercase, hyphens). */

@@ -23,10 +23,11 @@
  */
 
 import { Database } from "bun:sqlite";
-import { mkdirSync, existsSync, readFileSync } from "node:fs";
+import { mkdirSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { stateDir as sharedStateDir } from "../config/state-paths.js";
+import { resolveDiscussionRepo } from "../config/repo.js";
 
 // ---------------------------------------------------------------------------
 // Paths — mirrors fx_engine/state_paths.py resolution order
@@ -56,53 +57,40 @@ function ensureStateDir(): void {
 }
 
 // ---------------------------------------------------------------------------
-// Repo resolution — mirrors fx_engine/_repo.py resolution order
+// Repo resolution — the project's own files only (config/repo.ts)
 // ---------------------------------------------------------------------------
 
-function loadRepo(): { owner: string; name: string } {
-  const envRepo = process.env["AUTONOMOUS_TEAM_REPO"];
-  if (envRepo) {
-    const parts = envRepo.split("/", 2);
-    return { owner: parts[0] ?? "", name: parts[1] ?? "" };
+/**
+ * The project's Discussion repo, or null with the reason on stderr. Discussion
+ * texts end up with agents as tasks, so there is no fallback: without a repo of
+ * the project's own, nothing is read.
+ */
+function discussionRepo(): string | null {
+  try {
+    const repo = resolveDiscussionRepo();
+    if (/^[\w.-]+\/[\w.-]+$/.test(repo)) return repo;
+    process.stderr.write(
+      "[discussion_cache] No Discussions are read: add \"repo\": \"owner/name\" to " +
+        ".autonomous-team/config.json or project.json of this project.\n"
+    );
+  } catch (err: unknown) {
+    process.stderr.write(`[discussion_cache] No Discussions are read. ${err instanceof Error ? err.message : err}\n`);
   }
-
-  // State-dir project.json
-  const stateProjectJson = join(stateDir(), "project.json");
-  if (existsSync(stateProjectJson)) {
-    try {
-      const data = JSON.parse(readFileSync(stateProjectJson, "utf-8")) as Record<string, unknown>;
-      const repo = data["repo"] as string | undefined;
-      if (repo) {
-        const parts = repo.split("/", 2);
-        return { owner: parts[0] ?? "", name: parts[1] ?? "" };
-      }
-    } catch { /* ignore */ }
-  }
-
-  // Repo-root .autonomous-team/project.json (backwards compat)
-  // This file lives at ts-backend/src/spawn/discussion-cache.ts
-  // Repo root = 4 levels up
-  const repoRoot =
-    process.env["AF_REPO_ROOT"] ??
-    join(new URL(import.meta.url).pathname, "..", "..", "..", "..");
-  const repoProjectJson = join(repoRoot, ".autonomous-team", "project.json");
-  if (existsSync(repoProjectJson)) {
-    try {
-      const data = JSON.parse(readFileSync(repoProjectJson, "utf-8")) as Record<string, unknown>;
-      const repo = data["repo"] as string | undefined;
-      if (repo) {
-        const parts = repo.split("/", 2);
-        return { owner: parts[0] ?? "", name: parts[1] ?? "" };
-      }
-    } catch { /* ignore */ }
-  }
-
-  return { owner: "autonomous-agent-7", name: "autonomous-forever" };
+  return null;
 }
 
-const _REPO = loadRepo();
-const _REPO_OWNER = _REPO.owner;
-const _REPO_NAME = _REPO.name;
+/**
+ * What a row written here carries. A row counts only if this holds for the
+ * current repo: another slug's row, or one written since by another program
+ * (which changes cached_at but not the stamp), is left alone.
+ */
+function stamp(repo: string, cachedAt: string): string {
+  return `${repo} ${cachedAt}`;
+}
+
+function isOwn(row: CacheRow, repo: string): boolean {
+  return row.fx_stamp === stamp(repo, row.cached_at);
+}
 
 // ---------------------------------------------------------------------------
 // TTL
@@ -140,6 +128,11 @@ export function openDb(): Database {
   ensureStateDir();
   const db = new Database(dbPath(), { create: true });
   db.run(_DDL);
+  try {
+    db.run("ALTER TABLE discussion_cache ADD COLUMN fx_stamp TEXT NOT NULL DEFAULT ''");
+  } catch {
+    // already there
+  }
   db.run("PRAGMA journal_mode=WAL");
   return db;
 }
@@ -255,8 +248,11 @@ export interface DiscussionRecord {
 }
 
 export function fetchOne(number: number): DiscussionRecord | null {
+  const repo = discussionRepo();
+  if (!repo) return null;
+  const [owner, name] = repo.split("/");
   const query =
-    `query { repository(owner:"${_REPO_OWNER}", name:"${_REPO_NAME}") {` +
+    `query { repository(owner:"${owner}", name:"${name}") {` +
     ` discussion(number: ${number}) { title body updatedAt labels(first:10) { nodes { name } } } } }`;
   const data = ghGraphql(query);
   if (!data) return null;
@@ -288,8 +284,11 @@ export function fetchOne(number: number): DiscussionRecord | null {
 }
 
 export function fetchAllOpen(): DiscussionRecord[] | null {
+  const repo = discussionRepo();
+  if (!repo) return null;
+  const [owner, name] = repo.split("/");
   const query =
-    `query { repository(owner:"${_REPO_OWNER}", name:"${_REPO_NAME}") {` +
+    `query { repository(owner:"${owner}", name:"${name}") {` +
     " discussions(first:100, states:[OPEN]) { nodes { number title body updatedAt" +
     " labels(first:10) { nodes { name } } } } } }";
   const data = ghGraphql(query);
@@ -333,23 +332,27 @@ interface CacheRow {
   labels: string;
   updated_at: string;
   cached_at: string;
+  fx_stamp: string;
 }
 
-export function cacheRow(db: Database, record: DiscussionRecord): void {
+export function cacheRow(db: Database, record: DiscussionRecord, cachedAt: string = nowIso()): void {
+  const repo = discussionRepo();
+  if (!repo) return;
   const labelsJson = JSON.stringify(record.labels ?? []);
   db.run(
-    "INSERT INTO discussion_cache(number, body, title, labels, updated_at, cached_at) " +
-      "VALUES(?,?,?,?,?,?) " +
+    "INSERT INTO discussion_cache(number, body, title, labels, updated_at, cached_at, fx_stamp) " +
+      "VALUES(?,?,?,?,?,?,?) " +
       "ON CONFLICT(number) DO UPDATE SET " +
       "  body=excluded.body, title=excluded.title, labels=excluded.labels, " +
-      "  updated_at=excluded.updated_at, cached_at=excluded.cached_at",
+      "  updated_at=excluded.updated_at, cached_at=excluded.cached_at, fx_stamp=excluded.fx_stamp",
     [
       record.number,
       record.body ?? "",
       record.title ?? "",
       labelsJson,
       record.updated_at ?? "",
-      nowIso(),
+      cachedAt,
+      stamp(repo, cachedAt),
     ]
   );
 }
@@ -375,8 +378,11 @@ export function readRow(db: Database, number: number): CacheRow | null {
  * Mirrors: get_body(number) → str
  */
 export function getBody(number: number): string {
+  const repo = discussionRepo();
+  if (!repo) return "";
   const db = openDb();
-  const row = readRow(db, number);
+  const found = readRow(db, number);
+  const row = found && isOwn(found, repo) ? found : null;
   if (row && isFresh(row.cached_at)) {
     db.close();
     inc("hit");
@@ -413,8 +419,11 @@ export function getBody(number: number): string {
 export function getDiscussion(
   number: number
 ): DiscussionRecord | Record<string, never> {
+  const repo = discussionRepo();
+  if (!repo) return {};
   const db = openDb();
-  const row = readRow(db, number);
+  const found = readRow(db, number);
+  const row = found && isOwn(found, repo) ? found : null;
   if (row && isFresh(row.cached_at)) {
     db.close();
     inc("hit");
@@ -461,6 +470,8 @@ export function getDiscussion(
  * Mirrors: list_open() → list[dict]
  */
 export function listOpen(): DiscussionRecord[] {
+  const repo = discussionRepo();
+  if (!repo) return [];
   const records = fetchAllOpen();
 
   if (records === null) {
@@ -471,7 +482,8 @@ export function listOpen(): DiscussionRecord[] {
     const db = openDb();
     const rows = db
       .query<CacheRow, []>("SELECT * FROM discussion_cache")
-      .all();
+      .all()
+      .filter((r) => isOwn(r, repo));
     db.close();
     return rows.map((r) => ({
       number: r.number,
@@ -498,9 +510,14 @@ export function listOpen(): DiscussionRecord[] {
  */
 export function invalidate(number: number): void {
   const db = openDb();
-  db.run("UPDATE discussion_cache SET cached_at = '' WHERE number = ?", [
-    number,
-  ]);
+  // The stamp follows cached_at, so the own row stays usable if a fetch fails.
+  db.run(
+    "UPDATE discussion_cache SET " +
+      "fx_stamp = CASE WHEN substr(fx_stamp, -length(cached_at) - 1) = ' ' || cached_at " +
+      "  THEN substr(fx_stamp, 1, length(fx_stamp) - length(cached_at)) ELSE '' END, " +
+      "cached_at = '' WHERE number = ?",
+    [number]
+  );
   db.close();
 }
 

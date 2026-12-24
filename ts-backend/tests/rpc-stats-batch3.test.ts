@@ -194,7 +194,24 @@ describe("stats.* batch3 file-based handlers — files absent", () => {
 // §3 — handleWeeklyVelocity: response shape validation
 // ---------------------------------------------------------------------------
 
+/** A project folder whose config names a repo; the handler refuses without one. */
+function namedProject(dir: string): void {
+  mkdirSync(join(dir, ".autonomous-team"), { recursive: true });
+  writeFileSync(join(dir, ".autonomous-team", "config.json"), JSON.stringify({ repo: "acme/widget" }));
+}
+
 describe("handleWeeklyVelocity — response shape", () => {
+  let project: string;
+  beforeEach(() => {
+    project = join(tmpdir(), `rpc-b3-velocity-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+    namedProject(project);
+    process.env.AF_REPO_ROOT = project;
+  });
+  afterEach(() => {
+    rmSync(project, { recursive: true, force: true });
+    delete process.env.AF_REPO_ROOT;
+  });
+
   it("returns correct response shape (applicable, by_day, trend_pct, etc.)", () => {
     // weekly_velocity calls gh pr list; in CI it may succeed or fail.
     // Either way the response shape must be correct.
@@ -461,6 +478,7 @@ describe("POST /rpc — stats.* batch 3 dispatch (no Python backend needed)", ()
     mkdirSync(tmpDir, { recursive: true });
 
     // Point all readers at nonexistent/empty paths so native handlers return graceful-empty
+    namedProject(tmpDir);
     process.env.STATS_DB_PATH = "/nonexistent/stats.duckdb";
     process.env.AUTONOMOUS_TEAM_STATE_DIR = tmpDir;
     process.env.AF_REPO_ROOT = tmpDir;

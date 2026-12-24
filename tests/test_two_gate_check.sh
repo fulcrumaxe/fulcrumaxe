@@ -8,6 +8,7 @@
 # making real GitHub API calls.
 
 set -uo pipefail
+export STEP5_TEST_MODE=1   # the GATE1_RECEIPT_* stand-ins are read only then
 
 REAL_REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TWO_GATE_LIB="$REAL_REPO_ROOT/scripts/lib/two-gate-check.sh"

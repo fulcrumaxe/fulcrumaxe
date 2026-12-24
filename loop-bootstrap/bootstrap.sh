@@ -206,6 +206,8 @@ SIMULATE_MISSING=""
 TARGET_BRANCH=""
 REQUESTED_LAYOUT="${LOOP_BOOTSTRAP_LAYOUT:-}"
 MIGRATE=false
+PREVIEW_OF=""  # set by scripts/update-apply.sh: the project this target is a temporary copy of
+FX_PREVIEW_COPY=false  # set below; never taken from the caller's environment
 
 # Parse args
 while [[ $# -gt 0 ]]; do
@@ -220,6 +222,8 @@ while [[ $# -gt 0 ]]; do
     --branch)
       TARGET_BRANCH="${2:-}"; shift 2 || { echo "ERROR: --branch requires a branch name" >&2; exit 1; } ;;
     --migrate-layout) MIGRATE=true; shift ;;
+    --preview-of)
+      PREVIEW_OF="${2:-}"; shift 2 || { echo "ERROR: --preview-of requires a path" >&2; exit 1; } ;;
     --layout)
       REQUESTED_LAYOUT="${2:-}"; shift 2 || { echo "ERROR: --layout requires 1 or 2" >&2; exit 1; } ;;
     -*) echo "Unknown flag: $1" >&2; exit 1 ;;
@@ -273,6 +277,17 @@ fi
 if ! git -C "$TARGET" rev-parse --git-dir > /dev/null 2>&1; then
   echo "ERROR: $TARGET is not a git repository" >&2
   exit 1
+fi
+
+# A preview copy borrows its project's git objects (update-apply.sh sets that up).
+# Only such a copy may be judged as that project.
+if [[ -n "$PREVIEW_OF" ]]; then
+  PREVIEW_OF="$(realpath "$PREVIEW_OF" 2>/dev/null || true)"
+  PREVIEW_OBJECTS="$(git -C "${PREVIEW_OF:-/nonexistent}" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/objects"
+  if [[ ! -d "$PREVIEW_OBJECTS" ]] || ! grep -qxF "$PREVIEW_OBJECTS" "$TARGET/.git/objects/info/alternates" 2>/dev/null; then
+    echo "ERROR: --preview-of names a project that $TARGET is not a preview copy of. Nothing was written." >&2
+    exit 1
+  fi
 fi
 
 # --branch B: install only while B is the checked-out branch of the target,
@@ -821,6 +836,14 @@ MF_TSV="$PF_TMP/manifest.tsv"           # path<TAB>sha256 of the recorded manife
 # second update cannot overwrite what the first one saved.
 PF_BACKUP_REL=".autonomous-team/adopted-originals/$(date -u +%Y%m%dT%H%M%SZ)-$$"
 PF_AGENT_REPLACE=()                     # owned, unchanged agent files that are replaced without --force
+# The engine rewrites its own sections and PROTOCOL.md on every run. A person may have
+# written there, so whatever a run changes is saved first and named.
+fx_keep_replaced() { # <file under the target> <copy of it from before the write>
+  [[ -f "$2" ]] && ! cmp -s "$2" "$TARGET/$1" || return 0
+  mkdir -p "$TARGET/$PF_BACKUP_REL/$(dirname "$1")"
+  cp "$2" "$TARGET/$PF_BACKUP_REL/$1"
+  echo "$1: the engine's text in it changed. The file as it was, with any edit of yours, is saved in $PF_BACKUP_REL/$1"
+}
 PF_OWNED=()
 PF_CHANGED=()
 PF_FOREIGN=()
@@ -830,6 +853,7 @@ PF_NEW=0
 PF_SAME=0
 PF_CLASHES=()
 PF_BLOCKERS=()
+FX_KEPT_LINKS=()                        # the engine's own links the preflight let through
 PF_IS_UPDATE=false
 
 # _pf_payload <installed-rel> [<engine-source-rel>] — the source path (relative
@@ -1311,20 +1335,51 @@ fx_symlink_preflight() {
       case "$real" in "$TARGET"/*) ;; *) PF_BLOCKERS+=("$r (a symlink that leaves the repo)") ;; esac
     fi
   done
+  # Two kinds of link are the engine's own, and the install writes neither: coldstart's
+  # links to the project's records, and the interpreter links of the setup's .venv.
+  local ours venv=""
+  ours="$(PYTHONDONTWRITEBYTECODE=1 python3 "$SCRIPT_DIR/../fx_engine/state_owner.py" own-links "$TARGET" ${PREVIEW_OF:+"$PREVIEW_OF"} 2>/dev/null || true)"
+  # An installed update-apply.sh from before --preview-of cannot name the project.
+  # Its copy is thrown away and never written through a link, so the owner is judged
+  # when the update is applied. Every mark that script leaves on a copy must be there.
+  [[ -z "$PREVIEW_OF" ]] || FX_PREVIEW_COPY=true
+  if [[ -z "$PREVIEW_OF" && "${TARGET##*/}" == mirror && "${FX_SKIP_MEMORY_SEED:-}" == 1 \
+        && "${GH_CONFIG_DIR:-}" == */gh-config && "${GH_CONFIG_DIR%/*}" -ef "${TARGET%/*}" \
+        && "$(git -C "$TARGET" config --local user.email 2>/dev/null)" == update-preview@localhost ]] \
+     && ! git -C "$TARGET" rev-parse -q --verify HEAD >/dev/null 2>&1; then
+    FX_PREVIEW_COPY=true
+    ours=$'.autonomous-team/state.db\n.autonomous-team/stats.duckdb\n.autonomous-team/audit.jsonl'
+    echo "preview copy: whose records the project's links lead to is checked when the update is applied"
+  fi
+  if [[ "$LAYOUT" == "2" ]]; then
+    local v="$TARGET/$ENGINE_REL/.venv"
+    [[ -f "$v/pyvenv.cfg" && ! -L "$v" && ! -L "$v/bin" ]] && venv="$v"
+  fi
   for r in "${link_roots[@]}"; do
     [[ -d "$TARGET/$r" && ! -L "$TARGET/$r" ]] || continue
     while IFS= read -r l; do
       # A2's own test plants this one on purpose; the manifest writer replaces it.
       [[ "${l#$TARGET/}" == ".autonomous-team/engine-files.json.tmp" ]] && continue
+      if grep -qxF -- "${l#$TARGET/}" <<<"$ours" \
+         || [[ -n "$venv" && "${l%/*}" == "$venv/bin" && "${l##*/}" == python* ]]; then
+        FX_KEPT_LINKS+=("${l#$TARGET/}")  # fx_commit_stage refuses to write there
+        continue
+      fi
       real="$(realpath -m "$l" 2>/dev/null || realpath "$l" 2>/dev/null || true)"
-      case "$real" in "$TARGET"/*) ;; *) PF_BLOCKERS+=("${l#$TARGET/} (a symlink that leaves the repo)") ;; esac
+      case "$real" in "$TARGET"/*) ;; *) PF_BLOCKERS+=("${l#$TARGET/} -> $(readlink "$l") (a symlink that leaves the repo)") ;; esac
     done < <(find "$TARGET/$r" -type l 2>/dev/null)
   done
   if [[ "${#PF_BLOCKERS[@]}" -gt 0 ]]; then
     {
       echo "ERROR: ${#PF_BLOCKERS[@]} path(s) in $TARGET are symlinks the install would write through:"
       printf '%s\n' "${PF_BLOCKERS[@]}" | LC_ALL=C sort -u | sed 's|^|  |'
-      echo "Nothing was written. Replace them with real directories or files and run again."
+      echo "Nothing was written. Look at where each one leads before changing it: deleting or replacing"
+      echo "a link to records in use cuts a running team off from them."
+      case " ${PF_BLOCKERS[*]} " in
+        *" .autonomous-team/state.db -> "*|*" .autonomous-team/stats.duckdb -> "*|*" .autonomous-team/audit.jsonl -> "*)
+          echo "A link to the records is kept only when the state folder records this project as its owner."
+          PYTHONDONTWRITEBYTECODE=1 python3 "$SCRIPT_DIR/../fx_engine/state_owner.py" explain "${PREVIEW_OF:-$TARGET}" || true ;;
+      esac
     } >&2
     exit "$PREFLIGHT_CLASH_EXIT"
   fi
@@ -1374,6 +1429,14 @@ fx_stage_space_check() {
 fx_commit_stage() {
   local rel dir part cur n=0 dst tmp
   local -a parts
+  # The links the preflight let through are not in the stage, so a file there now is one
+  # this install would put over the link.
+  for rel in ${FX_KEPT_LINKS[@]+"${FX_KEPT_LINKS[@]}"}; do
+    [[ -e "$TARGET/$rel" || -L "$TARGET/$rel" ]] || continue
+    echo "ERROR: this engine version installs a file at $rel, where your project has a link ($rel -> $(readlink "$FX_REAL_TARGET/$rel"))." >&2
+    echo "The install does not write over or through that link. Nothing was written." >&2
+    exit "$PREFLIGHT_CLASH_EXIT"
+  done
   FX_COMMITTING=true
   while IFS= read -r -d '' rel; do
     rel="${rel#./}"
@@ -1586,8 +1649,6 @@ if [[ "${#AGENT_UPSTREAM_UPDATES[@]}" -gt 0 ]]; then
   echo "  Review:  diff $TARGET/.claude/agents/<file> $REPO_ROOT/.claude/agents/<file>"
   echo "  Accept:  bash loop-bootstrap/bootstrap.sh --force --repo $TARGET_REPO $TARGET"
   echo "           (--force also overwrites any local edits to those files)"
-  echo "  CLAUDE.md: never updated by bootstrap after first install — diff"
-  echo "             loop-bootstrap/team-lead-protocol.md yourself after upgrades."
 fi
 
 # 3. The one remaining deliberate project-agnostic variant — hand-maintained
@@ -1681,10 +1742,14 @@ if [[ "$LAYOUT" == "2" ]]; then
     echo "[dry-run] would write the short Fulcrumaxe section of $TARGET/CLAUDE.md and $ENGINE_REL/PROTOCOL.md"
   else
     TL_BLOCK_TMP="$(mktemp)"
+    rm -f "$PF_TMP/CLAUDE.old" "$PF_TMP/PROTOCOL.old"
+    [[ ! -f "$TARGET/CLAUDE.md" ]] || cp "$TARGET/CLAUDE.md" "$PF_TMP/CLAUDE.old"
+    [[ ! -f "$TARGET/$ENGINE_REL/PROTOCOL.md" ]] || cp "$TARGET/$ENGINE_REL/PROTOCOL.md" "$PF_TMP/PROTOCOL.old"
     sed "s|${SOURCE_REPO}|${TARGET_REPO}|g" "$TL_SECTION_SRC" > "$TL_BLOCK_TMP"
     TL_RESULT="$(python3 "$ROOT_FILES_PY" block-apply "$TARGET/CLAUDE.md" "$TL_START_MARKER" "$TL_END_MARKER" "$TL_BLOCK_TMP")" || { rm -f "$TL_BLOCK_TMP"; exit "$ROOT_FILES_EXIT"; }
     rm -f "$TL_BLOCK_TMP"
     echo "CLAUDE.md Fulcrumaxe section: $TL_RESULT"
+    [[ "$TL_RESULT" != replaced ]] || fx_keep_replaced CLAUDE.md "$PF_TMP/CLAUDE.old"
     mkdir -p "$TARGET/$ENGINE_REL"
     fx_unlink "$TARGET/$ENGINE_REL/PROTOCOL.md"
     # Drop the legacy marker lines, then name the engine's paths in layout 2.
@@ -1696,6 +1761,7 @@ if [[ "$LAYOUT" == "2" ]]; then
       > "$TARGET/$ENGINE_REL/PROTOCOL.md"
     echo "$ENGINE_REL/PROTOCOL.md" >> "$PF_CREATED_FILE"
     echo "Wrote $ENGINE_REL/PROTOCOL.md"
+    fx_keep_replaced "$ENGINE_REL/PROTOCOL.md" "$PF_TMP/PROTOCOL.old"
   fi
 elif [[ -f "$TL_PROTOCOL_SRC" ]]; then
   if [[ "$DRY_RUN" == "true" ]]; then
@@ -1707,9 +1773,12 @@ elif [[ -f "$TL_PROTOCOL_SRC" ]]; then
   else
     TL_BLOCK_TMP="$(mktemp)"
     sed "s|${SOURCE_REPO}|${TARGET_REPO}|g" "$TL_PROTOCOL_SRC" > "$TL_BLOCK_TMP"
+    rm -f "$PF_TMP/CLAUDE.old"
+    [[ ! -f "$TARGET/CLAUDE.md" ]] || cp "$TARGET/CLAUDE.md" "$PF_TMP/CLAUDE.old"
     TL_RESULT="$(python3 "$ROOT_FILES_PY" block-apply "$TARGET/CLAUDE.md" "$TL_START_MARKER" "$TL_END_MARKER" "$TL_BLOCK_TMP")" || { rm -f "$TL_BLOCK_TMP"; exit "$ROOT_FILES_EXIT"; }
     rm -f "$TL_BLOCK_TMP"
     echo "CLAUDE.md team-lead-protocol section: $TL_RESULT"
+    [[ "$TL_RESULT" != replaced ]] || fx_keep_replaced CLAUDE.md "$PF_TMP/CLAUDE.old"
   fi
 fi
 
@@ -2387,8 +2456,11 @@ else
   else
     # The managed block is replaced between its markers on every run; the
     # adopter's own rules before and after it are kept.
+    rm -f "$PF_TMP/gitignore.old"
+    [[ ! -f "$GITIGNORE_DST" ]] || cp "$GITIGNORE_DST" "$PF_TMP/gitignore.old"
     GI_RESULT="$(python3 "$ROOT_FILES_PY" block-apply "$GITIGNORE_DST" "$GI_START_MARKER" "$GI_END_MARKER" "$GITIGNORE_TEMPLATE")" || exit "$ROOT_FILES_EXIT"
     echo ".gitignore managed block: $GI_RESULT"
+    [[ "$GI_RESULT" != replaced ]] || fx_keep_replaced .gitignore "$PF_TMP/gitignore.old"
     GITIGNORE_WRITTEN="true"
   fi
 fi
@@ -2402,6 +2474,11 @@ fi
 #      no longer ships). Not recorded: CLAUDE.md, settings.json, .gitignore
 #      (merged, not owned), engine-install.json and config/state files, and
 #      symlinks. No timestamp in the file, so a second run changes nothing.
+# Saved originals are a safety net on this machine, not something to commit.
+ORIG_DIR="$TARGET/.autonomous-team/adopted-originals"
+if [[ "$DRY_RUN" != "true" && -d "$ORIG_DIR" && ! -e "$ORIG_DIR/.gitignore" && ! -L "$ORIG_DIR/.gitignore" ]]; then
+  echo '*' > "$ORIG_DIR/.gitignore"
+fi
 if [[ "$DRY_RUN" == "true" ]]; then
   echo "[dry-run] would write: $TARGET/$MANIFEST_REL"
 else
@@ -2525,7 +2602,8 @@ if [[ "$DRY_RUN" != "true" ]]; then
   # touch it (and the stage is not its owner), so for the check it names a scratch one.
   SMOKE_PJ="$TARGET/.autonomous-team/project.json"
   SMOKE_STATE="${FX_STAGE_BASE:-}/state"
-  if [[ "$LAYOUT" == "2" && -n "$FX_STAGE_BASE" && -f "$SMOKE_PJ" && ! -L "$SMOKE_PJ" ]]; then
+  # An update's preview is such a case too: it must leave the records as they are.
+  if [[ ( "$LAYOUT" == "2" || "${FX_PREVIEW_COPY:-}" == true ) && -n "$FX_STAGE_BASE" && -f "$SMOKE_PJ" && ! -L "$SMOKE_PJ" ]]; then
     cp -p "$SMOKE_PJ" "$FX_STAGE_BASE/project.json.saved"
     python3 -c '
 import json, sys
@@ -2539,7 +2617,7 @@ except (OSError, ValueError, TypeError):
     pass
 ' "$SMOKE_PJ" "$SMOKE_STATE"
   fi
-  [[ "$LAYOUT" == "2" && -n "$FX_STAGE_BASE" ]] && SMOKE_ENV+=(AUTONOMOUS_TEAM_STATE_DIR="$SMOKE_STATE")
+  [[ ( "$LAYOUT" == "2" || "${FX_PREVIEW_COPY:-}" == true ) && -n "$FX_STAGE_BASE" ]] && SMOKE_ENV+=(AUTONOMOUS_TEAM_STATE_DIR="$SMOKE_STATE")
   if IMPORT_ERR=$(cd "$(fx_eng)" && env ${SMOKE_ENV[@]+"${SMOKE_ENV[@]}"} PYTHONDONTWRITEBYTECODE=1 python3 -c "import fx_engine.server" 2>&1 >/dev/null); then
     echo "OK: fx_engine.server imports cleanly in the installed target."
   else
@@ -2681,6 +2759,10 @@ LAYOUT_CMD_PREFIX=""; [[ "$LAYOUT" == "2" ]] && LAYOUT_CMD_PREFIX="fx-"
 echo "Bootstrap complete."
 if [[ "$GITIGNORE_WRITTEN" == "true" ]]; then
   echo "  .gitignore installed — review the managed block and commit it."
+fi
+if [[ "$PF_IS_UPDATE" == "true" ]]; then
+  echo "  This was an update: commit its changes before the next start-the-day, which stops"
+  echo "  on uncommitted changes to the engine's scripts and agent files."
 fi
 echo ""
 echo "Next steps:"

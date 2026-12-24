@@ -45,7 +45,7 @@ That preview is not a `--dry-run` arm of bootstrap. It's the real `bootstrap.sh`
 
 Show the user the change set. If it looks wrong, stop — nothing has been written.
 
-**Relay the "Upstream agent-definition updates this apply will NOT take:" section too, don't just relay the paths.** An apply does **not** take the upstream content of any `.claude/agents/*.md` file whose local copy differs from the engine's, and does **not** update `CLAUDE.md` at all after the first install — bootstrap preserves local overrides of both by design. The preview names each diverging agent file. A change set that looks complete but silently omits this reads as "your agent definitions were updated" when they weren't, so say plainly which files are being left alone. Taking those updates is a separate, explicit `--force` run of bootstrap, and it also discards any local edits to them — so it's the user's call, not yours.
+**Relay the "Upstream agent-definition updates this apply will NOT take:" section too, don't just relay the paths.** An apply does **not** take the upstream content of any `.claude/agents/*.md` file whose local copy differs from the engine's, and in `CLAUDE.md` only rewrites its own marked section: your text outside it stays, and if the section changes, the file as it was is saved under `.autonomous-team/adopted-originals/` and named. The preview names each diverging agent file. A change set that looks complete but silently omits this reads as "your agent definitions were updated" when they weren't, so say plainly which files are being left alone. Taking those updates is a separate, explicit `--force` run of bootstrap, and it also discards any local edits to them — so it's the user's call, not yours.
 
 ## Step 4 — apply
 
@@ -60,6 +60,10 @@ Run the exact same command a second time. That invocation re-runs bootstrap agai
 An apply never touches `.autonomous-team/config.json`, `project.json`, `agent-profiles.json`, or anything under `$AUTONOMOUS_TEAM_STATE_DIR`, and never removes a file — so there's nothing for the Archive Protocol to catch.
 
 If the post-apply check reports `update available` rather than `up to date`, that's not a failure: it means the engine tree at `ENGINE_ROOT` is itself behind upstream. Tell the user to bring the engine current and run `/update` again. `/update` deliberately does not fetch from the network on the user's behalf — that seam is what `scripts/engine-sync/` covers.
+
+After an apply, commit what it changed before the next start-the-day: the start stops on uncommitted changes to the engine's scripts and agent files.
+
+An install from before state folders recorded their owner needs one step, once: the update stops and prints a command that records the owner. A person decides whether to run it, in the project that really owns the records and never in a copy. Do not run it yourself; show it to the user.
 
 ## No baseline recorded?
 

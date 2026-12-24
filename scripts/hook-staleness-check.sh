@@ -107,6 +107,10 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LIB_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 # shellcheck source=scripts/lib/repo-resolve.sh
 source "$LIB_ROOT/scripts/lib/repo-resolve.sh"
+# shellcheck source=scripts/lib/project-root.sh
+source "$LIB_ROOT/scripts/lib/project-root.sh"
+# The settings that register hooks are the project's; the hook files are the engine's.
+SETTINGS_ROOT="${HOOK_STALENESS_CHECK_ROOT:-$(fx_own_project_root)}"
 
 CHECK_ROOT="${HOOK_STALENESS_CHECK_ROOT:-$LIB_ROOT}"
 SETTINGS_HOME="${HOOK_STALENESS_HOME:-$HOME}"
@@ -137,7 +141,7 @@ _budget_exceeded() {
 # ~/.claude/settings.json, or a gitignored .claude/settings.local.json)
 # contributes zero registrations, not an error.
 _registered_names() {
-  python3 - "$CHECK_ROOT" "$SETTINGS_HOME" <<'PYEOF'
+  python3 - "$SETTINGS_ROOT" "$SETTINGS_HOME" <<'PYEOF'
 import json, re, sys
 from pathlib import Path
 

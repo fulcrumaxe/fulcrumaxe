@@ -89,6 +89,7 @@ beforeEach(() => {
   // Point AUTONOMOUS_TEAM_DIR to tmpDir/.autonomous-team
   const atDir = join(tmpDir, ".autonomous-team");
   mkdirSync(atDir, { recursive: true });
+  writeFileSync(join(atDir, "config.json"), JSON.stringify({ repo: "acme/widget" }));
   process.env.AUTONOMOUS_TEAM_DIR = atDir;
   process.env.AF_REPO_ROOT = tmpDir;
 });

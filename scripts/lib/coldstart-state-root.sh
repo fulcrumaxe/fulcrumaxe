@@ -54,11 +54,10 @@ coldstart_state_dir_check() {
 }
 
 # Record the project a state dir belongs to (the main checkout of <project path>).
+# Only a folder with no owner and no records: existing records are never taken over,
+# and a person is told how they get an owner.
 coldstart_state_dir_claim() {
-    local common
-    common="$(git -C "$2" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || common=""
-    if [[ "$common" == */.git ]]; then common="${common%/.git}"; else common="$2"; fi
-    (cd "$common" && pwd -P) > "$1/owner-project"
+    python3 "$(dirname "${BASH_SOURCE[0]}")/../../fx_engine/state_owner.py" record "$1" "$2"
 }
 
 # Absolute path of the state dir for a project name.

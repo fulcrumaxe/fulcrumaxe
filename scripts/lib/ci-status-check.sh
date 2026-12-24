@@ -197,7 +197,7 @@ unset FX_ENGINE_REPOS
 _ci_identity="$(dirname "${BASH_SOURCE[0]}")/engine-identity.sh"
 if [ -r "$_ci_identity" ]; then
   # Written out, so test fixtures that stage sourced libraries find it.
-  source "$(dirname "${BASH_SOURCE[0]}")/engine-identity.sh"
+  source "$(dirname "${BASH_SOURCE[0]}")/engine-identity.sh" || true
 fi
 if [ -z "${FX_ENGINE_REPOS+x}" ] || [ -z "${FX_ENGINE_REPOS[0]:-}" ]; then
   # The reason can end up in a PR comment, so it carries no local path.
