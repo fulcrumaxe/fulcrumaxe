@@ -549,6 +549,9 @@ echo "=== coldstart.sh: dependency install ==="
 bash "$REPO_ROOT/scripts/bootstrap-deps.sh" || { echo "ERROR: dependency install failed — see the [bootstrap-deps] error above and re-run." >&2; exit 1; }
 echo ""
 
+# A test command the merge gate cannot read is refused now; none at all is said.
+python3 -I "$REPO_ROOT/scripts/lib/project_test_command.py" "$REPO_PATH" check || exit 1
+
 # ---------------------------------------------------------------------------
 # 4. Labels
 # ---------------------------------------------------------------------------

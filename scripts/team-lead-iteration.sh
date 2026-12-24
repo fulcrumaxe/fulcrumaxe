@@ -621,12 +621,16 @@ HUMAN_GATE=$(python3 "$REPO_ROOT/fx_engine/control_plane.py" get gates.human_app
 if [ "$AUTO_MERGE_GATE" = "false" ]; then
   log "auto_merge gate is off — skipping merge step"
 elif [ "$HUMAN_GATE" = "true" ]; then
-  BOSS=$(python3 "$REPO_ROOT/fx_engine/control_plane.py" get boss_github_username 2>/dev/null | tr -d '"' || echo "boss")
+  # The owner's login lives in the project's config.json; the interview sets it.
+  BOSS=$(python3 -I -c 'import json,sys; v=json.load(open(sys.argv[1])).get("boss_github_username"); print(v if isinstance(v, str) else "")' \
+    "$(fx_own_project_root)/.autonomous-team/config.json" 2>/dev/null || true)
+  OWNER_NAME="the project owner"
+  [ -z "$BOSS" ] || OWNER_NAME="@$BOSS"
   log "human_approval_before_merge is on — posting wait comment, not merging"
   for pr_entry in "${NEEDS_MERGE[@]+"${NEEDS_MERGE[@]}"}"; do
     pr_num="${pr_entry%%:*}"
     [ -z "$pr_num" ] && continue
-    dry "gh pr comment $pr_num --body 'All reviews passed. Waiting for @$BOSS to merge.' --repo $CODE_REPO"
+    dry "gh pr comment $pr_num --body 'All reviews passed. Waiting for $OWNER_NAME to merge.' --repo $CODE_REPO"
   done
 else
   for pr_entry in "${NEEDS_MERGE[@]+"${NEEDS_MERGE[@]}"}"; do

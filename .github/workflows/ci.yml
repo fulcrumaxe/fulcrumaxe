@@ -613,6 +613,9 @@ jobs:
       - name: The sandbox hook installer registers what it says
         run: bash tests/test_install_sandbox_hook.sh
 
+      - name: A missing or unreadable test command is said in one message
+        run: python3 -m pytest -q tests/test_project_test_command_check.py
+
       - name: Install into a scratch repo, layout 1 and layout 2
         run: bash tests/test_install_both_layouts.sh
 

@@ -369,7 +369,7 @@ else
     ok)
       PROJECT_ARM="$(python3 -I "$_PTC" "$REPO_ROOT" --base "$_PROJECT_BASE" arm)" || exit 1
       if [ "$PROJECT_ARM" = "none" ]; then
-        echo "[run-pr-tests] this project declares no tests (no tests.command in .autonomous-team/config.json, no package.json test script, no pytest config, no Cargo.toml/go.mod) -- nothing to run; files stay unrouted and Gate 1 will not pass on this PR" >&2
+        echo "[run-pr-tests] this project declares no tests (no tests.command in .autonomous-team/config.json, no package.json test script, no pytest config, no Cargo.toml/go.mod) -- nothing to run; files stay unrouted and Gate 1 will not pass on this PR. Set the command in .autonomous-team/config.json and commit it, for example: {\"tests\": {\"command\": [\"npm\", \"test\"]}}" >&2
         PROJECT_TESTS_JSON=',"project_tests":{"detected":false,"arm":"none","note":"project declares no tests"}'
       else
         PROJECT_MODE=true

@@ -328,6 +328,15 @@ if partial is True:
 # the same diff -- the exact PR #123 / PR #200 shape one layer up. Checked
 # BEFORE the all-null ledger check below, so a .py file never needs (and
 # never gets) ledger cover regardless of its neighbors.
+_tree = head_reported.get("measured_tree")
+_no_tests = ""
+if isinstance(_tree, dict) and _tree.get("project_no_tests") is True:
+    _no_tests = (
+        ". This project declares no tests: set tests.command in the "
+        "project's config.json and commit it, for example "
+        '{"tests": {"command": ["npm", "test"]}}'
+    )
+
 for _entry in routing:
     if _entry.get("suite") is None and _entry.get("file", "").endswith(".py"):
         emit(
@@ -335,7 +344,7 @@ for _entry in routing:
             f"Gate 1: {_entry.get('file')} is a .py module routing to no "
             "suite -- never eligible for scripts/ci/gate1-routing-"
             "ledger.json, and an unrelated file in the same PR routing to "
-            "a real suite does not change that",
+            "a real suite does not change that" + _no_tests,
         )
 
 # --- unrouted vs N/A, non-.py files (items 14, 17, 18) ---
@@ -363,7 +372,7 @@ if all_null and null_entries:
             "unrouted",
             f"Gate 1: {unledgered[0]} routes to no suite and is not covered "
             "by scripts/ci/gate1-routing-ledger.json -- unrouted status "
-            "never authorizes a merge, whatever the PR body claims",
+            "never authorizes a merge, whatever the PR body claims" + _no_tests,
         )
 
 gate1_line = re.search(
