@@ -12,7 +12,7 @@
 1 fx_engine/api.py opens a path relative to the working directory; not moved yet
 1 fx_engine/api_routes.py names project data without the resolver; not moved yet
 1 fx_engine/config_watcher.py names project data without the resolver; not moved yet
-1 fx_engine/control_plane.py names project data without the resolver; not moved yet
+1 fx_engine/control_plane.py right in layout 2: the path is joined onto the project root where it is used
 1 fx_engine/corpus_drift/report.py names project data without the resolver; not moved yet
 2 fx_engine/cost_tracker.py names project data without the resolver; not moved yet; also reaches above its own folder
 1 fx_engine/discussion_outbox.py names project data without the resolver; not moved yet
@@ -37,7 +37,7 @@
 1 fx_engine/routers/stats.py names project data without the resolver; not moved yet
 1 fx_engine/rpc_project_scope.py names project data without the resolver; not moved yet
 1 fx_engine/scheduled_jobs_status.py names project data without the resolver; not moved yet
-1 fx_engine/schema_validator.py opens a path relative to the working directory; not moved yet
+1 fx_engine/schema_validator.py right in layout 2: _project_file() joins the path onto the project root
 2 fx_engine/session_manager.py uses its own location as the project; not moved yet
 7 fx_engine/spawn_diff.py uses its own location as the project; gate, merge or update path, not moved yet
 2 fx_engine/state_paths.py uses its own location as the project; day-one script, not moved yet
@@ -71,7 +71,7 @@
 2 scripts/build-public-seed.sh uses its own location as the project; not moved yet
 1 scripts/capture-proof.sh uses its own location as the project; not moved yet
 1 scripts/check-bun-test-timeout.sh uses its own location as the project; not moved yet
-6 scripts/check-forbidden-identifiers.sh uses its own location as the project; not moved yet
+6 scripts/check-forbidden-identifiers.sh the engine repository's own publishing gate: it scans the tree it belongs to
 2 scripts/check-no-hardcoded-checkout-paths.sh uses its own location as the project; not moved yet
 1 scripts/check-pr-cli-touched.sh names project data without the resolver; not moved yet
 1 scripts/check-pr-dashboard-touched.sh names project data without the resolver; not moved yet
@@ -122,13 +122,12 @@
 1 scripts/lib/external_intake_gate.py uses its own location as the project; gate, merge or update path, not moved yet
 1 scripts/lib/gh-label.sh names project data without the resolver; not moved yet
 1 scripts/lib/hook-event.sh names project data without the resolver; not moved yet
-3 scripts/lib/identity-resolve.sh uses its own location as the project; not moved yet
+3 scripts/lib/identity-resolve.sh only used by check-forbidden-identifiers.sh, the engine repository's own gate
 2 scripts/lib/intake_baseline.py uses its own location as the project; not moved yet
 1 scripts/lib/orphan-triage.sh names project data without the resolver; not moved yet
 1 scripts/lib/panel-helpers.sh names project data without the resolver; not moved yet
 1 scripts/lib/panel-quorum.sh names project data without the resolver; not moved yet
 1 scripts/lib/pr-plane.sh names project data without the resolver; not moved yet
-1 scripts/lib/pr-tree.sh reaches above its own folder; not moved yet
 2 scripts/lib/pr_head_baseline.py uses its own location as the project; not moved yet
 1 scripts/lib/preflight-common.sh names project data without the resolver; gate, merge or update path, not moved yet
 1 scripts/lib/project_test_command.py names project data without the resolver; not moved yet
@@ -142,8 +141,7 @@
 1 scripts/lib/subagent_payload.py names project data without the resolver; not moved yet
 1 scripts/lib/subshell-mutation-scan.sh uses its own location as the project; not moved yet
 1 scripts/lib/trust_id_resolver.py uses its own location as the project; not moved yet
-1 scripts/lib/two-repo-mode.sh names project data without the resolver; not moved yet
-2 scripts/lib/verify-tree.sh names project data without the resolver; not moved yet; also reaches above its own folder
+2 scripts/lib/verify-tree.sh the names are paths inside the built tree, and ../.. reaches the engine's own code
 1 scripts/lib/worktree-claims.sh uses its own location as the project; not moved yet
 1 scripts/mark-memories-hardwired.sh names project data without the resolver; not moved yet
 1 scripts/measure-spawn-context.sh names project data without the resolver; gate, merge or update path, not moved yet
@@ -161,7 +159,6 @@
 1 scripts/seed-memories.sh names project data without the resolver; not moved yet
 2 scripts/setup-dev.sh uses its own location as the project; not moved yet
 2 scripts/smoke-test.sh uses its own location as the project; not moved yet
-1 scripts/spec-acceptance-lint.py uses its own location as the project; not moved yet
 1 scripts/sweep-bugs.sh uses its own location as the project; gate, merge or update path, not moved yet
 1 scripts/sweep-premature-closes.py names project data without the resolver; gate, merge or update path, not moved yet
 1 scripts/sync-wiki.sh uses its own location as the project; not moved yet

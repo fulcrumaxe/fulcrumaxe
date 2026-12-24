@@ -103,7 +103,13 @@
 # production caller.
 
 _prt_log() { printf 'pr-tree: %s\n' "$*" >&2; }
-_prt_repo_root() { (cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd); }
+# The project's main checkout, which holds the pull request's objects and remote;
+# in layout 2 the engine's own folder is not a repository to build from.
+_prt_repo_root() {
+  local lib
+  lib="$(dirname "${BASH_SOURCE[0]}")"
+  (unset FX_ENGINE_DIR FX_PROJECT_ROOT FX_LAYOUT; source "$lib/project-root.sh" && fx_trusted_main_root)
+}
 _prt_abs() { readlink -f "$1" 2>/dev/null || printf '%s\n' "$1"; }
 
 # shellcheck source=./repo-resolve.sh

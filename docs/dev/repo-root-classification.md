@@ -12,10 +12,10 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1937 |
-| project | 431 |
-| unclear | 1271 |
-| files | 682 |
+| engine | 1939 |
+| project | 430 |
+| unclear | 1270 |
+| files | 683 |
 
 | File | engine | project | unclear |
 |---|---|---|---|
@@ -338,7 +338,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/spawn-browser-tester.sh | 4 | 0 | 3 |
 | scripts/spawn-hourly-stats.sh | 5 | 0 | 0 |
 | scripts/spawn-run-analyst-if-stale.sh | 3 | 0 | 0 |
-| scripts/spec-acceptance-lint.py | 2 | 1 | 2 |
+| scripts/spec-acceptance-lint.py | 2 | 0 | 1 |
 | scripts/spec-context-oracle.py | 1 | 0 | 1 |
 | scripts/start-dashboard.sh | 6 | 0 | 3 |
 | scripts/start-live-analyst.sh | 3 | 0 | 0 |
@@ -492,6 +492,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_interactive_metrics.sh | 6 | 0 | 0 |
 | tests/test_kpi_api.py | 1 | 1 | 0 |
 | tests/test_layout2_gate1_merge.sh | 4 | 0 | 1 |
+| tests/test_layout2_gate_roots.sh | 2 | 0 | 0 |
 | tests/test_layout2_guards.sh | 1 | 0 | 0 |
 | tests/test_loop_bootstrap.sh | 25 | 2 | 25 |
 | tests/test_loop_bootstrap_extended.sh | 35 | 3 | 5 |

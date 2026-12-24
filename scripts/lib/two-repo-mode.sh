@@ -16,7 +16,12 @@ _trm_config_path() {
   if [[ -n "${AUTONOMOUS_TEAM_CONFIG:-}" ]]; then
     printf '%s\n' "$AUTONOMOUS_TEAM_CONFIG"
   else
-    printf '%s\n' "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/.autonomous-team/config.json"
+    # The project's main checkout, not the engine's folder (layout 2): this
+    # decides how code is reviewed and merged. Nothing in the environment moves it.
+    local lib root
+    lib="$(dirname "${BASH_SOURCE[0]}")"
+    root="$(unset FX_ENGINE_DIR FX_PROJECT_ROOT FX_LAYOUT; source "$lib/project-root.sh" 2>/dev/null && fx_trusted_main_root 2>/dev/null)" || root=""
+    printf '%s\n' "${root:-$(cd "$lib/../.." && pwd)}/.autonomous-team/config.json"
   fi
 }
 

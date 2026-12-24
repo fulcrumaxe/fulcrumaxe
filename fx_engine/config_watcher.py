@@ -262,7 +262,11 @@ def compute_diff(old: dict, new: dict) -> list[dict]:
 
 def _cmd_watch(args: list[str]) -> None:
     """Watch a config file and print changes to stdout."""
-    path = Path(args[0]) if args else Path(".autonomous-team/config.json")
+    if args:
+        path = Path(args[0])
+    else:
+        from fx_engine import project_paths  # noqa: PLC0415
+        path = Path(project_paths.root()) / ".autonomous-team" / "config.json"
     print(f"Watching {path} (Ctrl-C to stop)...", flush=True)
 
     from fx_engine.log import setup_logging

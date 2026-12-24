@@ -129,7 +129,14 @@ _VT_CARVEOUTS_DEFAULT=(
 
 _vt_log() { printf 'verify-tree: %s\n' "$*" >&2; }
 
-_vt_repo_root() { (cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd); }
+_vt_engine_dir() { (cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd); }
+# The project's main checkout, which holds the commits to build from; in layout 2
+# the engine's own folder is not a repository.
+_vt_repo_root() {
+  local lib
+  lib="$(dirname "${BASH_SOURCE[0]}")"
+  (unset FX_ENGINE_DIR FX_PROJECT_ROOT FX_LAYOUT; source "$lib/project-root.sh" && fx_trusted_main_root)
+}
 _vt_abs() { readlink -f "$1" 2>/dev/null || printf '%s\n' "$1"; }
 _vt_ppid() { awk '/^PPid:/ { print $2 }' "/proc/$1/status" 2>/dev/null; }
 
@@ -139,7 +146,7 @@ _vt_ppid() { awk '/^PPid:/ { print $2 }' "/proc/$1/status" 2>/dev/null; }
 _vt_manifest_dir() {
   if [ -n "${AUTONOMOUS_TEAM_STATE_DIR:-}" ]; then
     local sd
-    sd="$(python3 "$(_vt_repo_root)/fx_engine/state_paths.py" 2>/dev/null | head -1)"
+    sd="$(python3 "$(_vt_engine_dir)/fx_engine/state_paths.py" 2>/dev/null | head -1)"
     [ -n "$sd" ] || sd="$AUTONOMOUS_TEAM_STATE_DIR"
     printf '%s/tree-manifests\n' "$sd"
   else
