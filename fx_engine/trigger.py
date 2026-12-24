@@ -9,6 +9,7 @@ run-loop-iteration.sh.) If `claude` can't be resolved, this fails loudly
 (see the guard below) rather than crash with a raw traceback.
 Usage: python fx_engine/trigger.py "run /loop iteration"
 """
+import errno
 import logging
 import shutil
 import subprocess
@@ -19,7 +20,10 @@ from pathlib import Path
 # Allow running as a script: python fx_engine/trigger.py
 sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parent.parent))
 
-FIFO = "/tmp/af-trigger.fifo"
+from fx_engine import project_key  # noqa: E402
+
+FIFO = project_key.runtime_path("trigger.fifo")  # server.py reads the same name
+OLD_FIFO = "/tmp/af-trigger.fifo"  # one name for every project, until this one had its own
 REPO_DIR = Path(__file__).resolve().parent.parent
 
 logger = logging.getLogger(__name__)
@@ -59,6 +63,66 @@ def _check_lockfile() -> bool:
         # PID exists but we can't signal it — treat as alive, skip.
         logger.info("skipping — iteration %s still running (no permission to signal)", pid)
         return False
+
+
+def _in_this_project(cwd: str, root: str) -> bool:
+    if cwd != root and not cwd.startswith(root + os.sep):
+        return False
+    below = Path(cwd)
+    # Another project kept inside this one is not ours.
+    while str(below) != root and not (below / ".fulcrumaxe" / "engine").is_dir() and not (
+            below / ".autonomous-team" / "engine-install.json").exists():
+        below = below.parent
+    return str(below) == root
+
+
+def _own_process_holds(path: str) -> bool:
+    """True when a process of this project has *path* open. Where /proc cannot
+    say, the answer is no."""
+    root = project_key.project_root()
+    for proc in Path("/proc").glob("[0-9]*"):
+        try:
+            if (any(os.readlink(fd) == path for fd in (proc / "fd").iterdir())
+                    and _in_this_project(os.readlink(proc / "cwd"), root)):
+                return True
+        except OSError:
+            continue  # gone, or another user's
+    return False
+
+
+def _open_if_read(path: str, flags: int) -> int:
+    """open() opener that never waits: a pipe outlives its TUI in the home folder,
+    and writing to one nobody reads would hang. Raises ENXIO then, ENOENT if gone."""
+    for attempt in range(10):
+        try:
+            fd = os.open(path, (flags & ~os.O_CREAT) | os.O_NONBLOCK)
+            break
+        except OSError as exc:
+            if exc.errno != errno.ENXIO or attempt == 9:
+                raise
+            time.sleep(0.1)  # the server reopens the pipe after each message
+    os.set_blocking(fd, True)
+    return fd
+
+
+def _listening_fifo() -> str | bool | None:
+    """Where this project's TUI server is listening. None: nowhere, so the run
+    goes without the TUI. False: this project's TUI from before an update is
+    still running on the old shared pipe, so nothing is started beside it.
+    Nothing is ever written to the old pipe: it may be read by any project."""
+    try:
+        project_key.runtime_dir()
+    except project_key.RuntimeDirError as exc:
+        logger.error("%s", exc)
+    else:
+        if project_key.is_own_fifo(FIFO):
+            return FIFO
+    if _own_process_holds(OLD_FIFO):
+        logger.error("this project's TUI was started before an update and still listens on %s, which "
+                     "every project shared: this run is skipped. Restart the TUI (it listens on %s now)",
+                     OLD_FIFO, FIFO)
+        return False
+    return None
 
 
 def _read_session() -> dict | None:
@@ -223,10 +287,21 @@ def main():
     except Exception as _e:  # noqa: BLE001
         logger.warning("session_manager: could not record iteration: %s", _e)
 
-    if os.path.exists(FIFO):
+    fifo = _listening_fifo()
+    if fifo is False:
+        sys.exit(1)
+    sent = False
+    if fifo:
         req = {"id": f"cron-{int(time.time())}", "prompt": prompt, "session_id": session_id}
-        with open(FIFO, "w") as f:
-            f.write(json.dumps(req) + "\n")
+        try:
+            with open(fifo, "w", opener=_open_if_read) as f:
+                f.write(json.dumps(req) + "\n")
+            sent = True
+        except OSError as exc:
+            if exc.errno not in (errno.ENXIO, errno.ENOENT):
+                raise
+            logger.warning("nothing reads %s (left by a TUI that is gone); running without the TUI", fifo)
+    if sent:
         # On the very first iteration (no session yet), we can't know the session_id
         # until the server responds. The TUI's backend.ts done-event handler writes
         # session.json when it receives the done event. For subsequent iterations
@@ -234,7 +309,7 @@ def main():
         if session is not None:
             _write_session(session_id, session["iteration_count"] + 1)
         # If session is None (first iteration), backend.ts writes session.json on done.
-    else:
+    if not sent:
         # TUI not running — fall back to a direct `claude` CLI invocation.
         home = Path.home()
         os.environ["GH_CONFIG_DIR"] = str(home / ".config" / "gh")

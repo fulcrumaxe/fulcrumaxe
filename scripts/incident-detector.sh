@@ -53,18 +53,23 @@ CB_STATUS=""
 CB_TRIPPED_ROLES="[]"
 CB_TRIPPED_COUNT=0
 
-if python3 "$ENGINE_ROOT/fx_engine/circuit_breaker.py" status --json > /tmp/cb-status.json 2>/dev/null; then
-  CB_STATUS=$(cat /tmp/cb-status.json)
+# A folder of this run's own: a fixed name would be read back after another
+# project's run had overwritten it.
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+
+if python3 "$ENGINE_ROOT/fx_engine/circuit_breaker.py" status --json > "$WORK/cb-status.json" 2>/dev/null; then
+  CB_STATUS=$(cat "$WORK/cb-status.json")
   # Extract tripped roles — expects {"tripped_roles": ["executor", ...], ...}
   CB_TRIPPED_ROLES=$(python3 -c "
 import json, sys
 try:
-    d = json.load(open('/tmp/cb-status.json'))
+    d = json.load(open(sys.argv[1]))
     roles = d.get('tripped_roles', [])
     print(json.dumps(roles))
 except Exception as e:
     print('[]')
-" 2>/dev/null || echo "[]")
+" "$WORK/cb-status.json" 2>/dev/null || echo "[]")
   CB_TRIPPED_COUNT=$(python3 -c "import json; print(len(json.loads('$CB_TRIPPED_ROLES')))" 2>/dev/null || echo 0)
 fi
 
@@ -87,7 +92,7 @@ fi
 STALLED_SUBSYSTEMS="[]"
 STALLED_COUNT=0
 
-if python3 "$ENGINE_ROOT/fx_engine/health_monitor.py" check --json > /tmp/health-status.json 2>/dev/null; then
+if python3 "$ENGINE_ROOT/fx_engine/health_monitor.py" check --json > "$WORK/health-status.json" 2>/dev/null; then
   # Extract stalled subsystems — expects {"subsystems": {"name": {"status": "stalled", "stalled_since": ...}}}
   STALLED_JSON=$(python3 -c "
 import json, sys
@@ -97,7 +102,7 @@ TWO_HOURS = timedelta(hours=2)
 now = datetime.now(timezone.utc)
 
 try:
-    d = json.load(open('/tmp/health-status.json'))
+    d = json.load(open(sys.argv[1]))
     subsystems = d.get('subsystems', {})
     stalled = []
     for name, info in subsystems.items():
@@ -115,7 +120,7 @@ try:
     print(json.dumps(stalled))
 except Exception as e:
     print('[]')
-" 2>/dev/null || echo "[]")
+" "$WORK/health-status.json" 2>/dev/null || echo "[]")
   STALLED_COUNT=$(python3 -c "import json; print(len(json.loads('$STALLED_JSON')))" 2>/dev/null || echo 0)
   STALLED_SUBSYSTEMS="$STALLED_JSON"
 fi

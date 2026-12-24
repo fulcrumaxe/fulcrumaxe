@@ -51,6 +51,7 @@ from fx_engine import rpc_project_scope as _rpc_project_scope
 
 from fx_engine import fx_paths as _fx_paths
 from fx_engine import project_paths as _project_paths
+from fx_engine import project_key as _project_key
 
 
 def _repo_root() -> Path:
@@ -64,7 +65,8 @@ def _engine_root() -> Path:
     return Path(_fx_paths.engine_dir())
 
 
-FIFO_PATH = "/tmp/af-trigger.fifo"
+FIFO_PATH = _project_key.runtime_path("trigger.fifo")  # trigger.py writes the same name
+_OLD_FIFO_PATH = "/tmp/af-trigger.fifo"
 
 #: Legacy location, predates the STATE_DIR convention. Kept only so
 #: ``_migrate_legacy_db_path()`` can find and move an old file forward.
@@ -259,12 +261,19 @@ async def _fifo_reader(queue: asyncio.Queue) -> None:
     """
     # Create FIFO if it does not exist.
     try:
-        os.mkfifo(FIFO_PATH)
+        _project_key.runtime_dir()
+        os.mkfifo(FIFO_PATH, 0o600)
     except FileExistsError:
         pass
     except Exception as exc:
         _log(f"mkfifo failed: {exc} — FIFO input disabled")
         return
+    if not _project_key.is_own_fifo(FIFO_PATH):
+        _log(f"{FIFO_PATH} is not a pipe of yours — FIFO input disabled")
+        return
+    if os.path.exists(_OLD_FIFO_PATH):
+        _log(f"listening on {FIFO_PATH}; a trigger from before the update, writing to {_OLD_FIFO_PATH}, "
+             "does not arrive here")
 
     loop = asyncio.get_running_loop()
 
