@@ -299,6 +299,23 @@ else
 fi
 unset _NOFIRE_EXIT
 
+# ── Test 10: the real script, in a bash without compgen ──────────────────────
+_NOCG_STATE="$(mktemp -d)"
+_NOCG_RESULT=$(
+  compgen() { return 127; }
+  export -f compgen
+  ANTHROPIC_API_KEY=nocg-secret MY_SERVICE_TOKEN=nocg-secret FX_NOCG_KEPT=yes \
+  AUTONOMOUS_TEAM_REPO=acme/widget AUTONOMOUS_TEAM_STATE_DIR="$_NOCG_STATE" \
+    bash "$SPAWN_SCRIPT" --role executor --dry-run-env-dump 2>/dev/null
+)
+if [[ "$_NOCG_RESULT" == *"FX_NOCG_KEPT=yes"* && "$_NOCG_RESULT" != *nocg-secret* ]]; then
+  pass "without compgen, keys and tokens are still scrubbed"
+else
+  fail "without compgen, the env dump is missing or still holds a secret"
+fi
+rm -rf "$_NOCG_STATE"
+unset _NOCG_STATE _NOCG_RESULT
+
 # ── Summary ──────────────────────────────────────────────────────────────────
 echo ""
 echo "Results: $PASS passed, $FAIL failed"

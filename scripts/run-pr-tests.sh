@@ -763,9 +763,14 @@ if [ "$PROJECT_MODE" = "true" ]; then
   _PROJECT_TIMEOUT="${RUN_PR_TESTS_PROJECT_TIMEOUT:-900}"
   _PROJECT_T0=$(date +%s)
   _PROJECT_ENV=(env)
-  while IFS= read -r _v; do
-    _PROJECT_ENV+=(-u "$_v")
-  done < <(compgen -e | grep -E '(^GH_TOKEN$|^GITHUB_TOKEN$|_TOKEN$)' || true)
+  # Every variable name by first letter, not from compgen (a bash built without
+  # completion has none, and the tokens stayed).
+  for _first in _ {a..z} {A..Z}; do
+    eval "_names=(\"\${!${_first}@}\")"
+    for _v in "${_names[@]}"; do
+      [[ "$_v" == *_TOKEN ]] && _PROJECT_ENV+=(-u "$_v")
+    done
+  done
   mkdir -p "$PROJECT_STATE_DIR/gh-empty"
   _PROJECT_ENV+=(GATE1_NO_GH=1 GH_CONFIG_DIR="$PROJECT_STATE_DIR/gh-empty" AUTONOMOUS_TEAM_STATE_DIR="$PROJECT_STATE_DIR")
   _PROJECT_INSTALL_OK=true

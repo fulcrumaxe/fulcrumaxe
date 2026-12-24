@@ -604,7 +604,7 @@ jobs:
     name: install-layouts (both layouts)
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     if: vars.CI_DISABLED != 'true'
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -661,6 +661,15 @@ jobs:
 
       - name: An owner login that is not set yet trusts nobody extra
         run: bash tests/test_unset_owner_trust.sh
+
+      # The wrapper as a person runs it: an installed project, a real receipt
+      # and nothing set that the merge suites set. Here, not in the backend
+      # job: each layout takes about three minutes.
+      - name: Merge with nothing set (installed project, stand-in gh)
+        if: ${{ !cancelled() }}
+        run: |
+          bash tests/test_merge_real_user.sh
+          FX_TEST_LAYOUT=2 bash tests/test_merge_real_user.sh
 
   # Runs the always-on preflight gates in CI itself (D#2271/D#2289 PR-b).
   # Before this job existed, no CI job invoked preflight at all — an

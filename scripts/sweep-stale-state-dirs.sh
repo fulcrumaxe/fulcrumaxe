@@ -73,9 +73,10 @@ CUTOFF=$(( $(date +%s) - OLDER_THAN_DAYS * 86400 ))
 # readable; that is a real blind spot, so it is stated here rather than hidden
 # behind a confident answer.
 PROC_READABLE=0
-if [[ -d /proc ]] && compgen -G "/proc/[0-9]*" > /dev/null 2>&1; then
-  PROC_READABLE=1
-fi
+for _pid in /proc/[0-9]*; do
+  [[ -d "$_pid" ]] && PROC_READABLE=1
+  break
+done
 
 dir_in_use() {
   local dir="$1" pid cwd real

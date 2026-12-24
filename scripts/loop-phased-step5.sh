@@ -183,7 +183,8 @@ source "$SCRIPT_DIR/lib/panel-quorum.sh" 2>/dev/null || true
 source "$SCRIPT_DIR/lib/two-gate-check.sh" 2>/dev/null || true
 
 # shellcheck source=scripts/lib/ci-status-check.sh
-source "$SCRIPT_DIR/lib/ci-status-check.sh" 2>/dev/null || true
+# Not silenced: a library that cannot load says why, and _check_ci_passed blocks.
+source "$SCRIPT_DIR/lib/ci-status-check.sh" || true
 
 # shellcheck source=scripts/lib/gh-label.sh
 source "$SCRIPT_DIR/lib/gh-label.sh" 2>/dev/null || true
@@ -224,6 +225,8 @@ _check_ci_passed() {
     fi
     [ "${CI_PASSED_RESULT:-yes}" = "yes" ] && return 0 || return 1
   fi
+  # CI_STATUS_FAIL_REASON then holds the library's own sentence; keep it.
+  declare -F check_ci_status >/dev/null || return 1
   if ! check_ci_provenance_gate "$pr" "$_CODE_REPO" "$disc"; then
     return 1
   fi

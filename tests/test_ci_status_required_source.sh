@@ -206,8 +206,8 @@ set_files 1 '[{"filename":".github/workflows/ci.yml","status":"modified"}]'
 OUT="$(run acme/widgets)"
 expect_eq "workflow file changed: blocked" "$(field "$OUT" RC)" "1"
 expect_eq "workflow file changed: fail state" "$(field "$OUT" STATE)" "fail"
-expect_contains "workflow file changed: tells the boss how to proceed" "$(field "$OUT" REASON)" "--force-no-ci"
-expect_contains "workflow file changed: mentions branch protection" "$(field "$OUT" REASON)" "add branch protection"
+expect_contains "workflow file changed: tells the boss how to proceed" "$(field "$OUT" REASON)" "Add branch protection"
+expect_contains "workflow file changed: says a person can merge it" "$(field "$OUT" REASON)" "have a person read the change and merge it on GitHub"
 set_files 1 '[{"filename":".github/workflows/test.yml","status":"removed"}]'
 OUT="$(run acme/widgets)"
 expect_eq "workflow file deleted: blocked" "$(field "$OUT" STATE)" "fail"
@@ -450,7 +450,7 @@ printf '[%s,%s]' "$(gha build success)" "$(gha "$GEN_NAME" success)" > "$STUB/ch
 set_files 1 '[{"filename":".github/workflows/fulcrumaxe-ci.yml","status":"modified"}]'
 OUT="$(run acme/widgets)"
 expect_eq "workflow edit with the generated file on base: refused" "$(field "$OUT" RC)" "1"
-expect_contains "refusal states the true reason" "$(field "$OUT" REASON)" "base has the engine's generated CI workflow; a PR that edits workflows needs --force-no-ci"
+expect_contains "refusal states the true reason" "$(field "$OUT" REASON)" "base has the engine's generated CI workflow; a PR that edits workflows has to be read and merged by a person on GitHub"
 reset_stub
 touch "$STUB/generated_ci"
 printf '[%s]' "$(gha lint success)" > "$STUB/check_runs.json"
@@ -460,6 +460,20 @@ expect_contains "wait timeout: says it timed out" "$(field "$OUT" REASON)" "CI w
 expect_contains "wait timeout: Actions disabled" "$(field "$OUT" REASON)" "GitHub Actions is disabled"
 expect_contains "wait timeout: out of minutes" "$(field "$OUT" REASON)" "out of Actions minutes"
 expect_contains "wait timeout: workflow file missing on the head" "$(field "$OUT" REASON)" "missing on the PR head"
+
+echo "=== the list of engine repositories ==="
+reset_stub
+printf 'build\n' > "$STUB/protection.txt"
+OUT="$(run fulcrumaxe/fulcrumaxe-x)"
+expect_eq "a similar name is not the engine" "$(field "$OUT" SOURCE)" "protection"
+HALF="$WORK/half"; mkdir -p "$HALF"; cp "$(dirname "$CI_LIB")"/*.sh "$HALF/"
+load_half() { ( export FX_ENGINE_REPOS=from-the-environment; source "$HALF/ci-status-check.sh" 2>&1; echo "RC:$? REASON:${CI_STATUS_FAIL_REASON:-}" ); }
+: > "$HALF/engine-identity.sh"
+expect_contains "empty file: refused" "$(load_half)" "RC:1 REASON:scripts/lib/engine-identity.sh is missing or names no repository"
+printf 'FX_ENGINE_REPOS=()\n' > "$HALF/engine-identity.sh"
+expect_contains "list with no entry: refused" "$(load_half)" "half installed"
+mv "$HALF/engine-identity.sh" "$HALF/engine-identity.moved"
+expect_contains "missing file: refused, and says to update" "$(load_half)" "Run the update again."
 
 echo ""
 echo "Results: $PASS passed, $FAIL failed"

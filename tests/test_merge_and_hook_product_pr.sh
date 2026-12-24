@@ -39,11 +39,8 @@ git init -q "$SANDBOX"
 
 cp "$REPO_ROOT/scripts/merge-and-hook.sh"            "$SANDBOX/scripts/merge-and-hook.sh"
 cp "$REPO_ROOT/scripts/check-pr-dashboard-touched.sh" "$SANDBOX/scripts/check-pr-dashboard-touched.sh"
-cp "$REPO_ROOT/scripts/lib/fx-paths.sh" "$REPO_ROOT/scripts/lib/project-root.sh" "$REPO_ROOT/scripts/lib/state-dir.sh" "$SANDBOX/scripts/lib/"
-for lib in two-gate-check repo-resolve pr-plane resolve-pr-discussion ci-status-check \
-           pr-dependents merge-gate-labels gate1-receipt-check gate1-receipt; do
-  cp "$REPO_ROOT/scripts/lib/$lib.sh" "$SANDBOX/scripts/lib/$lib.sh"
-done
+# Every shell library, not a list of them: a new one must not break this copy.
+cp "$REPO_ROOT"/scripts/lib/*.sh "$SANDBOX/scripts/lib/"
 # The post-merge hook is bookkeeping after the merge and not under test.
 cat > "$SANDBOX/scripts/post-merge-hook.sh" <<'EOF'
 #!/usr/bin/env bash
@@ -56,6 +53,7 @@ chmod +x "$SANDBOX/scripts/post-merge-hook.sh"
 CALL_LOG="$WORK/gh-calls.log"
 cat > "$SANDBOX/bin/gh" <<'EOF'
 #!/usr/bin/env bash
+# fx-test-gh
 ARGS="$*"
 if [[ "${1:-}" == "--fxs2own-stub-identity" ]]; then
   echo "fxs2own-gh-stub"
@@ -155,7 +153,7 @@ run_case() {
     AUTONOMOUS_TEAM_LOG_FILE="$SANDBOX/logs/team.log" \
     AUTONOMOUS_TEAM_STATE_DIR="$SANDBOX/state" \
     MERGE_AND_HOOK_LOG_DIR="$SANDBOX/logs" \
-    CI_STATUS_TEST_MODE=1 CI_KILL_SWITCH_OVERRIDE=HTTP_404 \
+    CI_STATUS_TEST_MODE=1 CI_KILL_SWITCH_OVERRIDE=HTTP_404 MERGE_GATE_TEST_MODE=1 FX_TEST_GH="$SANDBOX/bin/gh" \
     CI_ENGINE_REPOS_EXTRA="$DISC_REPO $CODE_REPO_OTHER" \
     CI_STATUS_TEST_AUDIT_FILE="$SANDBOX/state/audit.jsonl" \
     CI_MERGE_PROBE_ATTEMPTS=1 CI_MERGE_PROBE_INTERVAL=0 \

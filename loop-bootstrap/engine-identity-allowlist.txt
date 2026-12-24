@@ -23,3 +23,8 @@ scripts/engine-sync/
 # ever matches — the one exception already living in the tree before this
 # allowlist existed. Left as-is; not refactored by this change.
 scripts/update-check.sh
+
+# The engine's own repositories, for the checks that apply to the engine only
+# (the merge gate's required CI set). Rewritten, every project would be "the
+# engine" and be held to the engine's check names.
+scripts/lib/engine-identity.sh

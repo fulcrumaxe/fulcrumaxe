@@ -525,6 +525,8 @@ _no_mode() { # <STATE_DIR variable> [STEP5_TEST_MODE]
 printf '#!/bin/sh\necho %s\n' "$OTHER_SHA" > "$STATE_BASE/gh"; chmod +x "$STATE_BASE/gh"
 [ "$(_no_mode /nowhere 1)" = 1 ] && pass "loop: in test mode the stand-ins are read" || fail "loop: test mode" "$(_no_mode /nowhere 1)"
 [ "$(_no_mode /nowhere)" = 0 ] && pass "loop: without test mode a set variable does not get a merge" || fail "loop: no test mode" "$(_no_mode /nowhere)"
+_nocg="$(compgen() { return 127; }; export -f compgen; _no_mode /nowhere)"
+[ "$_nocg" = 0 ] && pass "loop: nor in a bash without compgen" || fail "loop: no compgen" "$_nocg"
 _put_receipt "$OTHER_SHA" 0
 [ "$(_no_mode /nowhere)" = 1 ] && pass "loop: and the real receipt is read, from the real folder" || fail "loop: real receipt" "$(_no_mode /nowhere)"
 rm "$STATE_T/gate1-receipts/test__repo/20031-$OTHER_SHA.json"
@@ -537,6 +539,11 @@ _kept=("$STATE_T/gate1-receipts/test__repo/20031-$GOOD_SHA.json.earlier-"*)
   && pass "set aside: the newest five are kept, none counts as the receipt" \
   || fail "set aside: kept" "${#_kept[@]}"
 rm -rf "$STATE_BASE" "$PROJ_T"
+
+# ── No script may ask compgen: a bash built without completion has none, and
+# what it was meant to list (variables to clear) then stays as it is.
+_cg="$(grep -rnw compgen "$(dirname "$LIB")/.." | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#')"
+[ -z "$_cg" ] && pass "no compgen in scripts/" || fail "compgen in scripts/" "$_cg"
 
 # ── Teardown ─────────────────────────────────────────────────────────────
 rm -f "$LEDGER_EMPTY" "$LEDGER_WITH_SH" "$LEDGER_WITH_PY"

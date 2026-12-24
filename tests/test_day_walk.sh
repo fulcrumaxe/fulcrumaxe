@@ -44,6 +44,7 @@ SLUG="acme/widget"
 
 cat > "$WORK/bin/gh" <<'EOF'
 #!/usr/bin/env bash
+# fx-test-gh
 A="$*"
 case "$A" in
   "auth status"*) echo "Logged in to github.com account example-bot" ;;
@@ -369,6 +370,7 @@ merge() {
   rm -f "$WORK/merged"
   find "$P" -path '*/hook-events/done/*.json' -delete
   STUB_SHA="$(cat "$WORK/sha$L")" AUTONOMOUS_TEAM_LOG_FILE="$WORK/team$L.log" MERGE_AND_HOOK_LOG_DIR="$WORK" \
+    MERGE_GATE_TEST_MODE=1 FX_TEST_GH="$WORK/bin/gh" \
     CI_STATUS_TEST_MODE=1 CI_KILL_SWITCH_OVERRIDE=HTTP_404 CI_ENGINE_REPOS_EXTRA="$SLUG" \
     CI_STATUS_TEST_AUDIT_FILE="$WORK/audit$L.jsonl" CI_MERGE_PROBE_ATTEMPTS=1 CI_MERGE_PROBE_INTERVAL=0 CI_MAX_WAIT_SECONDS=15 \
     PR_DEPENDENTS_TEST_MODE=1 PR_DEP_HEADREF_77=add-thing PR_DEP_OPEN_LIST_JSON='[]' \

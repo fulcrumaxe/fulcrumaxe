@@ -75,7 +75,8 @@
 #     N/A anyway, that is rejected regardless of ledger coverage — item 14,
 #     the exact D#2571 shape.
 #
-# Test-mode overrides (mirrors two-gate-check.sh's TWO_GATE_PR_BODY_<PR>):
+# Test-mode overrides (mirrors two-gate-check.sh's TWO_GATE_PR_BODY_<PR>).
+# merge-and-hook.sh and gate1_loop_refuses drop them outside their test mode:
 #   GATE1_RECEIPT_PR_BODY_<PR>    PR body text (literal \n for newlines)
 #   GATE1_RECEIPT_HEAD_SHA_<PR>   PR's current head sha, skips `gh pr view`
 #   GATE1_RECEIPT_JSON_<PR>       the receipt's raw JSON text, skips both
@@ -460,10 +461,16 @@ PYEOF
 gate1_receipt_check() {
   GATE1_RECEIPT_CHECK_REASON=""
   GATE1_RECEIPT_CHECK_STATE=""
-  local pr="$1" repo="$2"
+  local pr="$1" repo="$2" pinned="${3:-}"
 
-  local head_sha body
-  head_sha="$(_g1rc_head_sha "$pr" "$repo")"
+  # A caller that merges passes the one commit it is judging. The test-mode
+  # stand-in still wins; outside test mode it has been cleared.
+  local head_sha body head_mock="GATE1_RECEIPT_HEAD_SHA_$1"
+  if [ -n "$pinned" ] && [ -z "${!head_mock:-}" ]; then
+    head_sha="$pinned"
+  else
+    head_sha="$(_g1rc_head_sha "$pr" "$repo")"
+  fi
   body="$(_g1rc_pr_body "$pr" "$repo")"
   GATE1_RECEIPT_CHECK_HEAD="$head_sha"  # the commit this verdict is about
 
@@ -553,8 +560,17 @@ gate1_loop_refuses() {
   # hides whatever the environment holds, here and in everything called below.
   if [ "${STEP5_TEST_MODE:-}" != "1" ]; then
     local _g1rc_var
-    for _g1rc_var in $(compgen -v GATE1_RECEIPT_); do
-      case "$_g1rc_var" in GATE1_RECEIPT_CHECK_*) ;; *) local -x "$_g1rc_var=" ;; esac
+    # Not compgen: a bash built without completion has none.
+    for _g1rc_var in "${!GATE1_RECEIPT_@}"; do
+      case "$_g1rc_var" in
+        GATE1_RECEIPT_CHECK_*) ;;
+        *)
+          if ! local -x "$_g1rc_var=" || [ -n "${!_g1rc_var}" ]; then
+            GATE1_RECEIPT_CHECK_REASON="Gate 1: $_g1rc_var is set in the environment and cannot be cleared, so nothing is merged"
+            return 0
+          fi
+          ;;
+      esac
     done
   fi
   if _g1rc_no_test_command "$root"; then
