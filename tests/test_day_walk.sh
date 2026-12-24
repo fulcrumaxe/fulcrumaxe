@@ -589,6 +589,18 @@ updated_from_earlier() {
   # An update of the now recorded project passes its own import check.
   run bash "$SRC/loop-bootstrap/bootstrap.sh" --repo "$SLUG" --layout 2 "$P" || return 1
   [ "$(links_of "$P")" = "$links_before" ] || { echo "the second update changed a link"; return 1; }
+  # A later engine that installs a file under one of those names is refused, not written
+  # over the link or through it.
+  local newer="$WORK/newer-engine" records="$HOME/.widget-state/stats.duckdb" sum
+  rm -rf "$newer" && cp -a "$SRC" "$newer" || return 1
+  sed -i 's|^  fx_commit_stage$|  echo newer > "$TARGET/.autonomous-team/stats.duckdb"\n&|' "$newer/loop-bootstrap/bootstrap.sh"
+  grep -q '^  echo newer > ' "$newer/loop-bootstrap/bootstrap.sh" || { echo "the newer engine was not made"; return 1; }
+  echo '# only in the newer engine' >> "$newer/scripts/start-the-day.sh"
+  sum="$(cksum "$records")" || return 1
+  refused "installs a file at .autonomous-team/stats.duckdb" bash "$newer/loop-bootstrap/bootstrap.sh" --repo "$SLUG" --layout 2 "$P" || return 1
+  [ "$(links_of "$P")" = "$links_before" ] || { echo "the refused update changed a link"; return 1; }
+  [ "$(cksum "$records")" = "$sum" ] || { echo "the refused update wrote through the link"; return 1; }
+  ! grep -q 'only in the newer engine' "$E/scripts/start-the-day.sh" || { echo "the refused update installed files"; return 1; }
   run bash "$E/scripts/start-the-day.sh" || return 1
   grep -q '"state_dir": *"'"$HOME"'/.widget-state"' "$P/.autonomous-team/project.json" || { echo "the update changed the state folder setting"; return 1; }
 }

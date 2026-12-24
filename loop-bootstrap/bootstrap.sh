@@ -830,6 +830,7 @@ PF_NEW=0
 PF_SAME=0
 PF_CLASHES=()
 PF_BLOCKERS=()
+FX_KEPT_LINKS=()                        # the engine's own links the preflight let through
 PF_IS_UPDATE=false
 
 # _pf_payload <installed-rel> [<engine-source-rel>] — the source path (relative
@@ -1324,8 +1325,11 @@ fx_symlink_preflight() {
     while IFS= read -r l; do
       # A2's own test plants this one on purpose; the manifest writer replaces it.
       [[ "${l#$TARGET/}" == ".autonomous-team/engine-files.json.tmp" ]] && continue
-      grep -qxF -- "${l#$TARGET/}" <<<"$ours" && continue
-      [[ -n "$venv" && "${l%/*}" == "$venv/bin" && "${l##*/}" == python* ]] && continue
+      if grep -qxF -- "${l#$TARGET/}" <<<"$ours" \
+         || [[ -n "$venv" && "${l%/*}" == "$venv/bin" && "${l##*/}" == python* ]]; then
+        FX_KEPT_LINKS+=("${l#$TARGET/}")  # fx_commit_stage refuses to write there
+        continue
+      fi
       real="$(realpath -m "$l" 2>/dev/null || realpath "$l" 2>/dev/null || true)"
       case "$real" in "$TARGET"/*) ;; *) PF_BLOCKERS+=("${l#$TARGET/} -> $(readlink "$l") (a symlink that leaves the repo)") ;; esac
     done < <(find "$TARGET/$r" -type l 2>/dev/null)
@@ -1385,6 +1389,14 @@ fx_stage_space_check() {
 fx_commit_stage() {
   local rel dir part cur n=0 dst tmp
   local -a parts
+  # The links the preflight let through are not in the stage, so a file there now is one
+  # this install would put over the link.
+  for rel in ${FX_KEPT_LINKS[@]+"${FX_KEPT_LINKS[@]}"}; do
+    [[ -e "$TARGET/$rel" || -L "$TARGET/$rel" ]] || continue
+    echo "ERROR: this engine version installs a file at $rel, where your project has a link ($rel -> $(readlink "$FX_REAL_TARGET/$rel"))." >&2
+    echo "The install does not write over or through that link. Nothing was written." >&2
+    exit "$PREFLIGHT_CLASH_EXIT"
+  done
   FX_COMMITTING=true
   while IFS= read -r -d '' rel; do
     rel="${rel#./}"
