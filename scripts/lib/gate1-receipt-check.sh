@@ -12,7 +12,7 @@
 #   Returns 0 to authorize, 1 to reject.
 #
 # States: ok | absent | malformed | sha_mismatch | runner_copy_in_tree |
-#         partial | unrouted | na_but_routed
+#         partial | unrouted | na_but_routed | tests_failed
 #
 # TRUST BOUNDARY — normative, see D#2566's Spec.
 #   Authorization reads `caller` ONLY, and — security review, this PR —
@@ -124,6 +124,56 @@ _g1rc_head_sha() {
     return 0
   fi
   gh pr view "$pr" --repo "$repo" --json headRefOid --jq .headRefOid 2>/dev/null || true
+}
+
+# _g1rc_test_results RECEIPT_JSON — did the tests the receipt records all pass?
+# Returns 0 and prints nothing when they did; prints why and returns 1 otherwise.
+# Strict: only the number 0 is a pass, with no exception for a test that was
+# already failing before the change. A line in the PR body does not change this.
+_g1rc_test_results() {
+  python3 -I - "$1" <<'PYEOF'
+import json
+import sys
+
+
+def _show(value):
+    # The command comes from a file the tree under test can influence.
+    return "".join(c if c.isprintable() else "?" for c in str(value))[:200]
+
+
+def problem(receipt):
+    head = receipt.get("head_reported") if isinstance(receipt, dict) else None
+    if not isinstance(head, dict):
+        return "the receipt records no test results"
+    tests, routing = head.get("tests_run"), head.get("routing")
+    if not isinstance(tests, list) or not isinstance(routing, list):
+        return "the receipt records no readable list of tests"
+    if head.get("partial") is not False:
+        return "the test run did not finish"
+    for entry in tests:
+        if not isinstance(entry, dict):
+            return "an entry in the list of tests cannot be read"
+        command = _show(entry.get("command", "(command not recorded)"))
+        if entry.get("timed_out", False) is not False:
+            return f"a test ran out of time: `{command}`"
+        if entry.get("ground_lost", False) is not False:
+            return f"the tree vanished while a test ran: `{command}`"
+        code = entry.get("exit_code")
+        if type(code) is not int or code != 0:
+            return f"a test failed: `{command}` exited {_show(json.dumps(code))}"
+    if not tests and any(isinstance(r, dict) and r.get("suite") is not None for r in routing):
+        return "there are tests for the changed files, but none was run"
+    return ""
+
+
+try:
+    why = problem(json.loads(sys.argv[1]))
+except (IndexError, ValueError, RecursionError):
+    why = "the receipt cannot be read"
+if why:
+    print(f"Gate 1: {why}. Fix it and run gate1-invoke.sh again.")
+    sys.exit(1)
+PYEOF
 }
 
 # _g1rc_decide RECEIPT_JSON PR HEAD_SHA LEDGER_PATH PR_BODY REPO — the
@@ -439,8 +489,42 @@ gate1_receipt_check() {
   state="$(printf '%s\n' "$result" | sed -n '1p')"
   reason="$(printf '%s\n' "$result" | sed -n '2,$p')"
 
+  # A receipt that is in order still has to record that the tests passed.
+  if [ "$state" = "ok" ] && ! reason="$(_g1rc_test_results "$receipt_json")"; then
+    state="tests_failed"
+    reason="${reason:-Gate 1: the recorded test results could not be checked}"
+  fi
+
   GATE1_RECEIPT_CHECK_STATE="$state"
   GATE1_RECEIPT_CHECK_REASON="$reason"
   [ "$state" = "ok" ] && return 0
   return 1
+}
+
+# gate1_recorded_failure <pr> <repo> — for the loop's merge paths, which take a
+# PR on its labels: if a receipt for the current head records that tests did not
+# pass, return 0 and set GATE1_RECEIPT_CHECK_REASON. Return 1 when there is no
+# receipt for this head (those paths never required one).
+gate1_recorded_failure() {
+  GATE1_RECEIPT_CHECK_REASON=""
+  local pr="$1" repo="$2" head state_dir path zero="0000000000000000000000000000000000000000"
+  if ! state_dir="$(_g1rc_state_dir)"; then
+    GATE1_RECEIPT_CHECK_REASON="Gate 1: the project's state folder cannot be resolved, so recorded test results cannot be read"
+    return 0
+  fi
+  # No receipt at all for this PR: nothing recorded, and no need to ask GitHub.
+  path="$(gate1_receipt_path "$state_dir" "$repo" "$pr" "$zero" 2>/dev/null || true)"
+  { [ -n "$path" ] && compgen -G "${path%"$zero".json}*.json" >/dev/null; } || return 1
+  head="$(_g1rc_head_sha "$pr" "$repo")"
+  if ! gate1_receipt_validate_sha "$head"; then
+    GATE1_RECEIPT_CHECK_REASON="Gate 1: the PR's current head cannot be read, so its recorded test results cannot be checked"
+    return 0
+  fi
+  path="$(gate1_receipt_path "$state_dir" "$repo" "$pr" "$head")"
+  [ -f "$path" ] || return 1
+  if GATE1_RECEIPT_CHECK_REASON="$(_g1rc_test_results "$(cat "$path")")"; then
+    return 1
+  fi
+  GATE1_RECEIPT_CHECK_REASON="${GATE1_RECEIPT_CHECK_REASON:-Gate 1: the recorded test results could not be checked}"
+  return 0
 }
