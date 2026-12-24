@@ -42,6 +42,14 @@ let dir: string;
 let ghLog: string;
 const savedPath = process.env["PATH"];
 const savedSnapshotPath = process.env["SNAPSHOT_PATH"];
+const savedRoot = process.env["AF_REPO_ROOT"];
+
+/** A project that names a repo: without one the query is refused before `gh` runs. */
+function nameARepo(): void {
+  mkdirSync(join(dir, ".autonomous-team"), { recursive: true });
+  writeFileSync(join(dir, ".autonomous-team", "config.json"), JSON.stringify({ repo: "o/r" }));
+  process.env["AF_REPO_ROOT"] = dir;
+}
 
 function writeSnapshot(ageSeconds: number, num: number): string {
   const p = join(dir, "loop-snapshot.json");
@@ -83,9 +91,12 @@ describe("_getSpecReadyDiscussions snapshot freshness", () => {
     dir = mkdtempSync(join(tmpdir(), "step5-snap-"));
     delete process.env["SPEC_READY_MOCK"];
     installGhShim();
+    nameARepo();
   });
 
   afterEach(() => {
+    if (savedRoot === undefined) delete process.env["AF_REPO_ROOT"];
+    else process.env["AF_REPO_ROOT"] = savedRoot;
     if (savedPath === undefined) delete process.env["PATH"];
     else process.env["PATH"] = savedPath;
     if (savedSnapshotPath === undefined) delete process.env["SNAPSHOT_PATH"];

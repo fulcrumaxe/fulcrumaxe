@@ -498,7 +498,8 @@ export function cloudOperateOn(): boolean {
 /** Ask the cloud whether this PR's head may be merged. Never throws; anything unusable is 5. */
 export function cloudMergeGate(pr: number, sha: string, discNum?: number): number {
   const root = _gateRoot();
-  const helper = join(SCRIPTS_DIR, "lib", "cloud-merge-gate.sh");
+  // The engine's own helper, which runs the hook next to it. Resolved per call, like the root.
+  const helper = join(process.env["AF_REPO_ROOT"] || engineRoot(), "scripts", "lib", "cloud-merge-gate.sh");
   if (!existsSync(helper)) {
     // The helper is missing but the config asks for the gate: refuse rather than skip it.
     return cloudOperateOn() ? 5 : 0;
