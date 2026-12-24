@@ -36,7 +36,10 @@ def _run_log_path() -> Path:
 
 def _breaker_path(job_name: str) -> Path:
     # dispatcher.sh writes the same name.
-    return Path(project_key.tmp_path("autonomous-sched-breaker", f"-{job_name}.json"))
+    try:
+        return Path(project_key.runtime_dir()) / f"breaker-{job_name}.json"
+    except project_key.RuntimeDirError:
+        return Path(os.devnull, "refused")  # exists() is False: a foreign folder is not read
 
 
 def _manifest_path() -> Path:

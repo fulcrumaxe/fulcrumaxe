@@ -12,7 +12,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1932 |
+| engine | 1933 |
 | project | 440 |
 | unclear | 1261 |
 | files | 679 |
@@ -165,7 +165,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/agent-feed-append.sh | 1 | 0 | 2 |
 | scripts/agent-feed-rotate.sh | 1 | 0 | 2 |
 | scripts/agent-feed-tail.sh | 1 | 0 | 0 |
-| scripts/api-integration-test.sh | 3 | 0 | 0 |
+| scripts/api-integration-test.sh | 4 | 0 | 0 |
 | scripts/append-loop-metrics.sh | 1 | 7 | 0 |
 | scripts/archive-test-spawned-metrics.sh | 1 | 1 | 1 |
 | scripts/audit-dashboard-tiles.py | 12 | 0 | 5 |

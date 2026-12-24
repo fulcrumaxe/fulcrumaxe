@@ -21,7 +21,7 @@ sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parent.par
 
 from fx_engine import project_key  # noqa: E402
 
-FIFO = project_key.tmp_path("af-trigger", ".fifo")  # server.py reads the same name
+FIFO = project_key.runtime_path("trigger.fifo")  # server.py reads the same name
 OLD_FIFO = "/tmp/af-trigger.fifo"  # one name for every project, until this one had its own
 REPO_DIR = Path(__file__).resolve().parent.parent
 
@@ -64,41 +64,70 @@ def _check_lockfile() -> bool:
         return False
 
 
-def _our_server_reads(path: str) -> bool:
-    """True when a process started inside this project holds *path* open. Where
-    /proc cannot say, the answer is no."""
+def _in_this_project(cwd: str, root: str) -> bool:
+    if cwd != root and not cwd.startswith(root + os.sep):
+        return False
+    below = Path(cwd)
+    # Another project kept inside this one is not ours.
+    while str(below) != root and not (below / ".fulcrumaxe" / "engine").is_dir() and not (
+            below / ".autonomous-team" / "engine-install.json").exists():
+        below = below.parent
+    return str(below) == root
+
+
+def _is_server(proc: Path) -> bool:
+    try:
+        args = (proc / "cmdline").read_bytes().split(b"\0")
+    except OSError:
+        return False
+    return any(a.endswith(b"fx_engine/server.py") or a == b"fx_engine.server" for a in args)
+
+
+def _only_our_servers_read(path: str) -> bool:
+    """True when somebody holds *path* open and every one of them is this
+    project's. Every project once shared this pipe, so one reader of ours proves
+    nothing. A server whose files cannot be looked at (another user's) might be
+    reading it, so then the answer is no; so it is where /proc cannot say."""
     root = project_key.project_root()
+    mine = False
     for proc in Path("/proc").glob("[0-9]*"):
         try:
-            cwd = os.readlink(proc / "cwd")
-            if cwd != root and not cwd.startswith(root + os.sep):
-                continue
-            below = Path(cwd)
-            # Another project kept inside this one is not ours.
-            while str(below) != root and not (below / ".fulcrumaxe" / "engine").is_dir() and not (
-                    below / ".autonomous-team" / "engine-install.json").exists():
-                below = below.parent
-            if str(below) != root:
-                continue
-            if any(os.readlink(fd) == path for fd in (proc / "fd").iterdir()):
-                return True
+            holds = any(os.readlink(fd) == path for fd in (proc / "fd").iterdir())
         except OSError:
-            continue  # gone, or another user's
-    return False
+            if proc.exists() and _is_server(proc):
+                return False
+            continue
+        if not holds:
+            continue
+        try:
+            if not _in_this_project(os.readlink(proc / "cwd"), root):
+                return False
+        except OSError:
+            return False
+        mine = True
+    return mine
 
 
 def _listening_fifo() -> str | None:
     """Where this project's TUI server is listening, or None."""
-    if os.path.exists(FIFO):
-        return FIFO
-    if not os.path.exists(OLD_FIFO):
+    try:
+        project_key.runtime_dir()
+    except project_key.RuntimeDirError as exc:
+        logger.error("%s", exc)
         return None
-    if _our_server_reads(OLD_FIFO):
+    if project_key.is_own_fifo(FIFO):
+        return FIFO
+    if os.path.lexists(FIFO):
+        logger.error("%s is not a pipe of yours, so nothing is written to it", FIFO)
+        return None
+    if not os.path.lexists(OLD_FIFO):
+        return None
+    if project_key.is_own_fifo(OLD_FIFO) and _only_our_servers_read(OLD_FIFO):
         logger.warning("this project's TUI was started before an update and still listens on %s; "
                        "sending there. Restart it to move to %s", OLD_FIFO, FIFO)
         return OLD_FIFO
-    logger.warning("%s is not read by a server of this project (no longer the name used; this one "
-                   "is %s): running without the TUI", OLD_FIFO, FIFO)
+    logger.warning("%s is not read only by a server of this project (it is no longer the name used; "
+                   "this one is %s): running without the TUI. Restart the TUI", OLD_FIFO, FIFO)
     return None
 
 

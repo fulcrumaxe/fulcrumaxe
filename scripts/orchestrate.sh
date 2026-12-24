@@ -23,7 +23,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/project-key.sh" || exit 1
 PROJECT_ROOT="$(fx_project_root)" || exit 1
 FX_KEY="$(fx_project_key)" || exit 1
 SESSION="af-$FX_KEY"
-LOG_FILE="/tmp/af-stderr-$FX_KEY.log"
+FX_DIR="$(fx_runtime_dir)" || exit 1
+LOG_FILE="$FX_DIR/stderr.log"
 
 # Check tmux is available
 if ! command -v tmux &>/dev/null; then

@@ -44,6 +44,15 @@ def patch_paths(tmp_path: Path, monkeypatch):
     monkeypatch.setattr(trigger_mod, "REPO_DIR", tmp_path)
 
 
+@pytest.fixture(autouse=True)
+def no_real_exec(monkeypatch):
+    """main() falls back to exec-ing the installed `claude`: a test must never
+    turn into it, whatever it fakes."""
+    def refuse(path, args):
+        raise AssertionError(f"a test reached os.execv({path!r}, {args!r})")
+    monkeypatch.setattr(trigger_mod.os, "execv", refuse)
+
+
 # ---------------------------------------------------------------------------
 # _check_lockfile — no lockfile
 # ---------------------------------------------------------------------------
@@ -458,19 +467,15 @@ def test_main_default_prompt(tmp_path: Path, monkeypatch):
     with patch("fx_engine.trigger._check_lockfile", return_value=True), \
          patch("fx_engine.trigger._run_preflight", return_value=(True, "{}")), \
          patch("fx_engine.trigger._read_session", return_value=None), \
-         patch("fx_engine.trigger.os.path.exists", return_value=True), \
+         patch("fx_engine.trigger._listening_fifo", return_value=trigger_mod.FIFO), \
          patch("fx_engine.trigger.setup_logging", return_value=None, create=True), \
          patch("fx_engine.log.setup_logging", return_value=None, create=True):
         with patch.dict("sys.modules", {
             "fx_engine.backup": MagicMock(create_backup=MagicMock(), prune_backups=MagicMock()),
             "fx_engine.session_manager": MagicMock(SessionManager=MagicMock()),
         }):
-            with patch("builtins.open", side_effect=lambda p, *a, **kw: FakeFH() if "fifo" in str(p).lower() or p == trigger_mod.FIFO else open(p, *a, **kw)):
-                try:
-                    trigger_mod.main()
-                except Exception:
-                    pass
+            real_open = open
+            with patch("builtins.open", side_effect=lambda p, *a, **kw: FakeFH() if p == trigger_mod.FIFO else real_open(p, *a, **kw)):
+                trigger_mod.main()
 
-    if written:
-        data = json.loads(written[0])
-        assert "run /loop iteration" in data["prompt"]
+    assert "run /loop iteration" in json.loads(written[0])["prompt"]

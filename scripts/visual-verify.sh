@@ -14,7 +14,7 @@
 #
 # Environment:
 #   ANTHROPIC_API_KEY  — passed into the tmux environment when set
-#   VERIFY_OUT_DIR     — override output directory (default: /tmp/verify-checkpoints-<project key>)
+#   VERIFY_OUT_DIR     — override output directory (default: verify-checkpoints in the project's runtime folder)
 #   CHECKPOINTS_FILE   — override checkpoint definitions file
 #
 # Dependencies (no sudo required):
@@ -31,7 +31,8 @@ TARGET_CMD="${1:-cd tui && node dist/index.js}"
 source "$SCRIPT_DIR/lib/project-key.sh" || exit 1
 FX_KEY="$(fx_project_key)" || exit 1
 SESSION="tui-verify-$FX_KEY"   # this script kills a session of this name: it must be this project's
-OUT_DIR="${VERIFY_OUT_DIR:-/tmp/verify-checkpoints-$FX_KEY}"
+FX_DIR="$(fx_runtime_dir)" || exit 1
+OUT_DIR="${VERIFY_OUT_DIR:-$FX_DIR/verify-checkpoints}"
 CHECKPOINTS_FILE="${CHECKPOINTS_FILE:-$SCRIPT_DIR/checkpoints.json}"
 
 export PATH="$HOME/.local/bin:$PATH"

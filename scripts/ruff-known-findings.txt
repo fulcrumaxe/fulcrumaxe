@@ -117,12 +117,11 @@ fx_engine/run_analyst.py	F401	1	`typing.Any` imported but unused
 fx_engine/run_analyst.py	F821	28	Undefined name `TranscriptTurn`
 fx_engine/run_analyst.py	F841	1	Local variable `event_type` is assigned to but never used
 fx_engine/run_analyst.py	F841	1	Local variable `line_start` is assigned to but never used
-fx_engine/scheduled_jobs_status.py	F401	1	`os` imported but unused
 fx_engine/server.py	E401	1	Multiple imports on one line
 fx_engine/server.py	E402	6	Module level import not at top of file
 fx_engine/server.py	E741	1	Ambiguous variable name: `l`
 fx_engine/server.py	F541	1	f-string without any placeholders
-fx_engine/server.py	F811	1	Redefinition of unused `_re` from line 1001: `_re` redefined here
+fx_engine/server.py	F811	1	Redefinition of unused `_re` from line 1005: `_re` redefined here
 fx_engine/spawn_guard.py	F401	1	`dataclasses.field` imported but unused
 fx_engine/spec_external_docs.py	F401	1	`os` imported but unused
 fx_engine/spec_external_docs.py	F841	1	Local variable `err` is assigned to but never used
