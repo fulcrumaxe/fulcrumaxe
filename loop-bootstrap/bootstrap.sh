@@ -2219,9 +2219,9 @@ if changed:
     print(f"Wrote bot_account={login!r} to {path}")
 BOT_ACCOUNT_PY
   else
-    echo "[!] WARN: could not resolve the authenticated GitHub account (gh absent or not logged in) — bot_account NOT written to $CP_DEFAULTS_DST." >&2
+    echo "[!] WARN: could not resolve the authenticated GitHub account (gh absent or not logged in) — bot_account NOT written to ${FX_REAL_TARGET:-$TARGET}/.autonomous-team/config.json." >&2
     echo "    external_intake_gate.py will refuse to classify any Discussion until you add it by hand:" >&2
-    echo "    add a \"bot_account\": \"<your-automation-account-login>\" field to $CP_DEFAULTS_DST" >&2
+    echo "    add a \"bot_account\": \"<your-automation-account-login>\" field to ${FX_REAL_TARGET:-$TARGET}/.autonomous-team/config.json" >&2
   fi
 else
   echo "[!] WARN: $CP_DEFAULTS_DST not present — bot_account not written (control-plane-defaults.json.template missing above?)." >&2

@@ -686,6 +686,9 @@ jobs:
       - name: An executor starts only against a Discussion with a Spec
         run: bash tests/test_spawn_needs_discussion.sh
 
+      - name: From a new idea to a started executor, on a fresh install
+        run: bash tests/test_idea_to_executor.sh
+
       - name: A new Discussion is published by the Team Lead, in the plans repo
         env:
           AUTONOMOUS_TEAM_STATE_DIR: ${{ runner.temp }}/publish-test-state

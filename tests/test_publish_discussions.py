@@ -218,8 +218,9 @@ def test_list_names_every_unposted_file(world):
 
 RULE = ("**A new idea gets a Spec first.** A new idea goes to `project-manager`, which writes the "
         "Discussion and the Spec. Publish it if it is new, show it to the person and wait for their "
-        "yes. After their yes, mark it ready (`publish-discussions.py ready <N>`), and only then start "
-        "an `executor`, with `--discussion <N>`. Never write the Spec yourself in an executor's brief.")
+        "yes. After their yes, mark it ready (`python3 scripts/publish-discussions.py ready <N>`), and "
+        "only then start an `executor`: `bash scripts/spawn-agent.sh --role executor --discussion <N> "
+        "--task-prompt \"<what to build>\"`. Never write the Spec yourself in an executor's brief.")
 
 
 @pytest.mark.parametrize("path", [
@@ -229,7 +230,9 @@ RULE = ("**A new idea gets a Spec first.** A new idea goes to `project-manager`,
     "loop-bootstrap/claude-section-layout2.md",
 ])
 def test_every_instruction_a_team_lead_reads_has_the_same_rule(path):
-    assert RULE in (ENGINE / path).read_text(encoding="utf-8")
+    # The CLAUDE.md section is not rewritten by the installer, so it names the installed paths.
+    rule = RULE.replace("scripts/", ".fulcrumaxe/engine/scripts/") if "layout2" in path else RULE
+    assert rule in (ENGINE / path).read_text(encoding="utf-8")
 
 
 WAITING = ("Whenever you write anything under `.discussion-outbox/`, also write the current time and the Discussion's number (if it has one) into "
