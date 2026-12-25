@@ -66,6 +66,15 @@ def test_an_unread_list_is_not_reported_as_empty(tmp_path):
     assert "Open pull requests: not read" in done.stdout
 
 
+def test_the_push_command_is_printed_whole_and_comes_first(tmp_path):
+    command = "python3 -I /home/someone/" + "a-long-folder-name/" * 8 + "two_repo_gate.py push /home/someone/project"
+    text = NEW_PROJECT + ("  Two repositories: 3 engine or settings file(s) are not on the plans repository; " + "x" * 100
+                          + "\n  Run: " + command + "\n")
+    done, _ = run(tmp_path, text)
+    assert done.stdout.splitlines()[0] == "Next: put the engine's files on the plans repository. Run: " + command
+    assert "\n    Run: " + command + "\n" in done.stdout
+
+
 def test_without_sweeps_nothing_is_claimed_about_open_work(tmp_path):
     done, _ = run(tmp_path, NEW_PROJECT, "--no-sweeps")
     assert done.stdout.startswith("Next: run without --no-sweeps")

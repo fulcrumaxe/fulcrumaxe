@@ -158,6 +158,12 @@ if grep -q "Not pulled: Two repositories: nothing from this folder" <<<"$OUT" &&
 else
   no "start of day on the empty plans repository names the push instead of failing to pull (rc=$RC)"
 fi
+run bash "$E/scripts/start-the-day.sh"
+if grep -q "^Next: put the engine's files on the plans repository\. Run: .*two_repo_gate\.py push" <<<"$OUT"; then
+  ok "and the short morning report says to run that command first, whole"
+else
+  no "and the short morning report says to run that command first, whole (rc=$RC)"
+fi
 merge 1
 if [[ $RC -ne 0 ]] && grep -q "nothing from this folder is on the plans repository" <<<"$OUT"; then
   ok "and the merge refusal names the same cause"

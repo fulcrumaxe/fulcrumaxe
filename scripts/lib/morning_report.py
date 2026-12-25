@@ -15,7 +15,7 @@ import sys
 # Lines that look like problems and are normal on a new or idle project.
 NOISE = ("loop-metrics.jsonl", "metric_event", "loop-snapshot-refresh.timer", "Loop snapshot",
          "/health/loop", "symlinks found", "Less than 4")
-PROBLEM = re.compile(r"⚠️|🔴|❌|\[WARN\]|\[ASK\]|^warn:|^\s*Not pulled:|^Two repositories:")
+PROBLEM = re.compile(r"⚠️|🔴|❌|\[WARN\]|\[ASK\]|^warn:|^\s*Not pulled:|^Two repositories:|^\[tests\]")
 TITLE = "Team Lead — Start the Day"
 
 
@@ -50,23 +50,30 @@ def plan_of(lines):
 
 
 def problems_of(lines):
+    """Each problem line, with the "Run:" line that fixes it when one follows."""
     found = []
-    for line in lines:
+    part = "before"
+    for i, line in enumerate(lines):
         if line.startswith("## 4."):
-            break
-        if PROBLEM.search(line) and not any(word in line for word in NOISE):
-            found.append(line.strip())
-    # After the plan: what the staleness check and the closing checks say.
-    after = False
-    for line in lines:
-        after = after or line.startswith("## 5.")
-        if after and PROBLEM.search(line):
-            found.append(line.strip())
+            part = "plan"
+        elif line.startswith("## 5."):
+            part = "after"
+        # The plan's own lines are not problems.
+        if part == "plan" or not PROBLEM.search(line) or (part == "before" and any(w in line for w in NOISE)):
+            continue
+        text = line.strip()
+        if i + 1 < len(lines) and lines[i + 1].strip().startswith("Run: "):
+            text += "\n    " + lines[i + 1].strip()
+        found.append(text)
     return list(dict.fromkeys(found))
 
 
 def some(items, most):
-    shown = [f"  {item[:150]}" for item in items[:most]]
+    # A command, or the test setting to add, is printed whole: a cut one cannot be used.
+    shown = []
+    for item in items[:most]:
+        first, *rest = item.split("\n")
+        shown.append("  " + "\n".join([first if first.startswith("[tests]") else first[:150], *rest]))
     if len(items) > most:
         shown.append(f"  ... and {len(items) - most} more in the full log")
     return shown
