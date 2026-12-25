@@ -27,6 +27,7 @@ set -uo pipefail
 # Nothing from the caller's environment may point a step outside the scratch folder.
 unset ${!AUTONOMOUS_@} ${!FX_@} ${!XDG_@} ${!COLDSTART_@} CLAUDE_CONFIG_DIR
 export FX_SKIP_MEMORY_SEED=1 BOOTSTRAP_SKIP_TEAMLOG=1 PYTHONDONTWRITEBYTECODE=1
+export FX_START_DAY_FULL=1 # these checks read the whole day, not the morning report
 
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 KNOWN="$SRC/tests/day_walk.known"

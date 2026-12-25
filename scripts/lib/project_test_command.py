@@ -84,7 +84,12 @@ CONFIG = ".autonomous-team/config.json"
 # One key to add, not a whole file to paste over the other settings.
 EXAMPLE = '"tests": {"command": ["npm", "test"]}'
 NO_TESTS = ("This project declares no tests, so the merge gate will let nothing through. "
-            "Add this key to %s, keep the others, and commit it: %s" % (CONFIG, EXAMPLE))
+            "Add this key to %s, keep the others, commit and push it: %s" % (CONFIG, EXAMPLE))
+# Two repositories: the code, and its test script, may not be in this folder yet.
+NOT_HERE_YET = ("Two repositories: no test command is in this folder yet. A test script in the code "
+                "repository is used once the code is here (git pull); start of day checks again. If "
+                "the code has none, add this key to %s, keep the others, commit and push it: %s"
+                % (CONFIG, EXAMPLE))
 NOT_COMMITTED = ("The test command is not committed yet. The merge gate reads the committed "
                  "one: commit %s." % CONFIG)
 
@@ -266,9 +271,17 @@ def check(root):
         return 2
     if d["arm"] == "none":
         found = likely_command(WorkTreeSource(root))
-        print("[tests] %s" % (NO_TESTS.replace(EXAMPLE, '"tests": {"command": %s}' % json.dumps(found))
-                              if found else NO_TESTS))
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        text = NO_TESTS
+        try:
+            import two_repo_gate  # noqa: PLC0415
+
+            if two_repo_gate.two_repo(root):
+                text = NOT_HERE_YET
+        except (ImportError, ValueError):
+            pass  # a copy of this file alone, or a config said above
+        print("[tests] %s" % (text.replace(EXAMPLE, '"tests": {"command": %s}' % json.dumps(found))
+                              if found else text))
         try:
             import two_repo_gate  # noqa: PLC0415
 
