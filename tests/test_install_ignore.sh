@@ -107,7 +107,7 @@ check_nothing_of_theirs() { # <layout> <name> <setup command, run inside the pro
   done
   if [ "$name" = nested ]; then
     # A .gitignore inside a folder outranks the root one: not overridden, named.
-    grep -q '(rule .\*. in scripts/\.gitignore' "$WORK/install.out" \
+    grep -q '(rule .\*. in [^ ]*/\.gitignore line 1)' "$WORK/install.out" \
       && ok "$name, layout $lay: what a nested .gitignore hides is named" \
       || bad "$name, layout $lay: hidden files were not named" "$(grep -A4 WARNING "$WORK/install.out")"
   else
@@ -118,9 +118,10 @@ check_nothing_of_theirs() { # <layout> <name> <setup command, run inside the pro
 
 for lay in 2 1; do
   echo "layout $lay, the person's own ignored files"
-  check_nothing_of_theirs "$lay" folders-slash "printf '%s\n' .mcp.json CLAUDE.md requirements.txt .claude/ scripts/ hooks/ .autonomous-team/ .fulcrumaxe/ > .gitignore"
   check_nothing_of_theirs "$lay" nested "printf '%s\n' .mcp.json CLAUDE.md requirements.txt > .gitignore; for d in .claude scripts hooks .autonomous-team .fulcrumaxe; do echo '*' > \$d/.gitignore; done"
+  # In layout 1 these folders hold hundreds of engine files: see the stop above.
   [ "$lay" = 2 ] || continue
+  check_nothing_of_theirs "$lay" folders-slash "printf '%s\n' .mcp.json CLAUDE.md requirements.txt .claude/ scripts/ hooks/ .autonomous-team/ .fulcrumaxe/ > .gitignore"
   check_nothing_of_theirs "$lay" folders-bare "printf '%s\n' .mcp.json CLAUDE.md requirements.txt .claude scripts hooks .autonomous-team .fulcrumaxe > .gitignore"
   check_nothing_of_theirs "$lay" folders-star "printf '%s\n' .mcp.json CLAUDE.md requirements.txt '.claude/*' 'scripts/*' 'hooks/*' '.autonomous-team/*' '.fulcrumaxe/*' > .gitignore"
   check_nothing_of_theirs "$lay" few-folders "printf '%s\n' .mcp.json CLAUDE.md requirements.txt .claude/ > .gitignore"
