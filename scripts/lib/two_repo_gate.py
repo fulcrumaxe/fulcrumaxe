@@ -110,13 +110,43 @@ def engine_files(root):
             and ".." not in n.split("/") and "\n" not in n and os.path.isfile(os.path.join(root, n))]
 
 
+def plain_file(root, name):
+    """A regular file inside *root*, reached through no link and outside .git.
+    The list naming it is an ordinary editable file, so ask this when adding."""
+    parts = name.split("/")
+    if os.path.isabs(name) or "\n" in name or "\0" in name or any(
+            p in ("", ".", "..") or p.lower() == ".git" for p in parts):
+        return False
+    path = root
+    for part in parts:
+        path = os.path.join(path, part)
+        if os.path.islink(path):
+            return False
+    return os.path.isfile(path)
+
+
+def installed_files(root):
+    """The files the install created that may go in whatever a rule says: the
+    installer's own helper decides (unchanged since, plain files only)."""
+    import add_installed  # noqa: PLC0415
+
+    return add_installed.to_add(root)[0]
+
+
+def _ignored(root, names):
+    """Those of *names* an ignore rule hides and git does not track yet."""
+    out = _run(root, "check-ignore", "--stdin", "-z", data="".join(n + "\0" for n in names)).stdout
+    return set(filter(None, out.split("\0")))
+
+
 def to_publish(root):
-    """Everything the install wrote that git does not ignore."""
-    names = engine_files(root) + [n for n in ALSO_WRITTEN if os.path.lexists(os.path.join(root, n))]
-    names = sorted(set(names))
-    ignored = _run(root, "check-ignore", "--stdin", "-z", data="".join(n + "\0" for n in names))
-    skip = set(ignored.stdout.split("\0"))
-    return [n for n in names if n not in skip]
+    """(files to add, those of them to force, those an ignore rule keeps out)."""
+    installed = {n for n in installed_files(root) if plain_file(root, n)}
+    names = sorted({n for n in (*engine_files(root), *ALSO_WRITTEN) if plain_file(root, n)} | installed)
+    ignored = _ignored(root, names)
+    forced = ignored & installed
+    left_out = ignored - forced
+    return [n for n in names if n not in left_out], sorted(forced), sorted(left_out)
 
 
 def _unpushed_files(root, ref):
@@ -126,7 +156,7 @@ def _unpushed_files(root, ref):
         if record:
             meta, path = record.split("\t", 1)
             pushed[path] = meta.split()[2]
-    names = to_publish(root)
+    names = to_publish(root)[0]
     absent = [n for n in names if n not in pushed]
     # A changed engine file counts too. The merged files are the person's to edit.
     mine = [n for n in engine_files(root) if n in pushed and n in names and n not in ALSO_WRITTEN
@@ -201,7 +231,7 @@ def publish(root, include_mine=False):
         return stop("This folder is on the branch %s, and only %s is pushed. Run `git -C %s switch %s` "
                     "(for a new repository: `git -C %s branch -M %s`), then this command again."
                     % (current or "(none)", branch, shlex.quote(root), branch, shlex.quote(root), branch))
-    names = to_publish(root)
+    names, forced, left_out = to_publish(root)
     paths = "".join(n + "\0" for n in names)
     from_list = ("--pathspec-from-file=-", "--pathspec-file-nul")
     there = _run(root, "ls-remote", "--exit-code", "origin", "refs/heads/" + branch).returncode
@@ -222,9 +252,16 @@ def publish(root, include_mine=False):
             print("  " + line, file=sys.stderr)
         return stop("Push them yourself first (`git -C %s push origin %s`), or include them:\n  Run: %s %s\n"
                     % (shlex.quote(root), branch, push_command(root), INCLUDE_MINE))
-    done = _run(root, "add", *from_list, data=paths)
-    if done.returncode:
-        return stop("git add failed: %s." % done.stderr.strip())
+    if left_out:
+        print("[two-repo] Left out, because your ignore rules hide them: %s." % ", ".join(left_out))
+        print("[two-repo] Agents' worktrees will not have these files.")
+    # -f names exact files only: those the install created and nobody changed since.
+    for group, flags in (([n for n in names if n not in forced], ()), (forced, ("-f",))):
+        if not group:
+            continue
+        done = _run(root, "add", *flags, *from_list, data="".join(n + "\0" for n in group))
+        if done.returncode:
+            return stop("git add failed: %s." % done.stderr.strip())
     changed = _run(root, "diff", "--cached", "--name-only", "-z").stdout.split("\0")
     if set(changed) & set(names):
         show_files(names, changed)

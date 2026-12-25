@@ -54,6 +54,10 @@ printf '{"name":"app","scripts":{"test":"test ! -e broken.txt"}}\n' >"$P/package
 mkdir -p "$P/.github/workflows"
 printf 'name: ci\non: pull_request\njobs:\n  ci:\n    runs-on: ubuntu-latest\n    steps:\n      - run: "true"\n' \
   >"$P/.github/workflows/ci.yml"
+# Rules that would hide parts of the engine, and a file of the person's own that
+# has to stay out.
+printf 'lib/\n.claude/*\n.mcp.json\n' >"$P/.gitignore"
+printf '{"mcpServers":{}}\n' >"$P/.mcp.json"
 git -C "$P" add -A
 git -C "$P" commit -qm base
 git -C "$P" remote add origin git@github.com:acme/plans.git
