@@ -52,6 +52,7 @@ original_text was written (indent width or tabs, trailing newline, non-ASCII
 characters), so a merge into .claude/settings.json does not reformat it.
 """
 import errno
+import hashlib
 import json
 import os
 import re
@@ -464,8 +465,6 @@ def mcp_merge(path, template):
     return "merged"
 
 
-KEEP_START = "# >>> engine files that stay stageable (generated) >>>"
-KEEP_END = "# <<< engine files that stay stageable <<<"
 # Written by the installer but merged or configured, so the manifest does not list them.
 ALSO_INSTALLED = (
     ".gitignore", "CLAUDE.md", ".mcp.json", "requirements.txt", "requirements-fulcrumaxe.txt",
@@ -473,20 +472,9 @@ ALSO_INSTALLED = (
     ".autonomous-team/engine-install.json", ".autonomous-team/engine-files.json",
     ".autonomous-team/jsonl-rotation.json",
 )
-
-
-MANAGED_START = "# >>> AUTONOMOUS_TEAM_BOOTSTRAP_GITIGNORE_START >>>"
-MANAGED_END = "# <<< AUTONOMOUS_TEAM_BOOTSTRAP_GITIGNORE_END <<<"
-LEFT = "# left ignored: "
-
-
-ENGINE_FOLDER = ".fulcrumaxe/engine/"
-# A folder of the person's that would need more per-file lines than this.
-MOST_LINES = 150
-
-
-class TooHidden(Exception):
-    """The person's ignore rule hides too much of the engine to open file by file."""
+# Edited after the install (the interview, the code copy, a later run), so no
+# content is recorded for them.
+EDITED_LATER = {".gitignore"} | {p for p in ALSO_INSTALLED if p.startswith(".autonomous-team/")}
 
 
 def installed_files(target, manifest):
@@ -553,98 +541,51 @@ def _ignored(real, rules, paths, overlay=None):
             for source, number, rule, path in zip(*[iter(fields)] * 4) if not rule.startswith("!")}
 
 
-def _without_block(text):
-    """The .gitignore as its owner wrote it: without the engine's marked block."""
-    lines = text.split("\n")
-    if MANAGED_START in lines and MANAGED_END in lines:
-        a, b = lines.index(MANAGED_START), lines.index(MANAGED_END)
-        if a < b:
-            del lines[a:b + 1]
-    return "\n".join(lines)
-
-
-def _earlier(text):
-    """(files an earlier run kept stageable, files it left ignored), from its block."""
-    lines = text.split("\n")
-    kept, left = set(), set()
-    if KEEP_START in lines and KEEP_END in lines:
-        for line in lines[lines.index(KEEP_START) + 1:lines.index(KEEP_END)]:
-            if line.startswith("!/") and not line.endswith("/"):
-                kept.add(re.sub(r"\\(.)", r"\1", line[2:]))
-            elif line.startswith(LEFT):
-                left.add(line[len(LEFT):])
-    return kept, left
-
-
-def keep_lines(target, manifest, real):
-    """.gitignore negations, only where a rule of the person's hides our file.
-
-    After these lines git sees nothing of the person's that it did not see
-    before: a file that was there and ignored stays ignored. Where their rules
-    ignore a whole folder, it is opened and its contents closed again before our
-    files are named. The engine's own folder is opened as one. `real` is the
-    project as it was before this run.
-    """
-    text = _read(os.path.join(real, ".gitignore")) or ""
-    theirs = _without_block(text)
-    kept, left_before = _earlier(text)
-    paths = installed_files(target, manifest)
-    ignored = _ignored(real, theirs, paths)
-    negate, left, engine = [], [], False
-    for path in paths:
-        if path not in ignored:
-            continue
-        source = ignored[path][0]
-        if source != ".gitignore" and source.endswith("/.gitignore"):
-            continue  # a nested file outranks the root one: named afterwards
-        if path.startswith(ENGINE_FOLDER):
-            engine = True
-        elif path not in kept and (path in left_before or os.path.lexists(os.path.join(real, path))):
-            left.append(path)
-        else:
-            negate.append(path)
-    folders = set()
-    for path in negate + ([ENGINE_FOLDER + "x"] if engine else []):
-        parts = path.split("/")
-        folders.update("/".join(parts[:i]) + "/" for i in range(1, len(parts)))
-    closed = _ignored(real, theirs, sorted(folders)) if folders else {}
-    for folder in sorted(closed):
-        count = sum(1 for p in negate if p.startswith(folder))
-        if count > MOST_LINES:
-            source, number, rule = closed[folder]
-            raise TooHidden(
-                f"your rule '{rule}' ({source} line {number}) hides {count} files the engine needs in git "
-                f"under {folder}. Change it so that it names only your own files there, then run this again.")
-    lines = []
-    for name in sorted(set(closed) | set(negate)):
-        escaped = re.sub(r"([\\*?\[\]])", r"\\\1", name)
-        lines.append("!/" + escaped)
-        # The engine's folder holds nothing of theirs, so it stays open.
-        if name in closed and name != ENGINE_FOLDER:
-            lines.append("/" + escaped + "*")
-    if engine:
-        lines.append("!/" + ENGINE_FOLDER + "**")
-    return lines + [LEFT + p for p in left]
-
-
-def ignore_block(template, target, manifest, out, real):
-    """The .gitignore template with the negations for the installed files right
-    after its first line, so that its own private rules come after them."""
-    lines = _read(template, engine_file=True).splitlines()
+def _sha(path):
     try:
-        keep = keep_lines(target, manifest, real)
-    except Refused as exc:
-        # Without git's answer nothing is opened.
-        print(f"WARNING: {exc}; no ignore rule of yours is overridden.", file=sys.stderr)
-        keep = []
-    lines[1:1] = [KEEP_START, *keep, KEEP_END, ""]
-    with open(out, "w", encoding="utf-8") as f:
-        f.write("\n".join(lines) + "\n")
+        with open(path, "rb") as f:
+            return hashlib.sha256(f.read()).hexdigest()
+    except OSError:
+        return None
+
+
+def record_created(target, manifest, real):
+    """Write "created" into the manifest: what the installer itself brought.
+
+    {path: sha256 of what it wrote, or null}, for scripts/lib/add_installed.py.
+    A file that was in the project before (`real`, as it was before this run) is
+    never in it. Earlier runs' entries are kept. A file the person has changed
+    since keeps its old sum, so that their change is not force-added.
+    """
+    path = os.path.join(target, manifest)
+    data = json.loads(_read(path, root=target))
+    old_text = _read(os.path.join(real, manifest))
+    try:
+        before = dict(json.loads(old_text).get("created") or {}) if old_text else {}
+    except (ValueError, TypeError, AttributeError, RecursionError):
+        before = {}
+    wrote = {row["path"]: row.get("sha256") for row in data["files"]}
+    created = {}
+    for name in installed_files(target, manifest):
+        now = os.path.join(target, name)
+        then = os.path.join(real, name)
+        existed = os.path.lexists(then)
+        if not os.path.isfile(now) or (existed and name not in before):
+            continue
+        if name in EDITED_LATER:
+            created[name] = None
+            continue
+        new, old = _sha(now), before.get(name)
+        untouched = not existed or old is None or _sha(then) == old
+        created[name] = new if untouched or wrote.get(name) == new else old
+    data["created"] = created
+    _write(path, json.dumps(data, indent=1) + "\n", target)
 
 
 def hidden_files(target, manifest, real):
     """"file (rule)" for every installed file git would still leave out."""
-    paths = installed_files(target, manifest)
+    tracked = _git(["-C", real, "ls-files", "-z"])
+    paths = [p for p in installed_files(target, manifest) if p not in set(tracked.stdout.split("\0"))]
     rules = _read(os.path.join(target, ".gitignore")) or ""
     return [f"{path} (rule {rule!r} in {source} line {number})"
             for path, (source, number, rule) in _ignored(real, rules, paths, overlay=target).items()]
@@ -657,8 +598,8 @@ def main(argv):
             block_check(*args)
         elif cmd == "block-apply" and len(args) == 4:
             print(block_apply(*args))
-        elif cmd == "ignore-block" and len(args) == 5:
-            ignore_block(*args)
+        elif cmd == "record-created" and len(args) == 3:
+            record_created(*args)
         elif cmd == "hidden-files" and len(args) == 3:
             for line in hidden_files(*args):
                 print(line)
@@ -677,7 +618,7 @@ def main(argv):
         else:
             print(__doc__, file=sys.stderr)
             return 2
-    except (Refused, TooHidden) as exc:
+    except Refused as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return REFUSED
     except RecursionError:
