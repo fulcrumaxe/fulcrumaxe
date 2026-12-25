@@ -7,7 +7,8 @@ never from a working tree, and never from the pull request.
 
     two_repo_gate.py is            "yes" when this install is a two-repository one
     two_repo_gate.py plans         its folder and the fetched plans commit, two lines
-    two_repo_gate.py missing ROOT  one line while origin lacks the engine's settings
+    two_repo_gate.py missing ROOT  one line while origin lacks what the install wrote
+    two_repo_gate.py push ROOT     commit exactly that and push it (run by a person)
 
 ``project_test_command.py ... --plans FOLDER COMMIT`` uses combined() and gate().
 """
@@ -80,40 +81,138 @@ def fetch_plans(root):
         return code_copy.fetch(root, "origin", plans_branch(root))
     except (code_copy.CopyError, OSError, ValueError):
         raise ValueError(
-            "the plans repository could not be fetched, so its test command is unknown. Check that "
-            "`git remote -v` in %s names the repositories in %s, and that `git fetch origin` works."
-            % (root, CONFIG)) from None
+            "the plans repository could not be fetched, so its test command is unknown. If nothing was "
+            "pushed there yet, run: %s . Otherwise check that `git remote -v` in %s names the repositories "
+            "in %s, and that `git fetch origin` works." % (push_command(root), root, CONFIG)) from None
 
 
-def commands(root):
-    """The one line that puts the engine's settings on the plans repository."""
-    r, b = shlex.quote(root), shlex.quote(plans_branch(root))
-    # Stops off the default branch (it would publish that branch), and commits
-    # these two files only, whatever else is staged.
-    files = "%s %s" % (STAMP, CONFIG)
-    return ("{ [ \"$(git -C %s branch --show-current)\" = %s ] || { echo \"first switch to the branch %s\" >&2; "
-            "false; }; } && git -C %s add %s && { git -C %s diff --cached --quiet -- %s || git -C %s commit "
-            "-m 'Add the engine settings' -- %s; } && git -C %s pull --rebase --autostash origin %s && "
-            "git -C %s push origin HEAD:%s"
-            % (r, b, plans_branch(root), r, files, r, files, r, files, r, b, r, b))
+# What the install writes that its manifest does not record (merged files and
+# settings). The manifest's own list comes on top.
+MANIFEST = STAMP.rsplit("/", 1)[0] + "/engine-files.json"  # a name under the given root
+ALSO_WRITTEN = ("CLAUDE.md", ".gitignore", ".claude/settings.json", ".github/workflows/fulcrumaxe-ci.yml",
+                CONFIG, ".autonomous-team/project.json", STAMP, MANIFEST)
+
+
+def _run(root, *args, data=None):
+    env = {k: v for k, v in os.environ.items()
+           if k not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE")}
+    # check-ignore refuses literal pathspecs; what writes must not glob.
+    literal = ["--literal-pathspecs"] if args[0] in ("add", "commit") else []
+    return subprocess.run(["git", *literal, "-C", root, *args], input=data,
+                          capture_output=True, text=True, env=env)
+
+
+def engine_files(root):
+    """The files the install's manifest records, those still here."""
+    rows = _read(root, MANIFEST).get("files")
+    names = [r.get("path") for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
+    return [n for n in names if isinstance(n, str) and n and not os.path.isabs(n)
+            and ".." not in n.split("/") and "\n" not in n and os.path.isfile(os.path.join(root, n))]
+
+
+def to_publish(root):
+    """Everything the install wrote that git does not ignore."""
+    names = engine_files(root) + [n for n in ALSO_WRITTEN if os.path.lexists(os.path.join(root, n))]
+    names = sorted(set(names))
+    ignored = _run(root, "check-ignore", "--stdin", "-z", data="".join(n + "\0" for n in names))
+    skip = set(ignored.stdout.split("\0"))
+    return [n for n in names if n not in skip]
+
+
+def _unpushed_files(root, ref):
+    listing = _run(root, "ls-tree", "-r", "-z", "--full-tree", ref).stdout
+    pushed = {}
+    for record in listing.split("\0"):
+        if record:
+            meta, path = record.split("\t", 1)
+            pushed[path] = meta.split()[2]
+    names = to_publish(root)
+    absent = [n for n in names if n not in pushed]
+    # A changed engine file counts too. The merged files are the person's to edit.
+    mine = [n for n in engine_files(root) if n in pushed and n in names and n not in ALSO_WRITTEN
+            and not os.path.islink(os.path.join(root, n))]
+    if mine:
+        hashes = _run(root, "hash-object", "--stdin-paths", data="".join(n + "\n" for n in mine))
+        absent += [n for n, h in zip(mine, hashes.stdout.split()) if h != pushed[n]]
+    return absent
+
+
+def push_command(root):
+    """The one command that puts what the install wrote on the plans repository."""
+    installed = os.path.join(root, ".fulcrumaxe", "engine", "scripts", "lib", "two_repo_gate.py")
+    script = installed if os.path.isfile(installed) else os.path.abspath(__file__)
+    return "python3 -I %s push %s" % (shlex.quote(script), shlex.quote(root))
+
+
+def publish(root):
+    """Commit what the install wrote, and nothing else, and push it to the plans
+    repository's default branch. 0 on success."""
+    import code_copy  # noqa: PLC0415
+
+    def stop(text):
+        print("[two-repo] %s Nothing was pushed." % text, file=sys.stderr)
+        return 1
+
+    if not two_repo(root):
+        return stop("%s is not a two-repository install." % root)
+    try:
+        code_copy.check_addresses(root)
+    except (code_copy.CopyError, OSError, ValueError) as error:
+        return stop(str(error))
+    branch = plans_branch(root)
+    current = _git(root, "branch", "--show-current")
+    if current != branch:
+        return stop("This folder is on the branch %s, and only %s is pushed. Run `git -C %s switch %s` "
+                    "(for a new repository: `git -C %s branch -M %s`), then this command again."
+                    % (current or "(none)", branch, shlex.quote(root), branch, shlex.quote(root), branch))
+    names = to_publish(root)
+    paths = "".join(n + "\0" for n in names)
+    from_list = ("--pathspec-from-file=-", "--pathspec-file-nul")
+    done = _run(root, "add", *from_list, data=paths)
+    if done.returncode:
+        return stop("git add failed: %s." % done.stderr.strip())
+    changed = _run(root, "diff", "--cached", "--name-only", "-z").stdout.split("\0")
+    if set(changed) & set(names):
+        done = _run(root, "commit", "-m", "Add the engine to the plans repository", *from_list, data=paths)
+        if done.returncode:
+            return stop("git commit failed: %s." % (done.stderr.strip() or done.stdout.strip()))
+    there = _run(root, "ls-remote", "--exit-code", "origin", "refs/heads/" + branch).returncode
+    if there not in (0, 2):  # 2: the repository is still empty
+        return stop("The plans repository cannot be reached (git ls-remote origin).")
+    if there == 0:
+        done = _run(root, "pull", "--rebase", "--autostash", "origin", branch)
+        if done.returncode:
+            return stop("git pull failed: %s." % done.stderr.strip())
+    done = _run(root, "push", "origin", "HEAD:refs/heads/" + branch)
+    if done.returncode:
+        return stop("git push failed: %s." % done.stderr.strip())
+    _run(root, "fetch", "--quiet", "origin", "+refs/heads/%s:refs/remotes/origin/%s" % (branch, branch))
+    print("[two-repo] %s of the plans repository has the engine and its settings." % branch)
+    # The first copy of the code cannot run while the repository is empty.
+    return subprocess.run([sys.executable, "-I", os.path.join(LIB, "code_copy.py"), root]).returncode
 
 
 def missing(root):
     """"" or one line: the plans repository, as last fetched or pushed, lacks
-    the engine's settings or has other `tests` than this folder."""
+    what the install wrote, or has other `tests` than this folder."""
     if not two_repo(root):
         return ""
     ref = "refs/remotes/origin/" + plans_branch(root)
-    if not all(_git(root, "cat-file", "-t", "%s:%s" % (ref, name)) == "blob" for name in (STAMP, CONFIG)):
-        return ("Two repositories: the plans repository does not have the engine's settings yet, so no "
-                "pull request can be merged. Run: " + commands(root))
+    run = " Run: " + push_command(root)
+    if not _git(root, "rev-parse", "--verify", ref):
+        return ("Two repositories: nothing from this folder is on the plans repository yet, so no pull "
+                "request can be merged." + run)
+    files = _unpushed_files(root, ref)
+    if files:
+        return ("Two repositories: %d engine or settings file(s), such as %s, are not on the plans "
+                "repository; the gate and agents' worktrees read them from there.%s" % (len(files), files[0], run))
     try:
         pushed = json.loads(_git(root, "show", "%s:%s" % (ref, CONFIG))).get("tests")
     except (ValueError, AttributeError):
         pushed = None
     if _read(root, CONFIG).get("tests") != pushed:
         return ("Two repositories: `tests` in %s is not what the plans repository has, and the merge "
-                "gate uses the pushed one. Run: %s" % (CONFIG, commands(root)))
+                "gate uses the pushed one.%s" % (CONFIG, run))
     return ""
 
 
@@ -143,9 +242,8 @@ def combined(code, plans):
     if not plans.has(STAMP):
         if code.has(STAMP):
             return code  # set up on the code repository itself: as before
-        raise ValueError(
-            "the plans repository's default branch has no %s. In the project folder run: git add %s %s, "
-            "commit, and push to the plans repository." % (STAMP, STAMP, CONFIG))
+        raise ValueError("the plans repository's default branch has no %s. Run: %s"
+                         % (STAMP, push_command(plans.root)))
     if plans.has(CONFIG) and plans.json(CONFIG) is None:
         raise ValueError("%s on the plans repository is not a JSON object" % CONFIG)
     mine, theirs = _tests(plans), _tests(code)
@@ -176,6 +274,8 @@ def main(argv):
             if line:
                 print(line)
             return 0
+        if len(args) == 2 and args[0] == "push":
+            return publish(os.path.abspath(args[1]))
         if args in (["is"], ["plans"]):
             root = install_project()
             if not two_repo(root):

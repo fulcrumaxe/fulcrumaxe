@@ -57,7 +57,7 @@ printf 'name: ci\non: pull_request\njobs:\n  ci:\n    runs-on: ubuntu-latest\n  
 git -C "$P" add -A
 git -C "$P" commit -qm base
 git -C "$P" remote add origin git@github.com:acme/plans.git
-git -C "$P" push -q origin HEAD:refs/heads/main
+# The plans repository stays truly empty: no README, no main yet.
 git -C "$P" push -q "$T/code.git" HEAD:refs/heads/main
 
 run() { OUT="$(cd "$P" && timeout 300 "$@" 2>&1 </dev/null)"; RC=$?; }
@@ -80,17 +80,21 @@ if [[ $RC -ne 0 || ! -f "$E/scripts/gate1-invoke.sh" ]]; then
 fi
 ok "the documented two-repository install finishes"
 mkdir -p "$E/.venv/bin" && ln -sfn "$(command -v python3)" "$E/.venv/bin/python3"
-if grep -q "does not have the engine's settings yet" <<<"$OUT" && grep -q "push origin HEAD:main" <<<"$OUT"; then
-  ok "the installer's closing text names the commit and push"
+if grep -q "nothing from this folder is on the plans repository yet" <<<"$OUT" &&
+  grep -q "two_repo_gate.py push" <<<"$OUT"; then
+  ok "with an empty plans repository the installer ends with the one command to run"
 else
-  no "the installer's closing text names the commit and push"
+  no "with an empty plans repository the installer ends with the one command to run"
 fi
 
 set_tests() { # <JSON argv>: `tests.command` in the project folder's config
   python3 - "$P/.autonomous-team/config.json" "$1" <<'PY'
 import json, sys
 config = json.load(open(sys.argv[1]))
-config["tests"] = {"command": json.loads(sys.argv[2])}
+if sys.argv[2] == "null":
+    config.pop("tests", None)
+else:
+    config["tests"] = {"command": json.loads(sys.argv[2])}
 json.dump(config, open(sys.argv[1], "w"), indent=2)
 PY
 }
@@ -98,12 +102,15 @@ missing() { python3 -I "$E/scripts/lib/two_repo_gate.py" missing "$P"; }
 
 # Without any recognisable test command the setting and the push are both named.
 mv "$P/package.json" "$T/package.json"
+echo true >"$P/run-tests.sh"
 run python3 -I "$E/scripts/lib/project_test_command.py" "$P" check
-if grep -q '"tests": {"command"' <<<"$OUT" && grep -q "push origin HEAD:main" <<<"$OUT"; then
-  ok "a project with no tests is told the setting and the push command"
+if grep -qF '"tests": {"command": ["bash", "run-tests.sh"]}' <<<"$OUT" &&
+  grep -q "two_repo_gate.py push" <<<"$OUT"; then
+  ok "a project with no tests is told the setting, its own script and the push command"
 else
-  no "a project with no tests is told the setting and the push command"
+  no "a project with no tests is told the setting, its own script and the push command"
 fi
+rm "$P/run-tests.sh"
 mv "$T/package.json" "$P/package.json"
 
 git clone -q "$T/code.git" "$T/dev"
@@ -134,7 +141,7 @@ trees() { git -C "$P" worktree list | wc -l; }
 
 pr 1 two.txt two
 gate 1
-if [[ $RC -ne 0 ]] && grep -q "engine-install.json" <<<"$OUT"; then
+if [[ $RC -ne 0 ]] && grep -q "two_repo_gate.py push" <<<"$OUT"; then
   ok "before the push the gate says what to commit"
 else
   no "before the push the gate says what to commit (rc=$RC)"
@@ -143,7 +150,7 @@ fi
 fix="$(missing | sed 's/^.*Run: //')"
 git -C "$P" checkout -q -b side
 run bash -c "$fix"
-if [[ $RC -ne 0 ]] && grep -q "first switch to the branch main" <<<"$OUT"; then
+if [[ $RC -ne 0 ]] && grep -q "only main is pushed" <<<"$OUT"; then
   ok "the printed command stops off the default branch"
 else
   no "the printed command stops off the default branch (rc=$RC)"
@@ -153,10 +160,19 @@ echo mine >"$P/notes.txt"
 git -C "$P" add notes.txt
 run bash -c "$fix"
 if [[ $RC -eq 0 && -z "$(missing)" ]]; then
-  ok "the printed command puts the settings on the plans repository"
+  ok "the printed command works on the empty plans repository"
 else
-  no "the printed command puts the settings on the plans repository (rc=$RC)"
+  no "the printed command works on the empty plans repository (rc=$RC)"
 fi
+git -C "$P" worktree add -q --detach "$T/fresh" origin/main
+if [[ -f "$T/fresh/.fulcrumaxe/engine/scripts/gate1-invoke.sh" && -f "$T/fresh/CLAUDE.md" &&
+  -n "$(find "$T/fresh/.claude/agents" -name '*executor*' 2>/dev/null)" ]]; then
+  ok "a new worktree of the pushed branch has the engine"
+else
+  OUT="$(ls -a "$T/fresh" "$T/fresh/.claude" 2>&1)"
+  no "a new worktree of the pushed branch has the engine"
+fi
+git -C "$P" worktree remove --force "$T/fresh"
 if ! git -C "$T/plans.git" cat-file -e main:notes.txt 2>/dev/null &&
   git -C "$P" diff --cached --name-only | grep -qx notes.txt; then
   ok "and leaves what else was staged staged, not committed"
@@ -179,6 +195,28 @@ else
   no "code_repo without code_copy is not treated as two repositories"
 fi
 cp "$T/config.saved" "$P/.autonomous-team/config.json"
+
+# A command that is committed here but not pushed: the refusal shows the push.
+git -C "$T/dev" fetch -q origin
+git -C "$T/dev" checkout -q -B main origin/main
+git -C "$T/dev" rm -q package.json
+git -C "$T/dev" commit -qm "No test script"
+git -C "$T/dev" push -q origin HEAD:refs/heads/main
+pr 6 six.py "x = 1"
+set_tests '["true"]'
+git -C "$P" commit -qm "Test command" -- .autonomous-team/config.json
+gate 6
+merge 6
+if [[ $RC -ne 0 ]] && grep -q "two_repo_gate.py push" <<<"$OUT" && ! merged six.py; then
+  ok "a committed, unpushed test command: the refusal shows the push command"
+else
+  no "a committed, unpushed test command: the refusal shows the push command (rc=$RC)"
+fi
+set_tests null
+git -C "$P" commit -qm "Undo" -- .autonomous-team/config.json
+git -C "$T/dev" checkout -q -B main origin/main
+git -C "$T/dev" revert --no-edit HEAD >/dev/null
+git -C "$T/dev" push -q origin HEAD:refs/heads/main
 
 # A local edit after the push must not count: only what is pushed does.
 set_tests '["false"]'
@@ -205,7 +243,7 @@ fi
 pr 2 broken.txt x
 gate 2
 merge 2
-if [[ $RC -ne 0 ]] && ! merged broken.txt; then
+if [[ $RC -ne 0 ]] && ! merged broken.txt && ! grep -q "force-no-two-gate" <<<"$OUT"; then
   ok "a failing test keeps the pull request out"
 else
   no "a failing test keeps the pull request out (rc=$RC)"

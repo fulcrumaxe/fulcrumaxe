@@ -538,7 +538,24 @@ gate1_receipt_check() {
   GATE1_RECEIPT_CHECK_STATE="$state"
   GATE1_RECEIPT_CHECK_REASON="$reason"
   [ "$state" = "ok" ] && return 0
+  # "no tests" in a two-repository project can simply be an unpushed command.
+  case "$reason" in
+    *"declares no tests"*) GATE1_RECEIPT_CHECK_REASON="$(_g1rc_unpushed "")$reason" ;;
+  esac
   return 1
+}
+
+# _g1rc_unpushed <project_root> — in a two-repository project that has not
+# pushed its settings, the line that says so and how (then "run gate 1 again").
+_g1rc_unpushed() {
+  local lib root="$1" line
+  lib="$(dirname "${BASH_SOURCE[0]}")"
+  if [ -z "$root" ]; then
+    root="$(unset FX_ENGINE_DIR FX_PROJECT_ROOT FX_LAYOUT; source "$lib/project-root.sh" 2>/dev/null && fx_trusted_main_root 2>/dev/null)" || root=""
+  fi
+  [ -n "$root" ] && [ -f "$lib/two_repo_gate.py" ] || return 0
+  line="$(python3 -I "$lib/two_repo_gate.py" missing "$root" 2>/dev/null)" || return 0
+  [ -z "$line" ] || printf '%s\nThen run gate1-invoke.sh again. ' "$line"
 }
 
 # _g1rc_no_test_command <project_root> — 0 for an installed project that has no
@@ -584,6 +601,7 @@ gate1_loop_refuses() {
   fi
   if _g1rc_no_test_command "$root"; then
     GATE1_RECEIPT_CHECK_REASON='Gate 1: this project has no test command, so nothing is merged automatically. Add "tests": {"command": ["npm", "test"]} (your own command) to config.json in the project'\''s .autonomous-team folder and commit it'
+    GATE1_RECEIPT_CHECK_REASON="$(_g1rc_unpushed "$root")$GATE1_RECEIPT_CHECK_REASON"
     return 0
   fi
   if ! gate1_receipt_check "$pr" "$repo"; then

@@ -496,7 +496,8 @@ if [[ -n "$CODE_REPO_ARG" ]]; then
   coldstart_code_plane_apply "$REPO_PATH" "$CODE_REPO_ARG" "$CODE_BRANCH_ARG" "$STATE_DIR" || exit 1
   coldstart_code_plane_remote_add "$REPO_PATH" "$CODE_REPO_ARG" || exit 1
   # The first copy of the code into the plans repository. It says why if it cannot.
-  python3 -I "$REPO_ROOT/scripts/lib/code_copy.py" "$REPO_PATH" || true
+  python3 -I "$REPO_ROOT/scripts/lib/code_copy.py" "$REPO_PATH" ||
+    echo "The code is not copied yet (the plans repository may still be empty). The command at the end of this install does it."
   echo ""
 fi
 
@@ -663,8 +664,9 @@ seeding is idempotent (existing Discussion titles are skipped) and resumes
 from .autonomous-team/pending-imports.json if a prior run was rate-limited.
 EOF
 
-# Two repositories: the merge gate reads the test command from what is pushed to
-# the plans repository. Say it now, not at the first merge.
+# Two repositories: the merge gate and agents' worktrees read the engine and the
+# test command from what is pushed to the plans repository. The last thing said
+# is the one command that puts them there.
 python3 -I "$REPO_ROOT/scripts/lib/two_repo_gate.py" missing "$REPO_PATH" || true
 
 exit 0

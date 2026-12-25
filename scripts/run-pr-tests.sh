@@ -468,6 +468,9 @@ else
       PROJECT_ARM="$(python3 -I "$_PTC" "$REPO_ROOT" --base "$_PROJECT_BASE" ${_PLANS_ARGS[@]+"${_PLANS_ARGS[@]}"} arm)" || exit 1
       if [ "$PROJECT_ARM" = "none" ]; then
         echo "[run-pr-tests] this project declares no tests (no tests.command in .autonomous-team/config.json, no package.json test script, no pytest config, no Cargo.toml/go.mod) -- nothing to run; files stay unrouted and Gate 1 will not pass on this PR. Add this key to .autonomous-team/config.json, keep the others, and commit it: \"tests\": {\"command\": [\"npm\", \"test\"]}" >&2
+        # Two repositories: a command in the folder counts only once pushed.
+        [ ${#_PLANS_ARGS[@]} -eq 0 ] ||
+          python3 -I "$SCRIPT_DIR/lib/two_repo_gate.py" missing "${_PLANS_ARGS[1]}" >&2 || true
         PROJECT_TESTS_JSON=',"project_tests":{"detected":false,"arm":"none","note":"project declares no tests"}'
       else
         PROJECT_MODE=true
@@ -818,12 +821,14 @@ run_suite() {
   # streams discarded: `record` prints the appended row to stdout, which
   # otherwise corrupts this script's single-JSON-object manifest whenever
   # any suite actually runs (D#2132).
-  python3 fx_engine/flaky_sentinel.py record --test-id "$cmd_display" --exit-code "$exit_code" \
+  # The engine's own copy: an installed project's tree has no fx_engine/ here.
+  python3 "$SCRIPT_DIR/../fx_engine/flaky_sentinel.py" record --test-id "$cmd_display" --exit-code "$exit_code" \
     >/dev/null 2>&1 || true
   # Best-effort flaky advisory — stderr only, never stdout, so the manifest
   # above stays a single JSON object (D#2132). `advise` itself never prints
   # to stdout; the redirect here is belt-and-suspenders.
-  python3 fx_engine/flaky_sentinel.py advise --test-id "$cmd_display" >/dev/null || true
+  [ ! -f "$SCRIPT_DIR/../fx_engine/flaky_sentinel.py" ] ||
+    python3 "$SCRIPT_DIR/../fx_engine/flaky_sentinel.py" advise --test-id "$cmd_display" >/dev/null || true
   if [ "$exit_code" -ne 0 ]; then
     AGGREGATE_EXIT=$exit_code
   fi

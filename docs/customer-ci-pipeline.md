@@ -101,8 +101,8 @@ environment, or files in your home folder.
 ## Two repositories (plans and code)
 
 The gate reads `engine-install.json` and `tests` from what is pushed to the plans
-repository's default branch; the installer prints the command that commits and
-pushes them. The plans repository's `tests` decides; the code repository may
+repository's default branch; the installer's last line is the command that
+commits what it wrote and pushes it (see "Two repositories" in the README). The plans repository's `tests` decides; the code repository may
 repeat it but not differ; with none in the plans repository, the tests are
 detected from the code repository.
 
