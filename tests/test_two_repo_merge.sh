@@ -159,6 +159,18 @@ git -C "$P" checkout -q main
 echo mine >"$P/notes.txt"
 git -C "$P" add notes.txt
 run bash -c "$fix"
+if [[ $RC -ne 0 ]] && grep -qE '^  [0-9a-f]+ base$' <<<"$OUT" && grep -q -- "--with-my-commits" <<<"$OUT" &&
+  [[ -z "$(git -C "$T/plans.git" for-each-ref)" ]]; then
+  ok "commits of the person's own are listed and not pushed unasked"
+else
+  no "commits of the person's own are listed and not pushed unasked (rc=$RC)"
+fi
+run bash -c "$fix --with-my-commits"
+if grep -q "go in whole" <<<"$OUT" && grep -qx "  CLAUDE.md" <<<"$OUT"; then
+  ok "the files are listed before they are committed"
+else
+  no "the files are listed before they are committed"
+fi
 if [[ $RC -eq 0 && -z "$(missing)" ]]; then
   ok "the printed command works on the empty plans repository"
   if grep -qE 'Pushing [0-9]+ engine files and the settings to branch main of acme/plans' <<<"$OUT"; then
@@ -185,6 +197,25 @@ else
   OUT="$(git -C "$P" status --short)"
   no "and leaves what else was staged staged, not committed"
 fi
+
+# Both sides changed CLAUDE.md: the failed pull is undone, not left half done.
+git clone -q "$T/plans.git" "$T/other"
+echo theirs >>"$T/other/CLAUDE.md"
+git -C "$T/other" commit -qam "Theirs"
+git -C "$T/other" push -q origin HEAD:refs/heads/main
+echo mine >>"$P/CLAUDE.md"
+push="python3 -I '$E/scripts/lib/two_repo_gate.py' push '$P'"
+run bash -c "$push"
+if [[ $RC -ne 0 ]] && grep -q "rebase was aborted" <<<"$OUT" && [[ ! -d "$P/.git/rebase-merge" ]] &&
+  [[ "$(git -C "$P" branch --show-current)" == main ]] && tail -n 1 "$P/CLAUDE.md" | grep -qx mine; then
+  ok "a conflicting pull is aborted and the folder is as before"
+else
+  no "a conflicting pull is aborted and the folder is as before (rc=$RC)"
+fi
+git -C "$T/other" revert --no-edit HEAD >/dev/null
+git -C "$T/other" push -q origin HEAD:refs/heads/main
+run bash -c "$push"
+[[ $RC -eq 0 ]] || no "the command succeeds once the conflict is gone (rc=$RC)"
 
 # A code_repo without code_copy (set up by hand) stays on the path it had.
 cp "$P/.autonomous-team/config.json" "$T/config.saved"

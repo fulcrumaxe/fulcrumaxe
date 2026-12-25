@@ -144,7 +144,43 @@ def push_command(root):
     return "python3 -I %s push %s" % (shlex.quote(script), shlex.quote(root))
 
 
-def publish(root):
+COMMIT_SUBJECT = "Add the engine to the plans repository"
+INCLUDE_MINE = "--with-my-commits"
+MERGED_FILES = ("CLAUDE.md", ".claude/settings.json", ".gitignore", CONFIG)
+
+
+def other_commits(root, names, since):
+    """"<sha> <subject>" for each commit the push would send that touches more
+    than the files this command commits anyway. since None: the whole history."""
+    if not _git(root, "rev-parse", "--verify", "--quiet", "HEAD"):
+        return []
+    revs = ["%s..HEAD" % since] if since else ["HEAD"]
+    found = []
+    for line in _git(root, "log", "--format=%H %P", *revs).splitlines():
+        sha, *parents = line.split()
+        touched = _run(root, "diff-tree", "--root", "--no-commit-id", "--name-only", "-r", "-z", sha).stdout
+        if len(parents) > 1 or not set(filter(None, touched.split("\0"))) <= set(names):
+            found.append(_git(root, "log", "-1", "--format=%h %s", sha))
+    return found
+
+
+def show_files(names, changed):
+    """What the commit will hold, the engine's own folder as one line."""
+    engine = ".fulcrumaxe/engine/"
+    files = sorted(set(changed) & set(names))
+    print("[two-repo] Committing these files:")
+    inside = [n for n in files if n.startswith(engine)]
+    if inside:
+        print("  %s (%d files of the engine)" % (engine, len(inside)))
+    for name in files:
+        if not name.startswith(engine):
+            print("  " + name)
+    whole = [n for n in MERGED_FILES if n in files]
+    if whole:
+        print("[two-repo] %s go in whole, with whatever you have in them." % ", ".join(whole))
+
+
+def publish(root, include_mine=False):
     """Commit what the install wrote, and nothing else, and push it to the plans
     repository's default branch. 0 on success."""
     import code_copy  # noqa: PLC0415
@@ -168,21 +204,42 @@ def publish(root):
     names = to_publish(root)
     paths = "".join(n + "\0" for n in names)
     from_list = ("--pathspec-from-file=-", "--pathspec-file-nul")
+    there = _run(root, "ls-remote", "--exit-code", "origin", "refs/heads/" + branch).returncode
+    if there not in (0, 2):  # 2: the repository is still empty
+        return stop("The plans repository cannot be reached (git ls-remote origin).")
+    since = None
+    if there == 0:
+        ref = "refs/remotes/origin/" + branch
+        done = _run(root, "fetch", "--quiet", "origin", "+refs/heads/%s:%s" % (branch, ref))
+        if done.returncode:
+            return stop("git fetch failed: %s." % done.stderr.strip())
+        since = ref
+    # A push sends the whole branch: the person's own commits only when they say so.
+    theirs = [] if include_mine else other_commits(root, names, since)
+    if theirs:
+        print("[two-repo] The push would also send these commits of yours:", file=sys.stderr)
+        for line in theirs:
+            print("  " + line, file=sys.stderr)
+        return stop("Push them yourself first (`git -C %s push origin %s`), or include them:\n  Run: %s %s\n"
+                    % (shlex.quote(root), branch, push_command(root), INCLUDE_MINE))
     done = _run(root, "add", *from_list, data=paths)
     if done.returncode:
         return stop("git add failed: %s." % done.stderr.strip())
     changed = _run(root, "diff", "--cached", "--name-only", "-z").stdout.split("\0")
     if set(changed) & set(names):
-        done = _run(root, "commit", "-m", "Add the engine to the plans repository", *from_list, data=paths)
+        show_files(names, changed)
+        sys.stdout.flush()
+        done = _run(root, "commit", "-m", COMMIT_SUBJECT, *from_list, data=paths)
         if done.returncode:
             return stop("git commit failed: %s." % (done.stderr.strip() or done.stdout.strip()))
-    there = _run(root, "ls-remote", "--exit-code", "origin", "refs/heads/" + branch).returncode
-    if there not in (0, 2):  # 2: the repository is still empty
-        return stop("The plans repository cannot be reached (git ls-remote origin).")
     if there == 0:
         done = _run(root, "pull", "--rebase", "--autostash", "origin", branch)
         if done.returncode:
-            return stop("git pull failed: %s." % done.stderr.strip())
+            aborted = _run(root, "rebase", "--abort").returncode == 0
+            return stop("git pull failed: %s%s." % (
+                done.stderr.strip(),
+                ". The rebase was aborted, so your folder is as before the pull; the commit is kept"
+                if aborted else ""))
     print("[two-repo] Pushing %d engine files and the settings to branch %s of %s."
           % (len(set(engine_files(root)) & set(names)), branch, _read(root, CONFIG).get("repo") or "origin"),
           flush=True)
@@ -277,8 +334,8 @@ def main(argv):
             if line:
                 print(line)
             return 0
-        if len(args) == 2 and args[0] == "push":
-            return publish(os.path.abspath(args[1]))
+        if args[:1] == ["push"] and len(args) >= 2 and args[2:] in ([], [INCLUDE_MINE]):
+            return publish(os.path.abspath(args[1]), include_mine=bool(args[2:]))
         if args in (["is"], ["plans"]):
             root = install_project()
             if not two_repo(root):
