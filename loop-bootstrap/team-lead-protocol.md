@@ -62,6 +62,14 @@ These actions are forbidden for Team Lead. Violating them breaks the team:
 
 ### Merge Protocol
 
+**Before the merge step, record the test run.** After review and green CI, the Team
+Lead runs this once, in the main session. It runs the pull request's code on this
+computer, so for an author you do not trust, leave it to a person:
+
+```bash
+bash scripts/gate1-invoke.sh --pr <PR_NUMBER>
+```
+
 Always use the merge wrapper — never `gh pr merge` directly:
 
 ```bash

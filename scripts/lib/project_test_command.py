@@ -233,6 +233,22 @@ def config_problem(root):
     return "" if isinstance(data, dict) else "%s is not a JSON object" % CONFIG
 
 
+def likely_command(src):
+    """A test script that is there under a name detect() does not take, or None."""
+    for name in ("test.sh", "run-tests.sh", "run_tests.sh", "scripts/test.sh", "scripts/test-all.sh",
+                 "scripts/run-tests.sh", "tests/run.sh", "tests/test.sh", "tests/run-tests.sh"):
+        if src.has(name):
+            return ["bash", name]
+    pkg = src.json("package.json")
+    scripts = pkg.get("scripts") if pkg else None
+    for name in sorted(scripts) if isinstance(scripts, dict) else []:
+        if "test" in name and name != "test":
+            return ["npm", "run", name]
+    if re.search(r"(?m)^test:", src.text("Makefile")):
+        return ["make", "test"]
+    return None
+
+
 def check(root):
     """Say what is wrong with the project's test command, if anything.
 
@@ -249,7 +265,19 @@ def check(root):
         print("[tests] %s" % e, file=sys.stderr)
         return 2
     if d["arm"] == "none":
-        print("[tests] %s" % NO_TESTS)
+        found = likely_command(WorkTreeSource(root))
+        print("[tests] %s" % (NO_TESTS.replace(EXAMPLE, '"tests": {"command": %s}' % json.dumps(found))
+                              if found else NO_TESTS))
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        try:
+            import two_repo_gate  # noqa: PLC0415
+
+            if two_repo_gate.two_repo(root):
+                print("[tests] Two repositories: this is checked again at each start of day, once the code "
+                      "is in this folder (git pull). The gate reads the pushed setting, so also push it.\n  Run: %s"
+                      % two_repo_gate.push_command(root))
+        except (ImportError, ValueError):
+            pass  # a copy of this file alone, or a config said above
         return 0
     try:
         committed = detect(GitSource(root, "HEAD")).get("test")
@@ -321,6 +349,10 @@ def main(argv):
         if problem:
             print("ERROR: %s" % problem, file=sys.stderr)
         return 2 if problem else 0
+    plans_at = None
+    if "--plans" in args:  # two repositories: see two_repo_gate.py
+        i = args.index("--plans")
+        plans_at, args = args[i + 1:i + 3], args[:i] + args[i + 3:]
     try:
         root = args[0]
         base_sha = args[args.index("--base") + 1]
@@ -331,6 +363,15 @@ def main(argv):
         return 2
     base, head = GitSource(root, base_sha), GitSource(root, head_sha)
     try:
+        if plans_at is not None:
+            sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+            import two_repo_gate  # noqa: PLC0415
+
+            plans = GitSource(*plans_at)
+            if field == "gate":
+                sys.stdout.write(two_repo_gate.gate(base, head, plans))
+                return 0
+            base = two_repo_gate.combined(base, plans)
         if field == "gate":
             sys.stdout.write(gate(base, head))
             return 0

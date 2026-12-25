@@ -66,6 +66,33 @@ bash scripts/coldstart.sh --path /path/to/your/repo --name your-project --resume
 
 `--resume` is idempotent — safe to re-run if a prior seed pass was rate-limited or interrupted partway through.
 
+### Two repositories (plans and code)
+
+Keep Discussions, planning and the engine in one repository and the code and pull
+requests in another. Both exist on GitHub first; the folder is a clone of the
+plans repository (it may be empty).
+
+1. Install from a clone of the engine:
+
+   ```bash
+   bash scripts/coldstart-unified.sh --repo OWNER/plans --path /path/to/folder --name your-project \
+     --code-repo OWNER/code --code-default-branch main
+   ```
+
+2. By hand: run the one command the installer prints last
+   (it runs `scripts/lib/two_repo_gate.py push` from the installed engine). It commits exactly what
+   the install wrote plus the settings, pushes to the plans repository's default
+   branch and copies the code there. The merge gate and agents' worktrees read
+   only what is pushed.
+3. By hand, if the installer says the project declares no tests: add
+   `"tests": {"command": [...]}` to `.autonomous-team/config.json` and run the
+   same command again. A change to `tests` counts only once pushed.
+4. By hand: in the code repository, turn on "automatically delete head branches"
+   and keep a CI workflow there.
+
+`start-the-day` repeats the command while anything is missing on the plans
+repository. A pull request that changes its own test command is merged by a person.
+
 **One thing coldstart does not verify for you: your target repo needs a `git remote origin` pointing at a real GitHub repo before you run it for real.** Without one, coldstart doesn't fail cleanly — see [Troubleshooting](#troubleshooting) below, it's the first entry. This is also the seam where "does coldstart alone get me to a working team" stops being true: reaching a seeded, running project takes a real GitHub repo and a filled-in backlog, neither of which a script can supply for you. `bash scripts/coldstart.sh --help` prints the full flag list, including `--mode new` for scaffolding a brand-new project from an empty directory instead of wrapping an existing one, and `--self-test` for exercising the halt flow non-interactively with no GitHub calls.
 
 ## Muse Code
