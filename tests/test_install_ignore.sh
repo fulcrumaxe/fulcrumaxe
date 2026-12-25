@@ -78,7 +78,8 @@ if install 2 "$p"; then
   install 2 "$p"
   [ "$before" = "$(cat "$p/.autonomous-team/engine-files.json")" ] && ok "a second install keeps the record" \
     || bad "a second install changed the record"
-  echo '{"mcpServers":{"x":{"env":{"TOKEN":"secret"}}}}' > "$p/.mcp.json"
+  # CLAUDE.md was created by the install; the person writes into it afterwards.
+  echo 'my token: abc' >> "$p/CLAUDE.md"
   agent=".claude/agents/fx-executor.md"; rm "$p/$agent"; ln -s ../private "$p/$agent"
   mkdir -p "$p/.claude/dir" "$p/.claude/elsewhere" && echo x > "$p/.claude/dir/secret" && echo x > "$p/.claude/elsewhere/f"
   ln -s elsewhere "$p/.claude/link"
@@ -94,8 +95,8 @@ EOF
     || bad "add_installed failed" "$(cat "$WORK/add.out")"
   staged="$(git -C "$p" diff --cached --name-only)"
   empty "a changed file, a link, a folder and outside paths are not staged" \
-    "$(grep -E '^\.mcp\.json$|fx-executor\.md|secret|elsewhere|outside|^\.git/' <<<"$staged")"
-  for why in '.mcp.json (changed since it was installed)' "$agent (not a regular file)" \
+    "$(grep -E '^CLAUDE\.md$|fx-executor\.md|secret|elsewhere|outside|^\.git/' <<<"$staged")"
+  for why in 'CLAUDE.md (changed since it was installed)'"$agent (not a regular file)" \
              '.claude/dir (not a regular file)' '.claude/link/f (a folder above it is a link)' \
              '../outside (not a plain path inside the project)'; do
     grep -qF "not added: $why" "$WORK/add.out" && ok "named: $why" || bad "not named: $why" "$(cat "$WORK/add.out")"
