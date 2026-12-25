@@ -268,7 +268,7 @@
     "scripts/lib/worktree-registry.sh": "5324ff1fece667e6b9ad344ff43f93c5c66195f33e0917f6bb6f4a9f6bd8bb18",
     "scripts/lint-spawn-prompt.sh": "5916cb2c7c69bfa610f63e061d6a7d5e918400fcd62788731cd8bf47ff07a6fa",
     "scripts/loop-health-watchdog.sh": "7f835f3cf07e03fe47514792b15e99902556e5e7af26a8f5d07af2ddd80c96d7",
-    "scripts/loop-phased-step5.sh": "fe38f150942116a8a4f2f1822a5a38be1fd04667342a1f21e6b4b19a5dfa286d",
+    "scripts/loop-phased-step5.sh": "836353c3e050b98b4e24b33b1815f6d846299b920d9c6133f5c5931fb17b7aab",
     "scripts/loop-preflight.sh": "60953f3fa345c6b58b4ed65a4a0fc41c810d71caa8ad610d9dbbb9e5eaa1bd5c",
     "scripts/loop-watchdog.sh": "5a345f1692fedb66cde93d89ff5b8f4c658605f57c8544b60af47dab6e4e677f",
     "scripts/mark-memories-hardwired.sh": "9cc5e335146c3fb9004a4e047ee4a82a4fd262f6c4705441f493f6115c979b78",
