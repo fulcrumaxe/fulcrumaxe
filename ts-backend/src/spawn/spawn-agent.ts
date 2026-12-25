@@ -695,7 +695,7 @@ export async function runSpawnAgent(
   const envScrubSnippet = buildEnvScrubSnippet(scrubVars);
   if (envScrubSnippet) {
     process.stderr.write(
-      `[spawn-agent] env-scrub: injecting unset for ${scrubVars.length} secret-pattern var(s)\n`
+      `[spawn-agent] env-scrub: removed ${scrubVars.length} secret-pattern var(s) for agents this script starts itself; an agent started with the Agent tool sees the session's environment\n`
     );
   }
 

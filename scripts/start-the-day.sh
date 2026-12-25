@@ -99,6 +99,9 @@ echo "Team Lead — Start the Day"
 echo "Date: $(date '+%Y-%m-%d %H:%M %Z')"
 [[ "$MUSE_MODE" == "true" ]] && echo "Mode: muse (stay on branch, fetch-only, Claude-CLI checks skipped)"
 echo "==============================================================="
+# Keys in this session's environment: names only, once a day, never a stop.
+python3 -I "$REPO_ROOT/scripts/lib/session_keys.py" \
+  "${AUTONOMOUS_TEAM_STATE_DIR:-$HOME/.autonomous-forever-state}/session-keys-warned" || true
 
 # ── 0. Loop run-readiness check ──────────────────────────────────────────────
 # The 2026-05-15 morning failure: Team Lead read a stale plan and didn't notice

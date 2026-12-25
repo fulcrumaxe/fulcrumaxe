@@ -11,6 +11,4 @@
 2 3 .claude/agents/fx-release-manager.md names wiki/ pages and scripts/preflight.sh, which are not installed
 2 6 .claude/agents/fx-runbook-writer.md names wiki/ pages and scripts/preflight.sh, which are not installed
 2 4 .claude/agents/fx-ux-designer.md names wiki/ pages and scripts/preflight.sh, which are not installed
-2 8 .claude/commands/fx-coldstart.md command names without fx-, and $ENGINE_ROOT paths of the engine checkout
-2 7 .claude/commands/fx-update.md command names without fx-
-2 1 .fulcrumaxe/engine/PROTOCOL.md command names without fx-
+2 7 .claude/commands/fx-coldstart.md $ENGINE_ROOT paths of the engine checkout
