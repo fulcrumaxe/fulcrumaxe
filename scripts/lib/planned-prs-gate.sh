@@ -65,6 +65,7 @@ if not any(re.search(r"\"agent\"\s*:\s*\"" + roles + r"\"", n.get("body") or "")
   echo "Spawn blocked: Discussion #$disc_num is [Critical] or [Feature] and no specialist of the consensus panel has commented." >&2
   echo "  Order of work: start the panel's specialists, post their comments (each with its AGENT_OUTPUT block), then project-manager writes the Spec." >&2
   echo "  Or skip the panel on purpose: SPAWN_AGENT_SKIP_PANEL_REASON=\"why\"." >&2
+  echo "  For a Spec written before this rule, run the panel with: bash ${BASH_SOURCE[0]%/lib/*}/spawn-agent.sh --role technical-architect --discussion $disc_num --task-prompt \"Review the Spec of Discussion #$disc_num and post your comment\" (or put SPAWN_AGENT_SKIP_PANEL_REASON=\"Spec written before the panel rule\" in front of the refused command)." >&2
   return 1
 }
 

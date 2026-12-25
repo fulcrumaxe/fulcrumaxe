@@ -129,6 +129,7 @@ for role in project-manager executor; do
     discussion "[$tag] a thing"
     spawn --role "$role" --discussion 1
     refused "$role on a [$tag] without a panel is refused and told the next step" "Order of work: start the panel's specialists, post their comments"
+    refused "$role on a [$tag] is told what to do with an old Spec" "spawn-agent.sh --role technical-architect --discussion 1 --task-prompt"
     discussion "[$tag] a thing" "$panel_comment"
     spawn --role "$role" --discussion 1
     started "$role on a [$tag] starts once a specialist has commented"
