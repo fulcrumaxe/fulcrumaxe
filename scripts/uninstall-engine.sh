@@ -42,8 +42,9 @@
 #                           made yourself cannot be told from the install's and goes with
 #                           it); your other
 #                           keys keep their order and the file's indent.
-#   .mcp.json               never touched (the engine adds no server today).
-# .autonomous-team/ (state, config, backups) is never touched. Files the install
+#   .mcp.json               only the browser server the engine added (browser checks)
+#                           is taken out, and only while unchanged.
+# .autonomous-team/ (state, config, backups) is otherwise untouched. Files the install
 # replaced under --adopt were saved in .autonomous-team/adopted-originals/<run>/;
 # the report prints the command that puts each run back.
 #
@@ -423,7 +424,15 @@ if settings_n:
     print(f"{'taking' if apply_flag else 'would take'} {settings_n} engine hook entr{'y' if settings_n == 1 else 'ies'} out of .claude/settings.json (your other settings stay)")
 elif settings_note:
     print(f"  kept (merged file): {settings_note}")
-print("not touched: .mcp.json, .autonomous-team/ (state, config, backups)")
+import subprocess
+sys.stdout.flush()
+# The browser server is the one thing the engine may have put in .mcp.json; it
+# comes out only while it is exactly as the engine wrote it.
+helper = os.path.join(engine, "scripts/lib/browser_check.py")
+if os.path.isfile(helper):
+    subprocess.run([sys.executable, "-I", helper, "remove", root] + ([] if apply_flag else ["--dry-run"]))
+    sys.stdout.flush()
+print("not touched: anything else in .mcp.json, .autonomous-team/ (state, config, backups)")
 saved = os.path.join(root, ".autonomous-team/adopted-originals")
 # One folder per run; the .gitignore beside them is not a run.
 backups = sorted(d for d in (os.listdir(saved) if os.path.isdir(saved) else [])

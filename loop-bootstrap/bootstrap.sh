@@ -2589,6 +2589,14 @@ print(f"Wrote {out} ({len(entries)} files)")
 MF_WRITE_PY
 fi
 
+# 21d. Browser checks: asked once, at a terminal only, whether the project has
+#      screens; on yes the browser server is merged into .mcp.json. Before 21a,
+#      so that a .mcp.json it creates is part of the install. Never on a preview.
+if [[ "$DRY_RUN" != "true" && -z "$PREVIEW_OF" && "$FX_PREVIEW_COPY" != true ]]; then
+  python3 -I "$SCRIPT_DIR/../scripts/lib/browser_check.py" offer "$TARGET" "$FX_REAL_TARGET" \
+    || echo "WARNING: browser checks were not set up; the install continues" >&2
+fi
+
 # 21a. What this installer created, for the commit: an ignore rule, the
 #      person's or one that arrives later, cannot be written around without
 #      opening their ignored files too, so these files are added by name with

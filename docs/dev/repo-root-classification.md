@@ -14,8 +14,8 @@ or mixes both). Rules are in the script. `--list` prints every use.
 |---|---|
 | engine | 1959 |
 | project | 437 |
-| unclear | 1287 |
-| files | 691 |
+| unclear | 1289 |
+| files | 692 |
 
 | File | engine | project | unclear |
 |---|---|---|---|
@@ -415,6 +415,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_bootstrap_layout2.sh | 4 | 0 | 0 |
 | tests/test_bootstrap_paths_generated.sh | 4 | 0 | 0 |
 | tests/test_bootstrap_runtime_paths.py | 1 | 0 | 0 |
+| tests/test_browser_check.py | 0 | 0 | 2 |
 | tests/test_build_public_seed.sh | 5 | 42 | 0 |
 | tests/test_card_code_plane_pins.py | 1 | 2 | 1 |
 | tests/test_card_repo_identity_extraction.py | 2 | 2 | 1 |
