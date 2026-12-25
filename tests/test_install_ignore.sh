@@ -84,10 +84,11 @@ if install 2 "$p"; then
   mkdir -p "$p/.claude/dir" "$p/.claude/elsewhere" && echo x > "$p/.claude/dir/secret" && echo x > "$p/.claude/elsewhere/f"
   ln -s elsewhere "$p/.claude/link"
   echo x > "$WORK/outside"
+  echo 'KEY=made-up' > "$p/.env"
   python3 - "$p/.autonomous-team/engine-files.json" "$WORK/outside" <<'EOF'
 import json, sys
 d = json.load(open(sys.argv[1]))
-for bad in (".claude/dir", ".claude/link/f", sys.argv[2], "../outside", ".git/config"):
+for bad in (".env", ".claude/dir", ".claude/link/f", sys.argv[2], "../outside", ".git/config"):
     d["created"][bad] = None
 json.dump(d, open(sys.argv[1], "w"))
 EOF
@@ -95,8 +96,9 @@ EOF
     || bad "add_installed failed" "$(cat "$WORK/add.out")"
   staged="$(git -C "$p" diff --cached --name-only)"
   empty "a changed file, a link, a folder and outside paths are not staged" \
-    "$(grep -E '^CLAUDE\.md$|fx-executor\.md|secret|elsewhere|outside|^\.git/' <<<"$staged")"
+    "$(grep -E '^CLAUDE\.md$|fx-executor\.md|secret|elsewhere|outside|^\.git/|^\.env$' <<<"$staged")"
   for why in 'CLAUDE.md (changed since it was installed)' "$agent (not a regular file)" \
+             '.env (no content was recorded for it)' \
              '.claude/dir (not a regular file)' '.claude/link/f (a folder above it is a link)' \
              '../outside (not a plain path inside the project)'; do
     grep -qF "not added: $why" "$WORK/add.out" && ok "named: $why" || bad "not named: $why" "$(cat "$WORK/add.out")"

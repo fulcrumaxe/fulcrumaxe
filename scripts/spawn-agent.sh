@@ -766,6 +766,16 @@ PSC_ARGS=(--role "$ROLE" --event-id "$EVENT_ID")
 # --no-register: pass --dry-run to skip fleet slot registration in smoke invocations
 [[ -n "$NO_REGISTER" ]] && PSC_ARGS+=(--dry-run)
 
+# A spawn that fails after the check registered it gives its fleet slot back:
+# no agent will ever stop to do that.
+_fleet_release_on_failure() {
+  local rc=$? project
+  [[ $rc -eq 0 || -n "$NO_REGISTER" ]] && return
+  project="$(PYTHONPATH="$REPO_ROOT" python3 -m fx_engine.fleet.project_name "$PROJECT_ROOT" 2>/dev/null)" || return
+  PYTHONPATH="$REPO_ROOT" python3 -m fx_engine.fleet.concurrency unregister "$project" "$EVENT_ID" >/dev/null 2>&1 || true
+}
+trap _fleet_release_on_failure EXIT
+
 # ── 3. Run pre-spawn-check, capture JSON ──────────────────────────────────────
 # The check's stderr is kept: its ERROR line is the only thing that says why a spawn was refused.
 _PSC_ERR="$(mktemp)" || _PSC_ERR=/dev/null

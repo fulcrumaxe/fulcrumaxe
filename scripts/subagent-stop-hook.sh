@@ -249,6 +249,19 @@ fi
   --transcript "${TRANSCRIPT_PATH:-}" --session "$SESSION_ID" --repo-root "$REPO_ROOT" \
   >/dev/null 2>&1 </dev/null || true
 
+# ── 3a2. Release the agent's fleet slot ──────────────────────────────────────
+# Before the noise filter below: an agent with no report and no spawn tag still
+# holds a row. By event id when known, else by role (fx_engine/fleet/signoff.py).
+# A dry run with no fleet folder of its own would touch the real one: skip it.
+FLEET_SIGNOFF_DONE=0
+if [[ "${SUBAGENT_STOP_DRY_RUN:-0}" != "1" || -n "${AUTONOMOUS_FLEET_STATE_DIR:-}" ]]; then
+  ENGINE_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+  PYTHONPATH="$ENGINE_ROOT" timeout 10 python3 -m fx_engine.fleet.signoff "$PROJECT_ROOT" "$SPAWN_EVENT_ID" \
+    <<<"$STDIN_JSON" >/dev/null 2>&1 && FLEET_SIGNOFF_DONE=1
+fi
+# post-agent-hook.sh must not release a second row for this stop.
+export FLEET_SIGNOFF_DONE
+
 # ── 3b. Drop pure-noise rows (unknown:unknown with no spawn context) ──────────
 # Task-tool sub-agents, native sub-spawns, and the parent Team Lead session all
 # fire SubagentStop without embedding a hook_event_id or AGENT_OUTPUT envelope.
