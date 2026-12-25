@@ -34,6 +34,7 @@
 
 coldstart_code_plane_precheck() {
   local plans="$1" code="$2" branch="$3" r
+  local LC_ALL=C  # ASCII ranges, whatever the person's locale
   coldstart_code_plane_validate "$code" "$branch" || return 1
   if [[ ! "$plans" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]]; then
     echo "ERROR: the plans repo must be OWNER/NAME, got: ${plans:-<empty>}" >&2
@@ -53,6 +54,7 @@ coldstart_code_plane_precheck() {
 
 coldstart_code_plane_validate() {
   local repo="$1" branch="$2" owner name
+  local LC_ALL=C
   if [[ ! "$repo" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]]; then
     echo "ERROR: --code-repo must be OWNER/NAME (letters, digits, . _ -), got: ${repo:-<empty>}" >&2
     return 1

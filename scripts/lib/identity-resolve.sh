@@ -57,6 +57,8 @@ SELF_LOGIN_GRAMMAR_REGEX='^[A-Za-z0-9](-?[A-Za-z0-9]){0,38}$'
 # _self_login_grammar_ok <value> — true iff <value> matches
 # SELF_LOGIN_GRAMMAR_REGEX above.
 _self_login_grammar_ok() {
+  # In a UTF-8 locale the ranges would also match letters such as "é".
+  local LC_ALL=C
   [[ "$1" =~ $SELF_LOGIN_GRAMMAR_REGEX ]]
 }
 

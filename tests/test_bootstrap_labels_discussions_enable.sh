@@ -36,6 +36,10 @@ if [[ "$1" == "label" && "$2" == "create" ]]; then
 fi
 if [[ "$1" == "api" ]]; then
   full="$*"
+  if [[ "$full" == *"--jq .has_discussions"* ]]; then
+    echo "${GH_STUB_DISCUSSIONS_ON:-false}"
+    exit 0
+  fi
   if [[ "$full" == *"has_discussions=true"* ]]; then
     if [[ "${GH_STUB_FAIL_DISCUSSIONS:-0}" == "1" ]]; then
       echo "stub: HTTP 403: Resource not accessible by integration" >&2
@@ -83,10 +87,10 @@ echo "--- failure path: token lacks admin, PATCH fails loudly ---"
 OUT2="$(GH_STUB_LOG="$CALL_LOG" GH_STUB_FAIL_DISCUSSIONS=1 PATH="$STUBDIR:$PATH" bash "$SCRIPT" --repo acme/widgets 2>&1)"
 RC2=$?
 
-if [[ $RC2 -ne 0 ]]; then
-  pass "script exits nonzero when has_discussions PATCH fails"
+if [[ $RC2 -eq 3 ]]; then
+  pass "script exits 3 (labels done, Discussions not set) when the PATCH fails"
 else
-  fail "expected nonzero exit when PATCH fails, got 0"
+  fail "expected exit 3 when PATCH fails, got $RC2"
 fi
 
 if echo "$OUT2" | grep -qF "gh api -X PATCH repos/acme/widgets -F has_discussions=true"; then
@@ -101,6 +105,18 @@ if echo "$OUT2" | grep -q "queue can never fill"; then
 else
   fail "warning doesn't explain why this matters. Output:
 $OUT2"
+fi
+
+echo ""
+echo "--- Discussions already on, no admin rights: nothing to change, no warning ---"
+: > "$CALL_LOG"
+OUT3="$(GH_STUB_LOG="$CALL_LOG" GH_STUB_DISCUSSIONS_ON=true GH_STUB_FAIL_DISCUSSIONS=1 PATH="$STUBDIR:$PATH" bash "$SCRIPT" --repo acme/widgets 2>&1)"
+RC3=$?
+if [[ $RC3 -eq 0 ]] && echo "$OUT3" | grep -q "already on" && ! grep -q "has_discussions=true" "$CALL_LOG"; then
+  pass "already on: exit 0, said so, no PATCH"
+else
+  fail "already on: exit $RC3. Output:
+$OUT3"
 fi
 
 rm -rf "$TMPDIR"
