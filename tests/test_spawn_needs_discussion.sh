@@ -128,7 +128,7 @@ for role in project-manager executor; do
   for tag in Feature Critical; do
     discussion "[$tag] a thing"
     spawn --role "$role" --discussion 1
-    refused "$role on a [$tag] without a panel is refused" "consensus panel"
+    refused "$role on a [$tag] without a panel is refused and told the next step" "Order of work: start the panel's specialists, post their comments"
     discussion "[$tag] a thing" "$panel_comment"
     spawn --role "$role" --discussion 1
     started "$role on a [$tag] starts once a specialist has commented"
