@@ -68,6 +68,17 @@ for lay in 2 1; do
   check "$lay" info-exclude "printf '%s\n' .mcp.json CLAUDE.md requirements.txt .claude/ scripts/ hooks/ .autonomous-team/notes.txt > .git/info/exclude"
 done
 
+echo "a person's own ignored file is named apart"
+p="$WORK/y"; git init -q "$p"; mkdir -p "$p/.claude"; echo '{}' > "$p/.claude/settings.json"
+printf '%s\n' .claude/ > "$p/.gitignore"
+if install 2 "$p"; then
+  apart="$(sed -n '/stay out of git on purpose:/,$p' "$WORK/install.out")"
+  grep -qF '.claude/settings.json (rule' <<<"$apart" && ! grep -qF 'fx-executor' <<<"$apart" \
+    && ok "it is listed as theirs, the engine's files are not" || bad "not listed apart" "$(grep -A8 WARNING "$WORK/install.out")"
+else
+  bad "install" "$(tail -8 "$WORK/install.out")"
+fi
+
 echo "the helper refuses what it must"
 p="$WORK/h"; git init -q "$p"
 printf '%s\n' .claude/ > "$p/.gitignore"

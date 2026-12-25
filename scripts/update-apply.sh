@@ -111,8 +111,13 @@
 
 set -euo pipefail
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-UPDATE_CHECK="$REPO_ROOT/scripts/update-check.sh"
+ENGINE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# In the installed layout the engine sits inside the project it updates.
+source "$ENGINE_DIR/scripts/lib/project-root.sh" || exit 1
+REPO_ROOT="$(fx_own_project_root)" || exit 1
+ENGINE_PREFIX=""
+[[ "$ENGINE_DIR" == "$REPO_ROOT" ]] || ENGINE_PREFIX="${ENGINE_DIR#"$REPO_ROOT"/}/"
+UPDATE_CHECK="$ENGINE_DIR/scripts/update-check.sh"
 PREVIEW_MARKER="$REPO_ROOT/.autonomous-team/update-preview.json"
 
 usage() {
@@ -135,7 +140,7 @@ Options:
                          Falls back to $FULCRUMAXE_ENGINE_ROOT when omitted.
                          Never guessed by searching the filesystem (D#2214).
   --repo OWNER/NAME      Target repo slug passed to bootstrap. Defaults to
-                         the slug resolved from .autonomous-team/config.json
+                         the slug resolved from the project's engine config
                          (scripts/lib/repo-resolve.sh).
   --dry-run              Preview and stop, even if a preview was already
                          shown for this engine commit.
@@ -168,19 +173,13 @@ cannot_proceed() {
   exit 20
 }
 
-# A layout 2 install (NS-B4) keeps this script at <project>/.fulcrumaxe/engine/
-# scripts/, so REPO_ROOT above is the engine directory, not the project. Running
-# bootstrap against it would nest a second install inside the engine. Refuse until
-# the update path is layout-aware (follow-up NS-C-B1).
-if [[ "$REPO_ROOT" == */.fulcrumaxe/engine ]]; then
-  if [[ " $* " == *" --migrate-layout "* ]]; then
-    echo "already layout 2 — nothing to migrate"
-    exit 0
-  fi
-  cannot_proceed "this is a layout 2 install (reason=layout2_update_unsupported) — /update does not support layout 2 yet (NS-C-B1); nothing was written"
+if [[ -n "$ENGINE_PREFIX" && " $* " == *" --migrate-layout "* ]]; then
+  echo "already layout 2 — nothing to migrate"
+  exit 0
 fi
 
 ENGINE_ROOT="${FULCRUMAXE_ENGINE_ROOT:-}"
+PROJECT_ARG=""
 TARGET_REPO=""
 DRY_RUN=false
 MIGRATE=false
@@ -191,6 +190,9 @@ while [[ $# -gt 0 ]]; do
     --engine-root)
       [[ $# -ge 2 ]] || die_usage "--engine-root requires a path"
       ENGINE_ROOT="$2"; shift 2 ;;
+    --project)
+      [[ $# -ge 2 ]] || die_usage "--project requires a path"
+      PROJECT_ARG="$2"; shift 2 ;;
     --repo)
       [[ $# -ge 2 ]] || die_usage "--repo requires OWNER/NAME"
       TARGET_REPO="$2"; shift 2 ;;
@@ -199,6 +201,20 @@ while [[ $# -gt 0 ]]; do
     *) die_usage "unknown argument: $1" ;;
   esac
 done
+
+# --project: update another folder's install from this engine tree. An install
+# whose own copy of this script is too old to update it is updated this way.
+CHECK_ARGS=()
+if [[ -n "$PROJECT_ARG" ]]; then
+  REPO_ROOT="$(cd "$PROJECT_ARG" 2>/dev/null && pwd -P)" || cannot_proceed "no folder at '$PROJECT_ARG' (reason=project_unresolved)"
+  [[ -f "$REPO_ROOT/.autonomous-team/engine-install.json" ]] || cannot_proceed "no engine install in $REPO_ROOT (reason=project_not_installed)"
+  ENGINE_PREFIX=""
+  [[ ! -d "$REPO_ROOT/.fulcrumaxe/engine" ]] || ENGINE_PREFIX=".fulcrumaxe/engine/"
+  PREVIEW_MARKER="$REPO_ROOT/.autonomous-team/update-preview.json"
+  CHECK_ARGS=(--project "$REPO_ROOT")
+fi
+RERUN="bash ${ENGINE_PREFIX}scripts/update-apply.sh"
+[[ -z "$PROJECT_ARG" ]] || RERUN="bash \"$ENGINE_DIR/scripts/update-apply.sh\" --project \"$REPO_ROOT\""
 
 # ---------------------------------------------------------------------------
 # 1. Verdict first — never apply blind, and never restate a verdict we did
@@ -213,7 +229,7 @@ if [[ "$MIGRATE" == "true" ]]; then
   # A layout move is not an update: it is wanted whether or not the install is behind.
   CHECK_OUT="layout migration requested"; CHECK_RC=10
 else
-  CHECK_OUT="$(bash "$UPDATE_CHECK" 2>&1)"
+  CHECK_OUT="$(bash "$UPDATE_CHECK" ${CHECK_ARGS[@]+"${CHECK_ARGS[@]}"} 2>&1)"
   CHECK_RC=$?
 fi
 set -e
@@ -284,16 +300,30 @@ fi
 # 3. Resolve the target repo slug bootstrap needs for its identifier rewrite.
 # ---------------------------------------------------------------------------
 
-if [[ -z "$TARGET_REPO" ]]; then
-  if [[ -f "$REPO_ROOT/scripts/lib/repo-resolve.sh" ]]; then
+if [[ -z "$TARGET_REPO" && -n "$PROJECT_ARG" ]]; then
+  # The named project's slug, never this engine clone's own.
+  TARGET_REPO="$(python3 -I - "$REPO_ROOT/.autonomous-team" <<'SLUG_PY'
+import json, os, sys
+for name in ("config.json", "project.json"):
+    try:
+        slug = json.load(open(os.path.join(sys.argv[1], name))).get("repo")
+    except (OSError, ValueError, AttributeError):
+        continue
+    if slug:
+        print(slug)
+        break
+SLUG_PY
+)"
+elif [[ -z "$TARGET_REPO" ]]; then
+  if [[ -f "$ENGINE_DIR/scripts/lib/repo-resolve.sh" ]]; then
     # shellcheck source=/dev/null
-    source "$REPO_ROOT/scripts/lib/repo-resolve.sh"
+    source "$ENGINE_DIR/scripts/lib/repo-resolve.sh"
     TARGET_REPO="$(_resolve_repo 2>/dev/null || true)"
   fi
 fi
 
 if [[ -z "$TARGET_REPO" ]]; then
-  cannot_proceed "could not resolve this project's repo slug (reason=target_repo_unresolved) — pass --repo OWNER/NAME, set AUTONOMOUS_TEAM_REPO, or add a \"repo\" field to .autonomous-team/config.json"
+  cannot_proceed "could not resolve this project's repo slug (reason=target_repo_unresolved) — pass --repo OWNER/NAME, set AUTONOMOUS_TEAM_REPO, or add a \"repo\" field to config.json in the project's engine state folder"
 fi
 
 if [[ ! "$TARGET_REPO" =~ ^[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+$ ]]; then
@@ -334,7 +364,7 @@ if [[ "$MIGRATE" == "true" ]]; then
     printf '{\n  "engine_commit": "%s"\n}\n' "$ENGINE_COMMIT" > "$MIG_MARKER"
     echo ""
     echo "preview only — nothing was written to this repo. To migrate, run the same command again:"
-    echo "  bash scripts/update-apply.sh --engine-root \"$ENGINE_ROOT\" --migrate-layout"
+    echo "  $RERUN --engine-root \"$ENGINE_ROOT\" --migrate-layout"
     exit 10
   fi
   echo "==> migrating to layout 2"
@@ -423,7 +453,7 @@ else
   # In a subshell: what the library exports must not reach the preview's bootstrap,
   # which has to see the same environment as the apply's.
   # shellcheck source=scripts/lib/project-root.sh
-  OBJECTS="$(source "$(dirname "${BASH_SOURCE[0]}")/lib/project-root.sh" 2>/dev/null && fx_own_git_objects)" || OBJECTS=""
+  OBJECTS="$(source "$(dirname "${BASH_SOURCE[0]}")/lib/project-root.sh" 2>/dev/null && fx_own_git_objects "$REPO_ROOT")" || OBJECTS=""
   if [[ -d "$OBJECTS" ]] && grep -q -- '--preview-of' "$ENGINE_ROOT/loop-bootstrap/bootstrap.sh"; then
     printf '%s\n' "$OBJECTS" > "$MIRROR/.git/objects/info/alternates"
     PREVIEW_ARGS=(--preview-of "$REPO_ROOT")
@@ -583,7 +613,7 @@ DIFF_PY
 
   - Some of those files may ALSO appear as overwritten in the change set
     above. That is the repo-identifier rewrite — bootstrap sweeps
-    .claude/agents/ with it on every run — not the upstream content update.
+    the .claude agents folder with it on every run — not the upstream content update.
     The upstream content update is the part being withheld.
   - The count is an upper bound, not a count of real upstream changes.
     bootstrap compares the engine's own copy of each agent file against
@@ -599,7 +629,7 @@ EOF
 
 Not covered by the preview above (disclosed, not claimed away):
 
-  - An apply never takes the upstream content of a .claude/agents/*.md file
+  - An apply never takes the upstream content of an agent card (*.md)
     that differs from the engine's copy. Any such file is named in the report
     above; if nothing is named, none are diverging. Taking those updates is a
     separate, explicit --force run of bootstrap, because it also discards
@@ -607,7 +637,7 @@ Not covered by the preview above (disclosed, not claimed away):
   - The mirror run had gh de-authenticated so previewing could not create
     labels or open a team-log Issue on $TARGET_REPO. The two bootstrap steps
     gated on an authenticated gh are the bot_account merge into
-    .autonomous-team/config.json and team-log Issue creation; both are
+    the engine config and team-log Issue creation; both are
     no-ops when those values already exist, which is the normal case for an
     install being updated.
 EOF
@@ -635,7 +665,7 @@ WRITE_MARKER_PY
     echo "preview only — nothing was written to this repo."
   fi
   echo "To apply the change set above, run the same command again:"
-  echo "  bash scripts/update-apply.sh --engine-root \"$ENGINE_ROOT\""
+  echo "  $RERUN --engine-root \"$ENGINE_ROOT\""
   exit 10
 fi
 
@@ -643,11 +673,19 @@ fi
 # 6. Apply — the same bootstrap invocation, against this tree for real.
 # ---------------------------------------------------------------------------
 
+# The bootstrap below overwrites this very file. Bash reads a whole { } group
+# before running it, so everything from here to the end is inside one.
+{
 echo "==> re-running the engine's bootstrap against this repo"
+OLD_COMMIT="$(sed -n 's/.*"engine_commit": *"\([0-9a-f]*\)".*/\1/p' "$REPO_ROOT/.autonomous-team/engine-install.json" 2>/dev/null)"
+APPLY_LOG="$(mktemp)"
 set +e
-bash "$ENGINE_ROOT/loop-bootstrap/bootstrap.sh" --repo "$TARGET_REPO" "$REPO_ROOT"
-APPLY_RC=$?
+bash "$ENGINE_ROOT/loop-bootstrap/bootstrap.sh" --repo "$TARGET_REPO" "$REPO_ROOT" 2>&1 | tee "$APPLY_LOG"
+APPLY_RC=${PIPESTATUS[0]}
 set -e
+# The role cards the installer kept because the person had changed them.
+KEPT_CARDS="$(sed -n '/have upstream updates you are not receiving:/,/Review:/p' "$APPLY_LOG" | sed -n 's/^    \([^ ]*\.md\)$/\1/p')"
+rm -f "$APPLY_LOG"
 
 if [[ $APPLY_RC -ne 0 ]]; then
   cannot_proceed "the engine's bootstrap.sh exited $APPLY_RC (reason=bootstrap_failed) — this tree may be partially updated; re-run once the cause above is fixed"
@@ -664,14 +702,12 @@ rm -f "$PREVIEW_MARKER"
 # ---------------------------------------------------------------------------
 
 set +e
-POST_OUT="$(bash "$UPDATE_CHECK" 2>&1)"
+POST_OUT="$(bash "$UPDATE_CHECK" ${CHECK_ARGS[@]+"${CHECK_ARGS[@]}"} 2>&1)"
 POST_RC=$?
 set -e
 
 echo ""
 echo "applied engine commit ${ENGINE_COMMIT} to $REPO_ROOT"
-echo "Commit these changes before the next start-the-day: it stops on uncommitted changes"
-echo "to the engine's scripts and agent files."
 case "$POST_RC" in
   0)
     echo "update-check.sh now reports: $POST_OUT"
@@ -692,4 +728,20 @@ case "$POST_RC" in
     ;;
 esac
 
+echo ""
+echo "=== Summary ==="
+if [[ -n "$OLD_COMMIT" && "$OLD_COMMIT" != "$ENGINE_COMMIT" ]] && NEWS="$(git -C "$ENGINE_ROOT" log --format='  - %s' --max-count=15 "$OLD_COMMIT..$ENGINE_COMMIT" 2>/dev/null)" && [[ -n "$NEWS" ]]; then
+  echo "What is new:"
+  printf '%s\n' "$NEWS"
+fi
+if [[ -n "$KEPT_CARDS" ]]; then
+  echo "Kept as you changed them (they did not get the new text); to see the difference:"
+  while IFS= read -r card; do
+    printf '  diff "%s" %s\n' "$ENGINE_ROOT/.claude/agents/${card#fx-}" ".claude/agents/$card"
+  done <<<"$KEPT_CARDS"
+fi
+echo "start-the-day stops until the update is committed."
+echo "Run: $(python3 "$ENGINE_ROOT/scripts/lib/add_installed.py" --root "$REPO_ROOT" --commit-command | sed "s|$ENGINE_ROOT/scripts|$REPO_ROOT/${ENGINE_PREFIX}scripts|")"
+
 exit 0
+}

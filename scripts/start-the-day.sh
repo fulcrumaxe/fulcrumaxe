@@ -332,6 +332,12 @@ else
     echo "  🔴 ALARM: working tree has diverged from HEAD in a critical path — this is"
     echo "     the D#1759 signature (HEAD correct, tree content wrong). Stopping —"
     echo "     nothing downstream today is trustworthy until this is resolved."
+    # The usual cause in an installed project: an update nobody committed yet.
+    if ! git -C "$OWN_ROOT" diff --quiet HEAD -- .autonomous-team/engine-install.json 2>/dev/null; then
+      echo ""
+      echo "  An engine update is waiting to be committed. Commit it, then start again:"
+      echo "  Run: $(python3 "$REPO_ROOT/scripts/lib/add_installed.py" --root "$OWN_ROOT" --commit-command)"
+    fi
     exit 1
   fi
 fi

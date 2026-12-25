@@ -61,7 +61,9 @@ An apply never touches `.autonomous-team/config.json`, `project.json`, `agent-pr
 
 If the post-apply check reports `update available` rather than `up to date`, that's not a failure: it means the engine tree at `ENGINE_ROOT` is itself behind upstream. Tell the user to bring the engine current and run `/update` again. `/update` deliberately does not fetch from the network on the user's behalf — that seam is what `scripts/engine-sync/` covers.
 
-After an apply, commit what it changed before the next start-the-day: the start stops on uncommitted changes to the engine's scripts and agent files.
+After an apply, commit what it changed before the next start-the-day: the start stops on uncommitted changes to the engine's scripts and agent files. The apply ends with a short summary (what is new, which changed files it kept, and one `Run:` line that commits the update); show the user that summary and the line.
+
+If the install's own `update-apply.sh` refuses, because it is too old to update this layout, run the new engine's copy and name the project: `bash "<ENGINE_ROOT>/scripts/update-apply.sh" --engine-root "<ENGINE_ROOT>" --project "<the project folder>"`. It previews first and applies on the second run, the same way.
 
 An install from before state folders recorded their owner needs one step, once: the update stops and prints a command that records the owner. A person decides whether to run it, in the project that really owns the records and never in a copy. Do not run it yourself; show it to the user.
 

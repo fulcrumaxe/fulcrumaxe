@@ -1509,12 +1509,21 @@ if [[ "${#PF_CLASHES[@]}" -gt 0 && ( "$MF_STATE" == "valid" || "$PF_IS_UPDATE" =
     echo "    [dry-run] would save the originals of the files above under .autonomous-team/adopted-originals/ and replace them"
   else
     mkdir -p "$TARGET/.autonomous-team/adopted-originals"
+    # A file still exactly as the engine installed it (the recorded sum says so)
+    # holds nothing of anybody's: no copy, so that the copies that matter stand out.
+    PF_SAVED=0
     for rel in "${PF_CLASHES[@]}"; do
+      ! _pf_in_list "$rel" ${PF_OWNED[@]+"${PF_OWNED[@]}"} || continue
       mkdir -p "$TARGET/$PF_BACKUP_REL/$(dirname "$rel")"
       cp -P "${FX_REAL_TARGET:-$TARGET}/$rel" "$TARGET/$PF_BACKUP_REL/$rel"
+      PF_SAVED=$((PF_SAVED + 1))
     done
-    echo "    saved ${#PF_CLASHES[@]} original file(s) under $PF_BACKUP_REL/"
-    echo "    to put them back:  cp -a $PF_BACKUP_REL/. ."
+    if [[ "$PF_SAVED" -gt 0 ]]; then
+      echo "    saved $PF_SAVED original file(s) under $PF_BACKUP_REL/"
+      echo "    to put them back:  cp -a $PF_BACKUP_REL/. ."
+    else
+      echo "    all replaced files were unchanged since the engine installed them: no copies needed"
+    fi
     if [[ "${#PF_CHANGED[@]}" -gt 0 ]]; then
       echo "    NOTE: ${#PF_CHANGED[@]} file(s) the engine installed earlier had been changed since (listed as changed-by-you above)."
       echo "          The engine's new copies were installed; your versions are in adopted-originals/."
@@ -2585,11 +2594,17 @@ if [[ "$DRY_RUN" != "true" ]]; then
   python3 "$ROOT_FILES_PY" record-created "$TARGET" "$MANIFEST_REL" "$FX_REAL_TARGET" || exit "$ROOT_FILES_EXIT"
   GI_HIDDEN="$(python3 "$ROOT_FILES_PY" hidden-files "$TARGET" "$MANIFEST_REL" "$FX_REAL_TARGET")" \
     || { GI_HIDDEN=""; echo "WARNING: could not check whether .gitignore hides installed files" >&2; }
-  if [[ -n "$GI_HIDDEN" ]]; then
+  GI_OURS="$(grep -v '^yours: ' <<<"$GI_HIDDEN" || true)"
+  GI_YOURS="$(sed -n 's/^yours: /  /p' <<<"$GI_HIDDEN")"
+  if [[ -n "$GI_OURS" ]]; then
     echo "WARNING: an ignore rule hides these installed files, so 'git add -A' leaves them out:" >&2
-    sed 's/^/  /' <<<"$GI_HIDDEN" >&2
+    sed 's/^/  /' <<<"$GI_OURS" >&2
     echo "Run: python3 ${ENGINE_REL:+$ENGINE_REL/}scripts/lib/add_installed.py" >&2
-    echo "It stages the files this installer created; a file that was already there and ignored is left alone." >&2
+    echo "It stages the files this installer created." >&2
+  fi
+  if [[ -n "$GI_YOURS" ]]; then
+    echo "These files of yours were ignored before the install and stay out of git on purpose:" >&2
+    printf '%s\n' "$GI_YOURS" >&2
   fi
 fi
 
@@ -2602,7 +2617,11 @@ fi
 #      detected (a pipeline that ran nothing would pass trivially).
 #      LOOP_BOOTSTRAP_CI_TIMEOUT_MINUTES overrides the 10 minute job limit.
 CUSTOMER_CI_PY="$REPO_ROOT/scripts/lib/customer-ci-workflow.py"
-if [[ -f "$CUSTOMER_CI_PY" ]]; then
+# Not with two repositories: the code's tests run on the code repository, and the
+# copy of the code in the plans repository must not get a pipeline of its own.
+if grep -q '"code_repo"' "$TARGET/.autonomous-team/config.json" 2>/dev/null; then
+  :
+elif [[ -f "$CUSTOMER_CI_PY" ]]; then
   if [[ "$DRY_RUN" == "true" ]]; then
     if CI_WF_OUT="$(python3 "$CUSTOMER_CI_PY" "$TARGET" 2>&1 >/dev/null)"; then
       echo "[dry-run] would write: $TARGET/.github/workflows/fulcrumaxe-ci.yml"
