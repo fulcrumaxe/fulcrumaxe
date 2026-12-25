@@ -145,6 +145,22 @@ def read_marker(body: str) -> tuple[Optional[str], Optional[str]]:
     return m.group("phase"), m.group("blocked")
 
 
+_ANY_MARKER_RE = re.compile(r"<!--\s*STATUS|\A\s*STATUS\s*:", re.IGNORECASE)
+
+
+def body_may_be_rewritten(body: str) -> bool:
+    """Whether a Discussion's text may still be replaced by an agent's.
+
+    Yes with no status marker at all (a person opened it), DISCUSSING or CONSENSUS.
+    A marker that is there but cannot be read clearly is a no, like every other state.
+    """
+    body = body or ""
+    if not _ANY_MARKER_RE.search(body):
+        return True
+    line = _authoritative_line(body).strip()
+    return bool(re.fullmatch(r"<!--[^<>]*-->", line)) and extract_status(line) in ("DISCUSSING", "CONSENSUS")
+
+
 def _blocked_by_raw(line: str) -> Optional[str]:
     """Return the raw ``BLOCKED-BY:`` value from *line*, or None when absent.
 

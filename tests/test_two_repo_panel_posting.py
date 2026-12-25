@@ -251,5 +251,52 @@ class Fresh(unittest.TestCase):
         return done.stdout
 
 
+class Rewrites(unittest.TestCase):
+    """Which Discussions an agent's body.md may replace, outside the engine's own repositories."""
+
+    def post(self, current, later=None, repo="acme/plans"):
+        sys.path.insert(0, SRC)
+        self.addCleanup(sys.path.remove, SRC)
+        from fx_engine import discussion_outbox as outbox
+
+        class GitHub(outbox.GitHubClient):
+            reads, written = 0, []
+
+            def get_discussion(self, repo, number):
+                self.reads += 1
+                return {"id": "D1", "title": "x", "body": current if self.reads == 1 or later is None else later}
+
+            def update_body(self, repo, number, text):
+                self.written = [text]
+                return {}
+
+        github = GitHub()
+        new = "<!-- STATUS:DISCUSSING SINCE:y -->\n\nnew text\n"
+        row = outbox._process_body(new, "project-manager", 1, github, repo, "s", "a", repo_root=SRC)
+        return row["outcome"], github.written
+
+    def test_open_ones_are_written(self):
+        for current in ("a person's own words, no marker", "<!-- STATUS:DISCUSSING SINCE:x -->\n",
+                        "<!-- STATUS:CONSENSUS SINCE:x -->\n"):
+            outcome, written = self.post(current)
+            self.assertEqual((outcome, len(written)), ("posted", 1), current)
+
+    def test_every_other_state_is_left_alone(self):
+        marker = "<!-- STATUS:%s SINCE:x -->\n\nagreed\n"
+        states = [marker % word for word in ("SPEC_READY", "IMPLEMENTING", "REVIEWING", "DONE", "PARKED",
+                                             "CLOSED", "SOMETHING_NEW")]
+        damaged = ["<!-- STATUS:DISCUSSING SINCE:x\n", "<!-- STATUS: DONE -->\n", "<!-- status:done -->\n",
+                   "# title\n<!-- STATUS:DONE SINCE:x -->\n", "STATUS: DONE\n",
+                   "<!-- STATUS:DISCUSSING SINCE:<!--STATUS:DONE -->\n"]
+        for current in states + damaged:
+            outcome, written = self.post(current)
+            self.assertTrue(outcome.startswith("refused:") and not written, (current, outcome))
+
+    def test_one_that_moved_on_before_the_write_is_left_alone(self):
+        outcome, written = self.post("<!-- STATUS:DISCUSSING SINCE:x -->\n",
+                                     later="<!-- STATUS:IMPLEMENTING SINCE:x -->\n")
+        self.assertEqual((outcome, written), ("refused:past_consensus", []))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

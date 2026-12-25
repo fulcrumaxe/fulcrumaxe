@@ -2017,7 +2017,7 @@ if [[ "$DRY_RUN" != "true" ]]; then
   fi
 fi
 python3 - "$SETTINGS_FILE" "$HOOK_CMD" "$OUTBOX_HOOK_CMD" "$DRY_RUN" <<'SETTINGS_PY'
-import json, os, sys
+import json, os, shlex, sys
 settings_path, sandbox, outbox, dry_run = sys.argv[1:5]
 sys.path.insert(0, os.environ["FX_BOOTSTRAP_DIR"])
 from root_files import write_json_like
@@ -2034,6 +2034,43 @@ except ValueError:
     sys.exit(0)
 hooks = settings.setdefault("hooks", {})
 
+project = os.path.dirname(os.path.dirname(os.path.abspath(settings_path)))
+
+def _outbox_path(command):
+    """The path `python3 [flags] .../discussion_outbox_stop.py` runs, or None for any other command."""
+    try:
+        words = shlex.split(str(command))
+    except ValueError:
+        return None
+    if len(words) < 2 or os.path.basename(words[0]) not in ("python", "python3") \
+            or os.path.basename(words[-1]) != "discussion_outbox_stop.py" \
+            or not all(word.startswith("-") for word in words[1:-1]):
+        return None
+    path = words[-1].replace("${CLAUDE_PROJECT_DIR}", "$CLAUDE_PROJECT_DIR")
+    if path.startswith(project + os.sep):
+        path = "$CLAUDE_PROJECT_DIR" + path[len(project):]
+    return os.path.normpath(path)
+
+# A hand-added one that leads somewhere else would keep ours out, and nothing would post.
+ours = _outbox_path(outbox)
+replaced = 0
+for entry in list(hooks.get("SubagentStop") or []):
+    if not isinstance(entry, dict):
+        continue
+    kept = []
+    for h in entry.get("hooks", []) or []:
+        found = _outbox_path(h.get("command")) if isinstance(h, dict) else None
+        if found not in (None, ours):
+            replaced += 1
+            print(f"{'[dry-run] would replace' if dry_run == 'true' else 'Replaced'} a Discussion outbox hook "
+                  f"that does not lead to the installed file: {h.get('command')!r}")
+        else:
+            kept.append(h)
+    if len(kept) != len(entry.get("hooks", []) or []):
+        entry["hooks"] = kept
+        if not kept:
+            hooks["SubagentStop"].remove(entry)
+
 def _has(event, matcher, command):
     for entry in hooks.get(event) or []:
         if not isinstance(entry, dict) or (matcher is not None and entry.get("matcher") != matcher):
@@ -2042,7 +2079,7 @@ def _has(event, matcher, command):
             if not isinstance(h, dict):
                 continue
             # Our outbox hook is ours however it is spelled: a second one would post twice.
-            if h.get("command") == command or (command == outbox and "discussion_outbox_stop.py" in str(h.get("command"))):
+            if h.get("command") == command or (command == outbox and _outbox_path(h.get("command")) == ours):
                 return True
     return False
 
@@ -2055,7 +2092,7 @@ if dry_run == "true":
     sys.exit(0)
 for event, matcher, command in added:
     hooks.setdefault(event, []).append({"matcher": matcher, "hooks": [{"type": "command", "command": command}]})
-if added:
+if added or replaced:
     write_json_like(settings_path, original_text, settings)
     print(f"Registered {len(added)} engine hook(s) in {settings_path}")
 else:

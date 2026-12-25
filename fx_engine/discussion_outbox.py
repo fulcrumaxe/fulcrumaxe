@@ -83,13 +83,19 @@ import hashlib
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 from pathlib import Path
 from typing import Optional
 
 from fx_engine import state_paths
-from fx_engine.discussion_status import extract_blocked_by, extract_status_anchored, read_marker
+from fx_engine.discussion_status import (
+    body_may_be_rewritten,
+    extract_blocked_by,
+    extract_status_anchored,
+    read_marker,
+)
 from fx_engine.spawn_registry import find_by_event_id
 
 MAX_BYTES = 65536
@@ -309,6 +315,23 @@ def _warn_hook_context_refusal() -> str:
 # ---------------------------------------------------------------------------
 
 
+def _checksum(path: Path) -> str:
+    """For the audit row of a refused file: a plain file within the limit only, never through a link."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return ""
+    try:
+        found = os.fstat(fd)
+        if not stat.S_ISREG(found.st_mode) or found.st_size > MAX_BYTES:
+            return ""
+        return hashlib.sha256(os.read(fd, MAX_BYTES)).hexdigest()
+    except OSError:
+        return ""
+    finally:
+        os.close(fd)
+
+
 def _validate_outbox_file(path: Path, worktree_root: Path) -> tuple[Optional[bytes], Optional[str]]:
     """Returns (content_bytes, None) on success, or (None, reason)."""
     try:
@@ -434,6 +457,9 @@ def _append_audit(row: dict) -> None:
 def _move_to_sent(outbox_dir: Path, src: Path, sha256_hex: str) -> None:
     try:
         sent_dir = outbox_dir / SENT_DIRNAME
+        if sent_dir.is_symlink():
+            sys.stderr.write(f"[discussion_outbox] {sent_dir} is a link; {src.name} was not moved\n")
+            return
         sent_dir.mkdir(parents=True, exist_ok=True)
         src.replace(sent_dir / f"{sha256_hex}.md")
     except OSError:
@@ -671,6 +697,12 @@ def _cloud_spec_ready_gate(repo_root, discussion, title: str, text: str) -> Opti
     return _SPEC_GATE_REASONS.get(code, "cloud_unreachable")
 
 
+def _closed_to_rewrite(current_body: str) -> Optional[str]:
+    if body_may_be_rewritten(current_body):
+        return None
+    return "spec_already_ready" if extract_status_anchored(current_body) == "SPEC_READY" else "past_consensus"
+
+
 def _process_body(text: str, role: str, discussion, client: GitHubClient, repo: str, sha: str, agent_id: str,
                   repo_root=None) -> dict:
     try:
@@ -682,7 +714,9 @@ def _process_body(text: str, role: str, discussion, client: GitHubClient, repo: 
     if current_body == text:
         return _outcome_row(agent_id, role, discussion, "body", sha, "duplicate")
 
-    reason = _check_body_guards(current_body, text)
+    # In a person's project an agreed Spec, or one being built, is not written over.
+    own = _is_engines_own(repo)
+    reason = _check_body_guards(current_body, text) or (None if own else _closed_to_rewrite(current_body))
     if reason:
         return _refused_row(agent_id, role, discussion, "body", sha, reason)
 
@@ -690,19 +724,26 @@ def _process_body(text: str, role: str, discussion, client: GitHubClient, repo: 
     if _parse_status_line(text.splitlines()[0])[0] == "SPEC_READY":
         # Read as every consumer reads it, so anything they take as ready counts as ready.
         ready = extract_status_anchored(current_body) == "SPEC_READY"
-        own = _is_engines_own(repo)
         # No repo root means the cloud gate cannot run, and whether operate is on cannot be known: refuse.
         if repo_root is None:
             reason = "cloud_unreachable"
-        elif ready and not own:
-            reason = "spec_already_ready"
-        elif ready:
+        elif ready:  # only the engine's own repository gets here
             reason = None
         elif not own and not _operate_maybe_on(repo_root):
             # In a person's project only `publish-discussions.py ready`, after their yes, does this.
             reason = "needs_the_persons_yes"
         else:
             reason = _cloud_spec_ready_gate(repo_root, discussion, disc.get("title") or "", text)
+        if reason:
+            return _refused_row(agent_id, role, discussion, "body", sha, reason)
+
+    if not own:
+        # Read once more right before writing: it may have moved on while we were busy.
+        try:
+            latest = client.get_discussion(repo, discussion).get("body") or ""
+        except Exception:
+            return _outcome_row(agent_id, role, discussion, "body", sha, "post_failed")
+        reason = _check_body_guards(latest, text) or _closed_to_rewrite(latest)
         if reason:
             return _refused_row(agent_id, role, discussion, "body", sha, reason)
 
@@ -729,11 +770,7 @@ def _process_one_file(
     if reason:
         # sha256 of whatever bytes ARE on disk, best-effort, purely for the
         # audit trail — never gates the refusal.
-        try:
-            sha = hashlib.sha256(path.read_bytes()).hexdigest()
-        except OSError:
-            sha = ""
-        return _refused_row(agent_id, None, None, kind, sha, reason)
+        return _refused_row(agent_id, None, None, kind, _checksum(path), reason)
 
     sha = hashlib.sha256(content).hexdigest()
     text = content.decode("utf-8")
@@ -765,6 +802,7 @@ def _process_one_file(
 
 
 _WHY = {"spec_already_ready": "the Spec is already SPEC_READY, so a change to it needs the person's yes again",
+        "past_consensus": "only a Discussion that is DISCUSSING, CONSENSUS or unmarked has its text replaced",
         "needs_the_persons_yes": "SPEC_READY is set by the `ready` step, after the person's yes"}
 
 
@@ -810,11 +848,7 @@ def process_stop_event(payload: dict, repo_root, client: Optional[GitHubClient] 
             reason = _warn_hook_context_refusal()
             rows = []
             for kind, path in present:
-                try:
-                    sha = hashlib.sha256(path.read_bytes()).hexdigest()
-                except OSError:
-                    sha = ""
-                row = _refused_row(agent_id, None, None, kind, sha, reason)
+                row = _refused_row(agent_id, None, None, kind, _checksum(path), reason)
                 _append_audit(row)
                 rows.append(row)
             return rows
