@@ -207,15 +207,20 @@ git -C "$T/dev" checkout -q -B main origin/main
 git -C "$T/dev" rm -q package.json
 git -C "$T/dev" commit -qm "No test script"
 git -C "$T/dev" push -q origin HEAD:refs/heads/main
-pr 6 six.py "x = 1"
+pr 6 tests/six.sh "true" # an engine folder name with a passing script of its own
 set_tests '["true"]'
 git -C "$P" commit -qm "Test command" -- .autonomous-team/config.json
 gate 6
 merge 6
-if [[ $RC -ne 0 ]] && grep -q "two_repo_gate.py push" <<<"$OUT" && ! merged six.py; then
+if [[ $RC -ne 0 ]] && grep -q "two_repo_gate.py push" <<<"$OUT" && ! merged tests/six.sh; then
   ok "a committed, unpushed test command: the refusal shows the push command"
 else
   no "a committed, unpushed test command: the refusal shows the push command (rc=$RC)"
+fi
+if grep -q "without a test command" <<<"$OUT"; then
+  ok "and without a test command nothing merges, whatever folder the file is in"
+else
+  no "and without a test command nothing merges, whatever folder the file is in"
 fi
 set_tests null
 git -C "$P" commit -qm "Undo" -- .autonomous-team/config.json

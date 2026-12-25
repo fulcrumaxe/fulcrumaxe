@@ -270,16 +270,22 @@ fi
 # reads the receipt back from; on a layout 2 install the default below would
 # otherwise split writer and reader (live bug 117).
 # shellcheck source=scripts/lib/state-dir.sh
-# Two repositories: an agent's worktree is on the plans history and cannot hold the
-# code commit, so it is tested in a detached worktree of its own, removed afterwards.
-if [ "$(python3 -I "$SCRIPT_DIR/lib/two_repo_gate.py" is)" = yes ] &&
+# Two repositories: the base commit has to be here even if the code repository moved
+# outside the merge wrapper. An agent's worktree is on the plans history and cannot
+# hold the code commit, so it is tested in a detached one of its own, removed afterwards.
+_TWO_REPO="$(python3 -I "$SCRIPT_DIR/lib/two_repo_gate.py" is)"
+if [ "$_TWO_REPO" = yes ]; then
+  git -C "$TREE_ROOT" fetch --quiet --no-tags code-plane 2>/dev/null || true
+fi
+if [ "$_TWO_REPO" = yes ] &&
    ! git -C "$TREE_ROOT" merge-base --is-ancestor "$PR_HEAD_SHA" HEAD 2>/dev/null; then
   git -C "$TREE_ROOT" fetch --quiet --no-tags code-plane "refs/pull/$PR_NUMBER/head" 2>/dev/null || true
   _SOURCE_TREE="$TREE_ROOT"
   _PR_TREE_HOME="$(mktemp -d)"
   chmod 755 "$_PR_TREE_HOME"
   trap 'git -C "$_SOURCE_TREE" worktree remove --force "$_PR_TREE_HOME/tree" >/dev/null 2>&1 || true; rm -rf "$_PR_TREE_HOME"' EXIT
-  if ! git -C "$_SOURCE_TREE" worktree add --quiet --detach "$_PR_TREE_HOME/tree" "$PR_HEAD_SHA"; then
+  # No checkout hook: one the code's own settings point at would run with the keys.
+  if ! git -C "$_SOURCE_TREE" -c core.hooksPath=/dev/null worktree add --quiet --detach "$_PR_TREE_HOME/tree" "$PR_HEAD_SHA"; then
     echo "gate1-invoke: PR #$PR_NUMBER's head $PR_HEAD_SHA could not be checked out; no suite is run" >&2
     exit 1
   fi

@@ -401,6 +401,9 @@ if isinstance(_tree, dict) and _tree.get("project_no_tests") is True:
         "config.json, keep the others, and commit it: "
         '"tests": {"command": ["npm", "test"]}'
     )
+    # Always a stop, whatever the files route to: a suite that happens to live in
+    # a folder of the same name as an engine one is not the project's test.
+    emit("unrouted", "Gate 1: nothing is merged automatically without a test command" + _no_tests)
 
 for _entry in routing:
     if _entry.get("suite") is None and _entry.get("file", "").endswith(".py"):
