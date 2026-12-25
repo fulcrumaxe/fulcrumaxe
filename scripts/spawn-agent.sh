@@ -519,6 +519,14 @@ fi
 # Override: SPAWN_AGENT_ALLOW_NO_SPEC=1 in environment. Caller must document
 # the parent umbrella Discussion in the spawn context.
 case "$ROLE" in
+  project-manager)
+    # Order of work: for [Critical] and [Feature] the panel comes before the Spec.
+    if [[ -n "$DISCUSSION" ]]; then
+      # shellcheck source=scripts/lib/planned-prs-gate.sh
+      source "$REPO_ROOT/scripts/lib/planned-prs-gate.sh"
+      panel_gate_check "$DISCUSSION" || exit 1
+    fi
+    ;;
   executor)
     if [[ "${SPAWN_AGENT_ALLOW_NO_SPEC:-0}" == "1" ]]; then
       echo "NOTE: SPAWN_AGENT_ALLOW_NO_SPEC=1 — starting $ROLE without a Spec check (discussion=${DISCUSSION:-none})." >&2

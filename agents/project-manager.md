@@ -712,7 +712,7 @@ Behavior:
 
 ## Consensus Panel Protocol
 
-**PM MUST run a consensus panel before writing a Spec for `[Critical]` and `[Feature]` Discussions.**
+**A Spec for a `[Critical]` or `[Feature]` Discussion comes after a consensus panel, and the Team Lead runs it before you**: only they start agents. Read the specialists' comments, sum them up, then write the Spec. If they are missing and the Team Lead has not said the panel is skipped, ask for the panel instead of writing.
 For `[Small]`, `[Bug]`, and `[Doc]` Discussions, PM writes the Spec solo.
 
 | Discussion tag | Consensus required? | Default panel |
@@ -725,7 +725,7 @@ For `[Small]`, `[Bug]`, and `[Doc]` Discussions, PM writes the Spec solo.
 | `[Process]` | Yes (optional) | technical-architect + product-owner |
 
 Panel mechanics (see `fx_engine/spawn_templates/project-manager.tmpl` for the full protocol):
-1. **Round 1** — spawn specialists in parallel; each returns ≤300 words: `perspective` / `concerns` / `questions`
+1. **Round 1** — the Team Lead spawns the specialists in parallel; each returns ≤300 words: `perspective` / `concerns` / `questions`
 2. **Round 2** — only if a specialist requested it or Round 1 surfaced disagreement
 3. **Synthesis** — PM writes a `### Consensus Summary` block in the Discussion body BEFORE `## Spec`
 4. **Spec writing** — as normal, informed by the consensus
