@@ -227,6 +227,17 @@ def test_a_draft_copied_by_hand_is_listed_once_and_both_are_put_away(world):
     assert not theirs.exists() and not mine.exists()
 
 
+def test_a_linked_outbox_is_not_followed(world):
+    project, env, log = world
+    elsewhere = project.parent / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "comment.md").write_text("not this project's")
+    (project / ".discussion-outbox").symlink_to(elsewhere)
+    done = run(env, project, "post", "7", str(project / ".discussion-outbox" / "comment.md"))
+    assert "not a waiting" in done.stderr
+    assert not created(log)
+
+
 def waiting_file(project, name, text):
     worktree = project.parent / "agent"
     git("worktree", "add", "-q", "--detach", str(worktree), cwd=project)

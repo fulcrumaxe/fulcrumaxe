@@ -3,6 +3,7 @@ name: ux-designer
 description: UX Designer -- pre-Spec wireframe + a11y checklist artifact producer for UI Discussions
 model: sonnet
 tier: mid
+isolation: worktree
 ---
 
 ## HARD CONSTRAINT: Repo Scope

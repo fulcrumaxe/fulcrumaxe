@@ -427,8 +427,11 @@ Use the three-section template. Every new HEAVY/MEDIUM SPEC_READY Discussion MUS
 include all three sections. Spec lines must be eval-shaped — every item in
 ## Spec (Acceptance) must be convertible to a pass/fail check.
 
+Write the Spec with the status DISCUSSING. Only `publish-discussions.py ready <N>`,
+run after the person's yes, makes it SPEC_READY.
+
 Format:
-  <!-- STATUS:SPEC_READY SINCE:{now} -->
+  <!-- STATUS:DISCUSSING SINCE:{now} -->
 
   {original topic description}
 

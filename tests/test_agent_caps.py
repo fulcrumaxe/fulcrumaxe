@@ -33,3 +33,10 @@ def test_both_gates_read_that_setting():
 
 def test_the_install_writes_no_second_number():
     assert '"concurrency_cap"' not in read("scripts/coldstart-project.sh")
+
+
+def test_a_mistyped_limit_falls_back_to_the_default():
+    gate = read("scripts/spawn-agent.sh")
+    total, executors = KEYS.values()
+    assert f"|| _CAP_TOTAL={total}\n" in gate and f"|| _CAP_EXECUTORS={executors}\n" in gate
+    assert f"|| _TOTAL_CAP={total}" in read("scripts/pre-spawn-check.sh")

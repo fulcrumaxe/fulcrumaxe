@@ -97,7 +97,7 @@ def unposted(root: Path) -> tuple[list[Path], list[Path]]:
     new, other = [], []
     for checkout in checkouts(root):
         outbox = checkout / OUTBOX_DIRNAME
-        if not outbox.is_dir():
+        if outbox.is_symlink() or not outbox.is_dir():
             continue
         for entry in sorted(outbox.iterdir()):
             if entry.name in (SENT_DIRNAME, WAITING_MARKER):

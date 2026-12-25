@@ -121,6 +121,10 @@ line.
 4. Run pytest — ONLY under `HOST_EXECUTION: host` (REQUIRED there unless the diff is non-code).
    Under `HOST_EXECUTION: static-only`, skip this step — see above:
 
+   **In an installed project (the engine is in `.fulcrumaxe/`) your test run is this one
+   alone: the project's own tests for what the pull request changes, with the project's test
+   command; skip 4b and `gate1-invoke.sh`.**
+
    If the diff touches any .py, .ts, .tsx, .sh, or other code files, run the test suite:
      pytest <changed_test_paths> -q
      # OR for the full backend suite:

@@ -46,6 +46,14 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # the main checkout the payload was originally captured under.
 # The override is the test seam for the project data too (the stats dir below).
 PROJECT_ROOT="${SUBAGENT_STOP_REPO_ROOT_OVERRIDE:-}"
+# An installed engine serves the project it sits in. An agent can stop inside a
+# worktree of its own, which holds a second copy of the engine when the install is
+# committed: resolved from there, the whole hook gave up and its slot stayed taken.
+case "$SCRIPT_DIR" in
+  */.fulcrumaxe/engine/scripts)
+    export FX_PROJECT_ROOT="${SCRIPT_DIR%/.fulcrumaxe/engine/scripts}"
+    unset FX_LAYOUT FX_ENGINE_DIR ;;
+esac
 # shellcheck disable=SC1091  # scripts/lib/project-root.sh
 source "$SCRIPT_DIR/lib/project-root.sh" || exit 1
 # Claude Code files transcripts under the project's path, not the engine folder's.

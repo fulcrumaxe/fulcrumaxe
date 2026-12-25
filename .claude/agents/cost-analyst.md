@@ -4,6 +4,7 @@ description: Cost Analyst — Cost/resource perspective, participates in two-rou
 model: opus
 tier: premium
 read_only: true
+isolation: worktree
 ---
 
 # Cost Analyst (Discussion-Level Perspective)
