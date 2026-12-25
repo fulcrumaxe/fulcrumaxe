@@ -115,7 +115,7 @@ fi
 echo "  using PR #$PR_NUM (expected head $PR_HEAD_EXPECTED) on $CODE_REPO"
 
 echo "=== item 1 — render the real brief, not a fixture ==="
-RENDERED="$(timeout --kill-after=5s 30 bash "$SPAWN_AGENT" --role executor --task-prompt "e2e probe (D#2546)" --pr "$PR_NUM" --isolation worktree --no-register 2>"$WORK/spawn.err")"
+RENDERED="$(SPAWN_AGENT_ALLOW_NO_SPEC=1 timeout --kill-after=5s 30 bash "$SPAWN_AGENT" --role executor --task-prompt "e2e probe (D#2546)" --pr "$PR_NUM" --isolation worktree --no-register 2>"$WORK/spawn.err")"
 SPAWN_RC=$?
 if [ "$SPAWN_RC" -ne 0 ]; then
   bad "spawn-agent.sh --pr $PR_NUM --isolation worktree exited non-zero" "rc=$SPAWN_RC stderr: $(cat "$WORK/spawn.err")"

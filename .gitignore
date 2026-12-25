@@ -253,3 +253,8 @@ ts-backend/parity-report.json
 
 # Per-user Claude Code project memory never belongs in the repo.
 .claude/projects/
+
+# Private Discussion text waiting to be published. The `waiting` file stays visible,
+# so a worktree that holds such text does not look unchanged.
+.discussion-outbox/*
+!.discussion-outbox/waiting

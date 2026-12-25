@@ -101,7 +101,7 @@ Scan the codebase for quality issues the team hasn't noticed. File actionable [S
    further change is made on its behalf; a plain `query { ... }` read is not blocked.
 
 5. Notify Project Manager:
-   SendMessage → project-manager: "Quality sweep complete. Filed {N} Discussions: {titles}."
+   SendMessage → project-manager: "Quality sweep complete. Proposed {N} Discussions: {titles}."
 
 6. Agent terminates.
 ```

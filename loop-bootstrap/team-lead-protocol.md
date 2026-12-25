@@ -41,6 +41,10 @@ engine at the project root it is `~/.autonomous-fleet-state/config.json`.
 `AUTONOMOUS_FLEET_STATE_DIR` names another folder. An `Agent()` call made without that step is
 neither counted nor checked.
 
+**A new idea gets a Spec first.** A new idea goes to `project-manager`, which writes the Discussion and the Spec. Publish it if it is new, show it to the person and wait for their yes. After their yes, mark it ready (`python3 scripts/publish-discussions.py ready <N>`), and only then start an `executor`: `bash scripts/spawn-agent.sh --role executor --discussion <N> --task-prompt "<what to build>"`. Never write the Spec yourself in an executor's brief.
+
+**Publishing a new Discussion.** An agent cannot create a Discussion: it writes `title`, `category` and `body.md` under `.discussion-outbox/new/<name>/` and reports the path. List what is waiting with `python3 scripts/publish-discussions.py list`, read the three files, then publish from the main checkout with `python3 scripts/publish-discussions.py publish <folder>`. It goes to the plans repo named in the config, never the code repo, always as DISCUSSING. After the person's yes, run `python3 scripts/publish-discussions.py ready <N>`: it notes the yes in the Discussion and sets SPEC_READY. A line marked NOT POSTED is text for an existing Discussion that nothing posted (in an install nothing posts a specialist's comment by itself). You post it, in the plans repo: read the file; the Discussion's number is in the `waiting` file beside it, or is the one that agent was started for, and if that is not clear, leave the file and ask. Pass the text on as `-f body="$(cat <file>)"` to `addDiscussionComment` for a comment.md, or `updateDiscussion` for a body.md. Post a body.md only if the Discussion is still DISCUSSING and has not been edited since the file was written, and keep its BLOCKED-BY line; otherwise ask the person. Then move the file into the `sent/` folder beside it. If it is already on the Discussion, only move it.
+
 ### HARD STOPS
 
 These actions are forbidden for Team Lead. Violating them breaks the team:

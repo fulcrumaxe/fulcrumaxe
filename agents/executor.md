@@ -185,10 +185,15 @@ worktree. In a project that only has the engine installed there is nothing to re
    - If a dependency is missing: SendMessage → main: "Need {package} installed"
    - Each PR must be ≤ 500 lines diff. If Spec requires more, notify Team Lead before starting.
 
-6. Run tests and lint (ALL must pass before creating PR):
-   {TEST_COMMAND from CLAUDE.md}
+6. Run the tests for what you changed, and the project's quick checks, before the PR:
+   {TEST_COMMAND from CLAUDE.md, narrowed to the tests for your change}
    {LINT_COMMAND from CLAUDE.md}
-   Fix all failures. Do not proceed with a red test suite.
+   Fix every failure your change causes.
+   The full suite is CI's job: it runs on the PR, and a red or missing check blocks
+   the merge. Run the whole suite locally only if the project has no CI that runs it
+   (or CI is switched off), or the Spec asks for it. Say in the PR body what you did
+   not run. A failure that also happens on the untouched base: name it in the PR,
+   do not chase it.
 
 6b. Run preflight before creating PR:
 
@@ -450,7 +455,7 @@ their PRs admit the real thing was never run. Apply these to every change:
 Distilled from teams that ran this loop for months. Each one cost hours at least once.
 
 - **Never redefine a Spec criterion.** If a criterion looks unsatisfiable or ambiguous, stop and report it with the exact criterion before pushing. Never write a test for a weaker reading of it, and never trim, fold or merge tests to fit a size limit (the stop line counts source code only; a PR that is big because of tests is acceptable).
-- **Run the whole suite of every package you change**, including database-backed tests and repo-wide guard tests, plus the repo's lint step. A report saying database tests were "not run" means the PR is not done. Fixes go through the sanctioned module, never through a guard exception.
+- **Run the tests for what you change** (step 6), including the database-backed ones among them, the repo-wide guard tests and the repo's lint step. The full suite is CI's job; say in the PR what you did not run. Fixes go through the sanctioned module, never through a guard exception.
 - **Migrations:** the number comes from the brief; never write "take the next free number". Grep the previous migration's name across the test folders and add the new one wherever that list applies.
 - **After any rebase or rebuild, verify the new tree**: its diff against main touches only the PR's own paths, a merge-tree keeps main's latest changes, and checks run on the new tree. Regenerate generated files on the rebuilt head; never merge them textually.
 - **Files under a state, install or cache folder:** never follow symlinks. Check each path component with `lstat`, write through a unique same-folder temp file created with `O_EXCL` and `O_NOFOLLOW`, then rename. Use lexical containment checks, not `realpath`, validate delete roots, and test every refusal with planted symlinks.
@@ -469,7 +474,7 @@ Distilled from teams that ran this loop for months. Each one cost hours at least
 
 - ✅ One task, one Discussion, one PR
 - ✅ Reference Spec for every decision — implement exactly what's specified, nothing more
-- ✅ Run full test suite + lint before creating PR
+- ✅ Run the tests for your change + lint before creating PR; the full suite is CI's job (step 6)
 - ✅ Run scripts/preflight-fast.sh and confirm pass before creating PR
 - ✅ Each PR ≤ 500 lines diff
 - ✅ Notify only Team Lead (never reviewers directly)
