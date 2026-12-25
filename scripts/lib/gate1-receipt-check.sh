@@ -398,7 +398,7 @@ _no_tests = ""
 if isinstance(_tree, dict) and _tree.get("project_no_tests") is True:
     _no_tests = (
         ". This project declares no tests: add this key to the project's "
-        "config.json, keep the others, and commit it: "
+        "config.json, keep the others, commit and push it: "
         '"tests": {"command": ["npm", "test"]}'
     )
     # Always a stop, whatever the files route to: a suite that happens to live in
@@ -610,7 +610,7 @@ gate1_loop_refuses() {
     done
   fi
   if _g1rc_no_test_command "$root"; then
-    GATE1_RECEIPT_CHECK_REASON='Gate 1: this project has no test command, so nothing is merged automatically. Add "tests": {"command": ["npm", "test"]} (your own command) to config.json in the project'\''s .autonomous-team folder and commit it'
+    GATE1_RECEIPT_CHECK_REASON='Gate 1: this project has no test command, so nothing is merged automatically. Add "tests": {"command": ["npm", "test"]} (your own command) to config.json in the project'\''s .autonomous-team folder, commit it and push it'
     GATE1_RECEIPT_CHECK_REASON="$(_g1rc_unpushed "$root")$GATE1_RECEIPT_CHECK_REASON"
     return 0
   fi

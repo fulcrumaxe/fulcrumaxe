@@ -665,7 +665,8 @@ def cmd_finish(root, plan_path):
     except BaseException as e:
         restore()
         say("failed (%s); the moved files were put back and the install is still layout 1. The new copy that was just "
-            "installed is still there: do not commit yet, run the same command again to finish." % (e or type(e).__name__))
+            "installed is still there, and CLAUDE.md and .claude/settings.json are already changed: do not commit yet, run "
+            "the same command again to finish." % (e or type(e).__name__))
         return 1
     _clear_trash(root)
     dirs = set()

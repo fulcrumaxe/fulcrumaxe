@@ -1,5 +1,3 @@
 # Day-walk steps that do not work yet. See tests/test_day_walk.sh.
 # <layout> <step> <reason> :: <text the failure prints>
-2 update-check the baseline is looked for in the engine folder :: reason=no_baseline_recorded
-2 update-preview update does not support layout 2 :: reason=layout2_update_unsupported
 2 uninstall-preview the ownership manifest is looked for in the engine folder :: reason=manifest_missing

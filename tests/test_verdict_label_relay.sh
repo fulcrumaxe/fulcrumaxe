@@ -26,6 +26,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 GH_LABEL_SH="$REPO_ROOT/scripts/lib/gh-label.sh"
 RELAY_SH="$REPO_ROOT/scripts/hooks/post-agent.d/verdict-label.sh"
+# A clean checkout names no repository; the stub `gh` below answers for any.
+export AUTONOMOUS_TEAM_REPO="acme/widget" LABEL_REPO="acme/widget"
 
 PASS=0
 FAIL=0
@@ -59,6 +61,11 @@ if [[ "${1:-}" == "pr" && "${2:-}" == "view" ]]; then
   pr="${3:-unknown}"
   state_file="$STATE_DIR/labels-$pr.txt"
   touch "$state_file"
+  # As real gh with --jq '.labels[].name': one name a line.
+  if [[ "$*" == *"--jq"*".labels[].name"* ]]; then
+    cat "$state_file"
+    exit 0
+  fi
   python3 -c "
 import json
 names = [l.strip() for l in open('$state_file') if l.strip()]
@@ -427,6 +434,36 @@ if [[ "$RC_AC9" -eq 0 ]] && [[ "$MC_AC9" -eq 0 ]] && has_label 2010 "security-re
   pass "AC-9: unmapped security-reviewer:needs-fix is a true no-op"
 else
   fail "AC-9: unmapped security-reviewer:needs-fix is a true no-op" "rc=$RC_AC9 mutations=$MC_AC9 labels: $(current_labels 2010)"
+fi
+
+echo "Test 15: apply_label takes off the same gate's opposite label, and no other gate's"
+export GH_STUB_LOG="$TEST_DIR/log-opp"
+export GH_STUB_CURRENT_PR=2011
+seed_labels 2011 "acceptance-failed" "code-review-needs-fix" "security-needs-fix"
+( source "$GH_LABEL_SH"; apply_label 2011 "acceptance-passed" ) >/dev/null 2>&1
+if has_label 2011 "acceptance-passed" && ! has_label 2011 "acceptance-failed" \
+  && has_label 2011 "code-review-needs-fix" && has_label 2011 "security-needs-fix"; then
+  pass "a pass label clears its own gate's failure only"
+else
+  fail "a pass label clears its own gate's failure only" "labels: $(current_labels 2011)"
+fi
+export GH_STUB_CURRENT_PR=2012
+seed_labels 2012 "security-review-passed" "code-review-passed"
+( source "$GH_LABEL_SH"; apply_label 2012 "security-needs-fix" ) >/dev/null 2>&1
+if has_label 2012 "security-needs-fix" && ! has_label 2012 "security-review-passed" && has_label 2012 "code-review-passed"; then
+  pass "a failure label clears its own gate's pass only"
+else
+  fail "a failure label clears its own gate's pass only" "labels: $(current_labels 2012)"
+fi
+
+echo "Test 16: inside the post-agent hook (ROLE, VERDICT, PR set) only the asked label is applied"
+export GH_STUB_CURRENT_PR=2013
+seed_labels 2013
+( export ROLE=code-reviewer VERDICT=pass PR=2013; source "$GH_LABEL_SH"; apply_label 2013 "acceptance-passed" ) >/dev/null 2>&1
+if has_label 2013 "acceptance-passed" && ! has_label 2013 "code-review-passed"; then
+  pass "reading the label lists applies nothing by itself"
+else
+  fail "reading the label lists applies nothing by itself" "labels: $(current_labels 2013)"
 fi
 
 # ── Summary ───────────────────────────────────────────────────────────────────

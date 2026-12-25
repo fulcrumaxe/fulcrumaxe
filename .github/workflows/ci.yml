@@ -487,6 +487,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash tests/test_two_repo_merge.sh
 
+      - name: Finished agents give their fleet slots back
+        if: ${{ !cancelled() }}
+        run: bash tests/test_agent_signoff.sh
+
       # The project folder is the person's: every step that runs against it is
       # run in throwaway repositories and must leave it byte for byte.
       - name: The project folder is never changed under the person
@@ -693,10 +697,22 @@ jobs:
       - name: From a new idea to a started executor, on a fresh install
         run: bash tests/test_idea_to_executor.sh
 
+      - name: A heredoc comment does not run, and a review role names its missing --pr
+        run: bash tests/test_trial_gaps_small.sh
+
+      - name: A verdict label takes the same gate's opposite off
+        run: bash tests/test_verdict_label_relay.sh
+
+      - name: A label refresh never clears a standing finding
+        run: bash tests/test_refresh_gate_label.sh
+
       - name: A new Discussion is published by the Team Lead, in the plans repo
         env:
           AUTONOMOUS_TEAM_STATE_DIR: ${{ runner.temp }}/publish-test-state
         run: python3 -m pytest -q tests/test_publish_discussions.py
+
+      - name: The morning report puts the result first
+        run: python3 -m pytest -q tests/test_morning_report.py
 
       - name: An owner login that is not set yet trusts nobody extra
         run: bash tests/test_unset_owner_trust.sh
@@ -724,6 +740,9 @@ jobs:
 
       - name: Ignore rules already there hide no installed file
         run: bash tests/test_install_ignore.sh
+
+      - name: An installed project takes a newer engine
+        run: bash tests/test_engine_update.sh
 
       # The wrapper as a person runs it: an installed project, a real receipt
       # and nothing set that the merge suites set. Here, not in the backend

@@ -519,6 +519,14 @@ fi
 # Override: SPAWN_AGENT_ALLOW_NO_SPEC=1 in environment. Caller must document
 # the parent umbrella Discussion in the spawn context.
 case "$ROLE" in
+  project-manager)
+    # Order of work: for [Critical] and [Feature] the panel comes before the Spec.
+    if [[ -n "$DISCUSSION" ]]; then
+      # shellcheck source=scripts/lib/planned-prs-gate.sh
+      source "$REPO_ROOT/scripts/lib/planned-prs-gate.sh"
+      panel_gate_check "$DISCUSSION" || exit 1
+    fi
+    ;;
   executor)
     if [[ "${SPAWN_AGENT_ALLOW_NO_SPEC:-0}" == "1" ]]; then
       echo "NOTE: SPAWN_AGENT_ALLOW_NO_SPEC=1 — starting $ROLE without a Spec check (discussion=${DISCUSSION:-none})." >&2
@@ -744,6 +752,13 @@ except Exception:
 fi
 unset _ROLE_CARD
 
+# A role whose prompt names a pull request cannot be built without one. Say so
+# here, before anything is registered, and not from inside the prompt builder.
+if [[ -z "$PR_ARG" ]] && grep -qF '{{pr_number}}' "$REPO_ROOT/fx_engine/spawn_templates/${ROLE}.tmpl" 2>/dev/null; then
+  echo "Spawn blocked: role=$ROLE works on a pull request and none was named: add --pr <N> (and --pr-plane code or --pr-plane discussion)." >&2
+  exit 1
+fi
+
 # ── 2. Build pre-spawn-check args ─────────────────────────────────────────────
 PSC_ARGS=(--role "$ROLE" --event-id "$EVENT_ID")
 [[ -n "$DISCUSSION" ]]       && PSC_ARGS+=(--discussion "$DISCUSSION")
@@ -757,6 +772,16 @@ PSC_ARGS=(--role "$ROLE" --event-id "$EVENT_ID")
 [[ -n "$TOUCHPOINTS" ]]      && PSC_ARGS+=(--touchpoints "$TOUCHPOINTS")
 # --no-register: pass --dry-run to skip fleet slot registration in smoke invocations
 [[ -n "$NO_REGISTER" ]] && PSC_ARGS+=(--dry-run)
+
+# A spawn that fails after the check registered it gives its fleet slot back:
+# no agent will ever stop to do that.
+_fleet_release_on_failure() {
+  local rc=$? project
+  [[ $rc -eq 0 || -n "$NO_REGISTER" ]] && return
+  project="$(PYTHONPATH="$REPO_ROOT" python3 -m fx_engine.fleet.project_name "$PROJECT_ROOT" 2>/dev/null)" || return
+  PYTHONPATH="$REPO_ROOT" python3 -m fx_engine.fleet.concurrency unregister "$project" "$EVENT_ID" >/dev/null 2>&1 || true
+}
+trap _fleet_release_on_failure EXIT
 
 # ── 3. Run pre-spawn-check, capture JSON ──────────────────────────────────────
 # The check's stderr is kept: its ERROR line is the only thing that says why a spawn was refused.

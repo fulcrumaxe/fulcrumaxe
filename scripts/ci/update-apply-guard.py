@@ -222,6 +222,8 @@ def make_project(root: Path, name: str, *, stamp_sha: str | None = STALE_SHA) ->
     for src in (UPDATE_APPLY, UPDATE_CHECK):
         shutil.copy2(src, project / "scripts" / src.name)
     shutil.copy2(REPO_RESOLVE, project / "scripts" / "lib" / "repo-resolve.sh")
+    for lib in ("project-root.sh", "fx-paths.sh"):  # how both scripts find their project
+        shutil.copy2(REPO_RESOLVE.parent / lib, project / "scripts" / "lib" / lib)
     (project / ".autonomous-team" / "config.json").write_text(
         json.dumps({"repo": "acme/widget", "bot_account": "acme-bot", "local_edit": "keep me"},
                    indent=2) + "\n")

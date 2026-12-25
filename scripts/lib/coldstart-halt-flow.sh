@@ -46,6 +46,7 @@ _INTERVIEW_HARNESS="$_HALT_REPO_ROOT/scripts/coldstart-interview/harness.sh"
 _INTERVIEW_QUESTIONS="$_HALT_REPO_ROOT/scripts/coldstart-interview/questions.json"
 _TUTOR="$_HALT_REPO_ROOT/scripts/coldstart-tutorial/tutor.sh"
 _SEED_BACKLOG="$_HALT_REPO_ROOT/scripts/coldstart-interview/seed-backlog.py"
+_GENERATE="$_HALT_REPO_ROOT/scripts/coldstart-interview/generate.py"
 
 # shellcheck source=scripts/lib/identity-resolve.sh
 source "$_HALT_LIB_DIR/identity-resolve.sh"
@@ -95,8 +96,8 @@ _coldstart_halt_ask() {
     return 0
   fi
   while :; do
-    # End of input takes the default and ends the asking.
-    IFS= read -r -p "  $prompt [$default]: " ans || { ans=""; break; }
+    # End of input (Ctrl-D) means "stopped", not "take the default".
+    IFS= read -r -p "  $prompt [$default]: " ans || { echo >&2; return 3; }
     if [[ "$ans" == *[[:cntrl:]]* ]]; then
       echo "  That answer holds a tab, a line break or another control character. Please type it again." >&2
       continue
@@ -136,7 +137,7 @@ _coldstart_halt_interview_handoff() {
   cat <<EOF
 
 HANDOFF:
-  protocol:        wiki/Coldstart-Interview-Protocol.md
+  protocol:        this block; the topics to cover are in scripts/coldstart-interview/questions.json
   repo_signals:     bash scripts/coldstart-interview/repo-signals.sh --repo-path "$repo_path"
   session:          $session
   state_dir:        $state_dir
@@ -156,7 +157,11 @@ Open with the mission/vision question, not a stack checklist. Choose each follow
 adaptively from prior answers, the repo signals, and the domain. Treat questions.json
 as a coverage checklist, not a script -- every core topic needs an answer, but order,
 phrasing, and depth are yours to choose. Persist every answer via --record-topic as you
-go, confirm --coverage-check comes back empty, then --finish-session and run generate.py.
+go, confirm --coverage-check comes back empty, then --finish-session and put the answers into
+config.json (other settings there are kept):
+  python3 $_GENERATE --answers "$state_dir/coldstart/$session/answers.json" --out "$repo_path/.autonomous-team"
+It keeps any protection already set and prints a command with --allow-looser for
+each. Such a command switches a protection off: run it only with the person's own yes.
 
 GITHUB REPO STATE (D#2227): by the time you're reading this, preflight already
 checked -- if "$repo_path" has a github.com origin remote, gh confirmed the active
@@ -175,6 +180,7 @@ EOF
 
 _coldstart_halt_interview() {
   local project_name="$1" session="$2" mode="$3" repo_path="${4:-}"
+  COLDSTART_INTERVIEW_STOPPED=0
 
   # D#1872 fix round -- an agent driving coldstart through a tool call (no
   # tty on stdin) previously fell through to the plain read-loop below with
@@ -214,28 +220,83 @@ _coldstart_halt_interview() {
   for topic in $(python3 -c "import json,sys; print(' '.join(json.loads(sys.argv[1])))" "$remaining"); do
     bash "$_INTERVIEW_HARNESS" --start-topic "$topic" --session "$session" >/dev/null
 
-    local qrows built
-    qrows="$(python3 - "$_INTERVIEW_QUESTIONS" "$topic" <<'PYEOF'
-import json, sys
-manifest_path, topic = sys.argv[1], sys.argv[2]
+    local qrows built partial
+    # What was typed in a topic that was stopped half way.
+    partial="${AUTONOMOUS_TEAM_STATE_DIR:-$HOME/.autonomous-forever-state}/coldstart/$session/partial.json"
+    built="$(python3 -I -c "import json,sys
+try: d = json.load(open(sys.argv[1]))
+except (OSError, ValueError): d = {}
+print(json.dumps(d.get(sys.argv[2], {})))" "$partial" "$topic")"
+    qrows="$(python3 -I - "$_INTERVIEW_QUESTIONS" "$topic" "$repo_path" "$project_name" "$built" <<'PYEOF'
+import json, os, re, subprocess, sys
+manifest_path, topic, repo_path, project_name, answered = sys.argv[1:6]
 d = json.load(open(manifest_path))
 t = next(t for t in d["topics"] if t["id"] == topic)
+
+
+def load(name):
+    try:
+        with open(os.path.join(repo_path, ".autonomous-team", name), encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def known():
+    """Real values to offer instead of the manifest's placeholders."""
+    config = load("config.json")
+    project = config.get("project") if isinstance(config.get("project"), dict) else {}
+    slug = load("project.json").get("repo") or config.get("repo") or ""
+    if not slug and os.path.isdir(repo_path):
+        url = subprocess.run(["git", "-C", repo_path, "remote", "get-url", "origin"],
+                             capture_output=True, text=True).stdout.strip()
+        found = re.search(r"github\.com[:/]([^/]+)/", url)
+        slug = found.group(1) + "/" if found else ""
+    values = {
+        "project_name": project.get("name") or project_name,
+        "project_description": project.get("description"),
+        "repo_owner": project.get("repo_owner") or str(slug).partition("/")[0],
+        "primary_domain": project.get("primary_domain"),
+        "boss_github_username": config.get("boss_github_username"),
+    }
+    placeholders = {q["id"]: q.get("default") for q in t["questions"]}
+    return {k: v for k, v in values.items()
+            if isinstance(v, str) and v and v != placeholders.get(k) and v.isprintable()}
+
+
+real = known() if topic == "identity" else {}
 for q in t["questions"]:
+    if q["id"] in json.loads(answered):
+        continue
     # A separator that is not white space: read would run two tabs together and
     # an empty "why" would move the default into its place.
-    print("\x1f".join([q["id"], q.get("prompt", q["id"]), q.get("why", ""), str(q.get("default", ""))]))
+    print("\x1f".join([q["id"], q.get("prompt", q["id"]), q.get("why", ""),
+                       real.get(q["id"], str(q.get("default", "")))]))
 PYEOF
 )"
-    built="{}"
     # The rows come in on descriptor 3, so the question itself reads the terminal.
     while IFS=$'\x1f' read -r -u 3 qid qprompt qwhy qdefault; do
       [[ -z "$qid" ]] && continue
       local ans
-      ans="$(_coldstart_halt_ask "$qprompt" "$qwhy" "$qdefault" "$qid")"
+      if ! ans="$(_coldstart_halt_ask "$qprompt" "$qwhy" "$qdefault" "$qid")"; then
+        COLDSTART_INTERVIEW_STOPPED=1
+        break
+      fi
       built="$(python3 -c "import json,sys; d=json.loads(sys.argv[1]); d[sys.argv[2]]=sys.argv[3]; print(json.dumps(d))" "$built" "$qid" "$ans")"
     done 3<<< "$qrows"
 
+    if [[ "$COLDSTART_INTERVIEW_STOPPED" -eq 1 ]]; then
+      python3 -I -c "import json,sys; json.dump({sys.argv[2]: json.loads(sys.argv[3])}, open(sys.argv[1], 'w'))" \
+        "$partial" "$topic" "$built"
+      echo ""
+      echo "[coldstart] stopped. What you typed is kept, the rest stays open, and nothing was put into config.json."
+      echo "            Run the same command again to continue."
+      return 0
+    fi
+
     bash "$_INTERVIEW_HARNESS" --record-topic "$topic" --answers "$built" --session "$session" >/dev/null
+    rm -f "$partial"
   done
 
   bash "$_INTERVIEW_HARNESS" --finish-session --session "$session"
@@ -315,9 +376,8 @@ print(d.get('topics', {}).get('backlog', {}).get('seed_backlog', 'no'))
   fi
 
   cat <<EOF
-[coldstart] backlog seeding requested. Once you've run generate.py to produce
-this project's config.json (if you haven't already), seed its starter
-Discussion backlog with:
+[coldstart] backlog seeding requested. Once this project's config.json holds
+your answers (see above), seed its starter Discussion backlog with:
 
     python3 $_SEED_BACKLOG --answers $ans_path
 
@@ -328,16 +388,71 @@ GitHub failure it degrades to a local replay file and still exits 0.
 EOF
 }
 
+# --- the answers into the config ------------------------------------------
+
+# Run after an interview a person answered. generate.py merges, so the keys the
+# install wrote stay; when it refuses, say the one command that does it later.
+_coldstart_halt_apply() {
+  local repo_path="$1" session="$2"
+  local answers="${AUTONOMOUS_TEAM_STATE_DIR:-$HOME/.autonomous-forever-state}/coldstart/$session/answers.json"
+  local out="$repo_path/.autonomous-team"
+  [[ -f "$answers" && -d "$out" ]] || return 0
+  if python3 -I "$_GENERATE" --answers "$answers" --out "$out"; then
+    echo "[coldstart] your answers are now in $out/config.json (other settings there are kept); commit it with your files."
+  else
+    echo "[coldstart] your answers are stored but NOT yet in $out/config.json. Fix what is named above" >&2
+    echo "            (for the login: add \"boss_github_username\": \"<login>\" to that file), then run:" >&2
+    echo "    python3 $_GENERATE --answers $answers --out $out" >&2
+  fi
+}
+
+# The newest interview that was started and not finished, if there is one.
+_coldstart_halt_unfinished_session() {
+  python3 -I - "${AUTONOMOUS_TEAM_STATE_DIR:-$HOME/.autonomous-forever-state}/coldstart" <<'PYEOF'
+import json, os, sys
+
+root = sys.argv[1]
+names = sorted((n for n in os.listdir(root) if n.startswith("cs-")), reverse=True) if os.path.isdir(root) else []
+
+
+def load(name, file):
+    try:
+        with open(os.path.join(root, name, file), encoding="utf-8") as handle:
+            return json.load(handle)
+    except (OSError, ValueError):
+        return {}
+
+
+for name in names:
+    topics = load(name, "answers.json").get("topics", {})
+    if set(topics) - {"mode"} or os.path.exists(os.path.join(root, name, "partial.json")):
+        if not load(name, "timing.json").get("core_complete"):
+            print(name)
+        break
+PYEOF
+}
+
 # --- entry point: real run ---------------------------------------------------
 
 coldstart_halt_flow() {
   local repo_path="$1" project_name="$2" mode="$3"
-  local session
-  session="$(bash "$_INTERVIEW_HARNESS" --start-session)"
+  local session=""
+  # A person at a terminal picks up where they stopped; finished topics are kept.
+  if [[ -t 0 && "${COLDSTART_AGENT_DRIVEN:-0}" -ne 1 && "${COLDSTART_HALT_NONINTERACTIVE:-0}" -ne 1 ]]; then
+    session="$(_coldstart_halt_unfinished_session)"
+    if [[ -n "$session" ]]; then
+      echo "[coldstart] continuing the interview you stopped ($session); answered topics are not asked again."
+    fi
+  fi
+  [[ -n "$session" ]] || session="$(bash "$_INTERVIEW_HARNESS" --start-session)"
   echo "[coldstart] interview session: $session"
 
   _coldstart_halt_orient "$project_name" "$repo_path" "$mode"
   _coldstart_halt_interview "$project_name" "$session" "$mode" "$repo_path"
+  [[ "$COLDSTART_INTERVIEW_STOPPED" -eq 1 ]] && return 0
+  if [[ "${COLDSTART_AGENT_DRIVEN:-0}" -ne 1&& "${COLDSTART_HALT_NONINTERACTIVE:-0}" -ne 1 ]]; then
+    _coldstart_halt_apply "$repo_path" "$session"
+  fi
   _coldstart_halt_tutorial_offer "$session"
   _coldstart_halt_seed_backlog_offer "$session"
 }
@@ -387,7 +502,7 @@ coldstart_halt_self_test() {
     # Agent-driven mode: the interview beat hands off instead of recording
     # topics itself, so check for the HANDOFF block and the ABSENCE of the
     # per-question read-loop prompts, not for a populated answers.json.
-    if grep -q "^HANDOFF:" "$interview_log" && grep -q "Coldstart-Interview-Protocol.md" "$interview_log"; then
+    if grep -q "^HANDOFF:" "$interview_log" && grep -q "coldstart-interview/questions.json" "$interview_log"; then
       echo "[self-test] agent-driven handoff block present OK"
     else
       echo "[self-test] FAIL: agent-driven mode did not print the HANDOFF/protocol pointer" >&2

@@ -539,7 +539,10 @@ else
   echo "[post-agent-hook] WARN: TASK_EVENT_ID and WORKTREE_ID both unset; fleet slot may not be released" >&2
   _FC_AGENT_ID="spawn-$$"
 fi
-PYTHONPATH="$REPO_ROOT" python3 -m fx_engine.fleet.concurrency unregister "$_FC_PROJECT" "$_FC_AGENT_ID" 2>/dev/null || true
+# The SubagentStop hook releases the slot itself (by id or role) and says so.
+if [[ "${FLEET_SIGNOFF_DONE:-0}" != "1" ]]; then
+  PYTHONPATH="$REPO_ROOT" python3 -m fx_engine.fleet.concurrency unregister "$_FC_PROJECT" "$_FC_AGENT_ID" 2>/dev/null || true
+fi
 
 # ── 6c. Self-observe gate enforcement ────────────────────────────────────────
 # When gates.self_observe_enforcement = "advisory" (or "enforced"), check whether

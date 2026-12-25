@@ -68,6 +68,39 @@ for lay in 2 1; do
   check "$lay" info-exclude "printf '%s\n' .mcp.json CLAUDE.md requirements.txt .claude/ scripts/ hooks/ .autonomous-team/notes.txt > .git/info/exclude"
 done
 
+echo "a person's own ignored file is named apart"
+p="$WORK/y"; git init -q "$p"; mkdir -p "$p/.claude"; echo '{}' > "$p/.claude/settings.json"
+printf '%s\n' .claude/ > "$p/.gitignore"
+if install 2 "$p"; then
+  apart="$(sed -n '/stay out of git on purpose:/,$p' "$WORK/install.out")"
+  grep -qF '.claude/settings.json (rule' <<<"$apart" && ! grep -qF 'fx-executor' <<<"$apart" \
+    && ok "it is listed as theirs, the engine's files are not" || bad "not listed apart" "$(grep -A8 WARNING "$WORK/install.out")"
+else
+  bad "install" "$(tail -8 "$WORK/install.out")"
+fi
+
+echo "one repository: the commit line takes the changed engine files"
+p="$WORK/one repo"; git init -q "$p"
+git -C "$p" config user.name t; git -C "$p" config user.email t@t
+if install 2 "$p"; then
+  helper="$p/.fulcrumaxe/engine/scripts/lib/add_installed.py"
+  python3 "$helper" --root "$p" >/dev/null; git -C "$p" add -A; commit "$p" install
+  # What an update changes: files that no longer match the installer's record.
+  engine_file=.fulcrumaxe/engine/scripts/lib/add_installed.py
+  for f in CLAUDE.md .claude/settings.json "$engine_file"; do printf '\n' >> "$p/$f"; done
+  echo mine > "$p/notes.txt"
+  line="$(python3 "$helper" --root "$p" --commit-command)"
+  bash -c "$line" > "$WORK/add.out" 2>&1
+  got="$(git -C "$p" show --name-only --format= HEAD | LC_ALL=C sort | tr '\n' ' ')"
+  [ "$got" = ".claude/settings.json $engine_file CLAUDE.md " ] \
+    && ok "exactly the changed engine files are committed" || bad "committed: $got" "$(cat "$WORK/add.out")"
+  grep -qx '  CLAUDE.md' "$WORK/add.out" && ok "the files are named" || bad "not named" "$(cat "$WORK/add.out")"
+  grep -q 'your own edits are in these.*CLAUDE.md' "$WORK/add.out" && ok "the person's edits are said" \
+    || bad "edits not said" "$(cat "$WORK/add.out")"
+else
+  bad "install" "$(tail -8 "$WORK/install.out")"
+fi
+
 echo "the helper refuses what it must"
 p="$WORK/h"; git init -q "$p"
 printf '%s\n' .claude/ > "$p/.gitignore"
@@ -84,10 +117,11 @@ if install 2 "$p"; then
   mkdir -p "$p/.claude/dir" "$p/.claude/elsewhere" && echo x > "$p/.claude/dir/secret" && echo x > "$p/.claude/elsewhere/f"
   ln -s elsewhere "$p/.claude/link"
   echo x > "$WORK/outside"
+  echo 'KEY=made-up' > "$p/.env"
   python3 - "$p/.autonomous-team/engine-files.json" "$WORK/outside" <<'EOF'
 import json, sys
 d = json.load(open(sys.argv[1]))
-for bad in (".claude/dir", ".claude/link/f", sys.argv[2], "../outside", ".git/config"):
+for bad in (".env", ".claude/dir", ".claude/link/f", sys.argv[2], "../outside", ".git/config"):
     d["created"][bad] = None
 json.dump(d, open(sys.argv[1], "w"))
 EOF
@@ -95,8 +129,9 @@ EOF
     || bad "add_installed failed" "$(cat "$WORK/add.out")"
   staged="$(git -C "$p" diff --cached --name-only)"
   empty "a changed file, a link, a folder and outside paths are not staged" \
-    "$(grep -E '^CLAUDE\.md$|fx-executor\.md|secret|elsewhere|outside|^\.git/' <<<"$staged")"
+    "$(grep -E '^CLAUDE\.md$|fx-executor\.md|secret|elsewhere|outside|^\.git/|^\.env$' <<<"$staged")"
   for why in 'CLAUDE.md (changed since it was installed)' "$agent (not a regular file)" \
+             '.env (no content was recorded for it)' \
              '.claude/dir (not a regular file)' '.claude/link/f (a folder above it is a link)' \
              '../outside (not a plain path inside the project)'; do
     grep -qF "not added: $why" "$WORK/add.out" && ok "named: $why" || bad "not named: $why" "$(cat "$WORK/add.out")"

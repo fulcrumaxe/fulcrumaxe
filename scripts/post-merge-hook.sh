@@ -1146,7 +1146,8 @@ rows = [
     {"metric": "fix_rounds_per_pr",                  "value": float(fix_cycles), "unit": "count",   "tags": tags, "source": "post-merge-hook"},
 ]
 
-# Resolver provenance (D#2282): cost_tracker's `by-discussion` entry already
+# Resolver provenance (D#2282): cost_tracker's by-discussion entry already
+# (no backticks in this block: the shell expands the heredoc and would run them).
 # carries which resolver produced total_cost_usd — "agent_run" (authoritative),
 # "budget_blackboard" (a different, lossier instrument), or no entry at all
 # (mapped to "none" above). Emitting all three as the same cost_per_merged_pr_usd

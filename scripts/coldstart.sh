@@ -123,9 +123,8 @@ _coldstart_assert_boss_login() {
   fi
   if [[ -z "$login" ]]; then
     echo "ERROR (D#2558 guard): boss_github_username is missing or empty in" >&2
-    echo "         '.autonomous-team/config.json' -- the coldstart interview's identity" >&2
-    echo "         topic never got a GitHub-login answer. Answer it (or set" >&2
-    echo "         boss_github_username in that file directly) before continuing." >&2
+    echo "         '.autonomous-team/config.json'. Add \"boss_github_username\": \"<login>\"" >&2
+    echo "         to that file, then run this again." >&2
     return 1
   fi
   if ! _self_login_grammar_ok "$login"; then

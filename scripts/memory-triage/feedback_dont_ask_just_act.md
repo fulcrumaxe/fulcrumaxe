@@ -1,9 +1,11 @@
 ---
 name: Don't ask permission to act on SPEC_READY work
-description: When Discussions are SPEC_READY, spawn executors immediately — never ask "want me to?"
+description: When Discussions are SPEC_READY, spawn executors immediately — never ask "want me to?" (applies to work the person has already approved)
 type: feedback
 tier: transferable
 ---
+Applies to work the person has already approved. A new idea goes to `project-manager` first and waits for their yes.
+
 When there are SPEC_READY Discussions, act on them. Don't ask "want me to run a loop iteration?" or "should I spawn executors?" — just do it.
 
 **Why:** The user has repeatedly said the loop MUST produce work. Asking for permission to do what CLAUDE.md already prescribes is wasting time.

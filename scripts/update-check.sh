@@ -51,7 +51,10 @@
 
 set -euo pipefail
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ENGINE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# In the installed layout the engine sits inside the project it serves.
+source "$ENGINE_DIR/scripts/lib/project-root.sh" || exit 1
+REPO_ROOT="$(fx_own_project_root)" || exit 1
 STAMP_FILE="$REPO_ROOT/.autonomous-team/engine-install.json"
 # The public engine repo (fulcrumaxe/fulcrumaxe) is deliberately NOT written
 # as a contiguous literal here (D#2598 fix-round item 2): this file ships
@@ -76,8 +79,8 @@ Usage: scripts/update-check.sh
        scripts/update-check.sh --help
 
 Checks whether this fulcrumaxe install is behind its upstream engine repo,
-using the baseline commit recorded by bootstrap in
-.autonomous-team/engine-install.json.
+using the baseline commit that bootstrap recorded in engine-install.json, in
+the project's engine state folder.
 
 Exit codes:
   0   up to date        — recorded baseline matches upstream HEAD
@@ -110,6 +113,13 @@ while [[ $# -gt 0 ]]; do
       usage
       exit 0
       ;;
+    --project)
+      # Check another folder's install from this engine tree.
+      [[ $# -ge 2 ]] || die_usage "--project requires a path"
+      REPO_ROOT="$(cd "$2" 2>/dev/null && pwd -P)" || die_usage "no folder at $2"
+      STAMP_FILE="$REPO_ROOT/.autonomous-team/engine-install.json"
+      shift 2
+      ;;
     --record-baseline)
       [[ $# -ge 2 ]] || die_usage "--record-baseline requires a value"
       RECORD_BASELINE="$2"
@@ -129,8 +139,8 @@ if [[ "$DO_RECORD" == "true" ]]; then
 
   mkdir -p "$REPO_ROOT/.autonomous-team"
   ENGINE_VERSION_VAL="null"
-  if [[ -f "$REPO_ROOT/engine/VERSION" ]]; then
-    ENGINE_VERSION_VAL="$(tr -d '[:space:]' < "$REPO_ROOT/engine/VERSION")"
+  if [[ -f "$ENGINE_DIR/engine/VERSION" ]]; then
+    ENGINE_VERSION_VAL="$(tr -d '[:space:]' < "$ENGINE_DIR/engine/VERSION")"
   fi
   python3 - "$STAMP_FILE" "$RECORD_BASELINE" "$DEFAULT_ENGINE_REPO" "$ENGINE_VERSION_VAL" <<'RECORD_PY'
 import json

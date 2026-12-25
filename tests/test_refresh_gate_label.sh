@@ -375,6 +375,23 @@ fi
 unset REFRESH_GATE_LABEL_MAX_ADD_ATTEMPTS
 unset GH_STUB_ADD_FAIL_COUNT
 
+# ── Test 8: a standing blocking label of the same gate stops the refresh ────
+echo "Test 8: blocking label of the same gate is on -> refused, nothing changed"
+n=800
+for pair in code-review-passed:code-review-needs-fix security-review-passed:security-needs-fix \
+  security-review-passed:security-issue security-review-passed:security-review-needs-fix \
+  acceptance-passed:acceptance-failed; do
+  n=$((n + 1))
+  export GH_STUB_LOG="$TEST_DIR/log-$n"
+  export GH_STUB_CURRENT_PR="$n"
+  export GH_STUB_CURRENT_LABEL="${pair%%:*}"
+  printf '%s\n' "${pair%%:*}" "${pair##*:}" > "$GH_STUB_STATE_DIR/labels-$n.txt"
+  bash "$REFRESH_SH" "$n" "${pair%%:*}" >"$TEST_DIR/out-$n.txt" 2>&1
+  RC=$?
+  assert_eq "test8: ${pair%%:*} with ${pair##*:} is refused" "$RC" "1"
+  assert_eq "test8: no mutation with ${pair##*:}" "$(mutation_count)" "0"
+done
+
 # ── Summary ───────────────────────────────────────────────────────────────────
 echo ""
 echo "=== $PASS passed, $FAIL failed ==="
