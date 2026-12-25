@@ -454,6 +454,16 @@ else
   fail "a failure label clears its own gate's pass only" "labels: $(current_labels 2012)"
 fi
 
+echo "Test 16: inside the post-agent hook (ROLE, VERDICT, PR set) only the asked label is applied"
+export GH_STUB_CURRENT_PR=2013
+seed_labels 2013
+( export ROLE=code-reviewer VERDICT=pass PR=2013; source "$GH_LABEL_SH"; apply_label 2013 "acceptance-passed" ) >/dev/null 2>&1
+if has_label 2013 "acceptance-passed" && ! has_label 2013 "code-review-passed"; then
+  pass "reading the label lists applies nothing by itself"
+else
+  fail "reading the label lists applies nothing by itself" "labels: $(current_labels 2013)"
+fi
+
 # ── Summary ───────────────────────────────────────────────────────────────────
 rm -rf "$TEST_DIR"
 echo ""

@@ -432,7 +432,7 @@ echo "Test SR-C: different roles both count"
 
 rm -f "$SR_DB"
 run_spawn_sr executor 9004 > /dev/null 2>&1
-run_spawn_sr code-reviewer 9004 > /dev/null 2>&1
+run_spawn_sr technical-architect 9004 > /dev/null 2>&1  # a role that needs no --pr
 
 OPEN_C=$(sr_duckdb_count "discussion=9004 AND end_ts IS NULL")
 if [[ "$OPEN_C" -eq 2 ]]; then

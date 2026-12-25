@@ -174,6 +174,8 @@ _gh_label_opposites() {
   relay="$(dirname "${BASH_SOURCE[0]}")/../hooks/post-agent.d/verdict-label.sh"
   [[ -f "$relay" ]] || return 0
   (
+    # Sourced with these set, the relay applies a label itself, and calls back here.
+    unset ROLE VERDICT PR
     # shellcheck source=../hooks/post-agent.d/verdict-label.sh
     source "$relay" >/dev/null 2>&1
     label="$1"
