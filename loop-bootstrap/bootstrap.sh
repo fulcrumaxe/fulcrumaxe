@@ -2009,22 +2009,29 @@ HOOK_DIR='$CLAUDE_PROJECT_DIR/hooks'
 [[ "$LAYOUT" == "2" ]] && HOOK_DIR="\$CLAUDE_PROJECT_DIR/$ENGINE_REL/hooks"
 HOOK_CMD="python3 \"$HOOK_DIR/sandbox.py\""
 OUTBOX_HOOK_CMD="python3 \"$HOOK_DIR/discussion_outbox_stop.py\""
-if [[ "$DRY_RUN" == "true" ]]; then
-  echo "[dry-run] would register the sandbox and Discussion outbox hooks in $SETTINGS_FILE"
-else
+if [[ "$DRY_RUN" != "true" ]]; then
   mkdir -p "$TARGET/.claude"
   if [[ ! -f "$SETTINGS_FILE" ]]; then
     fx_unlink "$SETTINGS_FILE"
     echo '{}' > "$SETTINGS_FILE"
   fi
-  python3 - "$SETTINGS_FILE" "$HOOK_CMD" "$OUTBOX_HOOK_CMD" <<'SETTINGS_PY'
+fi
+python3 - "$SETTINGS_FILE" "$HOOK_CMD" "$OUTBOX_HOOK_CMD" "$DRY_RUN" <<'SETTINGS_PY'
 import json, os, sys
-settings_path, sandbox, outbox = sys.argv[1:4]
+settings_path, sandbox, outbox, dry_run = sys.argv[1:5]
 sys.path.insert(0, os.environ["FX_BOOTSTRAP_DIR"])
 from root_files import write_json_like
-with open(settings_path, newline="") as f:
-    original_text = f.read()
-settings = json.loads(original_text)
+original_text = "{}"
+if os.path.isfile(settings_path):  # a dry run may come before there is one
+    with open(settings_path, newline="") as f:
+        original_text = f.read()
+try:
+    settings = json.loads(original_text)
+except ValueError:
+    if dry_run != "true":
+        raise
+    print(f"[dry-run] .claude/settings.json cannot be read as it is: {settings_path}")
+    sys.exit(0)
 hooks = settings.setdefault("hooks", {})
 
 def _has(event, matcher, command):
@@ -2032,13 +2039,20 @@ def _has(event, matcher, command):
         if not isinstance(entry, dict) or (matcher is not None and entry.get("matcher") != matcher):
             continue
         for h in entry.get("hooks", []) or []:
-            if isinstance(h, dict) and h.get("command") == command:
+            if not isinstance(h, dict):
+                continue
+            # Our outbox hook is ours however it is spelled: a second one would post twice.
+            if h.get("command") == command or (command == outbox and "discussion_outbox_stop.py" in str(h.get("command"))):
                 return True
     return False
 
 wanted = [("PreToolUse", tool, sandbox) for tool in ("Bash", "Edit", "Write", "Agent", "EnterWorktree")]
 wanted.append(("SubagentStop", ".*", outbox))
 added = [w for w in wanted if not _has(w[0], w[1] if w[0] == "PreToolUse" else None, w[2])]
+if dry_run == "true":
+    print(f"[dry-run] would register {len(added)} engine hook(s) in {settings_path}" if added
+          else "[dry-run] .claude/settings.json: engine hooks already registered")
+    sys.exit(0)
 for event, matcher, command in added:
     hooks.setdefault(event, []).append({"matcher": matcher, "hooks": [{"type": "command", "command": command}]})
 if added:
@@ -2047,7 +2061,6 @@ if added:
 else:
     print(f".claude/settings.json: engine hooks already registered")
 SETTINGS_PY
-fi
 [[ "$DRY_RUN" == "true" ]] \
   || fx_keep_replaced .claude/settings.json "$PF_TMP/settings.old" "the engine changed hook entries in it. The file as it was is saved in"
 

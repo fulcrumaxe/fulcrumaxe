@@ -163,11 +163,11 @@ class Fresh(unittest.TestCase):
                 front = handle.read().split("---")[1]
             self.assertIn("\nisolation: worktree\n", front, role)
 
-    def finish(self, role, number, leading, filename="comment.md", text=None):
+    def finish(self, role, number, leading, filename="comment.md", text=None, prefix="fx-"):
         """Record a spawn, leave a file in its worktree, run what runs when it stops; return gh's calls."""
         event = f"{role}-{number}-1766600000"
         tree = os.path.join(self.project, ".claude", "worktrees", f"agent-{number}")
-        self.git("worktree", "add", "-q", "--detach", tree)
+        self.git("worktree", "add", "-q", "--detach", tree, cwd=self.project)
         subprocess.run([sys.executable, "-m", "fx_engine.spawn_registry", "record", event, role, str(number)],
                        cwd=self.project, env=dict(self.env, PYTHONPATH=self.installed), check=True)
         text = text or f"the panel's view on {number}"
@@ -180,7 +180,7 @@ class Fresh(unittest.TestCase):
         put(transcript, "".join(json.dumps(r) + "\n" for r in records))
         payload = {"session_id": "s1", "transcript_path": os.path.join(self.work, "session.jsonl"),
                    "cwd": tree, "hook_event_name": "SubagentStop", "stop_hook_active": False,
-                   "agent_id": f"a{number}", "agent_type": f"fx-{role}",
+                   "agent_id": f"a{number}", "agent_type": prefix + role,
                    "agent_transcript_path": transcript, "last_assistant_message": "done"}
         open(self.log, "w").close()
         errors = []
@@ -205,11 +205,50 @@ class Fresh(unittest.TestCase):
     def test_and_when_the_transcript_starts_with_attachments(self):
         self.assert_posted_once("product-owner", 5, leading=3)
 
-    def test_a_spec_is_never_marked_ready_without_the_persons_yes(self):
+    def assert_spec_held(self, number):
         spec = "<!-- STATUS:SPEC_READY SINCE:2026-01-01T00:00:00Z -->\n\n## Spec (Acceptance)\n"
-        calls, errors = self.finish("project-manager", 6, leading=0, filename="body.md", text=spec)
+        calls, errors = self.finish("project-manager", number, leading=0, filename="body.md", text=spec)
         self.assertTrue(any("discussion(number" in " ".join(args) for args in calls), errors)
         self.assertFalse(any("updateDiscussion" in " ".join(args) for args in calls), errors)
+        self.assertIn(f"body for D#{number} NOT posted", errors)
+
+    def test_a_spec_is_never_marked_ready_without_the_persons_yes(self):
+        self.assert_spec_held(6)
+        self.install(2)  # and the same after an update
+        self.assert_spec_held(7)
+
+    def test_the_plugins_role_names_are_accepted(self):
+        calls, errors = self.finish("security-expert", 10, leading=0, prefix="fulcrumaxe:")
+        self.assertTrue(any("addDiscussionComment" in " ".join(args) for args in calls), errors)
+
+    def test_an_installer_dry_run_knows_the_hooks_are_there(self):
+        done = self.install(2, "--dry-run")
+        self.assertIn("engine hooks already registered", done)
+
+    def test_nor_in_a_layout_1_install_fresh_or_updated(self):
+        project = os.path.join(self.work, "one")
+        self.git("init", "-q", "-b", "main", project, cwd=self.work)
+        self.git("commit", "-q", "--allow-empty", "-m", "init", cwd=project)
+        old = self.project, self.installed
+        self.project = self.installed = project
+        try:
+            for number in (8, 9):  # fresh, then updated
+                self.install(1)
+                self.assert_spec_held(number)
+        finally:
+            self.project, self.installed = old
+
+    def install(self, layout, *more):
+        """Run the installer on the project, again if it is installed, and commit what it wrote."""
+        done = subprocess.run(
+            ["bash", os.path.join(SRC, "loop-bootstrap", "bootstrap.sh"), "--repo", "acme/plans",
+             "--layout", str(layout), *more, self.project],
+            env=self.env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=600)
+        self.assertEqual(done.returncode, 0, done.stdout[-3000:] + done.stderr[-3000:])
+        if not more:
+            self.git("add", "-A", cwd=self.project)
+            self.git("commit", "-q", "--allow-empty", "-m", "installed", cwd=self.project)
+        return done.stdout
 
 
 if __name__ == "__main__":

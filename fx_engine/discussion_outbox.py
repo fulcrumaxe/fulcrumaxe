@@ -89,6 +89,7 @@ from pathlib import Path
 from typing import Optional
 
 from fx_engine import state_paths
+from fx_engine.discussion_status import extract_blocked_by, extract_status_anchored, read_marker
 from fx_engine.spawn_registry import find_by_event_id
 
 MAX_BYTES = 65536
@@ -112,13 +113,6 @@ COMMENT_ROLES = {
 BODY_ROLES = {"project-manager"}
 
 _ALLOWED_BODY_PHASES = {"DISCUSSING", "CONSENSUS", "SPEC_READY"}
-
-# Matches a STATUS comment's line 1, e.g.:
-#   <!-- STATUS:SPEC_READY SINCE:2026-09-27T00:00:00Z BLOCKED-BY:#123,D#456 -->
-_STATUS_LINE_RE = re.compile(
-    r'^<!--\s*STATUS:(?P<phase>[A-Z_]+)\s+SINCE:(?P<since>\S+)'
-    r'(?:\s+BLOCKED-BY:(?P<blocked>\S+))?\s*-->'
-)
 
 # Same envelope shape scripts/lib/subagent_payload.py's ENVELOPE_RE uses.
 _ENVELOPE_RE = re.compile(
@@ -257,8 +251,9 @@ def _resolve_identity(payload: dict) -> tuple[Optional[dict], Optional[str]]:
 
     entry = entries[0]
     agent_type = payload.get("agent_type") or ""
-    # A layout 2 install names its agents fx-<role>; the spawn records <role>.
-    if entry.get("role") != agent_type.removeprefix("fx-"):
+    # A layout 2 install names its agents fx-<role> and the plugin fulcrumaxe:<role>; the spawn records <role>.
+    bare = agent_type.removeprefix("fx-").removeprefix("fulcrumaxe:")
+    if entry.get("role") != (bare if bare in COMMENT_ROLES | BODY_ROLES else agent_type):
         return None, _warn_identity_refusal("role_mismatch")
 
     return entry, None
@@ -390,10 +385,7 @@ def _check_forged_panel_seat(text: str, role: str) -> Optional[str]:
 
 def _parse_status_line(line: str) -> tuple[Optional[str], Optional[str]]:
     """Returns (phase, blocked_by) for a STATUS comment line, or (None, None)."""
-    m = _STATUS_LINE_RE.match(line.strip())
-    if not m:
-        return None, None
-    return m.group("phase"), m.group("blocked")
+    return read_marker(line)
 
 
 def _check_body_guards(current_body: str, new_body: str) -> Optional[str]:
@@ -403,11 +395,8 @@ def _check_body_guards(current_body: str, new_body: str) -> Optional[str]:
     if phase not in _ALLOWED_BODY_PHASES:
         return "bad_status_phase"
 
-    current_lines = current_body.splitlines()
-    current_line1 = current_lines[0] if current_lines else ""
-    _cur_phase, cur_blocked = _parse_status_line(current_line1)
     _new_phase, new_blocked = _parse_status_line(new_line1)
-    if cur_blocked and not new_blocked:
+    if extract_blocked_by(current_body) and not new_blocked:
         return "blocked_by_dropped"
     return None
 
@@ -613,9 +602,21 @@ def _operate_maybe_on(repo_root) -> bool:
     return bool(bridge) and (not isinstance(bridge, dict) or bridge.get("operate", False) is not False)
 
 
-def _is_installed_engine() -> bool:
-    """True when this engine sits inside a project, as <project>/.fulcrumaxe/engine."""
-    return Path(__file__).resolve().parents[1].parts[-2:] == (".fulcrumaxe", "engine")
+def _is_engines_own(repo: str) -> bool:
+    """True only when the Discussion is known to be in one of the engine's own repositories.
+
+    Anything unknown is False. The list is the one the installer leaves as written
+    (scripts/lib/engine-identity.sh), so a project's install does not name itself.
+    """
+    engine = Path(__file__).resolve().parents[1]
+    if engine.parts[-2:] == (".fulcrumaxe", "engine"):
+        return False
+    try:
+        listed = re.search(r"^FX_ENGINE_REPOS=\((.*)\)$",
+                           (engine / "scripts/lib/engine-identity.sh").read_text(encoding="utf-8"), re.M)
+    except (OSError, ValueError):
+        return False
+    return bool(listed) and repo.lower() in re.findall(r'"([^"]+)"', listed.group(1))
 
 
 _SPEC_GATE_REASONS ={3: "cloud_ask", 4: "cloud_halted", 5: "cloud_unreachable"}
@@ -685,13 +686,19 @@ def _process_body(text: str, role: str, discussion, client: GitHubClient, repo: 
     if reason:
         return _refused_row(agent_id, role, discussion, "body", sha, reason)
 
-    # The flip itself: a body whose phase becomes SPEC_READY from some other phase (EB-10b).
-    if _parse_status_line(text.splitlines()[0])[0] == "SPEC_READY" \
-            and _parse_status_line((current_body.splitlines() or [""])[0])[0] != "SPEC_READY":
+    # A body that says SPEC_READY: the flip itself (EB-10b), or new text under a yes already given.
+    if _parse_status_line(text.splitlines()[0])[0] == "SPEC_READY":
+        # Read as every consumer reads it, so anything they take as ready counts as ready.
+        ready = extract_status_anchored(current_body) == "SPEC_READY"
+        own = _is_engines_own(repo)
         # No repo root means the cloud gate cannot run, and whether operate is on cannot be known: refuse.
         if repo_root is None:
             reason = "cloud_unreachable"
-        elif _is_installed_engine() and not _operate_maybe_on(repo_root):
+        elif ready and not own:
+            reason = "spec_already_ready"
+        elif ready:
+            reason = None
+        elif not own and not _operate_maybe_on(repo_root):
             # In a person's project only `publish-discussions.py ready`, after their yes, does this.
             reason = "needs_the_persons_yes"
         else:
@@ -757,6 +764,16 @@ def _process_one_file(
 # ---------------------------------------------------------------------------
 
 
+_WHY = {"spec_already_ready": "the Spec is already SPEC_READY, so a change to it needs the person's yes again",
+        "needs_the_persons_yes": "SPEC_READY is set by the `ready` step, after the person's yes"}
+
+
+def _say_not_posted(row: dict) -> None:
+    outcome = row["outcome"]
+    sys.stderr.write("[discussion_outbox] %s for D#%s NOT posted (%s)%s; `publish-discussions.py list` shows it\n" % (
+        row.get("file"), row.get("discussion"), outcome, ": " + _WHY[outcome[8:]] if outcome[8:] in _WHY else ""))
+
+
 def process_stop_event(payload: dict, repo_root, client: Optional[GitHubClient] = None) -> list[dict]:
     """Called by `hooks/discussion_outbox_stop.py` on every SubagentStop.
 
@@ -809,4 +826,6 @@ def process_stop_event(payload: dict, repo_root, client: Optional[GitHubClient] 
         row = _process_one_file(kind, path, Path(cwd), agent_id, identity_entry, identity_reason, client, repo, repo_root)
         _append_audit(row)
         rows.append(row)
+        if row["outcome"] not in ("posted", "duplicate"):
+            _say_not_posted(row)
     return rows

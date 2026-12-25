@@ -127,6 +127,24 @@ def extract_status_anchored(body: str) -> str:
     return extract_status(line) if line else "UNKNOWN"
 
 
+_ONE_MARKER_RE = re.compile(
+    r"^<!--\s*STATUS:(?P<phase>[A-Z_]+)\s+SINCE:[^\s<>]+(?:\s+BLOCKED-BY:(?P<blocked>[^\s<>]+))?\s*-->$"
+)
+
+
+def read_marker(body: str) -> tuple[Optional[str], Optional[str]]:
+    """(phase, blocked_by) from the body's first line, for anything about to write a body.
+
+    The line must be exactly one status comment with no ``<`` or ``>`` inside it, so
+    that no other reader here can take a different status from it. Else (None, None).
+    """
+    lines = (body or "").splitlines()
+    m = _ONE_MARKER_RE.match(lines[0].strip()) if lines else None
+    if not m or extract_status(lines[0]) != m.group("phase"):
+        return None, None
+    return m.group("phase"), m.group("blocked")
+
+
 def _blocked_by_raw(line: str) -> Optional[str]:
     """Return the raw ``BLOCKED-BY:`` value from *line*, or None when absent.
 
