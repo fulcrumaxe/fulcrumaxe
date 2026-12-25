@@ -638,12 +638,14 @@ def _main() -> None:
         if len(args) != 2:
             print("Usage: count_project <project>", file=sys.stderr)
             sys.exit(1)
+        _refuse_unknown_project(args[1])
         print(count_project(args[1]))
 
     elif cmd == "count_project_capped":
         if len(args) != 2:
             print("Usage: count_project_capped <project>", file=sys.stderr)
             sys.exit(1)
+        _refuse_unknown_project(args[1])
         print(count_project_capped(args[1]))
 
     elif cmd == "active_agents":

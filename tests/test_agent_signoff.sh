@@ -121,9 +121,9 @@ git -C "$P" commit -qm install
 W="$P/.claude/worktrees/w1"
 git -C "$P" worktree add -q --detach "$W"
 if [[ -f "$W/.fulcrumaxe/engine/scripts/subagent-stop-hook.sh" ]]; then ok "the worktree holds the committed engine"; else no "the worktree holds the committed engine"; fi
-spawn project-manager
-expect 1 "project-manager registers when spawned"
-stop project-manager w1 "$W"
+spawn security-reviewer --pr 1 # not the project manager: it may not be spawned twice within 120 s
+expect 1 "security-reviewer registers when spawned again"
+stop security-reviewer w1 "$W"
 expect 0 "an agent that stops inside its own worktree is signed off"
 
 count() { (cd "$P" && PYTHONPATH="$E" python3 -m fx_engine.fleet.concurrency count_project_capped "$1" 2>/dev/null); }
