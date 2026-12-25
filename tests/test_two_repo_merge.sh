@@ -353,6 +353,24 @@ else
   no "a pull request whose tests were never run does not merge (rc=$RC)"
 fi
 
+# A day on which nobody knows about the gate: the merge step alone leads there.
+pr 7 seven.txt seven
+merge 7
+record="$(sed -n 's/^.* Run: //p' <<<"$OUT" | grep gate1-invoke)"
+if [[ $RC -ne 0 && -n "$record" ]] && grep -q "runs this pull request's code on your computer" <<<"$OUT" &&
+  ! grep -q "force-no-two-gate" <<<"$OUT"; then
+  ok "a merge without a test record prints the command that makes one"
+else
+  no "a merge without a test record prints the command that makes one (rc=$RC)"
+fi
+run bash -c "$record"
+merge 7
+if [[ $RC -eq 0 ]] && merged seven.txt; then
+  ok "running exactly that line, the merge step goes through"
+else
+  no "running exactly that line, the merge step goes through (rc=$RC)"
+fi
+
 echo
 echo "Results: $PASS passed, $FAIL failed"
 [[ $FAIL -eq 0 ]]

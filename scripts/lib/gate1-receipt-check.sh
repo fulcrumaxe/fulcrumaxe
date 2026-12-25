@@ -522,11 +522,7 @@ gate1_receipt_check() {
 
   if [ -z "$receipt_json" ]; then
     GATE1_RECEIPT_CHECK_STATE="absent"
-    GATE1_RECEIPT_CHECK_REASON="Gate 1 receipt absent for PR #$pr -- run: bash /abs/path/to/operator/checkout/scripts/gate1-invoke.sh --pr $pr --tree /abs/path/to/pr-head/tree"
-    # Nothing pushed yet is why no run could record one: say that instead.
-    local unpushed
-    unpushed="$(_g1rc_unpushed "")"
-    [ -z "$unpushed" ] || GATE1_RECEIPT_CHECK_REASON="$unpushed"
+    GATE1_RECEIPT_CHECK_REASON="$(_g1rc_unpushed "")Gate 1 receipt absent for PR #$pr: $(_g1rc_run_line "$pr")"
     return 1
   fi
 
@@ -547,8 +543,17 @@ gate1_receipt_check() {
   [ "$state" = "ok" ] && return 0
   # In a two-repository project the cause can simply be an unpushed test command
   # ("routes to no suite"): then the push comes first.
-  [ "$state" = "tests_failed" ] || GATE1_RECEIPT_CHECK_REASON="$(_g1rc_unpushed "")$reason"
+  local unpushed=""
+  [ "$state" = "tests_failed" ] || unpushed="$(_g1rc_unpushed "")"
+  [ -z "$unpushed" ] || GATE1_RECEIPT_CHECK_REASON="$unpushed$(_g1rc_run_line "$pr")
+$reason"
   return 1
+}
+
+# _g1rc_run_line <pr> — who records a test run, and the command as it can be run.
+_g1rc_run_line() {
+  printf 'no test run is recorded for this commit. The Team Lead runs it once, after review and green CI (it runs this pull request'\''s code on your computer), then the merge step again.\n  Run: bash %q --pr %s' \
+    "$(dirname "$_G1RC_SCRIPT_DIR")/gate1-invoke.sh" "$1"
 }
 
 # _g1rc_unpushed <project_root> — in a two-repository project that has not
@@ -585,8 +590,7 @@ _g1rc_no_test_command() {
 gate1_loop_refuses() {
   GATE1_RECEIPT_CHECK_REASON=""
   GATE1_LOOP_HEAD=""
-  local pr="$1" repo="$2" root="${3:-}" invoke
-  invoke="$(dirname "$(dirname "${BASH_SOURCE[0]}")")/gate1-invoke.sh"
+  local pr="$1" repo="$2" root="${3:-}"
   # GATE1_RECEIPT_* stand in for the receipt, the head and the folder. A loop
   # merges on its own, so outside test mode it does not see them: an empty local
   # hides whatever the environment holds, here and in everything called below.
@@ -612,7 +616,7 @@ gate1_loop_refuses() {
   fi
   if ! gate1_receipt_check "$pr" "$repo"; then
     if [ "$GATE1_RECEIPT_CHECK_STATE" = "absent" ] && gate1_receipt_validate_sha "$GATE1_RECEIPT_CHECK_HEAD"; then
-      GATE1_RECEIPT_CHECK_REASON="Gate 1: no test run is recorded for this commit. Run: bash $invoke --pr $pr --tree <a checkout of $GATE1_RECEIPT_CHECK_HEAD>"
+      GATE1_RECEIPT_CHECK_REASON="Gate 1: $(_g1rc_run_line "$pr")"
     fi
     return 0
   fi

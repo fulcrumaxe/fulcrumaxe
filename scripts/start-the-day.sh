@@ -989,6 +989,7 @@ python3 -I "$REPO_ROOT/scripts/lib/project_test_command.py" "$OWN_ROOT" check ||
 python3 -I "$REPO_ROOT/scripts/lib/code_copy.py" "$OWN_ROOT" --behind || true
 # Two repositories: one line while the plans repository lacks the engine's settings.
 python3 -I "$REPO_ROOT/scripts/lib/two_repo_gate.py" missing "$OWN_ROOT" || true
+echo "Merging a pull request: after review and green CI the Team Lead runs gate1-invoke.sh --pr N once (it runs that code on this computer), then merge-and-hook.sh."
 
 echo ""
 echo "==============================================================="

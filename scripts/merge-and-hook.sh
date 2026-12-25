@@ -489,6 +489,8 @@ else
     gate1_receipt_check "$PR" "$_PR_REPO" "$_HEAD" >/dev/null 2>&1 || true
     if [[ "${GATE1_RECEIPT_CHECK_STATE:-}" == "tests_failed" ]]; then
       echo "[merge-and-hook] Fix the failing tests, push, and run gate1-invoke.sh again." >&2
+    elif [[ "$TWO_GATE_FAIL_REASON" == *"Run: bash "*"gate1-invoke.sh --pr"* ]]; then
+      echo "[merge-and-hook] Run the line(s) above, then this merge step again." >&2
     else
       echo "[merge-and-hook] Add Gate 1 and Gate 2 markers to the PR body, or use --force-no-two-gate to bypass." >&2
     fi

@@ -187,9 +187,21 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-if [ -z "$PR_NUMBER" ] || [ -z "$TREE_ROOT" ]; then
-  echo "Usage: $0 --pr PR_NUMBER --tree TREE_ROOT [--manifest-out PATH] [--pr-head-sha SHA] [--changed-files-from FILE] [--receipt-path-out PATH]" >&2
+if [ -z "$PR_NUMBER" ]; then
+  echo "Usage: $0 --pr PR_NUMBER [--tree TREE_ROOT] [--manifest-out PATH] [--pr-head-sha SHA] [--changed-files-from FILE] [--receipt-path-out PATH]" >&2
   exit 1
+fi
+# Without --tree the wrapper makes its own copy of the pull request's head, from
+# the project this engine is installed in.
+_OWN_COPY=""
+if [ -z "$TREE_ROOT" ]; then
+  # shellcheck source=scripts/lib/project-root.sh
+  TREE_ROOT="$(source "$SCRIPT_DIR/lib/project-root.sh" && fx_trusted_main_root)" || TREE_ROOT=""
+  if [ -z "$TREE_ROOT" ]; then
+    echo "gate1-invoke: the project folder cannot be found; pass --tree" >&2
+    exit 1
+  fi
+  _OWN_COPY=1
 fi
 
 # --pr must be a bare number: quoting elsewhere prevents shell injection, but
@@ -278,12 +290,14 @@ _TWO_REPO=""
 if [ -f "$SCRIPT_DIR/lib/two_repo_gate.py" ]; then
   _TWO_REPO="$(python3 -I "$SCRIPT_DIR/lib/two_repo_gate.py" is)" || _TWO_REPO=""
 fi
-if [ "$_TWO_REPO" = yes ]; then
-  git -C "$TREE_ROOT" fetch --quiet --no-tags code-plane 2>/dev/null || true
+_CODE_REMOTE=origin
+[ "$_TWO_REPO" != yes ] || _CODE_REMOTE=code-plane
+if [ "$_TWO_REPO" = yes ] || [ -n "$_OWN_COPY" ]; then
+  git -C "$TREE_ROOT" fetch --quiet --no-tags "$_CODE_REMOTE" 2>/dev/null || true
 fi
-if [ "$_TWO_REPO" = yes ] &&
-   ! git -C "$TREE_ROOT" merge-base --is-ancestor "$PR_HEAD_SHA" HEAD 2>/dev/null; then
-  git -C "$TREE_ROOT" fetch --quiet --no-tags code-plane "refs/pull/$PR_NUMBER/head" 2>/dev/null || true
+if [ -n "$_OWN_COPY" ] || { [ "$_TWO_REPO" = yes ] &&
+   ! git -C "$TREE_ROOT" merge-base --is-ancestor "$PR_HEAD_SHA" HEAD 2>/dev/null; }; then
+  git -C "$TREE_ROOT" fetch --quiet --no-tags "$_CODE_REMOTE" "refs/pull/$PR_NUMBER/head" 2>/dev/null || true
   _SOURCE_TREE="$TREE_ROOT"
   _PR_TREE_HOME="$(mktemp -d)"
   chmod 755 "$_PR_TREE_HOME"
