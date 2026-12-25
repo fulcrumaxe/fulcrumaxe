@@ -140,12 +140,45 @@ else
   no "before the push the gate says what to commit (rc=$RC)"
 fi
 
-run bash -c "$(missing | sed 's/^.*Run: //')"
+fix="$(missing | sed 's/^.*Run: //')"
+git -C "$P" checkout -q -b side
+run bash -c "$fix"
+if [[ $RC -ne 0 ]] && grep -q "first switch to the branch main" <<<"$OUT"; then
+  ok "the printed command stops off the default branch"
+else
+  no "the printed command stops off the default branch (rc=$RC)"
+fi
+git -C "$P" checkout -q main
+echo mine >"$P/notes.txt"
+git -C "$P" add notes.txt
+run bash -c "$fix"
 if [[ $RC -eq 0 && -z "$(missing)" ]]; then
   ok "the printed command puts the settings on the plans repository"
 else
   no "the printed command puts the settings on the plans repository (rc=$RC)"
 fi
+if ! git -C "$T/plans.git" cat-file -e main:notes.txt 2>/dev/null &&
+  git -C "$P" diff --cached --name-only | grep -qx notes.txt; then
+  ok "and leaves what else was staged staged, not committed"
+else
+  OUT="$(git -C "$P" status --short)"
+  no "and leaves what else was staged staged, not committed"
+fi
+
+# A code_repo without code_copy (set up by hand) stays on the path it had.
+cp "$P/.autonomous-team/config.json" "$T/config.saved"
+python3 - "$P/.autonomous-team/config.json" <<'PY'
+import json, sys
+config = json.load(open(sys.argv[1]))
+config.pop("code_copy")
+json.dump(config, open(sys.argv[1], "w"), indent=2)
+PY
+if [[ -z "$(python3 -I "$E/scripts/lib/two_repo_gate.py" is)$(python3 -I "$E/scripts/lib/two_repo_gate.py" plans)$(missing)" ]]; then
+  ok "code_repo without code_copy is not treated as two repositories"
+else
+  no "code_repo without code_copy is not treated as two repositories"
+fi
+cp "$T/config.saved" "$P/.autonomous-team/config.json"
 
 # A local edit after the push must not count: only what is pushed does.
 set_tests '["false"]'
@@ -209,6 +242,14 @@ if [[ $RC -ne 0 ]] && grep -q "give different" <<<"$said" && ! merged four.txt; 
 else
   OUT="$said$OUT"
   no "two different test commands are refused (rc=$RC)"
+fi
+
+pr 5 five.txt five
+merge 5
+if [[ $RC -ne 0 ]] && ! merged five.txt; then
+  ok "a pull request whose tests were never run does not merge"
+else
+  no "a pull request whose tests were never run does not merge (rc=$RC)"
 fi
 
 echo

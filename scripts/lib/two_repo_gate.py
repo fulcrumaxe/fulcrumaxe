@@ -62,7 +62,9 @@ def two_repo(root):
     config = _read(root, CONFIG)
     code = config.get("code_repo")
     repo = config.get("repo") or _read(root, ".autonomous-team/project.json").get("repo")
-    return bool(code) and code != repo
+    # `code_copy` is what the two-repository install writes; a project set up
+    # with a code_repo by hand keeps the path it had.
+    return bool(code) and code != repo and config.get("code_copy") is True
 
 
 def plans_branch(root):
@@ -86,9 +88,14 @@ def fetch_plans(root):
 def commands(root):
     """The one line that puts the engine's settings on the plans repository."""
     r, b = shlex.quote(root), shlex.quote(plans_branch(root))
-    return ("git -C %s add %s %s && { git -C %s diff --cached --quiet || git -C %s commit -m "
-            "'Add the engine settings'; } && git -C %s pull --rebase --autostash origin %s && "
-            "git -C %s push origin HEAD:%s" % (r, STAMP, CONFIG, r, r, r, b, r, b))
+    # Stops off the default branch (it would publish that branch), and commits
+    # these two files only, whatever else is staged.
+    files = "%s %s" % (STAMP, CONFIG)
+    return ("{ [ \"$(git -C %s branch --show-current)\" = %s ] || { echo \"first switch to the branch %s\" >&2; "
+            "false; }; } && git -C %s add %s && { git -C %s diff --cached --quiet -- %s || git -C %s commit "
+            "-m 'Add the engine settings' -- %s; } && git -C %s pull --rebase --autostash origin %s && "
+            "git -C %s push origin HEAD:%s"
+            % (r, b, plans_branch(root), r, files, r, files, r, files, r, b, r, b))
 
 
 def missing(root):
