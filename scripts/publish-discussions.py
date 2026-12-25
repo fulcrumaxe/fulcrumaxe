@@ -38,6 +38,7 @@ sys.path.insert(0, str(ENGINE_ROOT))
 
 from fx_engine import fx_paths  # noqa: E402
 from fx_engine.discussion_status import (  # noqa: E402
+    body_may_be_rewritten,
     extract_blocked_by,
     extract_status_anchored,
     read_marker,
@@ -289,8 +290,8 @@ def post(root: Path, number_arg: str, file_arg: str) -> None:
     if path.name == "comment.md":
         _graphql(_COMMENT, id=found["id"], body=text)
     else:
-        if extract_status_anchored(found["body"]) != "DISCUSSING":
-            raise Refused(f"D#{number_arg} is not DISCUSSING any more; ask the person before changing its body")
+        if not body_may_be_rewritten(found["body"]):
+            raise Refused(f"D#{number_arg} is not DISCUSSING or CONSENSUS; ask the person before changing its body")
         edited = found.get("lastEditedAt")
         if edited and datetime.fromisoformat(edited.replace("Z", "+00:00")).timestamp() > path.stat().st_mtime:
             raise Refused(f"D#{number_arg} was edited after {path} was written; ask the person")
