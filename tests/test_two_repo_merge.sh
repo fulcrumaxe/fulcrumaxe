@@ -147,7 +147,7 @@ else
   no "before the push the gate says what to commit (rc=$RC)"
 fi
 
-fix="$(missing | sed 's/^.*Run: //')"
+fix="$(missing | sed -n 's/^.* Run: //p')"
 git -C "$P" checkout -q -b side
 run bash -c "$fix"
 if [[ $RC -ne 0 ]] && grep -q "only main is pushed" <<<"$OUT"; then
@@ -161,6 +161,11 @@ git -C "$P" add notes.txt
 run bash -c "$fix"
 if [[ $RC -eq 0 && -z "$(missing)" ]]; then
   ok "the printed command works on the empty plans repository"
+  if grep -qE 'Pushing [0-9]+ engine files and the settings to branch main of acme/plans' <<<"$OUT"; then
+    ok "and says first what it pushes where"
+  else
+    no "and says first what it pushes where"
+  fi
 else
   no "the printed command works on the empty plans repository (rc=$RC)"
 fi
@@ -263,7 +268,7 @@ fi
 # The plans repository names a command; the code repository's main then gets a
 # different one: refused, not guessed.
 set_tests '["npm","test"]'
-run bash -c "$(missing | sed 's/^.*Run: //')"
+run bash -c "$(missing | sed -n 's/^.* Run: //p')"
 git -C "$T/dev" fetch -q origin
 git -C "$T/dev" checkout -q -B main origin/main
 mkdir -p "$T/dev/.autonomous-team"

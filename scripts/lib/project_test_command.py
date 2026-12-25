@@ -274,7 +274,7 @@ def check(root):
 
             if two_repo_gate.two_repo(root):
                 print("[tests] Two repositories: this is checked again at each start of day, once the code "
-                      "is in this folder (git pull). The gate reads the pushed setting, so also run: %s"
+                      "is in this folder (git pull). The gate reads the pushed setting, so also push it.\n  Run: %s"
                       % two_repo_gate.push_command(root))
         except (ImportError, ValueError):
             pass  # a copy of this file alone, or a config said above

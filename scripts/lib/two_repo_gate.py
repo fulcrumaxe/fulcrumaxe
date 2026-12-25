@@ -81,9 +81,9 @@ def fetch_plans(root):
         return code_copy.fetch(root, "origin", plans_branch(root))
     except (code_copy.CopyError, OSError, ValueError):
         raise ValueError(
-            "the plans repository could not be fetched, so its test command is unknown. If nothing was "
-            "pushed there yet, run: %s . Otherwise check that `git remote -v` in %s names the repositories "
-            "in %s, and that `git fetch origin` works." % (push_command(root), root, CONFIG)) from None
+            "the plans repository could not be fetched, so its test command is unknown. Check that "
+            "`git remote -v` in %s names the repositories in %s and that `git fetch origin` works. If "
+            "nothing was pushed there yet:\n  Run: %s" % (root, CONFIG, push_command(root))) from None
 
 
 # What the install writes that its manifest does not record (merged files and
@@ -183,6 +183,9 @@ def publish(root):
         done = _run(root, "pull", "--rebase", "--autostash", "origin", branch)
         if done.returncode:
             return stop("git pull failed: %s." % done.stderr.strip())
+    print("[two-repo] Pushing %d engine files and the settings to branch %s of %s."
+          % (len(set(engine_files(root)) & set(names)), branch, _read(root, CONFIG).get("repo") or "origin"),
+          flush=True)
     done = _run(root, "push", "origin", "HEAD:refs/heads/" + branch)
     if done.returncode:
         return stop("git push failed: %s." % done.stderr.strip())
@@ -198,7 +201,7 @@ def missing(root):
     if not two_repo(root):
         return ""
     ref = "refs/remotes/origin/" + plans_branch(root)
-    run = " Run: " + push_command(root)
+    run = "\n  Run: " + push_command(root)  # its own line, so it can be copied
     if not _git(root, "rev-parse", "--verify", ref):
         return ("Two repositories: nothing from this folder is on the plans repository yet, so no pull "
                 "request can be merged." + run)
@@ -242,7 +245,7 @@ def combined(code, plans):
     if not plans.has(STAMP):
         if code.has(STAMP):
             return code  # set up on the code repository itself: as before
-        raise ValueError("the plans repository's default branch has no %s. Run: %s"
+        raise ValueError("the plans repository's default branch has no %s.\n  Run: %s"
                          % (STAMP, push_command(plans.root)))
     if plans.has(CONFIG) and plans.json(CONFIG) is None:
         raise ValueError("%s on the plans repository is not a JSON object" % CONFIG)

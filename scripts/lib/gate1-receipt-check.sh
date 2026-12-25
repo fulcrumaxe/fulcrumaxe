@@ -538,10 +538,9 @@ gate1_receipt_check() {
   GATE1_RECEIPT_CHECK_STATE="$state"
   GATE1_RECEIPT_CHECK_REASON="$reason"
   [ "$state" = "ok" ] && return 0
-  # "no tests" in a two-repository project can simply be an unpushed command.
-  case "$reason" in
-    *"declares no tests"*) GATE1_RECEIPT_CHECK_REASON="$(_g1rc_unpushed "")$reason" ;;
-  esac
+  # In a two-repository project the cause can simply be an unpushed test command
+  # ("routes to no suite"): then the push comes first.
+  [ "$state" = "tests_failed" ] || GATE1_RECEIPT_CHECK_REASON="$(_g1rc_unpushed "")$reason"
   return 1
 }
 
