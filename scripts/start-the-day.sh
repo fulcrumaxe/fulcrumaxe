@@ -677,6 +677,13 @@ else
   done
 fi
 
+# Discussion text an agent wrote and nothing has posted yet. Named here even with
+# --no-sweeps, so a new Discussion or a Spec is not lost in a worktree.
+echo ""
+echo "## Unposted Discussion text"
+python3 "$REPO_ROOT/scripts/publish-discussions.py" list | sed 's/^/  /' \
+  || echo "  warn: could not list the outboxes (see the error above)"
+
 # ── 3. Morning sweeps ────────────────────────────────────────────────────────
 echo ""
 echo "## 3. Morning sweeps"

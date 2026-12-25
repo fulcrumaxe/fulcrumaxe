@@ -108,4 +108,9 @@ node_modules/
 .env
 .env.*
 !.env.example
+
+# Private Discussion text waiting to be published. The `waiting` file stays visible,
+# so a worktree that holds such text does not look unchanged.
+.discussion-outbox/*
+!.discussion-outbox/waiting
 # <<< AUTONOMOUS_TEAM_BOOTSTRAP_GITIGNORE_END <<<
