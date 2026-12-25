@@ -2155,6 +2155,15 @@ CP_DEFAULTS_DST="$TARGET/.autonomous-team/config.json"
 if [[ -f "$CP_DEFAULTS_TEMPLATE" ]]; then
   if [[ -f "$CP_DEFAULTS_DST" ]]; then
     echo "[=] .autonomous-team/config.json already exists — skipping"
+    # An earlier install wrote this limit. The file is the project's: say, do not change.
+    python3 -I -c '
+import json, sys
+p = json.load(open(sys.argv[1])).get("policies", {})
+if p.get("code-reviewer", {}).get("max_concurrent") == 2 and "concurrency_cap_total" not in p.get("team_lead", {}):
+    print("NOTE: policies.code-reviewer.max_concurrent is still 2 in .autonomous-team/config.json, so a reviewer "
+          "cannot start once 2 agents of any kind run. Nothing was changed. New installs set "
+          "policies.team_lead.concurrency_cap_total (6) and concurrency_cap_executors (3) instead.")
+' "$CP_DEFAULTS_DST" 2>/dev/null || true
   elif [[ "$DRY_RUN" == "true" ]]; then
     echo "[dry-run] would copy: $CP_DEFAULTS_TEMPLATE → $CP_DEFAULTS_DST"
   else

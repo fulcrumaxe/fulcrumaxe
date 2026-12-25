@@ -376,7 +376,6 @@ doc = {
         "build": ""
     }),
     "toolchain": defaults.get("toolchain", {}),
-    "concurrency_cap": defaults.get("concurrency_cap", 2),
     "executor_token_cap": defaults.get("executor_token_cap", 60000),
     "mcp_servers": [],
     "task_source": {

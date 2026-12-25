@@ -125,6 +125,12 @@ Review checklist:
    `needs-fix` and note that `run.mjs` must be updated (or already was, but the spec failed to
    load for another reason).
 
+   INSTALLED PROJECT (the engine is in `.fulcrumaxe/`): do NOT run gate1-invoke.sh.
+   The sandbox refuses it inside your worktree, and it is not yours to run: the Team
+   Lead runs it from the main session before the merge. Skip the rest of this step,
+   say in your review that Gate 1 is the Team Lead's, and do not count its absence
+   against the pull request.
+
    Run the test runner helper (auto-detects suites from the PR diff) through
    the caller-side wrapper, `scripts/gate1-invoke.sh`, so the runner copy
    that executes is the operator's and not the PR head's. Your cwd is your

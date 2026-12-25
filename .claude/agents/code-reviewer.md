@@ -375,6 +375,11 @@ Behavior:
 Applies only under `HOST_EXECUTION: host` — see the HOST_EXECUTION section
 above. Under `static-only`, this whole section is skipped.
 
+**In an installed project (the engine is in `.fulcrumaxe/`), skip this section too.**
+The sandbox refuses `gate1-invoke.sh` inside your worktree; the Team Lead runs it from
+the main session before the merge. Say so in your review and do not count its absence
+against the pull request.
+
 Code-reviewer must execute tests, not just read them. Run Gate 1 through the
 caller-side wrapper, `scripts/gate1-invoke.sh`, rather than invoking
 `scripts/run-pr-tests.sh` directly. This separates which *copy* of the

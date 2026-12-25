@@ -146,6 +146,23 @@ for role in executor code-reviewer; do
 done
 
 echo ""
+echo "=== a named total is the one number, for every role ==="
+for role in executor code-reviewer project-manager; do
+  s=$(new_scratch)
+  printf '%s\n' '{"gates": {"budget_check": false, "subscription_throttle": false},
+    "policies": {"executor": {"max_concurrent": 3}, "team_lead": {"concurrency_cap_total": 6}}}' >"$s/config.json"
+  seed_fillers "$s/fleet" 5
+  rc=$(run_gate "$s/fleet" "$s" "$role" "total-$role-1" 0)
+  rc2=$(run_gate "$s/fleet" "$s" "$role" "total-$role-2" 0)
+  if [[ "$rc" == "0" && "$rc2" == "1" ]] && grep -q "per_project_cap_exceeded" "$s/last-stderr.txt"; then
+    ok "role=$role starts at 5/6 and is blocked at 6/6"
+  else
+    fail "role=$role with a total of 6: got exit=$rc then $rc2: $(cat "$s/last-stderr.txt")"
+  fi
+  rm -rf "$s"
+done
+
+echo ""
 echo "======================================="
 echo "Results: ${PASS} passed, ${FAIL} failed"
 echo "======================================="
