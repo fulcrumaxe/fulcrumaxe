@@ -113,10 +113,27 @@ expect 1 "the same agent stopping again releases nothing more"
 stop code-reviewer r2
 expect 0 "the second one stops: none left"
 
-# A spawn that fails after the check registered it (--pr forgotten).
-spawn code-reviewer
+# A spawn that fails after the check registered it (its prompt cannot be built).
+printf '\n{{no_such_value}}\n' >>"$E/fx_engine/spawn_templates/technical-architect.tmpl"
+spawn technical-architect
 if [[ $RC -ne 0 ]]; then ok "a spawn that cannot be built fails"; else no "a spawn that cannot be built fails"; fi
 expect 0 "and leaves no slot behind"
+
+# The phased merge step runs the gate itself only on a clean, empty answer.
+block="$(sed -n '/_TWO_REPO_RC=0$/,/^ *fi$/p' "$ENGINE/scripts/loop-phased-step5.sh")"
+by_hand() { # <what two_repo_gate.py prints> <its exit code>
+  OUT="$(ANSWER="$1" CODE="$2" bash -c 'set -euo pipefail
+    python3() { printf "%s" "$ANSWER"; return "$CODE"; }
+    _GATE1_BY_HAND=""; SCRIPT_DIR=x; PR_NUM=1; GATE1_RECEIPT_LINE=""
+    eval "$1"
+    echo "by-hand=$_GATE1_BY_HAND"' _ "$block" 2>&1)"
+}
+by_hand "" 0
+if [[ "$OUT" == "by-hand=" ]]; then ok "one repository: the loop runs the gate"; else no "one repository: the loop runs the gate"; fi
+by_hand yes 0
+if [[ "$OUT" == *by-hand=1 ]]; then ok "two repositories: the loop does not"; else no "two repositories: the loop does not"; fi
+by_hand "" 2
+if [[ "$OUT" == *"not run"*by-hand=1 ]]; then ok "no clear answer: the loop does not, and says so"; else no "no clear answer: the loop does not, and says so"; fi
 
 echo
 echo "Results: $PASS passed, $FAIL failed"
