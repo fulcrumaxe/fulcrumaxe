@@ -80,9 +80,13 @@ def hooks_of(settings):
     found = {}
     for event, entries in settings.get("hooks", {}).items():
         for entry in entries:
+            matcher = entry.get("matcher", "")
+            # "" and ".*" both mean every agent; the install writes the second.
+            if event == "SubagentStop" and matcher == ".*":
+                matcher = ""
             for hook in entry.get("hooks", []):
                 script = re.findall(r"[\w-]+\.(?:sh|py)\b", hook["command"])[-1]
-                found[(event, entry.get("matcher", ""), script)] = hook["command"]
+                found[(event, matcher, script)] = hook["command"]
     return found
 
 
@@ -147,7 +151,8 @@ class Fresh(unittest.TestCase):
         ours = set(hooks_of(load(os.path.join(SRC, ".claude", "settings.json"))))
         theirs = set(hooks_of(self.settings()))
         missing = {key for key in ours - theirs if (key[0], key[2]) not in NOT_INSTALLED}
-        self.assertEqual(missing, set(), "install these, or give a reason in NOT_INSTALLED")
+        self.assertEqual(missing, set(), "install these, or give a reason in NOT_INSTALLED; the install wrote "
+                         + json.dumps(self.settings().get("hooks")))
         stale = set(NOT_INSTALLED) - {(event, script) for event, _, script in ours - theirs}
         self.assertEqual(stale, set(), "these reasons are no longer needed")
 
