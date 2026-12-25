@@ -39,6 +39,14 @@ def on_terminal(state, script, args, lines_for, todo):
     env = dict(os.environ, AUTONOMOUS_TEAM_STATE_DIR=state, TERM="dumb")
     for name in ("COLDSTART_AGENT_DRIVEN", "COLDSTART_HALT_NONINTERACTIVE"):
         env.pop(name, None)
+    # A stand-in gh: logged in only when GH_STUB_LOGIN is set.
+    stubs = os.path.join(state, "stubs")
+    os.makedirs(stubs, exist_ok=True)
+    with open(os.path.join(stubs, "gh"), "w") as fh:
+        fh.write('#!/bin/sh\n[ "$1 $2" = "api user" ] && [ -n "$GH_STUB_LOGIN" ] '
+                 '&& echo "$GH_STUB_LOGIN" && exit 0\nexit 1\n')
+    os.chmod(os.path.join(stubs, "gh"), 0o755)
+    env["PATH"] = stubs + os.pathsep + env["PATH"]
     master, slave = pty.openpty()
     proc = subprocess.Popen(["bash", "-c", script, FLOW, *args], stdin=slave,
                             stdout=slave, stderr=slave, env=env,
@@ -114,11 +122,24 @@ check("every question was asked", left == 0, "%d never asked" % left)
 compare("answers.json holds what was typed", topics, lambda q: typed(q["id"]))
 
 print("Enter on every question")
-rc, out, topics, left = interview(lambda qid: [""])
+rc, out, topics, left = interview(
+    lambda qid: ["", "octo-person"] if qid == "boss_github_username" else [""])
 check("the interview ends with 0", rc == 0, "rc %s: %s" % (rc, out[-400:]))
 check("every question was asked", left == 0, "%d never asked" % left)
+check("an empty login with no gh is asked again", out.count("This one is needed") == 1,
+      str(out.count("This one is needed")))
 compare("answers.json holds the defaults", topics,
-        lambda q: "proj" if q["id"] == "project_name" else str(q.get("default", "")))
+        lambda q: "proj" if q["id"] == "project_name"
+        else "octo-person" if q["id"] == "boss_github_username" else str(q.get("default", "")))
+
+print("the account gh is logged in with is offered")
+os.environ["GH_STUB_LOGIN"] = "gh-person"
+rc, out, topics, left = interview(lambda qid: [""])
+del os.environ["GH_STUB_LOGIN"]
+check("it is shown as the default", "[gh-person]" in out, out[-600:])
+check("and Enter takes it", rc == 0 and left == 0
+      and topics.get("identity", {}).get("boss_github_username") == "gh-person",
+      "rc %s: %r" % (rc, topics.get("identity")))
 
 print("answers that are refused are asked again")
 bad = {
@@ -186,20 +207,23 @@ with tempfile.TemporaryDirectory() as state, tempfile.TemporaryDirectory() as fo
           repr(after["dials"]["agent.spawn"]))
     check("and it is said on screen", "your answers are now in" in out, out[-600:])
 
-print("without a login nothing is written, and one command is named")
+print("answers that cannot be applied stop the run, and one command is named")
 with tempfile.TemporaryDirectory() as state, tempfile.TemporaryDirectory() as folder:
     path = project(folder, INSTALLED)
-    before = read(path)
-    rc, out, left = on_terminal(state, FLOW_RUN, [folder], lambda qid: [""], ASKED)
-    check("the flow ends with 0", rc == 0, "rc %s: %s" % (rc, out[-600:]))
-    check("config.json is byte for byte the same", read(path) == before)
+    with open(path, "w") as fh:
+        fh.write("{broken")
+    rc, out, left = on_terminal(
+        state, FLOW_RUN, [folder],
+        lambda qid: ["octo-person" if qid == "boss_github_username" else ""], ASKED)
+    check("the flow does not end with 0", rc != 0, "rc %s: %s" % (rc, out[-600:]))
+    check("config.json is byte for byte the same", read(path) == "{broken")
     check("it says the answers are only stored", "NOT yet in" in out, out[-600:])
     command = [line.strip() for line in out.splitlines() if "generate.py --answers" in line]
     check("and gives the command", len(command) == 1, repr(command))
     with open(path, "w") as fh:
-        json.dump(dict(INSTALLED, boss_github_username="octo-person"), fh)
+        json.dump(INSTALLED, fh)
     done = subprocess.run(command[0] if command else "false", shell=True, capture_output=True, text=True)
-    check("which works once the login is in the file", done.returncode == 0, done.stderr)
+    check("which works once the file is readable", done.returncode == 0, done.stderr)
     with open(path, "w") as fh:
         fh.write("{broken")
     done = subprocess.run(command[0] if command else "false", shell=True, capture_output=True, text=True)

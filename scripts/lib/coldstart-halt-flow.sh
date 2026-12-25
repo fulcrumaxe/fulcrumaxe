@@ -105,7 +105,12 @@ _coldstart_halt_ask() {
     ans="${ans#"${ans%%[![:space:]]*}"}"
     ans="${ans%"${ans##*[![:space:]]}"}"
     if [[ "$qid" == "boss_github_username" && -n "$ans" ]] && ! _self_login_grammar_ok "$ans"; then
-      echo "  That is not a GitHub login (letters, digits and single hyphens, at most 39). Type it without @, or press Enter to leave it unset." >&2
+      echo "  That is not a GitHub login (letters, digits and single hyphens, at most 39). Type it without @." >&2
+      continue
+    fi
+    # Without it no settings are written from the answers, so it is asked again.
+    if [[ "$qid" == "boss_github_username" && -z "$ans" && -z "$default" ]]; then
+      echo "  This one is needed: without it your answers are not put into config.json. (Ctrl-D stops.)" >&2
       continue
     fi
     break
@@ -279,6 +284,10 @@ PYEOF
     while IFS=$'\x1f' read -r -u 3 qid qprompt qwhy qdefault; do
       [[ -z "$qid" ]] && continue
       local ans
+      # The account gh is logged in with, offered; the person can type another.
+      if [[ "$qid" == "boss_github_username" && -z "$qdefault" && "${COLDSTART_HALT_NONINTERACTIVE:-0}" -ne 1 ]]; then
+        qdefault="$(gh api user --jq .login 2>/dev/null)" && _self_login_grammar_ok "$qdefault" || qdefault=""
+      fi
       if ! ans="$(_coldstart_halt_ask "$qprompt" "$qwhy" "$qdefault" "$qid")"; then
         COLDSTART_INTERVIEW_STOPPED=1
         break
@@ -403,6 +412,8 @@ _coldstart_halt_apply() {
     echo "[coldstart] your answers are stored but NOT yet in $out/config.json. Fix what is named above" >&2
     echo "            (for the login: add \"boss_github_username\": \"<login>\" to that file), then run:" >&2
     echo "    python3 $_GENERATE --answers $answers --out $out" >&2
+    echo "            Then run the same coldstart command again." >&2
+    return 1
   fi
 }
 
@@ -451,7 +462,7 @@ coldstart_halt_flow() {
   _coldstart_halt_interview "$project_name" "$session" "$mode" "$repo_path"
   [[ "$COLDSTART_INTERVIEW_STOPPED" -eq 1 ]] && return 0
   if [[ "${COLDSTART_AGENT_DRIVEN:-0}" -ne 1&& "${COLDSTART_HALT_NONINTERACTIVE:-0}" -ne 1 ]]; then
-    _coldstart_halt_apply "$repo_path" "$session"
+    _coldstart_halt_apply "$repo_path" "$session" || return 1
   fi
   _coldstart_halt_tutorial_offer "$session"
   _coldstart_halt_seed_backlog_offer "$session"

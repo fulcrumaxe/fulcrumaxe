@@ -49,4 +49,11 @@
 - [Click by element reference, never by zoomed coordinates](feedback_browser_click_by_ref.md) — In browser automation, click by element reference, never by coordinates read off a zoomed screenshot (a zoom has its own pixel frame)
 - [Verify the code-host identity before any write](feedback_verify_identity_before_write.md) — Verify the active code-host identity before any write, and after any admin step run under another account
 - [Stray commondir files break every worktree agent](feedback_stray_commondir.md) — If every worktree-isolated agent fails with a git-config or not-a-git-repository error, look for a stray .git/commondir or .git/config.worktree in the
+- [Use every control before saying ready](feedback_click_every_control.md) — press every button, save, reload and undo; a look is not enough
+- [Gates prove coverage, not count](feedback_coverage_not_count.md) — list what each run exercised before claiming it works
+- [A real pass before a new direction](feedback_real_pass_before_new_direction.md) — one thin end-to-end slice first, and count what breaks
+- [Cost comes from the bill](feedback_billed_cost_not_meter.md) — quote the provider's billing, not your own meter
+- [A port is one to one](feedback_port_one_to_one.md) — no look-alikes, no silent cuts
+- [Repeat the whole question on top](feedback_repeat_the_question_in_full.md) — "still open" says nothing to someone who missed it
+- [Fix what a normal day needs](feedback_fix_what_a_normal_day_needs.md) — park the rest with one line each; try it for real early
 - [Small operating rules: local clock, no git in guarded workspaces, workflow opt-in, role fit](feedback_ops_hygiene_misc.md) — Use the owner's local clock for today and tonight, and never defer work to tomorrow while budget and hours remain
