@@ -12,10 +12,10 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1956 |
-| project | 429 |
-| unclear | 1278 |
-| files | 689 |
+| engine | 1957 |
+| project | 437 |
+| unclear | 1287 |
+| files | 691 |
 
 | File | engine | project | unclear |
 |---|---|---|---|
@@ -334,7 +334,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/setup-dev.sh | 1 | 1 | 0 |
 | scripts/setup-state-dir.sh | 0 | 1 | 4 |
 | scripts/smoke-test.sh | 1 | 3 | 0 |
-| scripts/spawn-agent.sh | 20 | 0 | 13 |
+| scripts/spawn-agent.sh | 22 | 0 | 15 |
 | scripts/spawn-browser-tester.sh | 4 | 0 | 3 |
 | scripts/spawn-hourly-stats.sh | 5 | 0 | 0 |
 | scripts/spawn-run-analyst-if-stale.sh | 3 | 0 | 0 |
@@ -342,7 +342,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/spec-context-oracle.py | 1 | 0 | 1 |
 | scripts/start-dashboard.sh | 6 | 0 | 3 |
 | scripts/start-live-analyst.sh | 3 | 0 | 0 |
-| scripts/start-the-day.sh | 35 | 0 | 3 |
+| scripts/start-the-day.sh | 38 | 0 | 3 |
 | scripts/stop-dashboard.sh | 1 | 0 | 0 |
 | scripts/stop-live-analyst.sh | 1 | 0 | 0 |
 | scripts/subagent-stop-hook.sh | 0 | 0 | 4 |
@@ -370,8 +370,8 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/tui-local.sh | 1 | 1 | 0 |
 | scripts/tui-tester/pilot-sweep.py | 1 | 0 | 2 |
 | scripts/tui-tester/tmux-sweep.sh | 2 | 0 | 1 |
-| scripts/update-apply.sh | 4 | 5 | 14 |
-| scripts/update-check.sh | 3 | 2 | 0 |
+| scripts/update-apply.sh | 0 | 11 | 19 |
+| scripts/update-check.sh | 0 | 4 | 1 |
 | scripts/visual-verify.sh | 1 | 1 | 0 |
 | scripts/wiki-linkcheck.sh | 1 | 1 | 0 |
 | tests/backend/test_coldstart_duckdb_init.py | 2 | 0 | 1 |
@@ -391,6 +391,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test-check-tui-anti-patterns.sh | 3 | 0 | 2 |
 | tests/test-loop-watchdog.sh | 2 | 0 | 7 |
 | tests/test_agent_scratchpad_block.sh | 5 | 2 | 3 |
+| tests/test_agent_signoff.sh | 0 | 0 | 1 |
 | tests/test_api_smoke.py | 1 | 1 | 0 |
 | tests/test_append_loop_metrics.sh | 4 | 0 | 0 |
 | tests/test_assert_not_contains_dash_needle.sh | 1 | 1 | 0 |
@@ -693,6 +694,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_transcript_tailer.py | 0 | 0 | 1 |
 | tests/test_tree_capability.sh | 3 | 2 | 1 |
 | tests/test_triage_orphan_diffs.sh | 6 | 0 | 6 |
+| tests/test_trial_gaps_small.sh | 3 | 0 | 0 |
 | tests/test_tui_tester_pilot_sweep_job.sh | 2 | 0 | 0 |
 | tests/test_two_gate_check.sh | 2 | 0 | 0 |
 | tests/test_two_repo_merge.sh | 0 | 0 | 1 |
