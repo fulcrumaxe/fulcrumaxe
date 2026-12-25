@@ -39,6 +39,12 @@ def test_the_claude_key_is_said_but_never_unset(tmp_path):
     assert "Run:" not in warn(tmp_path, ANTHROPIC_API_KEY="abc")
 
 
+def test_the_claude_auth_token_is_treated_like_the_key(tmp_path):
+    out = warn(tmp_path, ANTHROPIC_AUTH_TOKEN="abc", A_TOKEN="abc")
+    assert "env -u A_TOKEN claude" in out and "-u ANTHROPIC_AUTH_TOKEN" not in out
+    assert "ANTHROPIC_AUTH_TOKEN is set" in out
+
+
 def test_the_protocol_rename_needs_no_gnu_sed():
     lines = (ROOT / "loop-bootstrap" / "bootstrap.sh").read_text(encoding="utf-8").splitlines()
     rules = [line.split("'")[1] for line in lines if line.strip().startswith("-e 's#`/")]

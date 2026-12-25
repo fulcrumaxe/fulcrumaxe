@@ -19,7 +19,7 @@ LIKELY = re.compile(
 # The logins the session itself runs on.
 NORMAL = {"GH_TOKEN", "GITHUB_TOKEN"}
 # Can be the person's own Claude login: said, but never put in the unset command.
-CLAUDE_LOGIN = "ANTHROPIC_API_KEY"
+CLAUDE_LOGINS = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
 NOT_A_SECRET = {"true", "false", "yes", "no", "none", "null"}
 
 
@@ -63,13 +63,14 @@ def main(argv):
                 return
     except OSError:
         pass
-    others = [name for name in names if name != CLAUDE_LOGIN]
+    others = [name for name in names if name not in CLAUDE_LOGINS]
     if others:
         unset = " ".join(f"-u {name}" for name in others)
         print(f"  [WARN] Agents in this session can read keys, for example: {', '.join(others)}")
         print(f"  Run: env {unset} claude    (after closing this session, to start a clean one)")
-    if CLAUDE_LOGIN in names:
-        print(f"  [WARN] {CLAUDE_LOGIN} is set and agents can read it. It may be your Claude login: you decide.")
+    for name in names:
+        if name in CLAUDE_LOGINS:
+            print(f"  [WARN] {name} is set and agents can read it. It may be your Claude login: you decide.")
     try:
         with open(marker, "w", encoding="utf-8") as fh:
             fh.write(today + "\n")

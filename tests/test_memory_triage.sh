@@ -113,8 +113,8 @@ fi
 SEED_FILES=$(find "$FIXTURE_DIR" -maxdepth 1 -name 'feedback_*.md' | sort)
 total=$(echo "$SEED_FILES" | wc -l)
 transferable=$(grep -l '^tier: transferable$' $SEED_FILES | wc -l)
-[ "$total" -eq 52 ] && check "seed corpus has 52 files" "ok" || check "seed corpus has 52 files" "found $total"
-[ "$transferable" -eq 50 ] && check "50 files are tier: transferable (seeded)" "ok" || check "50 files are tier: transferable (seeded)" "found $transferable"
+[ "$total" -eq 59 ] && check "seed corpus has 59 files" "ok" || check "seed corpus has 59 files" "found $total"
+[ "$transferable" -eq 57 ] && check "57 files are tier: transferable (seeded)" "ok" || check "57 files are tier: transferable (seeded)" "found $transferable"
 
 # frontmatter shape: opens with ---, has name/description/type/tier before the closing ---
 bad_fm=0
@@ -140,6 +140,14 @@ for s in $NEW_SEEDS; do
   { [ -f "$f" ] && grep -q '^tier: transferable$' "$f" && grep -q '^\*\*Why:\*\*' "$f" && grep -q '^\*\*How to apply:\*\*' "$f"; } || { echo "  incomplete new seed: $s" >&2; bad_new=$((bad_new + 1)); }
 done
 [ "$n_new" -eq 30 ] && [ "$bad_new" -eq 0 ] && check "30 new team-lesson seeds are complete" "ok" || check "30 new team-lesson seeds are complete" "$bad_new incomplete"
+
+SECOND_SEEDS="click_every_control coverage_not_count real_pass_before_new_direction billed_cost_not_meter port_one_to_one repeat_the_question_in_full fix_what_a_normal_day_needs"
+bad_new=0
+for s in $SECOND_SEEDS; do
+  f="$FIXTURE_DIR/feedback_$s.md"
+  { [ -f "$f" ] && grep -q '^tier: transferable$' "$f" && grep -q '^\*\*Why:\*\*' "$f" && grep -q '^\*\*How to apply:\*\*' "$f"; } || { echo "  incomplete new seed: $s" >&2; bad_new=$((bad_new + 1)); }
+done
+[ "$bad_new" -eq 0 ] && check "the second batch of seeds is complete" "ok" || check "the second batch of seeds is complete" "$bad_new incomplete"
 
 # MEMORY.md index: every seed listed exactly once, every entry points at a real file
 IDX="$FIXTURE_DIR/MEMORY.md"

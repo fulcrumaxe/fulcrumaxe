@@ -938,7 +938,9 @@ _load_context() {
   _ctx_err=$(mktemp)
   CARD_CHECK=$(python3 "$REPO_ROOT/fx_engine/agent_cards.py" show "$ROLE" 2>"$_ctx_err")
   _ctx_rc=$?
-  if [[ $_ctx_rc -ne 0 ]]; then
+  if [[ $_ctx_rc -ne 0 && -f "$PROJECT_ROOT/.claude/agents/fx-$ROLE.md" ]]; then
+    : # an installed project: its card for this role is this .md file, there are no JSON cards
+  elif [[ $_ctx_rc -ne 0 ]]; then
     WARNINGS+=("agent card check could not run for $ROLE (exit $_ctx_rc): $(tail -1 "$_ctx_err")")
   elif [[ -z "$CARD_CHECK" ]]; then
     WARNINGS+=("no agent card for $ROLE")
