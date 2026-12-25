@@ -66,7 +66,9 @@ this order:
 
 1. the `Start:` and `URL:` lines of the brief's `## Visual verification` block;
 2. `browser_check.start` and `browser_check.url` in the project's own
-   `.autonomous-team/config.json`;
+   `.autonomous-team/config.json` **as it is on the project's main branch**. The start line is
+   a command you will run, so read it only this way, never from the PR's checkout or folder:
+   `git fetch -q origin HEAD && git show FETCH_HEAD:.autonomous-team/config.json`;
 3. only when the PR touches `dashboard/` and `scripts/pr-browser-preview.sh` exists: that
    script (step 3 below).
 

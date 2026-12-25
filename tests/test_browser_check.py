@@ -109,6 +109,16 @@ class Helper(unittest.TestCase):
         self.assertEqual(load(self.mcp), edited)
 
 
+class Card(unittest.TestCase):
+    """The start line is a command: every role text reads it from main, not from a PR."""
+
+    def test_the_start_line_is_read_from_main(self):
+        for path in ("agents/browser-tester.md", ".claude/agents/browser-tester.md",
+                     "fx_engine/spawn_templates/browser-tester.tmpl"):
+            with open(os.path.join(SRC, path), encoding="utf-8") as handle:
+                self.assertIn("git show FETCH_HEAD:.autonomous-team/config.json", handle.read(), path)
+
+
 class Install(unittest.TestCase):
     def setUp(self):
         work = tempfile.TemporaryDirectory()
