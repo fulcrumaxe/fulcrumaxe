@@ -752,6 +752,13 @@ except Exception:
 fi
 unset _ROLE_CARD
 
+# A role whose prompt names a pull request cannot be built without one. Say so
+# here, before anything is registered, and not from inside the prompt builder.
+if [[ -z "$PR_ARG" ]] && grep -qF '{{pr_number}}' "$REPO_ROOT/fx_engine/spawn_templates/${ROLE}.tmpl" 2>/dev/null; then
+  echo "Spawn blocked: role=$ROLE works on a pull request and none was named: add --pr <N> (and --pr-plane code or --pr-plane discussion)." >&2
+  exit 1
+fi
+
 # ── 2. Build pre-spawn-check args ─────────────────────────────────────────────
 PSC_ARGS=(--role "$ROLE" --event-id "$EVENT_ID")
 [[ -n "$DISCUSSION" ]]       && PSC_ARGS+=(--discussion "$DISCUSSION")
