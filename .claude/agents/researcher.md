@@ -4,6 +4,7 @@ description: Researcher — Read-only external lookup specialist (Rex, skeptical
 model: haiku
 tier: cheap
 read_only: true
+isolation: worktree
 tools:
   allow:
     - WebFetch

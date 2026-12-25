@@ -92,6 +92,7 @@ from fx_engine import state_paths
 from fx_engine.spawn_registry import find_by_event_id
 
 MAX_BYTES = 65536
+_MAX_LEADING_RECORDS = 200
 OUTBOX_DIRNAME = ".discussion-outbox"
 SENT_DIRNAME = "sent"
 COMMENT_FILENAME = "comment.md"
@@ -169,19 +170,18 @@ def _first_message_text(agent_transcript_path: str) -> str:
     raises."""
     if not agent_transcript_path:
         return ""
+    obj = None
     try:
         with open(agent_transcript_path, "r", encoding="utf-8", errors="replace") as fh:
-            first_line = fh.readline()
-    except OSError:
+            # Claude Code may write "attachment" records (context it adds itself)
+            # ahead of the first message. Only those are passed over.
+            for _ in range(_MAX_LEADING_RECORDS):
+                obj = json.loads(fh.readline().strip())
+                if not (isinstance(obj, dict) and obj.get("type") == "attachment"):
+                    break
+    except (OSError, ValueError):
         return ""
-    first_line = first_line.strip()
-    if not first_line:
-        return ""
-    try:
-        obj = json.loads(first_line)
-    except json.JSONDecodeError:
-        return ""
-    if not isinstance(obj, dict):
+    if not isinstance(obj, dict) or obj.get("type") == "attachment":
         return ""
 
     role = obj.get("role", "")
@@ -257,7 +257,8 @@ def _resolve_identity(payload: dict) -> tuple[Optional[dict], Optional[str]]:
 
     entry = entries[0]
     agent_type = payload.get("agent_type") or ""
-    if entry.get("role") != agent_type:
+    # A layout 2 install names its agents fx-<role>; the spawn records <role>.
+    if entry.get("role") != agent_type.removeprefix("fx-"):
         return None, _warn_identity_refusal("role_mismatch")
 
     return entry, None
@@ -612,7 +613,12 @@ def _operate_maybe_on(repo_root) -> bool:
     return bool(bridge) and (not isinstance(bridge, dict) or bridge.get("operate", False) is not False)
 
 
-_SPEC_GATE_REASONS = {3: "cloud_ask", 4: "cloud_halted", 5: "cloud_unreachable"}
+def _is_installed_engine() -> bool:
+    """True when this engine sits inside a project, as <project>/.fulcrumaxe/engine."""
+    return Path(__file__).resolve().parents[1].parts[-2:] == (".fulcrumaxe", "engine")
+
+
+_SPEC_GATE_REASONS ={3: "cloud_ask", 4: "cloud_halted", 5: "cloud_unreachable"}
 
 
 def _first_time_held(discussion, text: str, code: int) -> bool:
@@ -683,8 +689,13 @@ def _process_body(text: str, role: str, discussion, client: GitHubClient, repo: 
     if _parse_status_line(text.splitlines()[0])[0] == "SPEC_READY" \
             and _parse_status_line((current_body.splitlines() or [""])[0])[0] != "SPEC_READY":
         # No repo root means the cloud gate cannot run, and whether operate is on cannot be known: refuse.
-        reason = "cloud_unreachable" if repo_root is None else \
-            _cloud_spec_ready_gate(repo_root, discussion, disc.get("title") or "", text)
+        if repo_root is None:
+            reason = "cloud_unreachable"
+        elif _is_installed_engine() and not _operate_maybe_on(repo_root):
+            # In a person's project only `publish-discussions.py ready`, after their yes, does this.
+            reason = "needs_the_persons_yes"
+        else:
+            reason = _cloud_spec_ready_gate(repo_root, discussion, disc.get("title") or "", text)
         if reason:
             return _refused_row(agent_id, role, discussion, "body", sha, reason)
 

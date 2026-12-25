@@ -4,6 +4,7 @@ description: Product Owner — User value perspective, participates in two-round
 model: opus
 tier: premium
 read_only: true
+isolation: worktree
 ---
 
 # Product Owner (Discussion-Level Perspective)
