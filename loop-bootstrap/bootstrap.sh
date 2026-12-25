@@ -2553,8 +2553,12 @@ fi
 #     never truncates an existing .gitignore, never appends a second block.
 #     Runs after the manifest: the block also keeps every installed file
 #     stageable, whatever the rules above it say.
+#     A layout migration runs it only after the old files have moved, so that a
+#     move that fails and rolls back leaves .gitignore as it was.
 GITIGNORE_TEMPLATE="$SCRIPT_DIR/templates/.gitignore.template"
 GITIGNORE_WRITTEN="false"
+fx_ignore_step() {
+local ORIG_DIR="$TARGET/.autonomous-team/adopted-originals"
 if [[ ! -f "$GITIGNORE_TEMPLATE" ]]; then
   echo "WARNING: loop-bootstrap/templates/.gitignore.template not found — skipping .gitignore install." >&2
 else
@@ -2586,6 +2590,12 @@ else
     fi
   fi
 fi
+# The saved .gitignore may be the first thing in this folder.
+if [[ "$DRY_RUN" != "true" && -d "$ORIG_DIR" && ! -e "$ORIG_DIR/.gitignore" && ! -L "$ORIG_DIR/.gitignore" ]]; then
+  echo '*' > "$ORIG_DIR/.gitignore"
+fi
+}
+[[ "$MIGRATE" == "true" && "$DRY_RUN" != "true" ]] || fx_ignore_step
 
 # 21c. CI pipeline for a repo that has none. Only when the target has no
 #      .github/workflows/ entries at all: an existing workflow is the
@@ -2679,6 +2689,7 @@ if [[ "$DRY_RUN" != "true" ]]; then
     echo ""
     echo "==> moving the layout 1 files to layout 2"
     python3 "$SCRIPT_DIR/migrate_layout.py" finish "$TARGET" "$MIG_TMP/plan.json" || exit $?
+    fx_ignore_step
   fi
 fi
 
