@@ -62,7 +62,15 @@ git -C "$P" push -q "$T/code.git" HEAD:refs/heads/main
 
 run() { OUT="$(cd "$P" && timeout 300 "$@" 2>&1 </dev/null)"; RC=$?; }
 
-run env COLDSTART_STATE_ROOT="$T/root" bash "$ENGINE/scripts/coldstart-unified.sh" --repo acme/plans --path "$P" \
+# The engine as a checkout someone installs from, without the web front ends
+# (so no packages are fetched).
+mkdir -p "$T/eng/.venv/bin" && ln -s "$(command -v python3)" "$T/eng/.venv/bin/python3"
+for d in .claude scripts loop-bootstrap fx_engine hooks agents commands open-source engine schemas templates; do
+  [[ -e "$ENGINE/$d" ]] && cp -r "$ENGINE/$d" "$T/eng/$d"
+done
+cp "$ENGINE/requirements.txt" "$T/eng/" 2>/dev/null || true
+
+run env COLDSTART_STATE_ROOT="$T/root" bash "$T/eng/scripts/coldstart-unified.sh" --repo acme/plans --path "$P" \
   --name proj --mode existing --code-repo acme/code --code-default-branch main
 E="$P/.fulcrumaxe/engine"
 if [[ $RC -ne 0 || ! -f "$E/scripts/gate1-invoke.sh" ]]; then
