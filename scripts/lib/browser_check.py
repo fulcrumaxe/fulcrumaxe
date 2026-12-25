@@ -17,6 +17,7 @@ browser-tester, the optional "start" command and "url" of the app.
 
 import json
 import os
+import re
 import shlex
 import shutil
 import sys
@@ -24,7 +25,9 @@ import tempfile
 
 NAME = "chrome-devtools"
 PACKAGE = "chrome-devtools-mcp@1.17.0"
-ARGS = ["-y", PACKAGE, "--headless", "--isolated"]
+# The last two turn off what the server would send to Google: usage statistics,
+# and page addresses looked up by its performance tools.
+ARGS = ["-y", PACKAGE, "--headless", "--isolated", "--no-usage-statistics", "--no-performance-crux"]
 CONFIG = os.path.join(".autonomous-team", "config.json")
 # Where the server finds Chrome by itself.
 USUAL_CHROME = ("/opt/google/chrome/chrome", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
@@ -37,17 +40,21 @@ class Refused(Exception):
 
 
 def chrome_args():
-    """Extra arguments naming Chrome, and a note when none was found."""
+    """Extra arguments naming Chrome, and a line for the person when there is one to say.
+
+    A path is named only where the server cannot find Chrome by itself: it goes
+    into .mcp.json, which is committed.
+    """
     if any(os.path.exists(path) for path in USUAL_CHROME):
         return [], ""
-    for path in OTHER_CHROME:
-        if os.path.exists(path):
-            return ["--executablePath", path], ""
+    found = next((path for path in OTHER_CHROME if os.path.exists(path)), None)
     for name in CHROME_NAMES:
-        found = shutil.which(name)
-        if found:
-            return ["--executablePath", found], ""
-    return [], "No Chrome was found on this computer; install it before the first look."
+        found = found or shutil.which(name)
+    if not found:
+        return [], "No Chrome was found on this computer; install it before the first look."
+    return ["--executablePath", found], (
+        f"The server cannot find Chrome at {found} by itself, so .mcp.json names that path "
+        "and the path is committed with the file.")
 
 
 def entry():
@@ -77,10 +84,15 @@ def write_json(path, data):
         raise Refused(f"{folder} is a link; left untouched.")
     os.makedirs(folder, exist_ok=True)
     mode = os.stat(path).st_mode & 0o777 if os.path.exists(path) else 0o644
+    indent = 2
+    if os.path.exists(path):  # keep the person's own indentation
+        with open(path, encoding="utf-8") as current:
+            first = re.search(r"^([ \t]+)\S", current.read(), re.MULTILINE)
+        indent = first.group(1) if first else indent
     handle, temp = tempfile.mkstemp(dir=folder, prefix=".browser-check.")
     try:
         with os.fdopen(handle, "w", encoding="utf-8") as out:
-            json.dump(data, out, indent=2, ensure_ascii=False)
+            json.dump(data, out, indent=indent, ensure_ascii=False)
             out.write("\n")
         os.chmod(temp, mode)
         os.replace(temp, path)

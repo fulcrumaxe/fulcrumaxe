@@ -575,7 +575,7 @@ elif claude mcp list 2>/dev/null | grep -q "chrome-devtools"; then
     echo "  [OK] chrome-devtools MCP has --headless"
   else
     echo "  [WARN] chrome-devtools MCP missing --headless flag"
-    echo "         Fix: claude mcp remove chrome-devtools -s local && claude mcp add -s local chrome-devtools -- npx -y chrome-devtools-mcp@1.17.0 --headless --isolated"
+    echo "         Fix: claude mcp remove chrome-devtools -s local && claude mcp add -s local chrome-devtools -- npx -y chrome-devtools-mcp@1.17.0 --headless --isolated --no-usage-statistics --no-performance-crux"
     SELFHEAL_WARNS+=("chrome-devtools MCP missing --headless")
   fi
 else

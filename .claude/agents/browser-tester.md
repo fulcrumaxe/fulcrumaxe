@@ -103,6 +103,9 @@ Parse the `mcpServers` object. Look for a server entry whose name or configurati
 browser/DevTools capability (common keys: `chrome-devtools`, `browser`, `playwright`,
 `puppeteer`, `devtools`). The tool prefix is `mcp__SERVERNAME__`.
 
+The server the engine adds runs with Google's usage statistics and the performance tools'
+lookup of page addresses both turned off.
+
 Example `.mcp.json`:
 ```json
 {

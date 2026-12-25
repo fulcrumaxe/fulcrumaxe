@@ -14,11 +14,13 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 SRC = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HELPER = os.path.join(SRC, "scripts", "lib", "browser_check.py")
 NAME = "chrome-devtools"
-ARGS = ["-y", "chrome-devtools-mcp@1.17.0", "--headless", "--isolated"]
+ARGS = ["-y", "chrome-devtools-mcp@1.17.0", "--headless", "--isolated",
+        "--no-usage-statistics", "--no-performance-crux"]
 
 
 def helper(*args):
@@ -59,7 +61,7 @@ class Helper(unittest.TestCase):
         servers = load(self.mcp)["mcpServers"]
         self.assertEqual(servers["mine"], {"command": "x"})
         self.assertEqual(servers[NAME]["command"], "npx")
-        self.assertEqual(servers[NAME]["args"][:4], ARGS)
+        self.assertEqual(servers[NAME]["args"][:6], ARGS)
         self.assertEqual(load(self.config)["repo"], "acme/widget")
 
     def test_an_entry_of_the_same_name_is_never_changed_or_removed(self):
@@ -107,6 +109,34 @@ class Helper(unittest.TestCase):
         put(self.mcp, edited)
         self.assertIn("kept", helper("remove", self.project).stdout)
         self.assertEqual(load(self.mcp), edited)
+
+    def test_an_entry_of_ours_from_before_the_flags_is_still_removed(self):
+        old = {"command": "npx", "args": ARGS[:4]}
+        put(self.mcp, {"mcpServers": {NAME: old}})
+        put(self.config, {"browser_check": {"enabled": True, "added": old, "created_file": True}})
+        self.assertIn("taking", helper("remove", self.project).stdout)
+        self.assertFalse(os.path.exists(self.mcp))
+
+    def test_the_file_keeps_its_indentation(self):
+        with open(self.mcp, "w", encoding="utf-8") as handle:
+            handle.write('{\n\t"mcpServers": {\n\t\t"mine": {"command": "x"}\n\t}\n}\n')
+        self.assertEqual(helper("on", self.project).returncode, 0)
+        with open(self.mcp, encoding="utf-8") as handle:
+            self.assertIn('\n\t"mcpServers"', handle.read())
+
+    def test_a_chrome_path_is_written_only_when_needed_and_said(self):
+        sys.path.insert(0, os.path.dirname(HELPER))
+        self.addCleanup(sys.path.remove, os.path.dirname(HELPER))
+        import browser_check
+
+        usual = browser_check.USUAL_CHROME[0]
+        with mock.patch.object(browser_check.os.path, "exists", lambda path: path == usual):
+            self.assertEqual(browser_check.chrome_args(), ([], ""))
+        with mock.patch.object(browser_check.os.path, "exists", lambda path: False), \
+                mock.patch.object(browser_check.shutil, "which", lambda name: "/elsewhere/" + name):
+            args, note = browser_check.chrome_args()
+        self.assertEqual(args, ["--executablePath", "/elsewhere/google-chrome"])
+        self.assertIn("committed", note)
 
 
 class Card(unittest.TestCase):
@@ -184,7 +214,7 @@ class Install(unittest.TestCase):
 
     def test_yes_adds_it_asks_once_and_uninstall_takes_it_away(self):
         self.assertIn("screens to check", self.terminal_install("y"))
-        self.assertEqual(load(self.mcp)["mcpServers"][NAME]["args"][:4], ARGS)
+        self.assertEqual(load(self.mcp)["mcpServers"][NAME]["args"][:6], ARGS)
         record = load(os.path.join(self.project, ".autonomous-team/engine-files.json"))
         self.assertIn(".mcp.json", record["created"])
         self.assertNotIn("screens to check", self.terminal_install("n"))
