@@ -250,6 +250,15 @@ def check(root):
         return 2
     if d["arm"] == "none":
         print("[tests] %s" % NO_TESTS)
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        try:
+            import two_repo_gate  # noqa: PLC0415
+
+            if two_repo_gate.two_repo(root):
+                print("[tests] Two repositories: the gate reads the pushed one, so also push it: %s"
+                      % two_repo_gate.commands(root))
+        except (ImportError, ValueError):
+            pass  # a copy of this file alone, or a config said above
         return 0
     try:
         committed = detect(GitSource(root, "HEAD")).get("test")

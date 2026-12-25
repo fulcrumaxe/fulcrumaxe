@@ -24,7 +24,13 @@ path="${cmd#* }"
 path="${path//\'/}"
 exec "${cmd%% *}" "$SSH_REPOS/${path##*/}"
 STUB
-for n in claude tmux systemctl crontab npm bun; do printf '#!/bin/sh\nexit 1\n' >"$T/bin/$n"; done
+for n in claude tmux systemctl crontab bun; do printf '#!/bin/sh\nexit 1\n' >"$T/bin/$n"; done
+# npm: `npm test` runs the package's test script, nothing else.
+cat >"$T/bin/npm" <<'STUB'
+#!/bin/sh
+[ "$1" = test ] || exit 1
+exec sh -c "$(python3 -I -c 'import json; print(json.load(open("package.json"))["scripts"]["test"])')"
+STUB
 for n in ps ss; do printf '#!/bin/sh\nexit 0\n' >"$T/bin/$n"; done
 printf '#!/bin/sh\nexit 7\n' >"$T/bin/curl"
 for n in pkill pgrep; do printf '#!/bin/sh\nexit 1\n' >"$T/bin/$n"; done
@@ -43,6 +49,11 @@ git -C "$T/code.git" symbolic-ref HEAD refs/heads/main
 git -C "$T/plans.git" symbolic-ref HEAD refs/heads/main
 git -C "$P" init -q -b main
 echo app >"$P/app.txt"
+# The project's own starting code: a test script and a CI workflow.
+printf '{"name":"app","scripts":{"test":"test ! -e broken.txt"}}\n' >"$P/package.json"
+mkdir -p "$P/.github/workflows"
+printf 'name: ci\non: pull_request\njobs:\n  ci:\n    runs-on: ubuntu-latest\n    steps:\n      - run: "true"\n' \
+  >"$P/.github/workflows/ci.yml"
 git -C "$P" add -A
 git -C "$P" commit -qm base
 git -C "$P" remote add origin git@github.com:acme/plans.git
@@ -67,13 +78,25 @@ else
   no "the installer's closing text names the commit and push"
 fi
 
-# The person says how the project is tested.
-python3 - "$P/.autonomous-team/config.json" <<'PY'
+set_tests() { # <JSON argv>: `tests.command` in the project folder's config
+  python3 - "$P/.autonomous-team/config.json" "$1" <<'PY'
 import json, sys
 config = json.load(open(sys.argv[1]))
-config["tests"] = {"command": ["sh", "-c", "test ! -e broken.txt"]}
+config["tests"] = {"command": json.loads(sys.argv[2])}
 json.dump(config, open(sys.argv[1], "w"), indent=2)
 PY
+}
+missing() { python3 -I "$E/scripts/lib/two_repo_gate.py" missing "$P"; }
+
+# Without any recognisable test command the setting and the push are both named.
+mv "$P/package.json" "$T/package.json"
+run python3 -I "$E/scripts/lib/project_test_command.py" "$P" check
+if grep -q '"tests": {"command"' <<<"$OUT" && grep -q "push origin HEAD:main" <<<"$OUT"; then
+  ok "a project with no tests is told the setting and the push command"
+else
+  no "a project with no tests is told the setting and the push command"
+fi
+mv "$T/package.json" "$P/package.json"
 
 git clone -q "$T/code.git" "$T/dev"
 pr() { # <number> <file> <content>: a pull request on the code repository
@@ -109,28 +132,27 @@ else
   no "before the push the gate says what to commit (rc=$RC)"
 fi
 
-fix="$(python3 -I "$E/scripts/lib/two_repo_gate.py" missing "$P" | sed 's/^.*Run: //')"
-run bash -c "$fix"
-if [[ $RC -eq 0 && -z "$(python3 -I "$E/scripts/lib/two_repo_gate.py" missing "$P")" ]]; then
+run bash -c "$(missing | sed 's/^.*Run: //')"
+if [[ $RC -eq 0 && -z "$(missing)" ]]; then
   ok "the printed command puts the settings on the plans repository"
 else
   no "the printed command puts the settings on the plans repository (rc=$RC)"
 fi
 
 # A local edit after the push must not count: only what is pushed does.
-python3 - "$P/.autonomous-team/config.json" <<'PY'
-import json, sys
-config = json.load(open(sys.argv[1]))
-config["tests"] = {"command": ["false"]}
-json.dump(config, open(sys.argv[1], "w"), indent=2)
-PY
+set_tests '["false"]'
+if grep -q "uses the pushed one" <<<"$(missing)"; then
+  ok "an unpushed test command is pointed out"
+else
+  no "an unpushed test command is pointed out"
+fi
 
 before="$(trees)"
 gate 1
 if [[ $RC -eq 0 && "$(trees)" == "$before" ]] && grep -q "test ! -e broken.txt" <<<"$OUT"; then
-  ok "gate 1 runs the pushed test command at the pull request's head and removes its tree"
+  ok "gate 1 runs the code repository's test script at the pull request's head and removes its tree"
 else
-  no "gate 1 runs the pushed test command at the pull request's head and removes its tree (rc=$RC)"
+  no "gate 1 runs the code repository's test script at the pull request's head and removes its tree (rc=$RC)"
 fi
 merge 1
 if [[ $RC -eq 0 ]] && merged two.txt; then
@@ -159,7 +181,11 @@ else
   no "a pull request that brings its own test command is left to a person (rc=$RC)"
 fi
 
-# The code repository's main gets a different command: refused, not guessed.
+# The plans repository names a command; the code repository's main then gets a
+# different one: refused, not guessed.
+set_tests '["npm","test"]'
+run bash -c "$(missing | sed 's/^.*Run: //')"
+git -C "$T/dev" fetch -q origin
 git -C "$T/dev" checkout -q -B main origin/main
 mkdir -p "$T/dev/.autonomous-team"
 printf '{"tests":{"command":["true"]}}\n' >"$T/dev/.autonomous-team/config.json"

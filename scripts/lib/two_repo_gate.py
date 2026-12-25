@@ -86,20 +86,28 @@ def fetch_plans(root):
 def commands(root):
     """The one line that puts the engine's settings on the plans repository."""
     r, b = shlex.quote(root), shlex.quote(plans_branch(root))
-    return ("git -C %s add %s %s && git -C %s commit -m 'Add the engine settings' && "
-            "git -C %s pull --rebase --autostash origin %s && git -C %s push origin HEAD:%s"
-            % (r, STAMP, CONFIG, r, r, b, r, b))
+    return ("git -C %s add %s %s && { git -C %s diff --cached --quiet || git -C %s commit -m "
+            "'Add the engine settings'; } && git -C %s pull --rebase --autostash origin %s && "
+            "git -C %s push origin HEAD:%s" % (r, STAMP, CONFIG, r, r, r, b, r, b))
 
 
 def missing(root):
-    """"" or one line: origin does not have the engine's settings yet."""
+    """"" or one line: the plans repository, as last fetched or pushed, lacks
+    the engine's settings or has other `tests` than this folder."""
     if not two_repo(root):
         return ""
     ref = "refs/remotes/origin/" + plans_branch(root)
-    if all(_git(root, "cat-file", "-t", "%s:%s" % (ref, name)) == "blob" for name in (STAMP, CONFIG)):
-        return ""
-    return ("Two repositories: the plans repository does not have the engine's settings yet, so no "
-            "pull request can be merged. Run: " + commands(root))
+    if not all(_git(root, "cat-file", "-t", "%s:%s" % (ref, name)) == "blob" for name in (STAMP, CONFIG)):
+        return ("Two repositories: the plans repository does not have the engine's settings yet, so no "
+                "pull request can be merged. Run: " + commands(root))
+    try:
+        pushed = json.loads(_git(root, "show", "%s:%s" % (ref, CONFIG))).get("tests")
+    except (ValueError, AttributeError):
+        pushed = None
+    if _read(root, CONFIG).get("tests") != pushed:
+        return ("Two repositories: `tests` in %s is not what the plans repository has, and the merge "
+                "gate uses the pushed one. Run: %s" % (CONFIG, commands(root)))
+    return ""
 
 
 def _tests(src):
