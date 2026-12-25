@@ -12,7 +12,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1952 |
+| engine | 1951 |
 | project | 429 |
 | unclear | 1277 |
 | files | 687 |
@@ -233,7 +233,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/coldstart-interview/tests/test_generate.py | 4 | 4 | 1 |
 | scripts/coldstart-project.sh | 2 | 0 | 1 |
 | scripts/coldstart-unified.sh | 2 | 0 | 1 |
-| scripts/coldstart.sh | 9 | 0 | 1 |
+| scripts/coldstart.sh | 8 | 0 | 1 |
 | scripts/compute-pr-defect-density.sh | 1 | 0 | 1 |
 | scripts/count-claim-scan-git-calls.sh | 0 | 0 | 1 |
 | scripts/cron/backfill-agent-runs.sh | 1 | 0 | 2 |

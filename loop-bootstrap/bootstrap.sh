@@ -242,7 +242,7 @@ if [[ -z "$TARGET_REPO" ]]; then
 fi
 
 # Validate --repo format
-if [[ ! "$TARGET_REPO" =~ ^[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+$ ]]; then
+if ! (LC_ALL=C; [[ "$TARGET_REPO" =~ ^[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+$ ]]); then
   echo "ERROR: --repo must be OWNER/NAME (e.g. acme/my-app), got: $TARGET_REPO" >&2
   exit 1
 fi
@@ -295,7 +295,7 @@ fi
 # written; a mismatch (or a detached HEAD) leaves $TARGET untouched. Without
 # the flag nothing here runs.
 if [[ -n "$TARGET_BRANCH" ]]; then
-  if [[ ! "$TARGET_BRANCH" =~ ^[A-Za-z0-9._][A-Za-z0-9._/-]*$ ]]; then
+  if ! (LC_ALL=C; [[ "$TARGET_BRANCH" =~ ^[A-Za-z0-9._][A-Za-z0-9._/-]*$ ]]); then
     echo "ERROR: --branch is not a valid branch name: $TARGET_BRANCH" >&2
     exit 1
   fi
@@ -2727,9 +2727,16 @@ print(d.get('repo', ''))
   if [[ -n "$RESOLVED_REPO" ]] && command -v gh >/dev/null 2>&1 && [[ -f "$(fx_eng)/scripts/bootstrap-github-labels.sh" ]]; then
     echo ""
     echo "==> Creating GitHub labels for $RESOLVED_REPO"
-    bash "$(fx_eng)/scripts/bootstrap-github-labels.sh" --repo "$RESOLVED_REPO" 2>/dev/null \
-      && echo "Labels created." \
-      || echo "Warning: label creation failed (no gh token? labels can be created later with: bash scripts/bootstrap-github-labels.sh)"
+    _LABELS_RC=0
+    bash "$(fx_eng)/scripts/bootstrap-github-labels.sh" --repo "$RESOLVED_REPO" 2>/dev/null || _LABELS_RC=$?
+    if [[ "$_LABELS_RC" -eq 0 ]]; then
+      echo "Labels created."
+    elif [[ "$_LABELS_RC" -eq 3 ]]; then
+      echo "Labels created."
+      echo "Warning: GitHub Discussions could not be turned on (admin rights needed). By hand: gh api -X PATCH repos/$RESOLVED_REPO -F has_discussions=true"
+    else
+      echo "Warning: label creation failed (no gh token? labels can be created later with: bash scripts/bootstrap-github-labels.sh)"
+    fi
   else
     echo ""
     echo "Note: GitHub labels not created (gh not available or repo unclear)."

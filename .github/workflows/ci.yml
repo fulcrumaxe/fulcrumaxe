@@ -734,6 +734,14 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash tests/test_layout2_daily_roots.sh
 
+      - name: The interview asks every question in a real terminal
+        if: ${{ !cancelled() }}
+        run: python3 tests/test_coldstart_interview_tty.py
+
+      - name: Label setup says what really failed
+        if: ${{ !cancelled() }}
+        run: bash tests/test_bootstrap_labels_discussions_enable.sh
+
   # Runs the always-on preflight gates in CI itself (D#2271/D#2289 PR-b).
   # Before this job existed, no CI job invoked preflight at all — an
   # executor's local `preflight-fast.sh` run was the only place these gates
