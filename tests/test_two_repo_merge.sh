@@ -149,7 +149,7 @@ fi
 
 before="$(trees)"
 gate 1
-if [[ $RC -eq 0 && "$(trees)" == "$before" ]] && grep -q "test ! -e broken.txt" <<<"$OUT"; then
+if [[ $RC -eq 0 && "$(trees)" == "$before" ]] && grep -q "via node (npm test)" <<<"$OUT"; then
   ok "gate 1 runs the code repository's test script at the pull request's head and removes its tree"
 else
   no "gate 1 runs the code repository's test script at the pull request's head and removes its tree (rc=$RC)"
