@@ -179,6 +179,91 @@ printf '{"repo": "acme/plans"}' >"$P/.autonomous-team/config.json"
 copy
 check "does nothing" "0 " "$RC $(cat "$T/out.log")"
 
+echo "--- what the code repository ignores, the plans repository ignores ---"
+git init -q --bare "$T/ig/plans.git"
+git init -q --bare "$T/ig/code.git"
+C="$T/ig-code"; Q="$T/ig-project"
+git init -q "$C"
+git -C "$C" remote add origin "$T/ig/code.git"
+ig_commit() { git -C "$C" add -A && git -C "$C" commit -qm "$1" && git -C "$C" push -q origin HEAD:main; }
+mkdir -p "$C/desktop"
+printf '.data/\n!audit.jsonl\n.claude/\n' >"$C/.gitignore"
+echo 'dist/' >"$C/desktop/.gitignore"
+echo app >"$C/desktop/app.txt"
+ig_commit start
+
+git init -q "$Q"
+git -C "$Q" remote add origin "$T/ig/plans.git"
+git -C "$Q" remote add code-plane "$T/ig/code.git"
+echo about >"$Q/ABOUT.md"
+git -C "$Q" add -A && git -C "$Q" commit -qm plans && git -C "$Q" push -q origin HEAD:main
+git -C "$Q" fetch -q origin
+# As the installer leaves it: not committed yet, a line of the person's own.
+mkdir -p "$Q/.autonomous-team" "$Q/.claude"
+printf '{"layout": 2}' >"$Q/.autonomous-team/engine-install.json"
+printf '{"repo": "ig/plans", "code_repo": "ig/code", "code_copy": true}' >"$Q/.autonomous-team/config.json"
+echo card >"$Q/.claude/card.md"
+{ echo '/mine.txt'; cat "$REPO_ROOT/loop-bootstrap/templates/.gitignore.template"; } >"$Q/.gitignore"
+
+ig_copy() { python3 -I "$COPY" "$Q" >"$T/out.log" 2>&1; RC=$?; }
+ig_pull() { git -C "$Q" pull -q --ff-only origin main >/dev/null 2>&1; }
+ig_add() { git -C "$Q" add -A && git -C "$Q" diff --cached --name-only; }
+block() { grep -c '^# >>> fulcrumaxe: ignored by the code repository' "$Q/.gitignore"; }
+
+ig_copy
+check "the first copy succeeds" 0 "$RC"
+check "the folder's file has the block" 1 "$(block)"
+ig_pull && ok "git pull still works" || bad "pull failed: $(git -C "$Q" pull --ff-only origin main 2>&1)"
+check "a nested ignore file comes with the copy" 'dist/' "$(cat "$Q/desktop/.gitignore" 2>/dev/null)"
+mkdir -p "$Q/.data" "$Q/desktop/dist"
+echo key >"$Q/.data/key"; echo built >"$Q/desktop/dist/out"; echo row >"$Q/audit.jsonl"; echo mine >"$Q/mine.txt"
+ig_add >"$T/staged.txt"
+check "nothing of .data is staged" 0 "$(grep -c '^\.data/' "$T/staged.txt")"
+check "nor build output" 0 "$(grep -c '^desktop/dist/' "$T/staged.txt")"
+check "a ! line of the code does not switch off an engine rule" 0 "$(grep -cx 'audit.jsonl' "$T/staged.txt")"
+check "nor does a code rule hide the plans repository's own files" 1 "$(grep -cx '.claude/card.md' "$T/staged.txt")"
+check "the person's line still holds" 0 "$(grep -cx 'mine.txt' "$T/staged.txt")"
+# What a day of work leaves behind is not staged either.
+left=(.claude/worktrees/agent-1/x .autonomous-team/worktrees.json .autonomous-team/worktrees.json.lock
+  .autonomous-team/kpi.json .autonomous-team/.last-jsonl-sweep .autonomous-team/.last-jsonl-sweep.log
+  .autonomous-team/orphan-diff-nudge-state.json)
+for f in "${left[@]}"; do mkdir -p "$Q/$(dirname "$f")" && echo run >"$Q/$f"; done
+ig_add >"$T/staged.txt"
+check "runtime files of a working day are not staged" "" "$(printf '%s\n' "${left[@]}" | grep -Fxf - "$T/staged.txt")"
+git -C "$Q" commit -qm install && git -C "$Q" push -q origin HEAD:main
+
+printf '.data/\n.vercel/\n' >"$C/.gitignore"
+ig_commit more
+ig_copy
+check "a later copy succeeds" 0 "$RC"
+ig_pull && ok "and pulls" || bad "pull failed: $(git -C "$Q" status --short)"
+mkdir -p "$Q/.vercel"; echo id >"$Q/.vercel/project.json"
+check "a new rule of the code holds" "" "$(ig_add | grep '^\.vercel/')"
+check "still one block" 1 "$(block)"
+check "the person's line survives" 1 "$(grep -cx '/mine.txt' "$Q/.gitignore")"
+check "the engine's block survives" 1 "$(grep -c 'AUTONOMOUS_TEAM_BOOTSTRAP_GITIGNORE_START' "$Q/.gitignore")"
+before="$(git -C "$T/ig/plans.git" rev-parse main)"
+ig_copy
+check "a second run adds no commit" "$before" "$(git -C "$T/ig/plans.git" rev-parse main)"
+check "the file is never published" 1 \
+  "$(git -C "$T/ig/plans.git" show main:.autonomous-team/plane-overlay.txt | grep -cx '/.gitignore')"
+
+# An edit in progress: the block goes into the folder's file, not past it.
+echo '/other.txt' >>"$Q/.gitignore"
+printf '.data/\n.cache/\n' >"$C/.gitignore"
+ig_commit cache
+ig_copy
+check "with an edit in progress it succeeds" 0 "$RC"
+check "the edit stays" 1 "$(grep -cx '/other.txt' "$Q/.gitignore")"
+check "and the new rule is there" 1 "$(grep -cx '.cache/' "$Q/.gitignore")"
+
+git -C "$C" mv .gitignore ignore.old
+ig_commit none
+git -C "$Q" checkout -q -- .gitignore
+ig_copy
+ig_pull
+check "a code repository without one takes the block away" "0 1" "$(block) $(grep -cx '/mine.txt' "$Q/.gitignore")"
+
 echo ""
 echo "code copy: $PASS passed, $FAIL failed"
 [[ "$FAIL" -eq 0 ]]

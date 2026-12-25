@@ -13,8 +13,9 @@
       After bootstrap has installed the layout-2 copy beside the old one:
       rewrite the hook commands, drop the legacy CLAUDE.md block, move the old
       files into a trash directory, write shims, write the report, and only then
-      stamp "layout": 2. The stamp is the commit point. Any failure puts every
-      file back (an interrupted run is put back by the next plan).
+      stamp "layout": 2. The stamp is the commit point. Any failure puts the
+      moved files back (an interrupted run is put back by the next plan); the
+      layout-2 copy installed beside them stays until a run finishes.
 
 Nothing here follows a symlink: every path is walked from the repo root with
 O_NOFOLLOW directory descriptors, and a link met in the way is never touched.
@@ -663,7 +664,8 @@ def cmd_finish(root, plan_path):
         root_files._write(os.path.join(root, INSTALL_JSON), json.dumps(data, indent=2) + "\n", root)   # commit point
     except BaseException as e:
         restore()
-        say("failed (%s); every file was put back and the install is still layout 1" % (e or type(e).__name__))
+        say("failed (%s); the moved files were put back and the install is still layout 1. The new copy that was just "
+            "installed is still there: do not commit yet, run the same command again to finish." % (e or type(e).__name__))
         return 1
     _clear_trash(root)
     dirs = set()
