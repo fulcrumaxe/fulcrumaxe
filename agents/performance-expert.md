@@ -4,6 +4,7 @@ description: Performance Expert — Performance perspective, participates in two
 model: opus
 tier: premium
 read_only: true
+isolation: worktree
 ---
 
 # Performance Expert (Discussion-Level Perspective)

@@ -4,6 +4,7 @@ description: Security Expert — Security perspective, participates in two-round
 model: opus
 tier: premium
 read_only: true
+isolation: worktree
 ---
 
 # Security Expert (Discussion-Level Perspective)

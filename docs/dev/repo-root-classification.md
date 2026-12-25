@@ -14,8 +14,8 @@ or mixes both). Rules are in the script. `--list` prints every use.
 |---|---|
 | engine | 1962 |
 | project | 437 |
-| unclear | 1290 |
-| files | 693 |
+| unclear | 1291 |
+| files | 694 |
 
 | File | engine | project | unclear |
 |---|---|---|---|
@@ -699,6 +699,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_tui_tester_pilot_sweep_job.sh | 2 | 0 | 0 |
 | tests/test_two_gate_check.sh | 2 | 0 | 0 |
 | tests/test_two_repo_merge.sh | 0 | 0 | 1 |
+| tests/test_two_repo_panel_posting.py | 0 | 0 | 1 |
 | tests/test_unpinned_gh_pr_guard.sh | 2 | 0 | 0 |
 | tests/test_verdict_label_relay.sh | 5 | 0 | 1 |
 | tests/test_verify_test_deps_declared.sh | 3 | 1 | 0 |

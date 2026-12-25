@@ -71,9 +71,10 @@ spawn() { # <role> [extra spawn-agent args]
     --discussion 1 --task-prompt "do the thing" "$@" </dev/null 2>&1)"
   RC=$?
 }
-stop() { # <role> <agent id>: what Claude Code sends; no transcript, no report
-  OUT="$(cd "$P" && printf '{"hook_event_name":"SubagentStop","session_id":"s1","agent_id":"%s","agent_type":"fx-%s","transcript_path":"%s/none.jsonl","cwd":"%s","last_assistant_message":"done"}' \
-    "$2" "$1" "$T" "$P" | timeout 200 bash "$E/scripts/subagent-stop-hook.sh" 2>&1)"
+stop() { # <role> <agent id> [where it stops]: what Claude Code sends; no transcript, no report
+  local at="${3:-$P}"
+  OUT="$(cd "$at" && printf '{"hook_event_name":"SubagentStop","session_id":"s1","agent_id":"%s","agent_type":"fx-%s","transcript_path":"%s/none.jsonl","cwd":"%s","last_assistant_message":"done"}' \
+    "$2" "$1" "$T" "$at" | timeout 200 bash "$E/scripts/subagent-stop-hook.sh" 2>&1)"
 }
 slots() { (cd "$P" && PYTHONPATH="$E" python3 -m fx_engine.fleet.concurrency count_fleet_capped); }
 expect() { # <count> <what>
@@ -112,6 +113,22 @@ stop code-reviewer r1
 expect 1 "the same agent stopping again releases nothing more"
 stop code-reviewer r2
 expect 0 "the second one stops: none left"
+
+# An agent with a worktree of its own stops inside it. The install is committed, so
+# that worktree holds a second copy of the engine.
+git -C "$P" add -A
+git -C "$P" commit -qm install
+W="$P/.claude/worktrees/w1"
+git -C "$P" worktree add -q --detach "$W"
+if [[ -f "$W/.fulcrumaxe/engine/scripts/subagent-stop-hook.sh" ]]; then ok "the worktree holds the committed engine"; else no "the worktree holds the committed engine"; fi
+spawn security-reviewer --pr 1 # not the project manager: it may not be spawned twice within 120 s
+expect 1 "security-reviewer registers when spawned again"
+stop security-reviewer w1 "$W"
+expect 0 "an agent that stops inside its own worktree is signed off"
+
+count() { (cd "$P" && PYTHONPATH="$E" python3 -m fx_engine.fleet.concurrency count_project_capped "$1" 2>/dev/null); }
+if [[ "$(count plans)" == "0" ]]; then ok "this project with no agents counts 0"; else no "this project with no agents counts 0"; fi
+if count repo >/dev/null; then no "a name the engine does not use is refused"; else ok "a name the engine does not use is refused"; fi
 
 # A spawn that fails after the check registered it (its prompt cannot be built).
 printf '\n{{no_such_value}}\n' >>"$E/fx_engine/spawn_templates/technical-architect.tmpl"

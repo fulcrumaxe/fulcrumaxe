@@ -779,6 +779,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: python3 tests/test_browser_check.py
 
+      - name: In a fresh two-repository install a panel comment is posted
+        if: ${{ !cancelled() }}
+        run: python3 tests/test_two_repo_panel_posting.py
+
       - name: Label setup says what really failed
         if: ${{ !cancelled() }}
         run: bash tests/test_bootstrap_labels_discussions_enable.sh

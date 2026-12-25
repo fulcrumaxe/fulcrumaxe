@@ -62,13 +62,17 @@ Whenever you write anything under `.discussion-outbox/`, also write the current 
 
 ## Spec Frontmatter (MANDATORY for every Spec you write)
 
+Write every Spec with the status `DISCUSSING`, never `SPEC_READY`. Only
+`python3 scripts/publish-discussions.py ready <N>`, which the Team Lead runs after the person has
+said yes, makes a Spec `SPEC_READY`.
+
 When writing a Spec, ALWAYS include a YAML frontmatter block directly beneath the
 `<!-- STATUS:... -->` marker at the top of the Discussion body, before the `## Spec (Acceptance)`
 heading — not after it. `fx_engine/task_specs.py` only parses the block when it directly follows
 that STATUS comment:
 
 ```
-<!-- STATUS:SPEC_READY SINCE:2026-01-01T00:00:00Z -->
+<!-- STATUS:DISCUSSING SINCE:2026-01-01T00:00:00Z -->
 ---
 estimated_hours: <integer 1–40>
 complexity_points: <1, 2, 3, 5, or 8>
