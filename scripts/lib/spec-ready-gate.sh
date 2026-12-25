@@ -79,6 +79,11 @@ spec_ready_gate_check() {
       echo "Spawn blocked: $disc_label has no authoritative STATUS marker — run project-manager first to write a Spec." >&2
       return 1
       ;;
+    DISCUSSING)
+      echo "Spawn blocked: $disc_label is not SPEC_READY, it is DISCUSSING. If its Spec is written, show it to the person and after their yes run: python3 $(dirname "$_SPEC_READY_GATE_DIR")/publish-discussions.py ready ${disc_num:-<N>}" >&2
+      echo "  If there is no Spec yet, run project-manager first." >&2
+      return 1
+      ;;
     *)
       echo "Spawn blocked: $disc_label is not SPEC_READY — run project-manager first to write a Spec." >&2
       echo "  (Override with SPAWN_AGENT_ALLOW_NO_SPEC=1 only when a sub-PR inherits an umbrella spec — document the parent in the spawn context.)" >&2

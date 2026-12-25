@@ -138,6 +138,10 @@ if [[ -z "$ROLE" ]]; then
   echo "Error: --role is required" >&2
   exit 1
 fi
+# An installed project names its agents fx-<role> (the plugin, fulcrumaxe:<role>). Every gate and
+# cap below matches the bare role, so the installed name must not slip past them.
+ROLE="${ROLE#fulcrumaxe:}"
+ROLE="${ROLE#fx-}"
 
 if [[ -z "$TASK_PROMPT" && -z "$DRY_RUN_ENV_DUMP" ]]; then
   echo "Error: --task-prompt is required" >&2
@@ -508,11 +512,28 @@ fi
 # prompt — the failure mode observed 2026-05-12 (5 of 6 executors ran on
 # bootstrapped-from-plan prompts instead of a PM Spec).
 #
+# Without --discussion there is no Spec to read, so the spawn is refused; the one
+# case that has none is a fix round, --pr naming a PR that is still open.
+# executor is the only role that writes product code.
+#
 # Override: SPAWN_AGENT_ALLOW_NO_SPEC=1 in environment. Caller must document
 # the parent umbrella Discussion in the spawn context.
 case "$ROLE" in
   executor)
-    if [[ -n "$DISCUSSION" && "${SPAWN_AGENT_ALLOW_NO_SPEC:-0}" != "1" ]]; then
+    if [[ "${SPAWN_AGENT_ALLOW_NO_SPEC:-0}" == "1" ]]; then
+      echo "NOTE: SPAWN_AGENT_ALLOW_NO_SPEC=1 — starting $ROLE without a Spec check (discussion=${DISCUSSION:-none})." >&2
+    elif [[ -z "$DISCUSSION" ]]; then
+      if [[ -z "$PR_ARG" ]]; then
+        echo "Spawn blocked: an executor needs a Discussion with a Spec, and none was given. For a new idea, start project-manager first (it writes the Discussion and the Spec), ask the person for their yes, then start the executor with --discussion <N>. For a fix round on an open PR, pass --pr <N>. SPAWN_AGENT_ALLOW_NO_SPEC=1 starts it without a Spec check." >&2
+        exit 1
+      fi
+      _PR_STATE=$(gh api "repos/${_PR_REPO:?plane unresolved}/pulls/${PR_ARG}" --jq .state 2>/dev/null) || _PR_STATE=""
+      if [[ "$_PR_STATE" != "open" ]]; then
+        echo "Spawn blocked: an executor without --discussion is only for a fix round on an open PR, and PR #${PR_ARG} is ${_PR_STATE:-not readable}. Start project-manager first, or pass --discussion <N>. SPAWN_AGENT_ALLOW_NO_SPEC=1 starts it without a Spec check." >&2
+        exit 1
+      fi
+      unset _PR_STATE
+    else
       # --fresh bypasses the 300s TTL: a PM's just-written STATUS must be visible
       # to the very next spawn, not read from a stale cache row (D#1778). Exit
       # code 3 means the live fetch failed and this is a STALE fallback — do not

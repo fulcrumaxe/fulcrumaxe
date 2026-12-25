@@ -774,8 +774,17 @@ fi
 # unresolvable Discussion is blocked rather than silently allowed through.
 # Skipped in dry-run mode (inspection only, no side effects/blocking).
 if [[ -n "$DISCUSSION" && "$DRY_RUN" != "1" ]]; then
-  _INTAKE_GATE_JSON=$(python3 "$SCRIPT_DIR/lib/external_intake_gate.py" check-discussion "$DISCUSSION" 2>/dev/null || echo '{"blocked":true,"reason":"gate_check_failed"}')
+  # The check exits non-zero for a block too, with its verdict on stdout: keep
+  # that verdict, and keep the last error line for the case where it has none.
+  _INTAKE_ERR="$(mktemp 2>/dev/null)" || _INTAKE_ERR=/dev/null
+  _INTAKE_RC=0
+  _INTAKE_GATE_JSON=$(python3 "$SCRIPT_DIR/lib/external_intake_gate.py" check-discussion "$DISCUSSION" 2>"$_INTAKE_ERR") || _INTAKE_RC=$?
+  [[ -n "$_INTAKE_GATE_JSON" ]] || _INTAKE_GATE_JSON='{"blocked":true,"reason":"gate_check_failed"}'
+  _INTAKE_ERROR_LINE="$(grep -v '^[[:space:]]*$' "$_INTAKE_ERR" 2>/dev/null | tail -n 1)"
+  [[ "$_INTAKE_ERR" == /dev/null ]] || rm -f "$_INTAKE_ERR"
   _INTAKE_BLOCKED=$(echo "$_INTAKE_GATE_JSON" | python3 -c "import sys,json; print(str(json.load(sys.stdin).get('blocked',True)).lower())" 2>/dev/null || echo "true")
+  # A check that exited non-zero never lets a spawn through, whatever it printed.
+  [[ "$_INTAKE_RC" -eq 0 ]] || _INTAKE_BLOCKED="true"
   _INTAKE_REASON=$(echo "$_INTAKE_GATE_JSON" | python3 -c "import sys,json; print(json.load(sys.stdin).get('reason',''))" 2>/dev/null || echo "gate_check_failed")
   # D#2376 follow-up: the gate attaches a reason-specific `message` field for
   # discussion_unreachable (naming the repo, explicitly saying intake-approved
@@ -813,6 +822,13 @@ if [[ -n "$DISCUSSION" && "$DRY_RUN" != "1" ]]; then
           _INTAKE_MSG="$_INTAKE_MESSAGE"
         else
           _INTAKE_MSG="the Discussion could not be read (fetch failed or returned no Discussion node), so its provenance and approval state are unknown — this is NOT the same as external-and-awaiting-approval. Applying intake-approved will not help. Restore access (token scope, outage, etc.) and re-check."
+        fi
+        ;;
+      gate_check_failed)
+        if [[ "$_INTAKE_ERROR_LINE" == *"could not resolve BOT_ACCOUNT"* ]]; then
+          _INTAKE_MSG="this install has no \"bot_account\" in .autonomous-team/config.json, so nothing can be checked (applying intake-approved will not help). Log gh in as the account your team uses, then run this in the project folder: python3 -c 'import json,subprocess as s; p=\".autonomous-team/config.json\"; c=json.load(open(p)); c[\"bot_account\"]=s.check_output([\"gh\",\"api\",\"user\",\"--jq\",\".login\"],text=True).strip(); json.dump(c,open(p,\"w\"),indent=2)'"
+        else
+          _INTAKE_MSG="the check itself failed, so nothing is known about this Discussion; applying intake-approved will not help. Error: ${_INTAKE_ERROR_LINE:-none reported}"
         fi
         ;;
       *)

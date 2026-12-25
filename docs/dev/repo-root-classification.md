@@ -12,10 +12,10 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1948 |
+| engine | 1951 |
 | project | 429 |
 | unclear | 1276 |
-| files | 686 |
+| files | 687 |
 
 | File | engine | project | unclear |
 |---|---|---|---|
@@ -342,7 +342,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/spec-context-oracle.py | 1 | 0 | 1 |
 | scripts/start-dashboard.sh | 6 | 0 | 3 |
 | scripts/start-live-analyst.sh | 3 | 0 | 0 |
-| scripts/start-the-day.sh | 33 | 0 | 3 |
+| scripts/start-the-day.sh | 34 | 0 | 3 |
 | scripts/stop-dashboard.sh | 1 | 0 | 0 |
 | scripts/stop-live-analyst.sh | 1 | 0 | 0 |
 | scripts/subagent-stop-hook.sh | 0 | 0 | 4 |
@@ -648,6 +648,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_spawn_fragment_loader.py | 9 | 0 | 4 |
 | tests/test_spawn_hourly_stats.sh | 4 | 0 | 4 |
 | tests/test_spawn_hourly_stats_sentinel.sh | 4 | 0 | 0 |
+| tests/test_spawn_needs_discussion.sh | 2 | 0 | 0 |
 | tests/test_spawn_pr_number_plumbing.py | 1 | 0 | 2 |
 | tests/test_spawn_template_repo_plane.sh | 2 | 0 | 3 |
 | tests/test_spawn_templates_repo_var.py | 1 | 0 | 1 |
