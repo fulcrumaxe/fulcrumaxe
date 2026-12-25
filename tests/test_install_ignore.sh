@@ -30,7 +30,8 @@ for lay in 2 1; do
 
   python3 -c 'import json,sys
 print("\n".join(r["path"] for r in json.load(open(sys.argv[1]))["files"]))' "$p/.autonomous-team/engine-files.json" > "$WORK/list"
-  printf '%s\n' .claude/settings.json CLAUDE.md .gitignore .autonomous-team/config.json >> "$WORK/list"
+  # .gitignore was there, and the `.*` rule above ignored it: it stays that way.
+  printf '%s\n' .claude/settings.json CLAUDE.md .autonomous-team/config.json >> "$WORK/list"
   n="$(wc -l < "$WORK/list")"
   [ "$n" -gt 100 ] && ok "$n installed files listed" || bad "the list is too short ($n)"
   empty "no installed file is ignored" "$(git -C "$p" check-ignore --no-index --stdin < "$WORK/list")"
@@ -52,8 +53,8 @@ print("\n".join(r["path"] for r in json.load(open(sys.argv[1]))["files"]))' "$p/
   empty "every private path stays ignored" "$open"
 
   if [ "$lay" = 2 ]; then
-    # The engine folder is re-included whole: put run-time and private files in
-    # it and ask git what it would add.
+    # Put run-time and private files in the engine folder and ask git what it
+    # would add.
     git -C "$p" -c user.name=t -c user.email=t@t commit -qm install
     for f in .autonomous-team/state.json .autonomous-team/sessions/s.json .autonomous-team/traces/t.json \
              .claude/settings.local.json scripts/run.log scripts/server.pem scripts/deploy.key scripts/api.token \
@@ -69,7 +70,8 @@ print("\n".join(r["path"] for r in json.load(open(sys.argv[1]))["files"]))' "$p/
   install "$lay" "$p"
   [ "$before" = "$(cat "$p/.gitignore")" ] && ok "a second install changes nothing in .gitignore" \
     || bad "a second install rewrote .gitignore" "$(diff <(printf '%s\n' "$before") "$p/.gitignore")"
-  grep -q "WARNING: git would leave" "$WORK/install.out" && bad "warned although nothing is hidden" || ok "no warning"
+  grep -A20 "WARNING: git would leave" "$WORK/install.out" | grep '(rule' | grep -v '^  \.gitignore ' \
+    && bad "something but .gitignore is named as hidden" || ok "nothing but the ignored .gitignore is named"
 
   printf '%s\n' 'CLAUDE.md' >> "$p/.gitignore"
   install "$lay" "$p"
@@ -77,6 +79,79 @@ print("\n".join(r["path"] for r in json.load(open(sys.argv[1]))["files"]))' "$p/
     && ok "a line of the person's below the block is named" \
     || bad "the hiding line was not named" "$(grep -A3 WARNING "$WORK/install.out")"
 done
+
+# What `git add -A` would stage before and after an install: the difference is
+# files the installer created, and nothing of the person's.
+would_stage() { git -C "$1" add -A --dry-run | sed "s/^add '//; s/'\$//" | LC_ALL=C sort; }
+theirs=(.mcp.json CLAUDE.md .claude/settings.json requirements.txt .claude/private.md
+  .claude/agents/mine.key scripts/private.sh hooks/token.txt .autonomous-team/notes.txt
+  .fulcrumaxe/secret.txt)
+
+check_nothing_of_theirs() { # <layout> <name> <setup command, run inside the project>
+  local lay="$1" name="$2" p="$WORK/s$lay-$2" f new run
+  git init -q "$p"
+  for f in "${theirs[@]}"; do
+    mkdir -p "$(dirname "$p/$f")"
+    case "$f" in *.json) echo '{}' > "$p/$f" ;; *) echo mine > "$p/$f" ;; esac
+  done
+  (cd "$p" && eval "$3")
+  # What was already open to git add -A is the person's business, not ours.
+  would_stage "$p" > "$WORK/before"
+  (cd "$p" && find . -path ./.git -prune -o -type f -print | sed 's|^\./||' | LC_ALL=C sort) > "$WORK/existed"
+  for run in first second; do
+    if ! install "$lay" "$p"; then bad "$name, layout $lay: $run install" "$(tail -8 "$WORK/install.out")"; return; fi
+    would_stage "$p" > "$WORK/after"
+    new="$(LC_ALL=C comm -13 "$WORK/before" "$WORK/after")"
+    empty "$name, layout $lay, $run run: nothing that was there became visible" \
+      "$(printf '%s\n' "$new" | LC_ALL=C comm -12 - "$WORK/existed")"
+  done
+  if [ "$name" = nested ]; then
+    # A .gitignore inside a folder outranks the root one: not overridden, named.
+    grep -q '(rule .\*. in scripts/\.gitignore' "$WORK/install.out" \
+      && ok "$name, layout $lay: what a nested .gitignore hides is named" \
+      || bad "$name, layout $lay: hidden files were not named" "$(grep -A4 WARNING "$WORK/install.out")"
+  else
+    [ "$(printf '%s\n' "$new" | grep -c .)" -gt 100 ] && ok "$name, layout $lay: the installed files are visible" \
+      || bad "$name, layout $lay: installed files stay hidden" "$new"
+  fi
+}
+
+for lay in 2 1; do
+  echo "layout $lay, the person's own ignored files"
+  check_nothing_of_theirs "$lay" folders-slash "printf '%s\n' .mcp.json CLAUDE.md requirements.txt .claude/ scripts/ hooks/ .autonomous-team/ .fulcrumaxe/ > .gitignore"
+  check_nothing_of_theirs "$lay" nested "printf '%s\n' .mcp.json CLAUDE.md requirements.txt > .gitignore; for d in .claude scripts hooks .autonomous-team .fulcrumaxe; do echo '*' > \$d/.gitignore; done"
+  [ "$lay" = 2 ] || continue
+  check_nothing_of_theirs "$lay" folders-bare "printf '%s\n' .mcp.json CLAUDE.md requirements.txt .claude scripts hooks .autonomous-team .fulcrumaxe > .gitignore"
+  check_nothing_of_theirs "$lay" folders-star "printf '%s\n' .mcp.json CLAUDE.md requirements.txt '.claude/*' 'scripts/*' 'hooks/*' '.autonomous-team/*' '.fulcrumaxe/*' > .gitignore"
+  check_nothing_of_theirs "$lay" few-folders "printf '%s\n' .mcp.json CLAUDE.md requirements.txt .claude/ > .gitignore"
+  check_nothing_of_theirs "$lay" info-exclude "printf '%s\n' .mcp.json CLAUDE.md requirements.txt .claude/ scripts/ hooks/ .autonomous-team/ .fulcrumaxe/ > .git/info/exclude"
+  check_nothing_of_theirs "$lay" excludes-file "printf '%s\n' .mcp.json CLAUDE.md requirements.txt .claude/ scripts/ hooks/ .autonomous-team/ .fulcrumaxe/ > '$WORK/global-ignore'; git config core.excludesFile '$WORK/global-ignore'"
+done
+
+# An ordinary Node .gitignore hides none of the engine: the block stays short.
+keep_section() { sed -n '/^# >>> engine files that stay stageable/,/^# <<< engine files that stay stageable/p' "$1/.gitignore"; }
+p="$WORK/node"; git init -q "$p"
+printf '%s\n' node_modules/ dist/ build/ coverage/ .next/ out/ '*.log' '*.tsbuildinfo' .env '.env*.local' .DS_Store .vercel > "$p/.gitignore"
+if install 2 "$p"; then
+  n="$(keep_section "$p" | wc -l)"
+  [ "$n" -le 6 ] && ok "a Node project gets $n generated lines" || bad "a Node project got $n generated lines" "$(keep_section "$p")"
+else bad "install" "$(tail -8 "$WORK/install.out")"; fi
+
+# A whole folder of theirs that would take hundreds of lines: say so and stop.
+p="$WORK/stop"; git init -q "$p"; printf '%s\n' scripts/ > "$p/.gitignore"
+if install 1 "$p"; then bad "installed although scripts/ hides the engine"
+else
+  grep -q "your rule 'scripts/' (.gitignore line 1) hides [0-9]* files" "$WORK/install.out" \
+    && ok "the rule that hides too much is named" || bad "no clear sentence" "$(tail -8 "$WORK/install.out")"
+  [ "$(cd "$p" && find . -path ./.git -prune -o -type f -print)" = ./.gitignore ] \
+    && ok "and nothing was written" || bad "something was written"
+fi
+
+# Not ignored before: stays visible.
+p="$WORK/open"; git init -q "$p"; echo '{}' > "$p/.mcp.json"
+if install 2 "$p"; then
+  would_stage "$p" | grep -qx .mcp.json && ok "a file that was not ignored stays stageable" || bad ".mcp.json got hidden"
+else bad "install" "$(tail -8 "$WORK/install.out")"; fi
 
 echo "Results: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

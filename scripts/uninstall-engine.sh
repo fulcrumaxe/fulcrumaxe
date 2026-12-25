@@ -337,7 +337,7 @@ def section_plan(rel, start, end, engine_src):
         return ("kept", f"{rel}: this engine checkout has no {engine_src} to compare the section with")
     def accept(sec):
         # The installer's generated "stay stageable" lines are not in the template.
-        sec = re.sub(r"^%s\n(?:!/.*\n)*%s\n\n" % (re.escape(root_files.KEEP_START), re.escape(root_files.KEEP_END)),
+        sec = re.sub(r"^%s\n(?:(?:!?/|# left ignored: ).*\n)*%s\n\n" % (re.escape(root_files.KEEP_START), re.escape(root_files.KEEP_END)),
                      "", sec, flags=re.M)
         return same_but_identity(sec.rstrip("\n").encode(), want.rstrip(b"\n"))
 

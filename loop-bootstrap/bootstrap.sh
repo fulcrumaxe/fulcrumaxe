@@ -2554,7 +2554,7 @@ fi
 #     Runs after the manifest: the block also keeps every installed file
 #     stageable, whatever the rules above it say.
 #     A layout migration runs it only after the old files have moved, so that a
-#     move that fails and rolls back leaves .gitignore as it was.
+#     move that fails leaves .gitignore as it was.
 GITIGNORE_TEMPLATE="$SCRIPT_DIR/templates/.gitignore.template"
 GITIGNORE_WRITTEN="false"
 fx_ignore_step() {
@@ -2576,16 +2576,16 @@ else
     # adopter's own rules before and after it are kept.
     rm -f "$PF_TMP/gitignore.old"
     [[ ! -f "$GITIGNORE_DST" ]] || cp "$GITIGNORE_DST" "$PF_TMP/gitignore.old"
-    python3 "$ROOT_FILES_PY" ignore-block "$GITIGNORE_TEMPLATE" "$TARGET" "$MANIFEST_REL" "$PF_TMP/gitignore.block" || exit "$ROOT_FILES_EXIT"
     GI_RESULT="$(python3 "$ROOT_FILES_PY" block-apply "$GITIGNORE_DST" "$GI_START_MARKER" "$GI_END_MARKER" "$PF_TMP/gitignore.block")" || exit "$ROOT_FILES_EXIT"
     echo ".gitignore managed block: $GI_RESULT"
     [[ "$GI_RESULT" != replaced ]] || fx_keep_replaced .gitignore "$PF_TMP/gitignore.old"
     GITIGNORE_WRITTEN="true"
     # A line of the person's below the block still wins over it: name what it hides.
-    GI_HIDDEN="$(python3 "$ROOT_FILES_PY" hidden-files "$TARGET" "$MANIFEST_REL")" \
+    GI_HIDDEN="$(python3 "$ROOT_FILES_PY" hidden-files "$TARGET" "$MANIFEST_REL" "$FX_REAL_TARGET")" \
       || { GI_HIDDEN=""; echo "WARNING: could not check whether .gitignore hides installed files" >&2; }
     if [[ -n "$GI_HIDDEN" ]]; then
-      echo "WARNING: git would leave these installed files out of a commit. Move or change the rule named:" >&2
+      echo "WARNING: git would leave these installed files out of a commit. A file that was already ignored is left that way." >&2
+      echo "To commit one anyway, run 'git add -f <file>', or remove the rule named:" >&2
       sed 's/^/  /' <<<"$GI_HIDDEN" >&2
     fi
   fi
@@ -2595,6 +2595,12 @@ if [[ "$DRY_RUN" != "true" && -d "$ORIG_DIR" && ! -e "$ORIG_DIR/.gitignore" && !
   echo '*' > "$ORIG_DIR/.gitignore"
 fi
 }
+# The block is worked out now, while the project is still as it was: what was
+# there and ignored is decided from that.
+if [[ "$DRY_RUN" != "true" && -f "$GITIGNORE_TEMPLATE" ]]; then
+  python3 "$ROOT_FILES_PY" ignore-block "$GITIGNORE_TEMPLATE" "$TARGET" "$MANIFEST_REL" "$PF_TMP/gitignore.block" "$FX_REAL_TARGET" \
+    || exit "$ROOT_FILES_EXIT"
+fi
 [[ "$MIGRATE" == "true" && "$DRY_RUN" != "true" ]] || fx_ignore_step
 
 # 21c. CI pipeline for a repo that has none. Only when the target has no

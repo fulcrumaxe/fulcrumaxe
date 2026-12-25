@@ -55,6 +55,7 @@ import errno
 import json
 import os
 import re
+import shutil
 import stat
 import subprocess
 import sys
@@ -474,7 +475,18 @@ ALSO_INSTALLED = (
 )
 
 
+MANAGED_START = "# >>> AUTONOMOUS_TEAM_BOOTSTRAP_GITIGNORE_START >>>"
+MANAGED_END = "# <<< AUTONOMOUS_TEAM_BOOTSTRAP_GITIGNORE_END <<<"
+LEFT = "# left ignored: "
+
+
 ENGINE_FOLDER = ".fulcrumaxe/engine/"
+# A folder of the person's that would need more per-file lines than this.
+MOST_LINES = 150
+
+
+class TooHidden(Exception):
+    """The person's ignore rule hides too much of the engine to open file by file."""
 
 
 def installed_files(target, manifest):
@@ -486,51 +498,156 @@ def installed_files(target, manifest):
     return sorted(present | {".gitignore"})
 
 
-def keep_lines(paths):
-    """.gitignore negations for exactly these files and the folders above them.
+def _git(args, **kw):
+    try:
+        return subprocess.run(["git", *args], capture_output=True, text=True, **kw)
+    except OSError as exc:
+        raise Refused(f"git could not be run: {exc}")
 
-    Any rule written above (the person's, or one the code copy took from the
-    code repository, such as lib/ or .claude/*) would otherwise hide them.
+
+def _ignored(real, rules, paths, overlay=None):
+    """{path: (source, line, rule)} for the paths git ignores, asked of git itself.
+
+    The rules are those of the project at `real` (nested .gitignore files,
+    .git/info/exclude, the global ignore file) with `rules` as its root
+    .gitignore. They are put together in an empty repository, so that neither
+    the project nor an unfinished install of it is touched.
     """
-    names = set()
-    whole = False
+    found = _git(["-C", real, "rev-parse", "--git-path", "info/exclude"])
+    if found.returncode != 0:
+        raise Refused(f"git cannot read the ignore rules of {real}: {found.stderr.strip()}")
+    exclude = os.path.join(real, found.stdout.rstrip("\n"))
+    own = _git(["-C", real, "config", "--path", "core.excludesFile"])
+    options = ["-c", "core.excludesFile=" + os.path.join(real, own.stdout.rstrip("\n"))] \
+        if own.returncode == 0 else []
+    with tempfile.TemporaryDirectory() as tmp:
+        init = _git(["init", "-q", tmp])
+        if init.returncode != 0:
+            raise Refused(f"git init failed: {init.stderr.strip()}")
+        try:
+            os.makedirs(os.path.join(tmp, ".git", "info"), exist_ok=True)
+            if os.path.isfile(exclude):
+                shutil.copyfile(exclude, os.path.join(tmp, ".git", "info", "exclude"))
+            folders = set()
+            for path in paths:
+                parts = path.rstrip("/").split("/")
+                above = len(parts) if path.endswith("/") else len(parts) - 1
+                folders.update("/".join(parts[:i]) for i in range(1, above + 1))
+            for folder in sorted(folders):
+                os.makedirs(os.path.join(tmp, folder), exist_ok=True)
+                for base in filter(None, (real, overlay)):
+                    nested = os.path.join(base, folder, ".gitignore")
+                    if os.path.isfile(nested) and not os.path.islink(nested):
+                        shutil.copyfile(nested, os.path.join(tmp, folder, ".gitignore"))
+            with open(os.path.join(tmp, ".gitignore"), "w", encoding="utf-8", newline="") as f:
+                f.write(rules)
+        except OSError as exc:
+            raise Refused(f"cannot put the ignore rules of {real} together: {exc}")
+        res = _git([*options, "--git-dir", os.path.join(tmp, ".git"), "--work-tree", tmp,
+                    "check-ignore", "--no-index", "-v", "-z", "--stdin"],
+                   cwd=tmp, input="".join(p + "\0" for p in paths))
+    if res.returncode not in (0, 1):
+        raise Refused(f"git check-ignore failed: {res.stderr.strip()}")
+    fields = res.stdout.split("\0")
+    return {path: (source, number, rule)
+            for source, number, rule, path in zip(*[iter(fields)] * 4) if not rule.startswith("!")}
+
+
+def _without_block(text):
+    """The .gitignore as its owner wrote it: without the engine's marked block."""
+    lines = text.split("\n")
+    if MANAGED_START in lines and MANAGED_END in lines:
+        a, b = lines.index(MANAGED_START), lines.index(MANAGED_END)
+        if a < b:
+            del lines[a:b + 1]
+    return "\n".join(lines)
+
+
+def _earlier(text):
+    """(files an earlier run kept stageable, files it left ignored), from its block."""
+    lines = text.split("\n")
+    kept, left = set(), set()
+    if KEEP_START in lines and KEEP_END in lines:
+        for line in lines[lines.index(KEEP_START) + 1:lines.index(KEEP_END)]:
+            if line.startswith("!/") and not line.endswith("/"):
+                kept.add(re.sub(r"\\(.)", r"\1", line[2:]))
+            elif line.startswith(LEFT):
+                left.add(line[len(LEFT):])
+    return kept, left
+
+
+def keep_lines(target, manifest, real):
+    """.gitignore negations, only where a rule of the person's hides our file.
+
+    After these lines git sees nothing of the person's that it did not see
+    before: a file that was there and ignored stays ignored. Where their rules
+    ignore a whole folder, it is opened and its contents closed again before our
+    files are named. The engine's own folder is opened as one. `real` is the
+    project as it was before this run.
+    """
+    text = _read(os.path.join(real, ".gitignore")) or ""
+    theirs = _without_block(text)
+    kept, left_before = _earlier(text)
+    paths = installed_files(target, manifest)
+    ignored = _ignored(real, theirs, paths)
+    negate, left, engine = [], [], False
     for path in paths:
-        # The engine's own folder holds nothing of anybody else's: take it whole
-        # instead of naming its thousand files.
+        if path not in ignored:
+            continue
+        source = ignored[path][0]
+        if source != ".gitignore" and source.endswith("/.gitignore"):
+            continue  # a nested file outranks the root one: named afterwards
         if path.startswith(ENGINE_FOLDER):
-            whole, path = True, ENGINE_FOLDER + "x"
+            engine = True
+        elif path not in kept and (path in left_before or os.path.lexists(os.path.join(real, path))):
+            left.append(path)
+        else:
+            negate.append(path)
+    folders = set()
+    for path in negate + ([ENGINE_FOLDER + "x"] if engine else []):
         parts = path.split("/")
-        names.update("/".join(parts[:i]) + "/" for i in range(1, len(parts)))
-        names.add(path)
-    names.discard(ENGINE_FOLDER + "x")
-    lines = ["!/" + re.sub(r"([\\*?\[\]])", r"\\\1", name) for name in sorted(names)]
-    return lines + (["!/" + ENGINE_FOLDER + "**"] if whole else [])
+        folders.update("/".join(parts[:i]) + "/" for i in range(1, len(parts)))
+    closed = _ignored(real, theirs, sorted(folders)) if folders else {}
+    for folder in sorted(closed):
+        count = sum(1 for p in negate if p.startswith(folder))
+        if count > MOST_LINES:
+            source, number, rule = closed[folder]
+            raise TooHidden(
+                f"your rule '{rule}' ({source} line {number}) hides {count} files the engine needs in git "
+                f"under {folder}. Change it so that it names only your own files there, then run this again.")
+    lines = []
+    for name in sorted(set(closed) | set(negate)):
+        escaped = re.sub(r"([\\*?\[\]])", r"\\\1", name)
+        lines.append("!/" + escaped)
+        # The engine's folder holds nothing of theirs, so it stays open.
+        if name in closed and name != ENGINE_FOLDER:
+            lines.append("/" + escaped + "*")
+    if engine:
+        lines.append("!/" + ENGINE_FOLDER + "**")
+    return lines + [LEFT + p for p in left]
 
 
-def ignore_block(template, target, manifest, out):
+def ignore_block(template, target, manifest, out, real):
     """The .gitignore template with the negations for the installed files right
     after its first line, so that its own private rules come after them."""
     lines = _read(template, engine_file=True).splitlines()
-    lines[1:1] = [KEEP_START, *keep_lines(installed_files(target, manifest)), KEEP_END, ""]
+    try:
+        keep = keep_lines(target, manifest, real)
+    except Refused as exc:
+        # Without git's answer nothing is opened.
+        print(f"WARNING: {exc}; no ignore rule of yours is overridden.", file=sys.stderr)
+        keep = []
+    lines[1:1] = [KEEP_START, *keep, KEEP_END, ""]
     with open(out, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
 
 
-def hidden_files(target, manifest):
+def hidden_files(target, manifest, real):
     """"file (rule)" for every installed file git would still leave out."""
     paths = installed_files(target, manifest)
-    # An update is built in a copy that is no repository: bring one along.
-    with tempfile.TemporaryDirectory() as repo:
-        subprocess.run(["git", "init", "-q", repo], check=True, capture_output=True)
-        res = subprocess.run(
-            ["git", "--git-dir", os.path.join(repo, ".git"), "--work-tree", os.path.abspath(target),
-             "check-ignore", "--no-index", "-v", "-z", "--stdin"],
-            cwd=target, input="".join(p + "\0" for p in paths), capture_output=True, text=True)
-    if res.returncode not in (0, 1):
-        raise Refused(f"git check-ignore failed: {res.stderr.strip()}")
-    fields = res.stdout.split("\0")
+    rules = _read(os.path.join(target, ".gitignore")) or ""
     return [f"{path} (rule {rule!r} in {source} line {number})"
-            for source, number, rule, path in zip(*[iter(fields)] * 4) if not rule.startswith("!")]
+            for path, (source, number, rule) in _ignored(real, rules, paths, overlay=target).items()]
 
 
 def main(argv):
@@ -540,9 +657,9 @@ def main(argv):
             block_check(*args)
         elif cmd == "block-apply" and len(args) == 4:
             print(block_apply(*args))
-        elif cmd == "ignore-block" and len(args) == 4:
+        elif cmd == "ignore-block" and len(args) == 5:
             ignore_block(*args)
-        elif cmd == "hidden-files" and len(args) == 2:
+        elif cmd == "hidden-files" and len(args) == 3:
             for line in hidden_files(*args):
                 print(line)
         elif cmd == "mcp-check" and len(args) == 1:
@@ -560,7 +677,7 @@ def main(argv):
         else:
             print(__doc__, file=sys.stderr)
             return 2
-    except Refused as exc:
+    except (Refused, TooHidden) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return REFUSED
     except RecursionError:
