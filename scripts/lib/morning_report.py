@@ -97,7 +97,13 @@ def report(text, path, args):
     name, items = plan_of(lines)
     problems = problems_of(lines)
 
-    if pr_rows:
+    # Nothing can be merged while the plans repository lacks the engine's files.
+    push = next((p.split("\n")[1].strip() for p in problems
+                 if "\n" in p and not p.startswith("[tests]") and "two_repo_gate.py push" in p
+                 and "plans repository" in p.split("\n")[0]), "")
+    if push:
+        step = f"Next: put the engine's files on the plans repository. {push}"
+    elif pr_rows:
         step = f"Next: {len(pr_rows)} open pull request(s) to review or merge."
     elif ready:
         step = f"Next: build the {ready} ready Discussion(s)."
