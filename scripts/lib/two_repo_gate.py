@@ -276,6 +276,14 @@ def missing(root):
     return ""
 
 
+def empty(root):
+    """missing()'s line while the plans repository has no default branch at all."""
+    if not two_repo(root):
+        return ""
+    there = _run(root, "ls-remote", "--exit-code", "origin", "refs/heads/" + plans_branch(root))
+    return missing(root) if there.returncode == 2 else ""
+
+
 def _tests(src):
     cfg = src.json(CONFIG)
     return cfg.get("tests") if cfg else None
@@ -329,8 +337,8 @@ def gate(code_base, code_head, plans):
 def main(argv):
     args = argv[1:]
     try:
-        if len(args) == 2 and args[0] == "missing":
-            line = missing(args[1])
+        if len(args) == 2 and args[0] in ("missing", "empty"):
+            line = (missing if args[0] == "missing" else empty)(args[1])
             if line:
                 print(line)
             return 0

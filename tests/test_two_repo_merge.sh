@@ -147,6 +147,19 @@ else
   no "before the push the gate says what to commit (rc=$RC)"
 fi
 
+run bash "$E/scripts/start-the-day.sh"
+if grep -q "Not pulled: Two repositories: nothing from this folder" <<<"$OUT" &&
+  ! grep -q "Could not fast-forward" <<<"$OUT" && grep -q "two_repo_gate.py push" <<<"$OUT"; then
+  ok "start of day on the empty plans repository names the push instead of failing to pull"
+else
+  no "start of day on the empty plans repository names the push instead of failing to pull (rc=$RC)"
+fi
+merge 1
+if [[ $RC -ne 0 ]] && grep -q "nothing from this folder is on the plans repository" <<<"$OUT"; then
+  ok "and the merge refusal names the same cause"
+else
+  no "and the merge refusal names the same cause (rc=$RC)"
+fi
 fix="$(missing | sed -n 's/^.* Run: //p')"
 git -C "$P" checkout -q -b side
 run bash -c "$fix"

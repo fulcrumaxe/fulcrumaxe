@@ -523,6 +523,10 @@ gate1_receipt_check() {
   if [ -z "$receipt_json" ]; then
     GATE1_RECEIPT_CHECK_STATE="absent"
     GATE1_RECEIPT_CHECK_REASON="Gate 1 receipt absent for PR #$pr -- run: bash /abs/path/to/operator/checkout/scripts/gate1-invoke.sh --pr $pr --tree /abs/path/to/pr-head/tree"
+    # Nothing pushed yet is why no run could record one: say that instead.
+    local unpushed
+    unpushed="$(_g1rc_unpushed "")"
+    [ -z "$unpushed" ] || GATE1_RECEIPT_CHECK_REASON="$unpushed"
     return 1
   fi
 
