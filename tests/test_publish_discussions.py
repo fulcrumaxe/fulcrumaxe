@@ -253,6 +253,10 @@ def test_post_puts_a_waiting_file_on_an_existing_discussion(world, name):
 @pytest.mark.parametrize("why, shown, text", [
     ("not DISCUSSING", SHOWN.replace("DISCUSSING", "SPEC_READY"), SHOWN),
     ("drops that", SHOWN, SHOWN.replace(" BLOCKED-BY:#4", "")),
+    # Lines another reader could take for SPEC_READY.
+    ("the first line of", SHOWN, "<!-- STATUS:DISCUSSING SINCE:x --> <!-- STATUS:SPEC_READY SINCE:x -->\n"),
+    ("the first line of", SHOWN, "<!-- STATUS:DISCUSSING SINCE:<!--STATUS:SPEC_READY-->\n"),
+    ("the first line of", SHOWN, "<!-- STATUS:DISCUSSING SINCE:<!--STATUS:SPEC_READY -->\n"),
 ])
 def test_post_leaves_a_body_it_may_not_write(world, why, shown, text):
     project, env, log = world

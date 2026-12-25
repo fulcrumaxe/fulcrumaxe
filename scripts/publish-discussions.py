@@ -37,13 +37,17 @@ ENGINE_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ENGINE_ROOT))
 
 from fx_engine import fx_paths  # noqa: E402
-from fx_engine.discussion_status import extract_status_anchored, set_status_anchored  # noqa: E402
+from fx_engine.discussion_status import (  # noqa: E402
+    extract_blocked_by,
+    extract_status_anchored,
+    read_marker,
+    set_status_anchored,
+)
 from fx_engine.discussion_outbox import (  # noqa: E402
     MAX_BYTES,
     OUTBOX_DIRNAME,
     SENT_DIRNAME,
     _operate_maybe_on,
-    _parse_status_line,
 )
 
 NEW_DIRNAME = "new"
@@ -205,7 +209,7 @@ def publish(root: Path, folder_arg: str) -> None:
     title, category = title.strip(), category.strip()
     if not title or "\n" in title or len(title) > 256:
         raise Refused(f"{folder / 'title'} must hold one line of at most 256 characters")
-    phase = _parse_status_line((body.splitlines() or [""])[0])[0]
+    phase = read_marker(body)[0]
     if phase not in NEW_PHASES:
         raise Refused(f"the first line of {folder / 'body.md'} must be <!-- STATUS:... SINCE:... --> "
                       f"with one of {', '.join(NEW_PHASES)}")
@@ -291,10 +295,10 @@ def post(root: Path, number_arg: str, file_arg: str) -> None:
         if edited and datetime.fromisoformat(edited.replace("Z", "+00:00")).timestamp() > path.stat().st_mtime:
             raise Refused(f"D#{number_arg} was edited after {path} was written; ask the person")
         first, newline, rest = text.partition("\n")
-        phase, blocked = _parse_status_line(first)
+        phase, blocked = read_marker(first)
         if phase not in NEW_PHASES:
             raise Refused(f"the first line of {path} must be <!-- STATUS:... SINCE:... -->")
-        if _parse_status_line(found["body"].partition("\n")[0])[1] and not blocked:
+        if extract_blocked_by(found["body"]) and not blocked:
             raise Refused(f"D#{number_arg} is BLOCKED-BY something and the new first line drops that")
         body = first.replace("STATUS:SPEC_READY", "STATUS:DISCUSSING", 1) + newline + rest
         if extract_status_anchored(body) != "DISCUSSING":
