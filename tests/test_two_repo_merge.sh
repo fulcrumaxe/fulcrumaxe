@@ -121,7 +121,7 @@ path, number, base = sys.argv[1:]
 state = json.load(open(path)) if os.path.exists(path) else {}
 state.setdefault("prs", {})[number] = {
     "title": "Change " + number, "head": "fx/pr" + number, "baseoid": base, "state": "OPEN",
-    "labels": ["code-review-passed"], "body": "Gate 1: PASS\nGate 2: N/A — test\n"}
+    "labels": ["code-review-passed"], "body": "Gate 1: PASS\nGate 2: N/A — test\n\nCloses D#1\n"}
 json.dump(state, open(path, "w"))
 PY
 }

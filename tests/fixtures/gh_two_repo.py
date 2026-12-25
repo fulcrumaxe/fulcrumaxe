@@ -215,8 +215,16 @@ if path == "graphql":
         emit({"data": {"repository": {"pullRequest": None}}})
     if "user(login" in q:
         emit({"data": {"user": {"id": "U_bot", "createdAt": "2020-01-01T00:00:00Z"}}})
+    # One Discussion, #1, in the plans repository: the one the pull requests close.
+    discussion = None
+    if "discussion(number:" in q:
+        discussion = {"id": "D_1", "number": 1, "title": "Change the app", "body": "Change it.",
+                      "author": {"__typename": "User", "login": "example-bot", "id": "U_bot"},
+                      "lastEditedAt": None, "editor": None, "userContentEdits": {"totalCount": 0},
+                      "labels": {"nodes": []}, "url": "https://example.invalid/d/1", "closed": False,
+                      "comments": {"totalCount": 0, "pageInfo": {"hasNextPage": False}, "nodes": []}}
     emit({"data": {"repository": {
-        "id": "R_1", "hasDiscussionsEnabled": True, "discussion": None,
+        "id": "R_1", "hasDiscussionsEnabled": True, "discussion": discussion,
         "discussionCategories": {"nodes": [{"id": "C_1", "name": "Ideas"}, {"id": "C_2", "name": "General"}]},
         "discussions": {"totalCount": 0, "pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": []}}}})
 unhandled()
