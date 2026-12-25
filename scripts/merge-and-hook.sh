@@ -489,6 +489,9 @@ else
     gate1_receipt_check "$PR" "$_PR_REPO" "$_HEAD" >/dev/null 2>&1 || true
     if [[ "${GATE1_RECEIPT_CHECK_STATE:-}" == "tests_failed" ]]; then
       echo "[merge-and-hook] Fix the failing tests, push, and run gate1-invoke.sh again." >&2
+    elif [[ "$TWO_GATE_FAIL_REASON" == *"has no test command"* || "$TWO_GATE_FAIL_REASON" == *"declares no tests"* ]]; then
+      # A missing test command is added, not stepped over either.
+      echo "[merge-and-hook] Add the test command as said above, run gate1-invoke.sh --pr $PR, then this merge step again." >&2
     elif [[ "$TWO_GATE_FAIL_REASON" == *"Run: bash "*"gate1-invoke.sh --pr"* ]]; then
       echo "[merge-and-hook] Run the line(s) above, then this merge step again." >&2
     else

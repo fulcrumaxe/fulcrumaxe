@@ -151,7 +151,7 @@ else
   no "before the push the gate says what to commit (rc=$RC)"
 fi
 
-run bash "$E/scripts/start-the-day.sh"
+FX_START_DAY_FULL=1 run bash "$E/scripts/start-the-day.sh"
 if grep -q "Not pulled: Two repositories: nothing from this folder" <<<"$OUT" &&
   ! grep -q "Could not fast-forward" <<<"$OUT" && grep -q "two_repo_gate.py push" <<<"$OUT"; then
   ok "start of day on the empty plans repository names the push instead of failing to pull"
