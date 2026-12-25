@@ -703,6 +703,9 @@ jobs:
       - name: A verdict label takes the same gate's opposite off
         run: bash tests/test_verdict_label_relay.sh
 
+      - name: A label refresh never clears a standing finding
+        run: bash tests/test_refresh_gate_label.sh
+
       - name: A new Discussion is published by the Team Lead, in the plans repo
         env:
           AUTONOMOUS_TEAM_STATE_DIR: ${{ runner.temp }}/publish-test-state
