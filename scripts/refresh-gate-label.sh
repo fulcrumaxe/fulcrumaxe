@@ -105,6 +105,15 @@ if ! _RGL_LABELS="$(gh pr view "$PR" --repo "$CODE_REPO" --json labels --jq '.la
   exit 1
 fi
 
+# apply_label takes the same gate's opposite label off, and a refresh must never
+# do that: while a failure label stands there is nothing to refresh.
+for _rgl_other in $(_gh_label_opposites "$LABEL"); do
+  if grep -qxF -- "$_rgl_other" <<<"$_RGL_LABELS"; then
+    echo "refresh-gate-label: refusing to refresh '$LABEL' on PR #$PR — '$_rgl_other' is on it. Review again and set the pass label once the finding is fixed: apply_label $PR $LABEL." >&2
+    exit 1
+  fi
+done
+
 _RGL_WAS_PRESENT=0
 if grep -qx -- "$LABEL" <<<"$_RGL_LABELS"; then
   _RGL_WAS_PRESENT=1

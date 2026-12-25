@@ -415,7 +415,7 @@ PSC_LOG="$TEST_DIR/psc-args.log"
 : > "$PSC_LOG"
 PSC_ARGS_LOG="$PSC_LOG"
 OUT=$(run_spawn "$GH_NO_PRS" "$GIT_NO_WT" \
-  --role security-reviewer --discussion 2153 --task-prompt "test" --pr 42 \
+  --role security-reviewer --discussion 2153 --task-prompt "test" \
   --touchpoints "foo.py") && RC=0 || RC=$?
 
 if [[ -f "$PSC_LOG" ]] && grep -q -- "--touchpoints foo.py" "$PSC_LOG"; then
