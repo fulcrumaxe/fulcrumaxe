@@ -20,6 +20,19 @@
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+# The result first. The day runs in a second shell with its output in a file, and
+# this one prints what to do next and where the rest is. A day that stops with an
+# error is printed whole. FX_START_DAY_FULL=1 prints everything, as it happens.
+if [[ "${FX_START_DAY_FULL:-0}" != "1" ]] && _DAY_LOG="$(mktemp "${TMPDIR:-/tmp}/start-the-day.XXXXXX")"; then
+  FX_START_DAY_FULL=1 bash "${BASH_SOURCE[0]}" "$@" >"$_DAY_LOG" 2>&1
+  _DAY_RC=$?
+  if [[ $_DAY_RC -eq 0 ]] && python3 -I "$REPO_ROOT/scripts/lib/morning_report.py" "$_DAY_LOG" "$@"; then
+    exit 0
+  fi
+  cat "$_DAY_LOG"
+  exit "$_DAY_RC"
+fi
 # shellcheck disable=SC1091  # scripts/lib/project-root.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/project-root.sh" || exit 1
 PROJECT_ROOT="$(fx_project_root)" || exit 1
