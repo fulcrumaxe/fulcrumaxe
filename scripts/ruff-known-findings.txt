@@ -548,7 +548,6 @@ scripts/ci/rpc-scope-cache-guard.py	F401	1	`subprocess` imported but unused
 scripts/codebase-index.py	E401	1	Multiple imports on one line
 scripts/codebase-index.py	E701	9	Multiple statements on one line (colon)
 scripts/codebase-index.py	E702	1	Multiple statements on one line (semicolon)
-scripts/coldstart-interview/generate.py	F401	1	`os` imported but unused
 scripts/coldstart-interview/tests/test_generate.py	F401	1	`os` imported but unused
 scripts/coldstart-interview/tests/test_generate.py	F401	1	`tempfile` imported but unused
 scripts/coldstart-interview/tests/test_seed_backlog.py	F401	1	`tempfile` imported but unused
