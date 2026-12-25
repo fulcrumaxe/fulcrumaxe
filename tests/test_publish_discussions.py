@@ -216,23 +216,39 @@ def test_list_names_every_unposted_file(world):
     assert "body" not in run(env, project, "list").stdout
 
 
-RULE = ("**A new idea gets a Spec first.** A new idea goes to `project-manager`, which writes the "
-        "Discussion and the Spec. Publish it if it is new, show it to the person and wait for their "
-        "yes. After their yes, mark it ready (`python3 scripts/publish-discussions.py ready <N>`), and "
-        "only then start an `executor`: `bash scripts/spawn-agent.sh --role executor --discussion <N> "
-        "--task-prompt \"<what to build>\"`. Never write the Spec yourself in an executor's brief.")
+RULE = ("**The order of work** (its steps are in {where}): a Discussion with its tag; for "
+        "`[Critical]` and `[Feature]` the consensus panel, which you start; then `project-manager`, "
+        "which writes the Spec (`[Small]`, `[Bug]` and `[Doc]`: alone, without a panel); the person's "
+        "yes; build; review; gate; merge. Publish a new Discussion, show the Spec to the person and "
+        "wait for their yes. After their yes, mark it ready (`python3 scripts/publish-discussions.py "
+        "ready <N>`), and only then start an `executor`: `bash scripts/spawn-agent.sh --role executor "
+        "--discussion <N> --task-prompt \"<what to build>\"`. Never write the Spec yourself in an "
+        "executor's brief.")
 
 
-@pytest.mark.parametrize("path", [
-    "commands/start-the-day.md",
-    ".claude/commands/start-the-day.md",
-    "loop-bootstrap/team-lead-protocol.md",
-    "loop-bootstrap/claude-section-layout2.md",
+@pytest.mark.parametrize("path,where", [
+    ("commands/start-the-day.md", "the Team Lead protocol"),
+    (".claude/commands/start-the-day.md", "the Team Lead protocol"),
+    ("loop-bootstrap/claude-section-layout2.md", "the protocol below"),
 ])
-def test_every_instruction_a_team_lead_reads_has_the_same_rule(path):
+def test_every_short_form_of_the_order_of_work_is_the_same(path, where):
     # The CLAUDE.md section is not rewritten by the installer, so it names the installed paths.
-    rule = RULE.replace("scripts/", ".fulcrumaxe/engine/scripts/") if "layout2" in path else RULE
+    rule = RULE.replace("{where}", where)
+    if "layout2" in path:
+        rule = rule.replace("scripts/", ".fulcrumaxe/engine/scripts/")
     assert rule in (ENGINE / path).read_text(encoding="utf-8")
+
+
+def test_the_protocol_has_the_order_of_work_in_order():
+    text = (ENGINE / "loop-bootstrap/team-lead-protocol.md").read_text(encoding="utf-8")
+    section = text.split("### The order of work", 1)[1].split("\n### ", 1)[0]
+    steps = ["**The idea becomes a Discussion", "**Consensus panel", "**The Spec.**",
+             "**The person's yes.**", "**Build.**", "**Review.**", "**The gate.**", "**Merge**",
+             "**Docs and closing.**"]
+    places = [section.index(step) for step in steps]
+    assert places == sorted(places)
+    assert "python3 scripts/publish-discussions.py ready <N>" in section
+    assert 'bash scripts/spawn-agent.sh --role executor --discussion <N> --task-prompt "<what to build>"' in section
 
 
 WAITING = ("Whenever you write anything under `.discussion-outbox/`, also write the current time and the Discussion's number (if it has one) into "
