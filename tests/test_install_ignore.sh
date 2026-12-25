@@ -96,7 +96,7 @@ EOF
   staged="$(git -C "$p" diff --cached --name-only)"
   empty "a changed file, a link, a folder and outside paths are not staged" \
     "$(grep -E '^CLAUDE\.md$|fx-executor\.md|secret|elsewhere|outside|^\.git/' <<<"$staged")"
-  for why in 'CLAUDE.md (changed since it was installed)'"$agent (not a regular file)" \
+  for why in 'CLAUDE.md (changed since it was installed)' "$agent (not a regular file)" \
              '.claude/dir (not a regular file)' '.claude/link/f (a folder above it is a link)' \
              '../outside (not a plain path inside the project)'; do
     grep -qF "not added: $why" "$WORK/add.out" && ok "named: $why" || bad "not named: $why" "$(cat "$WORK/add.out")"

@@ -354,6 +354,10 @@ else
 fi
 
 # A day on which nobody knows about the gate: the merge step alone leads there.
+git -C "$T/dev" fetch -q origin # the two commands agree again first
+git -C "$T/dev" checkout -q -B main origin/main
+git -C "$T/dev" revert --no-edit HEAD >/dev/null
+git -C "$T/dev" push -q origin HEAD:refs/heads/main
 pr 7 seven.txt seven
 merge 7
 record="$(sed -n 's/^.* Run: //p' <<<"$OUT" | grep gate1-invoke)"
