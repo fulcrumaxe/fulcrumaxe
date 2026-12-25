@@ -63,7 +63,7 @@ If the post-apply check reports `update available` rather than `up to date`, tha
 
 After an apply, commit what it changed before the next start-the-day: the start stops on uncommitted changes to the engine's scripts and agent files. The apply ends with a short summary (what is new, which changed files it kept, and one `Run:` line that commits the update); show the user that summary and the line.
 
-If the install's own `update-apply.sh` refuses, because it is too old to update this layout, run the new engine's copy and name the project: `bash "<ENGINE_ROOT>/scripts/update-apply.sh" --engine-root "<ENGINE_ROOT>" --project "<the project folder>"`. It previews first and applies on the second run, the same way.
+If the install's own `update-apply.sh` refuses, because it is too old to update this layout, run the new engine's copy from its `scripts` folder and name the project: `cd "<ENGINE_ROOT>/scripts" && bash update-apply.sh --engine-root "<ENGINE_ROOT>" --project "<the project folder>"`. It previews first and applies on the second run, the same way.
 
 An install from before state folders recorded their owner needs one step, once: the update stops and prints a command that records the owner. A person decides whether to run it, in the project that really owns the records and never in a copy. Do not run it yourself; show it to the user.
 
