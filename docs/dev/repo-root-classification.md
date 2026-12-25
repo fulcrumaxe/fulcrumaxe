@@ -14,8 +14,8 @@ or mixes both). Rules are in the script. `--list` prints every use.
 |---|---|
 | engine | 1956 |
 | project | 429 |
-| unclear | 1280 |
-| files | 689 |
+| unclear | 1281 |
+| files | 690 |
 
 | File | engine | project | unclear |
 |---|---|---|---|
@@ -391,6 +391,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test-check-tui-anti-patterns.sh | 3 | 0 | 2 |
 | tests/test-loop-watchdog.sh | 2 | 0 | 7 |
 | tests/test_agent_scratchpad_block.sh | 5 | 2 | 3 |
+| tests/test_agent_signoff.sh | 0 | 0 | 1 |
 | tests/test_api_smoke.py | 1 | 1 | 0 |
 | tests/test_append_loop_metrics.sh | 4 | 0 | 0 |
 | tests/test_assert_not_contains_dash_needle.sh | 1 | 1 | 0 |
