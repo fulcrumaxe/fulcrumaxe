@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """The browser server a project needs for looks at its screens.
 
+PROJECT may be left out: it is then the project this engine belongs to.
+
     browser_check.py offer PROJECT     ask once whether the project has screens
     browser_check.py on PROJECT        add the server to PROJECT/.mcp.json
     browser_check.py missing PROJECT   warn when a project said yes and lacks it
@@ -202,12 +204,24 @@ def remove(project, dry_run):
     write_json(config_path, config)
 
 
+def this_project():
+    """The engine's shared resolver says which project this is."""
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+    from fx_engine import project_paths
+
+    try:
+        return project_paths.root()
+    except Exception as exc:  # no project here, or a broken install record
+        raise Refused(str(exc))
+
+
 def main(argv):
-    if len(argv) < 3 or argv[1] not in ("offer", "on", "missing", "remove"):
+    if len(argv) < 2 or argv[1] not in ("offer", "on", "missing", "remove"):
         print(__doc__, file=sys.stderr)
         return 2
-    verb, project = argv[1], os.path.abspath(argv[2])
+    verb = argv[1]
     try:
+        project = os.path.abspath(argv[2] if len(argv) > 2 else this_project())
         if not os.path.isdir(os.path.join(project, ".autonomous-team")):
             raise Refused(f"{project} has no engine install (no .autonomous-team folder).")
         if verb == "offer":
