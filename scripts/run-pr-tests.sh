@@ -352,17 +352,6 @@ _PROJECT_BASE=""
 # which keeps project mode off (fail closed).
 _STAMPED=false
 [ ! -f "$REPO_ROOT/.autonomous-team/engine-install.json" ] || _STAMPED=true
-# Two repositories: the code tree has no engine files, so the install stamp and
-# the test command come from the plans repository as pushed, fetched here.
-_PLANS_ARGS=()
-if [ -f "$SCRIPT_DIR/lib/two_repo_gate.py" ]; then
-  _PLANS_OUT="$(python3 -I "$SCRIPT_DIR/lib/two_repo_gate.py" plans)" || exit 1
-  if [ -n "$_PLANS_OUT" ]; then
-    mapfile -t _PLANS_LINES <<<"$_PLANS_OUT"
-    _PLANS_ARGS=(--plans "${_PLANS_LINES[0]}" "${_PLANS_LINES[1]}")
-    _STAMPED=true
-  fi
-fi
 if [ -z "$PR_BASE_SHA_ARG" ] && [ "$NO_PR_BASE" != true ] && [ "$_STAMPED" = true ]; then
   PR_BASE_SHA_ARG="$(pr_base_derive "$PR_NUMBER" "$REPO")"
   [[ "$PR_BASE_SHA_ARG" =~ ^[0-9a-f]{40}$ ]] || PR_BASE_SHA_ARG=""
@@ -386,7 +375,7 @@ fi
 # tests.keep_env in the BASE's config, never the pull request's.
 _PROJECT_KEEP=""
 if [ -n "$_PROJECT_BASE" ]; then
-  _PROJECT_KEEP="$(python3 -I "$_PTC" "$REPO_ROOT" --base "$_PROJECT_BASE" ${_PLANS_ARGS[@]+"${_PLANS_ARGS[@]}"} keep-env)" || exit 1
+  _PROJECT_KEEP="$(python3 -I "$_PTC" "$REPO_ROOT" --base "$_PROJECT_BASE" keep-env)" || exit 1
 fi
 [ -z "$_PROJECT_KEEP" ] || echo "[run-pr-tests] tests.keep_env (base config) leaves these in the test environment: $_PROJECT_KEEP" >&2
 _ENV_REMOVED=()
@@ -423,7 +412,7 @@ done <<<"$_ENV_NAMES"
 # it counts as one.
 _SUITE_STATE_DIR=""
 if [ -z "$_PROJECT_BASE" ] ||
-   [ "$(python3 -I "$_PTC" "$REPO_ROOT" --base "$_PROJECT_BASE" ${_PLANS_ARGS[@]+"${_PLANS_ARGS[@]}"} stamped 2>/dev/null)" != no ]; then
+   [ "$(python3 -I "$_PTC" "$REPO_ROOT" --base "$_PROJECT_BASE" stamped 2>/dev/null)" != no ]; then
   # The record of flaky tests stays where it was: it has to outlive this run.
   if [ -z "${FLAKY_HISTORY_PATH:-}" ]; then
     FLAKY_HISTORY_PATH="$(python3 -I -c 'import sys
@@ -443,7 +432,7 @@ if [ -z "$_PROJECT_BASE" ]; then
   fi
 else
   _PTC_RC=0
-  _PROJECT_GATE="$(python3 -I "$_PTC" "$REPO_ROOT" --base "$_PROJECT_BASE" --head "$TREE_HEAD_SHA" ${_PLANS_ARGS[@]+"${_PLANS_ARGS[@]}"} gate)" || _PTC_RC=$?
+  _PROJECT_GATE="$(python3 -I "$_PTC" "$REPO_ROOT" --base "$_PROJECT_BASE" --head "$TREE_HEAD_SHA" gate)" || _PTC_RC=$?
   # Exit 2 is a test command nothing can read (already said on stderr). Carry
   # that into the receipt, so the merge can say why it refuses.
   if [ "$_PTC_RC" -eq 2 ]; then
@@ -465,18 +454,15 @@ else
       PROJECT_TESTS_JSON=',"project_tests":{"detected":false,"gate_changed":true}'
       ;;
     ok)
-      PROJECT_ARM="$(python3 -I "$_PTC" "$REPO_ROOT" --base "$_PROJECT_BASE" ${_PLANS_ARGS[@]+"${_PLANS_ARGS[@]}"} arm)" || exit 1
+      PROJECT_ARM="$(python3 -I "$_PTC" "$REPO_ROOT" --base "$_PROJECT_BASE" arm)" || exit 1
       if [ "$PROJECT_ARM" = "none" ]; then
         echo "[run-pr-tests] this project declares no tests (no tests.command in .autonomous-team/config.json, no package.json test script, no pytest config, no Cargo.toml/go.mod) -- nothing to run; files stay unrouted and Gate 1 will not pass on this PR. Add this key to .autonomous-team/config.json, keep the others, and commit it: \"tests\": {\"command\": [\"npm\", \"test\"]}" >&2
-        # Two repositories: a command in the folder counts only once pushed.
-        [ ${#_PLANS_ARGS[@]} -eq 0 ] ||
-          python3 -I "$SCRIPT_DIR/lib/two_repo_gate.py" missing "${_PLANS_ARGS[1]}" >&2 || true
         PROJECT_TESTS_JSON=',"project_tests":{"detected":false,"arm":"none","note":"project declares no tests"}'
       else
         PROJECT_MODE=true
-        mapfile -d '' PROJECT_INSTALL_ARGV < <(python3 -I "$_PTC" "$REPO_ROOT" --base "$_PROJECT_BASE" ${_PLANS_ARGS[@]+"${_PLANS_ARGS[@]}"} install)
-        mapfile -d '' PROJECT_TEST_ARGV < <(python3 -I "$_PTC" "$REPO_ROOT" --base "$_PROJECT_BASE" ${_PLANS_ARGS[@]+"${_PLANS_ARGS[@]}"} test)
-        mapfile -d '' PROJECT_OWNED < <(python3 -I "$_PTC" "$REPO_ROOT" --base "$_PROJECT_BASE" ${_PLANS_ARGS[@]+"${_PLANS_ARGS[@]}"} owned)
+        mapfile -d '' PROJECT_INSTALL_ARGV < <(python3 -I "$_PTC" "$REPO_ROOT" --base "$_PROJECT_BASE" install)
+        mapfile -d '' PROJECT_TEST_ARGV < <(python3 -I "$_PTC" "$REPO_ROOT" --base "$_PROJECT_BASE" test)
+        mapfile -d '' PROJECT_OWNED < <(python3 -I "$_PTC" "$REPO_ROOT" --base "$_PROJECT_BASE" owned)
         PROJECT_TESTS_JSON="$(python3 -I -c'import json,sys; print(",\"project_tests\":"+json.dumps({"detected":True,"arm":sys.argv[1],"gate_from":"base","command":sys.argv[2:]}))' "$PROJECT_ARM" "${PROJECT_TEST_ARGV[@]}")"
         echo "[run-pr-tests] customer repo: running the base's project tests via $PROJECT_ARM (${PROJECT_TEST_ARGV[*]}) against the PR tree" >&2
       fi
@@ -821,15 +807,12 @@ run_suite() {
   # streams discarded: `record` prints the appended row to stdout, which
   # otherwise corrupts this script's single-JSON-object manifest whenever
   # any suite actually runs (D#2132).
-  # The engine's own copy: an installed project's tree has no fx_engine/ here.
-  local flaky="$SCRIPT_DIR/../fx_engine/flaky_sentinel.py"
-  [ -f "$flaky" ] || flaky=fx_engine/flaky_sentinel.py  # a copy of the scripts alone
-  python3 "$flaky" record --test-id "$cmd_display" --exit-code "$exit_code" \
+  python3 fx_engine/flaky_sentinel.py record --test-id "$cmd_display" --exit-code "$exit_code" \
     >/dev/null 2>&1 || true
   # Best-effort flaky advisory — stderr only, never stdout, so the manifest
   # above stays a single JSON object (D#2132). `advise` itself never prints
   # to stdout; the redirect here is belt-and-suspenders.
-  [ ! -f "$flaky" ] || python3 "$flaky" advise --test-id "$cmd_display" >/dev/null || true
+  python3 fx_engine/flaky_sentinel.py advise --test-id "$cmd_display" >/dev/null || true
   if [ "$exit_code" -ne 0 ]; then
     AGGREGATE_EXIT=$exit_code
   fi

@@ -270,10 +270,6 @@ _SYNC_PULLED=false
 
 if ! _SYNC_ELSEWHERE="$(own_folder_on_default "$_SYNC_MAIN_ROOT")"; then
   echo "  Not pulled: $_SYNC_ELSEWHERE"
-elif _SYNC_EMPTY="$(python3 -I "$SCRIPT_DIR/lib/two_repo_gate.py" empty "$_SYNC_MAIN_ROOT" 2>/dev/null)" &&
-  [[ -n "$_SYNC_EMPTY" ]]; then
-  # Two repositories, nothing pushed yet: there is nothing to pull.
-  echo "  Not pulled: $_SYNC_EMPTY"
 elif PULL_OUT="$(own_folder_fast_forward "$_SYNC_MAIN_ROOT")"; then
   _SYNC_PULLED=true
   echo "$PULL_OUT" | tail -8
@@ -987,9 +983,6 @@ bash "$REPO_ROOT/scripts/lib/telemetry.sh" || true
 python3 -I "$REPO_ROOT/scripts/lib/project_test_command.py" "$OWN_ROOT" check || true
 # Two repositories: one line when the plans repository's copy of the code is behind.
 python3 -I "$REPO_ROOT/scripts/lib/code_copy.py" "$OWN_ROOT" --behind || true
-# Two repositories: one line while the plans repository lacks the engine's settings.
-python3 -I "$REPO_ROOT/scripts/lib/two_repo_gate.py" missing "$OWN_ROOT" || true
-echo "Merging a pull request: after review and green CI the Team Lead runs gate1-invoke.sh --pr N once (it runs that code on this computer), then merge-and-hook.sh."
 
 echo ""
 echo "==============================================================="

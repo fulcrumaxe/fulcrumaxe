@@ -12,10 +12,10 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1956 |
+| engine | 1951 |
 | project | 429 |
 | unclear | 1278 |
-| files | 689 |
+| files | 687 |
 
 | File | engine | project | unclear |
 |---|---|---|---|
@@ -233,7 +233,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/coldstart-interview/tests/test_generate.py | 4 | 4 | 1 |
 | scripts/coldstart-project.sh | 2 | 0 | 1 |
 | scripts/coldstart-unified.sh | 2 | 0 | 1 |
-| scripts/coldstart.sh | 9 | 0 | 1 |
+| scripts/coldstart.sh | 8 | 0 | 1 |
 | scripts/compute-pr-defect-density.sh | 1 | 0 | 1 |
 | scripts/count-claim-scan-git-calls.sh | 0 | 0 | 1 |
 | scripts/cron/backfill-agent-runs.sh | 1 | 0 | 2 |
@@ -316,7 +316,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/pre-spawn-check.sh | 18 | 0 | 13 |
 | scripts/preflight-fast.sh | 6 | 2 | 1 |
 | scripts/preflight-full.sh | 16 | 1 | 0 |
-| scripts/reap-worktrees.sh | 1 | 0 | 3 |
+| scripts/reap-worktrees.sh | 1 | 0 | 2 |
 | scripts/record-agent-result.sh | 2 | 0 | 1 |
 | scripts/refresh-loop-snapshot.sh | 3 | 0 | 2 |
 | scripts/replay-debater.sh | 2 | 0 | 0 |
@@ -334,7 +334,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/setup-dev.sh | 1 | 1 | 0 |
 | scripts/setup-state-dir.sh | 0 | 1 | 4 |
 | scripts/smoke-test.sh | 1 | 3 | 0 |
-| scripts/spawn-agent.sh | 20 | 0 | 13 |
+| scripts/spawn-agent.sh | 20 | 0 | 15 |
 | scripts/spawn-browser-tester.sh | 4 | 0 | 3 |
 | scripts/spawn-hourly-stats.sh | 5 | 0 | 0 |
 | scripts/spawn-run-analyst-if-stale.sh | 3 | 0 | 0 |
@@ -342,7 +342,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/spec-context-oracle.py | 1 | 0 | 1 |
 | scripts/start-dashboard.sh | 6 | 0 | 3 |
 | scripts/start-live-analyst.sh | 3 | 0 | 0 |
-| scripts/start-the-day.sh | 35 | 0 | 3 |
+| scripts/start-the-day.sh | 34 | 0 | 3 |
 | scripts/stop-dashboard.sh | 1 | 0 | 0 |
 | scripts/stop-live-analyst.sh | 1 | 0 | 0 |
 | scripts/subagent-stop-hook.sh | 0 | 0 | 4 |
@@ -428,7 +428,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_ci_zero_actions_minutes.sh | 1 | 0 | 1 |
 | tests/test_cleanup_pre_845_pm_dupes.py | 2 | 0 | 0 |
 | tests/test_cloud_merge_paths.py | 0 | 0 | 2 |
-| tests/test_code_copy.sh | 4 | 0 | 0 |
+| tests/test_code_copy.sh | 3 | 0 | 0 |
 | tests/test_code_plane_pr.sh | 25 | 3 | 5 |
 | tests/test_codebase_index.py | 2 | 1 | 0 |
 | tests/test_coldstart_backlog_template.sh | 6 | 0 | 0 |
@@ -490,7 +490,6 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_identifier_rules_resolve.sh | 6 | 0 | 0 |
 | tests/test_incident_commander.py | 9 | 11 | 1 |
 | tests/test_install_both_layouts.sh | 3 | 0 | 1 |
-| tests/test_install_ignore.sh | 2 | 0 | 0 |
 | tests/test_install_sandbox_hook.sh | 2 | 0 | 0 |
 | tests/test_interactive_metrics.sh | 6 | 0 | 0 |
 | tests/test_kpi_api.py | 1 | 1 | 0 |
@@ -695,7 +694,6 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_triage_orphan_diffs.sh | 6 | 0 | 6 |
 | tests/test_tui_tester_pilot_sweep_job.sh | 2 | 0 | 0 |
 | tests/test_two_gate_check.sh | 2 | 0 | 0 |
-| tests/test_two_repo_merge.sh | 0 | 0 | 1 |
 | tests/test_unpinned_gh_pr_guard.sh | 2 | 0 | 0 |
 | tests/test_verdict_label_relay.sh | 5 | 0 | 1 |
 | tests/test_verify_test_deps_declared.sh | 3 | 1 | 0 |

@@ -256,11 +256,6 @@ worktree. In a project that only has the engine installed there is nothing to re
    the merge; the code repo's own auto-delete does that.
    `build` also refuses (exit 5) any path on `.autonomous-team/plane-overlay.txt`:
    those paths are private to this install and never go to the code plane.
-   The two-repo commands, in this order (the sha is the one `build` prints; the
-   code repository is the remote `code-plane`, never `origin`):
-   `bash scripts/lib/code-plane-pr.sh build --target-ref <default-ref> --base-ref <sha extract printed> --branch fx/<name> --message "<what and why>" <repo-path>=<local-file>`
-   `bash scripts/lib/code-plane-pr.sh push --remote code-plane --branch fx/<name> --commit <sha>`
-   then `gh pr create` on the code plane as below, with `--head fx/<name>`.
    Not: "feature/discussion-42-url-detection"
 
    Title: plain English, no issue numbers in the title.

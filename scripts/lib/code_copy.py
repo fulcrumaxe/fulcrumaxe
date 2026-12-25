@@ -10,21 +10,12 @@ it has to follow every merge in the code repository.
 
 Without PROJECT it is the project this engine is installed in.
 
-Git plumbing only: the checkout's index and HEAD are not touched, and the one
-file of the checkout that can be written is `.gitignore` (below). A symbolic
-link is copied as a link. It writes only when the config names a
+Git plumbing only: nothing in the checkout, its index or HEAD is touched. A
+symbolic link is copied as a link. It writes only when the config names a
 `code_repo` and says `"code_copy": true`, as the two-repository install does.
 
 The same commit keeps `.autonomous-team/plane-overlay.txt` naming the plans
 repository's own files, so that publishing one of them is refused.
-
-The code repository's root `.gitignore` is repeated in a marked block at the
-top of the plans repository's one, so that what the code ignores (local data,
-keys, build output) cannot be committed there. Every other line stands after
-the block and so outranks it. It goes into the copy commit when the plans
-repository already has the file and the folder's copy of it is unchanged;
-otherwise (a fresh install, or an edit in progress) into the folder's file, to
-be committed with it.
 """
 
 import json
@@ -43,13 +34,6 @@ NO_OBJECT = "0" * 40
 # What code-plane-pr.sh refuses to publish. It goes into the copy commit, so every worktree has it.
 OVERLAY = b".autonomous-team/plane-overlay.txt"
 ALWAYS_PRIVATE = (b".autonomous-team", b".fulcrumaxe", b".claude", b"CLAUDE.md", b".gitignore")
-IGNORE = b".gitignore"
-IGNORE_MARK = b"fulcrumaxe: ignored by the code repository"
-IGNORE_START = b"# >>> " + IGNORE_MARK + b" (the code copy keeps this block) >>>"
-IGNORE_END = b"# <<< " + IGNORE_MARK + b" <<<"
-# A rule of the code repository must not hide the plans repository's own places.
-IGNORE_KEPT = (b"!/.autonomous-team/", b"!/.claude/", b"!/.fulcrumaxe/", b"!/CLAUDE.md")
-FILE_MODES = (b"100644", b"100755")
 
 
 class CopyError(Exception):
@@ -182,82 +166,6 @@ def overlay_entry(root, plans, have, plans_only):
     return b"100644 " + sha + b"\t" + OVERLAY
 
 
-def with_code_rules(text, rules):
-    """`text` (a .gitignore) with the code repository's `rules` as its first block."""
-    bom = b"\xef\xbb\xbf"
-    head = bom if text.startswith(bom) else b""
-    lines = text[len(head):].splitlines(keepends=True)
-    starts = [i for i, line in enumerate(lines) if line.rstrip(b"\r\n") == IGNORE_START]
-    ends = [i for i, line in enumerate(lines) if line.rstrip(b"\r\n") == IGNORE_END]
-    if starts or ends:
-        if len(starts) != 1 or len(ends) != 1 or ends[0] < starts[0]:
-            raise CopyError(
-                "nothing was copied. .gitignore holds the code copy's marker lines in a broken form. "
-                "Delete the marked lines and run this again."
-            )
-        del lines[starts[0] : ends[0] + 1]
-    wanted = [
-        line
-        for line in rules.removeprefix(bom).splitlines()
-        if IGNORE_MARK not in line and b"AUTONOMOUS_TEAM_BOOTSTRAP_GITIGNORE" not in line
-    ]
-    block = []
-    if any(line.strip() and not line.startswith(b"#") for line in wanted):
-        block = [IGNORE_START, *wanted, *IGNORE_KEPT, IGNORE_END]
-    return head + b"".join(line + b"\n" for line in block) + b"".join(lines)
-
-
-def code_rules(root, code):
-    entry = tree(root, code).get(IGNORE, b"")
-    if not entry.startswith(FILE_MODES):
-        return b""
-    return git(root, "cat-file", "blob", f"{code}:{IGNORE.decode()}")
-
-
-def ignore_entry(root, plans, have, rules):
-    """The tree line for the plans repository's .gitignore, or None. Writes the
-    folder's file instead when the commit would collide with it."""
-    entry = have.get(IGNORE)
-    unchanged = not git(root, "--no-optional-locks", "status", "--porcelain", "--", ".gitignore").strip()
-    if entry and entry.startswith(FILE_MODES) and unchanged:
-        text = git(root, "cat-file", "blob", f"{plans}:{IGNORE.decode()}")
-        new = with_code_rules(text, rules)
-        if new == text:
-            return None
-        sha = git(root, "hash-object", "-w", "--stdin", data=new).strip()
-        return entry.split()[0] + b" " + sha + b"\t" + IGNORE
-    write_folder_ignore(root, rules)
-    return None
-
-
-def write_folder_ignore(root, rules):
-    path = os.path.join(root, ".gitignore")
-    try:
-        if os.path.lexists(path) and (os.path.islink(path) or not os.path.isfile(path)):
-            print("code copy: .gitignore is not a plain file, so the code repository's ignore rules "
-                  "were not added to it", file=sys.stderr)
-            return
-        text, mode = b"", 0o644
-        if os.path.exists(path):
-            with open(path, "rb") as handle:
-                text, mode = handle.read(), os.fstat(handle.fileno()).st_mode & 0o777
-        new = with_code_rules(text, rules)
-        if new == text:
-            return
-        descriptor, temporary = tempfile.mkstemp(dir=root, prefix=".gitignore.")
-        try:
-            with os.fdopen(descriptor, "wb") as handle:
-                handle.write(new)
-            os.chmod(temporary, mode)
-            os.replace(temporary, path)
-        finally:
-            if os.path.lexists(temporary):
-                os.unlink(temporary)
-    except OSError as error:
-        raise CopyError(f"cannot write .gitignore: {error}") from error
-    print("code copy: added what the code repository ignores to .gitignore; commit it with your files")
-
-
 def copy_once(root, code_branch, plans_branch):
     check_addresses(root)
     plans = fetch(root, "origin", plans_branch)
@@ -283,9 +191,6 @@ def copy_once(root, code_branch, plans_branch):
     lines += [new[p] + b"\t" + p for p in sorted(new) if have.get(p) != new[p]]
     overlay = overlay_entry(root, plans, have, set(have) - set(old) - set(new))
     lines += [overlay] if overlay else []
-    # Before anything is pushed, and before the copy's files can reach the folder.
-    ignore = ignore_entry(root, plans, have, code_rules(root, code))
-    lines += [ignore] if ignore else []
     if previous == code and not lines:
         print("code copy: the plans repository's copy is up to date")
         return

@@ -52,13 +52,10 @@ original_text was written (indent width or tabs, trailing newline, non-ASCII
 characters), so a merge into .claude/settings.json does not reformat it.
 """
 import errno
-import hashlib
 import json
 import os
 import re
-import shutil
 import stat
-import subprocess
 import sys
 import tempfile
 
@@ -465,132 +462,6 @@ def mcp_merge(path, template):
     return "merged"
 
 
-# Written by the installer but merged or configured, so the manifest does not list them.
-ALSO_INSTALLED = (
-    ".gitignore", "CLAUDE.md", ".mcp.json", "requirements.txt", "requirements-fulcrumaxe.txt",
-    ".claude/settings.json", ".autonomous-team/config.json", ".autonomous-team/project.json",
-    ".autonomous-team/engine-install.json", ".autonomous-team/engine-files.json",
-    ".autonomous-team/jsonl-rotation.json",
-)
-# Edited after the install (the interview, the code copy, a later run), so no
-# content is recorded for them.
-EDITED_LATER = {".gitignore"} | {p for p in ALSO_INSTALLED if p.startswith(".autonomous-team/")}
-
-
-def installed_files(target, manifest):
-    """The files of this install that are on disk, as sorted relative paths."""
-    with open(os.path.join(target, manifest), encoding="utf-8") as f:
-        listed = [row["path"] for row in json.load(f)["files"]]
-    present = {p for p in {*listed, *ALSO_INSTALLED} if os.path.isfile(os.path.join(target, p))}
-    # .gitignore itself may only come into being with this block.
-    return sorted(present | {".gitignore"})
-
-
-def _git(args, **kw):
-    try:
-        return subprocess.run(["git", *args], capture_output=True, text=True, **kw)
-    except OSError as exc:
-        raise Refused(f"git could not be run: {exc}")
-
-
-def _ignored(real, rules, paths, overlay=None):
-    """{path: (source, line, rule)} for the paths git ignores, asked of git itself.
-
-    The rules are those of the project at `real` (nested .gitignore files,
-    .git/info/exclude, the global ignore file) with `rules` as its root
-    .gitignore. They are put together in an empty repository, so that neither
-    the project nor an unfinished install of it is touched.
-    """
-    found = _git(["-C", real, "rev-parse", "--git-path", "info/exclude"])
-    if found.returncode != 0:
-        raise Refused(f"git cannot read the ignore rules of {real}: {found.stderr.strip()}")
-    exclude = os.path.join(real, found.stdout.rstrip("\n"))
-    own = _git(["-C", real, "config", "--path", "core.excludesFile"])
-    options = ["-c", "core.excludesFile=" + os.path.join(real, own.stdout.rstrip("\n"))] \
-        if own.returncode == 0 else []
-    with tempfile.TemporaryDirectory() as tmp:
-        init = _git(["init", "-q", tmp])
-        if init.returncode != 0:
-            raise Refused(f"git init failed: {init.stderr.strip()}")
-        try:
-            os.makedirs(os.path.join(tmp, ".git", "info"), exist_ok=True)
-            if os.path.isfile(exclude):
-                shutil.copyfile(exclude, os.path.join(tmp, ".git", "info", "exclude"))
-            folders = set()
-            for path in paths:
-                parts = path.rstrip("/").split("/")
-                above = len(parts) if path.endswith("/") else len(parts) - 1
-                folders.update("/".join(parts[:i]) for i in range(1, above + 1))
-            for folder in sorted(folders):
-                os.makedirs(os.path.join(tmp, folder), exist_ok=True)
-                for base in filter(None, (real, overlay)):
-                    nested = os.path.join(base, folder, ".gitignore")
-                    if os.path.isfile(nested) and not os.path.islink(nested):
-                        shutil.copyfile(nested, os.path.join(tmp, folder, ".gitignore"))
-            with open(os.path.join(tmp, ".gitignore"), "w", encoding="utf-8", newline="") as f:
-                f.write(rules)
-        except OSError as exc:
-            raise Refused(f"cannot put the ignore rules of {real} together: {exc}")
-        res = _git([*options, "--git-dir", os.path.join(tmp, ".git"), "--work-tree", tmp,
-                    "check-ignore", "--no-index", "-v", "-z", "--stdin"],
-                   cwd=tmp, input="".join(p + "\0" for p in paths))
-    if res.returncode not in (0, 1):
-        raise Refused(f"git check-ignore failed: {res.stderr.strip()}")
-    fields = res.stdout.split("\0")
-    return {path: (source, number, rule)
-            for source, number, rule, path in zip(*[iter(fields)] * 4) if not rule.startswith("!")}
-
-
-def _sha(path):
-    try:
-        with open(path, "rb") as f:
-            return hashlib.sha256(f.read()).hexdigest()
-    except OSError:
-        return None
-
-
-def record_created(target, manifest, real):
-    """Write "created" into the manifest: what the installer itself brought.
-
-    {path: sha256 of what it wrote, or null}, for scripts/lib/add_installed.py.
-    A file that was in the project before (`real`, as it was before this run) is
-    never in it. Earlier runs' entries are kept. A file the person has changed
-    since keeps its old sum, so that their change is not force-added.
-    """
-    path = os.path.join(target, manifest)
-    data = json.loads(_read(path, root=target))
-    old_text = _read(os.path.join(real, manifest))
-    try:
-        before = dict(json.loads(old_text).get("created") or {}) if old_text else {}
-    except (ValueError, TypeError, AttributeError, RecursionError):
-        before = {}
-    wrote = {row["path"]: row.get("sha256") for row in data["files"]}
-    created = {}
-    for name in installed_files(target, manifest):
-        now = os.path.join(target, name)
-        then = os.path.join(real, name)
-        existed = os.path.lexists(then)
-        if not os.path.isfile(now) or (existed and name not in before):
-            continue
-        if name in EDITED_LATER:
-            created[name] = None
-            continue
-        new, old = _sha(now), before.get(name)
-        untouched = not existed or old is None or _sha(then) == old
-        created[name] = new if untouched or wrote.get(name) == new else old
-    data["created"] = created
-    _write(path, json.dumps(data, indent=1) + "\n", target)
-
-
-def hidden_files(target, manifest, real):
-    """"file (rule)" for every installed file git would still leave out."""
-    tracked = _git(["-C", real, "ls-files", "-z"])
-    paths = [p for p in installed_files(target, manifest) if p not in set(tracked.stdout.split("\0"))]
-    rules = _read(os.path.join(target, ".gitignore")) or ""
-    return [f"{path} (rule {rule!r} in {source} line {number})"
-            for path, (source, number, rule) in _ignored(real, rules, paths, overlay=target).items()]
-
-
 def main(argv):
     cmd, args = (argv[1], argv[2:]) if len(argv) > 1 else ("", [])
     try:
@@ -598,11 +469,6 @@ def main(argv):
             block_check(*args)
         elif cmd == "block-apply" and len(args) == 4:
             print(block_apply(*args))
-        elif cmd == "record-created" and len(args) == 3:
-            record_created(*args)
-        elif cmd == "hidden-files" and len(args) == 3:
-            for line in hidden_files(*args):
-                print(line)
         elif cmd == "mcp-check" and len(args) == 1:
             mcp_check(*args)
         elif cmd == "mcp-merge" and len(args) == 2:

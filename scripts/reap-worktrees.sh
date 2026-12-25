@@ -193,8 +193,6 @@ fi
 
 # Orphan-diff triage nudge — post team-log line when untriaged pile exceeds threshold.
 # Non-fatal: errors must not break the reaper.
-# The pile and its nudge state are the project's, not the engine folder's.
-REPO_ROOT="$MAIN_ROOT"
 # shellcheck source=scripts/lib/orphan-triage.sh
 source "$SCRIPT_DIR/lib/orphan-triage.sh" 2>/dev/null || true
 _ot_nudge_if_over_threshold 2>/dev/null || true

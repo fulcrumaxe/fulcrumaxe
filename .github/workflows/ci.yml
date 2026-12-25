@@ -483,10 +483,6 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash tests/test_bash_without_compgen.sh
 
-      - name: A two-repository install merges its first pull request
-        if: ${{ !cancelled() }}
-        run: bash tests/test_two_repo_merge.sh
-
       # The project folder is the person's: every step that runs against it is
       # run in throwaway repositories and must leave it byte for byte.
       - name: The project folder is never changed under the person
@@ -721,9 +717,6 @@ jobs:
 
       - name: Install into a scratch repo, layout 1 and layout 2
         run: bash tests/test_install_both_layouts.sh
-
-      - name: Ignore rules already there hide no installed file
-        run: bash tests/test_install_ignore.sh
 
       # The wrapper as a person runs it: an installed project, a real receipt
       # and nothing set that the merge suites set. Here, not in the backend

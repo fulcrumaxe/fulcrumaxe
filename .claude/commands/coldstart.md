@@ -90,8 +90,6 @@ bash "$ENGINE_ROOT/scripts/coldstart.sh" --path <local-target-path> --name <proj
 
 Read the output as you go — both phases are verbose on purpose. If either halts on a real error (dependency install failure, sandbox hook conflict, etc.), fix the named cause and re-run — all scripts involved are idempotent.
 
-**Two repositories** (plans in one, code and pull requests in another): the folder is a clone of the plans repository, and the same command takes `--code-repo OWNER/code --code-default-branch <branch>`. The order: install; then **the user** runs the one command the installer prints last (it runs `scripts/lib/two_repo_gate.py push` from the installed engine), which commits what the install wrote plus the settings, pushes to the plans repository's default branch and copies the code there — do not run it for them unasked; then, if the project declares no tests, the user sets `tests.command` in `.autonomous-team/config.json` and runs it again. Nothing merges until it is pushed. The user also turns on "automatically delete head branches" in the code repository and keeps CI there.
-
 ## Step 2 — the interview (HALT seam, agent-driven)
 
 Provisioning ends by handing off to you with an `orient` beat, then a `HANDOFF:` block naming the exact `scripts/coldstart-interview/harness.sh` subcommands to call as you drive the interview. **This is the existing, already-agent-driven interview mechanism — do not rebuild it as a shell read loop.** Concretely:

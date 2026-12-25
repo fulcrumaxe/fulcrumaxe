@@ -189,8 +189,7 @@ def resolve_absolute_tokens(cmd, repo_root):
     if not isinstance(cmd, str) or not cmd.strip():
         return
     for token in cmd.strip().split():
-        # The installed commands quote the path, for folders with spaces.
-        expanded = token.strip("\"'").replace("$CLAUDE_PROJECT_DIR", repo_root)
+        expanded = token.replace("$CLAUDE_PROJECT_DIR", repo_root)
         expanded = os.path.expanduser(expanded)
         if not os.path.isabs(expanded):
             continue
