@@ -822,13 +822,14 @@ run_suite() {
   # otherwise corrupts this script's single-JSON-object manifest whenever
   # any suite actually runs (D#2132).
   # The engine's own copy: an installed project's tree has no fx_engine/ here.
-  python3 "$SCRIPT_DIR/../fx_engine/flaky_sentinel.py" record --test-id "$cmd_display" --exit-code "$exit_code" \
+  local flaky="$SCRIPT_DIR/../fx_engine/flaky_sentinel.py"
+  [ -f "$flaky" ] || flaky=fx_engine/flaky_sentinel.py  # a copy of the scripts alone
+  python3 "$flaky" record --test-id "$cmd_display" --exit-code "$exit_code" \
     >/dev/null 2>&1 || true
   # Best-effort flaky advisory — stderr only, never stdout, so the manifest
   # above stays a single JSON object (D#2132). `advise` itself never prints
   # to stdout; the redirect here is belt-and-suspenders.
-  [ ! -f "$SCRIPT_DIR/../fx_engine/flaky_sentinel.py" ] ||
-    python3 "$SCRIPT_DIR/../fx_engine/flaky_sentinel.py" advise --test-id "$cmd_display" >/dev/null || true
+  [ ! -f "$flaky" ] || python3 "$flaky" advise --test-id "$cmd_display" >/dev/null || true
   if [ "$exit_code" -ne 0 ]; then
     AGGREGATE_EXIT=$exit_code
   fi

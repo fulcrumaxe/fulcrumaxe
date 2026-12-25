@@ -80,7 +80,7 @@ plans repository (it may be empty).
    ```
 
 2. By hand: run the one command the installer prints last
-   (`python3 -I .../two_repo_gate.py push /path/to/folder`). It commits exactly what
+   (it runs `scripts/lib/two_repo_gate.py push` from the installed engine). It commits exactly what
    the install wrote plus the settings, pushes to the plans repository's default
    branch and copies the code there. The merge gate and agents' worktrees read
    only what is pushed.

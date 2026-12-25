@@ -273,7 +273,11 @@ fi
 # Two repositories: the base commit has to be here even if the code repository moved
 # outside the merge wrapper. An agent's worktree is on the plans history and cannot
 # hold the code commit, so it is tested in a detached one of its own, removed afterwards.
-_TWO_REPO="$(python3 -I "$SCRIPT_DIR/lib/two_repo_gate.py" is)"
+# An error is said on stderr, and the runner's own two-repository read then refuses.
+_TWO_REPO=""
+if [ -f "$SCRIPT_DIR/lib/two_repo_gate.py" ]; then
+  _TWO_REPO="$(python3 -I "$SCRIPT_DIR/lib/two_repo_gate.py" is)" || _TWO_REPO=""
+fi
 if [ "$_TWO_REPO" = yes ]; then
   git -C "$TREE_ROOT" fetch --quiet --no-tags code-plane 2>/dev/null || true
 fi
