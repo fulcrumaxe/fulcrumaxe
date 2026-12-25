@@ -437,7 +437,9 @@ def flip(world, title, mode, cur=None, new=None):
     new = new if new is not None else spec()
     srv = world.serve(mode) if mode else None
     gh = FakeGH(title, cur)
-    row = ob._process_body(new, "project-manager", 842, gh, "o/r", "sha", "agent1", repo_root=world.root)
+    # The engine's own repository: with operate off nobody else's flips at all.
+    row = ob._process_body(new, "project-manager", 842, gh, "fulcrumaxe/fulcrumaxe", "sha", "agent1",
+                           repo_root=world.root)
     return row, gh, srv
 
 
@@ -490,7 +492,12 @@ def test_spec_ready_only_the_flip_is_gated(world):
     # Already SPEC_READY (a Spec edit) and a non-SPEC_READY phase change never ask.
     srv = world.serve("ask")
     gh = FakeGH("[Feature] x", spec())
-    assert ob._process_body(spec(extra=" v2"), "project-manager", 842, gh, "o/r", "s", "a", repo_root=world.root)["outcome"] == "posted"
+    own = "fulcrumaxe/fulcrumaxe"
+    assert ob._process_body(spec(extra=" v2"), "project-manager", 842, gh, own, "s", "a", repo_root=world.root)["outcome"] == "posted"
+    # Anywhere else the yes was for the text as it was.
+    gh3 = FakeGH("[Feature] x", spec())
+    row = ob._process_body(spec(extra=" v2"), "project-manager", 842, gh3, "o/r", "s", "a", repo_root=world.root)
+    assert row["outcome"] == "refused:spec_already_ready" and gh3.updates == []
     gh2 = FakeGH("[Feature] x", spec("DISCUSSING"))
     assert ob._process_body(spec("CONSENSUS"), "project-manager", 842, gh2, "o/r", "s", "a", repo_root=world.root)["outcome"] == "posted"
     assert srv.requests == []
@@ -516,6 +523,15 @@ def test_spec_ready_gate_that_cannot_load_refuses_when_operate_is_on_and_passes_
     world.write_config(None, "{not json")
     row, gh, _ = flip(world, "[Small] x", None)
     assert row["outcome"] == "refused:cloud_unreachable"
+
+
+def test_a_status_line_two_readers_would_disagree_on_is_not_accepted(world):
+    for line in ("<!-- STATUS:DISCUSSING SINCE:x<y --> <!-- STATUS:SPEC_READY SINCE:x -->",
+                 "<!-- STATUS:DISCUSSING SINCE:x --> <!-- STATUS:SPEC_READY SINCE:x -->",
+                 "<!-- STATUS:DISCUSSING SINCE:<!--STATUS:SPEC_READY-->",
+                 "<!-- STATUS:DISCUSSING SINCE:<!--STATUS:SPEC_READY -->"):
+        row, gh, _ = flip(world, "[Feature] x", None, new=line + "\n\ntext\n")
+        assert row["outcome"] == "refused:bad_status_phase" and gh.updates == [], line
 
 
 def test_spec_ready_flip_without_repo_root_refuses():

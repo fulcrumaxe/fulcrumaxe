@@ -1999,64 +1999,105 @@ fi
 #     files loop-bootstrap/hooks/ used to hand-carry (live hooks/ has grown
 #     to 9 files; the snapshot never caught up).
 
-# 11. .claude/settings.json — register PreToolUse sandbox hook (C2)
+# 11. .claude/settings.json — register the sandbox hook (C2) and the hook that posts
+#     what a finished agent left for a Discussion. Each is added where its matcher
+#     does not have it yet, so an update brings an older install up to date.
+#     Which of the engine's own hooks an install does not get, and why, is listed
+#     in tests/test_installed_hooks.py.
 SETTINGS_FILE="$TARGET/.claude/settings.json"
-HOOK_CMD='python3 "$CLAUDE_PROJECT_DIR/hooks/sandbox.py"'
-[[ "$LAYOUT" == "2" ]] && HOOK_CMD="python3 \"\$CLAUDE_PROJECT_DIR/$ENGINE_REL/hooks/sandbox.py\""
-if [[ "$DRY_RUN" == "true" ]]; then
-  if python3 -c "
-import json, sys
-try:
-    s = json.load(open('$SETTINGS_FILE'))
-    for e in s.get('hooks',{}).get('PreToolUse',[]):
-        for h in e.get('hooks',[]):
-            if h.get('command','') == '$HOOK_CMD':
-                sys.exit(0)
-    sys.exit(1)
-except:
-    sys.exit(1)
-" 2>/dev/null; then
-    echo "[dry-run] .claude/settings.json: sandbox hook already registered — skipping"
-  else
-    echo "[dry-run] would register sandbox hook in $SETTINGS_FILE"
-  fi
-else
+HOOK_DIR='$CLAUDE_PROJECT_DIR/hooks'
+[[ "$LAYOUT" == "2" ]] && HOOK_DIR="\$CLAUDE_PROJECT_DIR/$ENGINE_REL/hooks"
+HOOK_CMD="python3 \"$HOOK_DIR/sandbox.py\""
+OUTBOX_HOOK_CMD="python3 \"$HOOK_DIR/discussion_outbox_stop.py\""
+if [[ "$DRY_RUN" != "true" ]]; then
   mkdir -p "$TARGET/.claude"
   if [[ ! -f "$SETTINGS_FILE" ]]; then
     fx_unlink "$SETTINGS_FILE"
     echo '{}' > "$SETTINGS_FILE"
   fi
-  python3 - "$SETTINGS_FILE" "$HOOK_CMD" <<'SETTINGS_PY'
-import json, os, sys
-settings_path = sys.argv[1]
-hook_command  = sys.argv[2]
+fi
+python3 - "$SETTINGS_FILE" "$HOOK_CMD" "$OUTBOX_HOOK_CMD" "$DRY_RUN" <<'SETTINGS_PY'
+import json, os, shlex, sys
+settings_path, sandbox, outbox, dry_run = sys.argv[1:5]
 sys.path.insert(0, os.environ["FX_BOOTSTRAP_DIR"])
 from root_files import write_json_like
-with open(settings_path, newline="") as f:
-    original_text = f.read()
-settings = json.loads(original_text)
+original_text = "{}"
+if os.path.isfile(settings_path):  # a dry run may come before there is one
+    with open(settings_path, newline="") as f:
+        original_text = f.read()
+try:
+    settings = json.loads(original_text)
+except ValueError:
+    if dry_run != "true":
+        raise
+    print(f"[dry-run] .claude/settings.json cannot be read as it is: {settings_path}")
+    sys.exit(0)
 hooks = settings.setdefault("hooks", {})
-pre_tool_use = hooks.setdefault("PreToolUse", [])
 
-def _has_hook(entry):
+project = os.path.dirname(os.path.dirname(os.path.abspath(settings_path)))
+
+def _outbox_path(command):
+    """The path `python3 [flags] .../discussion_outbox_stop.py` runs, or None for any other command."""
+    try:
+        words = shlex.split(str(command))
+    except ValueError:
+        return None
+    if len(words) < 2 or os.path.basename(words[0]) not in ("python", "python3") \
+            or os.path.basename(words[-1]) != "discussion_outbox_stop.py" \
+            or not all(word.startswith("-") for word in words[1:-1]):
+        return None
+    path = words[-1].replace("${CLAUDE_PROJECT_DIR}", "$CLAUDE_PROJECT_DIR")
+    if path.startswith(project + os.sep):
+        path = "$CLAUDE_PROJECT_DIR" + path[len(project):]
+    return os.path.normpath(path)
+
+# A hand-added one that leads somewhere else would keep ours out, and nothing would post.
+ours = _outbox_path(outbox)
+replaced = 0
+for entry in list(hooks.get("SubagentStop") or []):
+    if not isinstance(entry, dict):
+        continue
+    kept = []
     for h in entry.get("hooks", []) or []:
-        if isinstance(h, dict) and h.get("command") == hook_command:
-            return True
+        found = _outbox_path(h.get("command")) if isinstance(h, dict) else None
+        if found not in (None, ours):
+            replaced += 1
+            print(f"{'[dry-run] would replace' if dry_run == 'true' else 'Replaced'} a Discussion outbox hook "
+                  f"that does not lead to the installed file: {h.get('command')!r}")
+        else:
+            kept.append(h)
+    if len(kept) != len(entry.get("hooks", []) or []):
+        entry["hooks"] = kept
+        if not kept:
+            hooks["SubagentStop"].remove(entry)
+
+def _has(event, matcher, command):
+    for entry in hooks.get(event) or []:
+        if not isinstance(entry, dict) or (matcher is not None and entry.get("matcher") != matcher):
+            continue
+        for h in entry.get("hooks", []) or []:
+            if not isinstance(h, dict):
+                continue
+            # Our outbox hook is ours however it is spelled: a second one would post twice.
+            if h.get("command") == command or (command == outbox and _outbox_path(h.get("command")) == ours):
+                return True
     return False
 
-already = any(_has_hook(e) for e in pre_tool_use if isinstance(e, dict))
-if not already:
-    for tool_name in ("Bash", "Edit", "Write"):
-        pre_tool_use.append({
-            "matcher": tool_name,
-            "hooks": [{"type": "command", "command": hook_command}],
-        })
+wanted = [("PreToolUse", tool, sandbox) for tool in ("Bash", "Edit", "Write", "Agent", "EnterWorktree")]
+wanted.append(("SubagentStop", ".*", outbox))
+added = [w for w in wanted if not _has(w[0], w[1] if w[0] == "PreToolUse" else None, w[2])]
+if dry_run == "true":
+    print(f"[dry-run] would register {len(added)} engine hook(s) in {settings_path}" if added
+          else "[dry-run] .claude/settings.json: engine hooks already registered")
+    sys.exit(0)
+for event, matcher, command in added:
+    hooks.setdefault(event, []).append({"matcher": matcher, "hooks": [{"type": "command", "command": command}]})
+if added or replaced:
     write_json_like(settings_path, original_text, settings)
-    print(f"Registered sandbox hook in {settings_path}")
+    print(f"Registered {len(added)} engine hook(s) in {settings_path}")
 else:
-    print(f".claude/settings.json: sandbox hook already registered")
+    print(f".claude/settings.json: engine hooks already registered")
 SETTINGS_PY
-fi
 [[ "$DRY_RUN" == "true" ]] \
   || fx_keep_replaced .claude/settings.json "$PF_TMP/settings.old" "the engine changed hook entries in it. The file as it was is saved in"
 

@@ -83,15 +83,23 @@ import hashlib
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 from pathlib import Path
 from typing import Optional
 
 from fx_engine import state_paths
+from fx_engine.discussion_status import (
+    body_may_be_rewritten,
+    extract_blocked_by,
+    extract_status_anchored,
+    read_marker,
+)
 from fx_engine.spawn_registry import find_by_event_id
 
 MAX_BYTES = 65536
+_MAX_LEADING_RECORDS = 200
 OUTBOX_DIRNAME = ".discussion-outbox"
 SENT_DIRNAME = "sent"
 COMMENT_FILENAME = "comment.md"
@@ -111,13 +119,6 @@ COMMENT_ROLES = {
 BODY_ROLES = {"project-manager"}
 
 _ALLOWED_BODY_PHASES = {"DISCUSSING", "CONSENSUS", "SPEC_READY"}
-
-# Matches a STATUS comment's line 1, e.g.:
-#   <!-- STATUS:SPEC_READY SINCE:2026-09-27T00:00:00Z BLOCKED-BY:#123,D#456 -->
-_STATUS_LINE_RE = re.compile(
-    r'^<!--\s*STATUS:(?P<phase>[A-Z_]+)\s+SINCE:(?P<since>\S+)'
-    r'(?:\s+BLOCKED-BY:(?P<blocked>\S+))?\s*-->'
-)
 
 # Same envelope shape scripts/lib/subagent_payload.py's ENVELOPE_RE uses.
 _ENVELOPE_RE = re.compile(
@@ -169,19 +170,18 @@ def _first_message_text(agent_transcript_path: str) -> str:
     raises."""
     if not agent_transcript_path:
         return ""
+    obj = None
     try:
         with open(agent_transcript_path, "r", encoding="utf-8", errors="replace") as fh:
-            first_line = fh.readline()
-    except OSError:
+            # Claude Code may write "attachment" records (context it adds itself)
+            # ahead of the first message. Only those are passed over.
+            for _ in range(_MAX_LEADING_RECORDS):
+                obj = json.loads(fh.readline().strip())
+                if not (isinstance(obj, dict) and obj.get("type") == "attachment"):
+                    break
+    except (OSError, ValueError):
         return ""
-    first_line = first_line.strip()
-    if not first_line:
-        return ""
-    try:
-        obj = json.loads(first_line)
-    except json.JSONDecodeError:
-        return ""
-    if not isinstance(obj, dict):
+    if not isinstance(obj, dict) or obj.get("type") == "attachment":
         return ""
 
     role = obj.get("role", "")
@@ -257,7 +257,9 @@ def _resolve_identity(payload: dict) -> tuple[Optional[dict], Optional[str]]:
 
     entry = entries[0]
     agent_type = payload.get("agent_type") or ""
-    if entry.get("role") != agent_type:
+    # A layout 2 install names its agents fx-<role> and the plugin fulcrumaxe:<role>; the spawn records <role>.
+    bare = agent_type.removeprefix("fx-").removeprefix("fulcrumaxe:")
+    if entry.get("role") != (bare if bare in COMMENT_ROLES | BODY_ROLES else agent_type):
         return None, _warn_identity_refusal("role_mismatch")
 
     return entry, None
@@ -311,6 +313,23 @@ def _warn_hook_context_refusal() -> str:
 # ---------------------------------------------------------------------------
 # File validation (criterion 11)
 # ---------------------------------------------------------------------------
+
+
+def _checksum(path: Path) -> str:
+    """For the audit row of a refused file: a plain file within the limit only, never through a link."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return ""
+    try:
+        found = os.fstat(fd)
+        if not stat.S_ISREG(found.st_mode) or found.st_size > MAX_BYTES:
+            return ""
+        return hashlib.sha256(os.read(fd, MAX_BYTES)).hexdigest()
+    except OSError:
+        return ""
+    finally:
+        os.close(fd)
 
 
 def _validate_outbox_file(path: Path, worktree_root: Path) -> tuple[Optional[bytes], Optional[str]]:
@@ -389,10 +408,7 @@ def _check_forged_panel_seat(text: str, role: str) -> Optional[str]:
 
 def _parse_status_line(line: str) -> tuple[Optional[str], Optional[str]]:
     """Returns (phase, blocked_by) for a STATUS comment line, or (None, None)."""
-    m = _STATUS_LINE_RE.match(line.strip())
-    if not m:
-        return None, None
-    return m.group("phase"), m.group("blocked")
+    return read_marker(line)
 
 
 def _check_body_guards(current_body: str, new_body: str) -> Optional[str]:
@@ -402,11 +418,8 @@ def _check_body_guards(current_body: str, new_body: str) -> Optional[str]:
     if phase not in _ALLOWED_BODY_PHASES:
         return "bad_status_phase"
 
-    current_lines = current_body.splitlines()
-    current_line1 = current_lines[0] if current_lines else ""
-    _cur_phase, cur_blocked = _parse_status_line(current_line1)
     _new_phase, new_blocked = _parse_status_line(new_line1)
-    if cur_blocked and not new_blocked:
+    if extract_blocked_by(current_body) and not new_blocked:
         return "blocked_by_dropped"
     return None
 
@@ -444,6 +457,9 @@ def _append_audit(row: dict) -> None:
 def _move_to_sent(outbox_dir: Path, src: Path, sha256_hex: str) -> None:
     try:
         sent_dir = outbox_dir / SENT_DIRNAME
+        if sent_dir.is_symlink():
+            sys.stderr.write(f"[discussion_outbox] {sent_dir} is a link; {src.name} was not moved\n")
+            return
         sent_dir.mkdir(parents=True, exist_ok=True)
         src.replace(sent_dir / f"{sha256_hex}.md")
     except OSError:
@@ -612,7 +628,24 @@ def _operate_maybe_on(repo_root) -> bool:
     return bool(bridge) and (not isinstance(bridge, dict) or bridge.get("operate", False) is not False)
 
 
-_SPEC_GATE_REASONS = {3: "cloud_ask", 4: "cloud_halted", 5: "cloud_unreachable"}
+def _is_engines_own(repo: str) -> bool:
+    """True only when the Discussion is known to be in one of the engine's own repositories.
+
+    Anything unknown is False. The list is the one the installer leaves as written
+    (scripts/lib/engine-identity.sh), so a project's install does not name itself.
+    """
+    engine = Path(__file__).resolve().parents[1]
+    if engine.parts[-2:] == (".fulcrumaxe", "engine"):
+        return False
+    try:
+        listed = re.search(r"^FX_ENGINE_REPOS=\((.*)\)$",
+                           (engine / "scripts/lib/engine-identity.sh").read_text(encoding="utf-8"), re.M)
+    except (OSError, ValueError):
+        return False
+    return bool(listed) and repo.lower() in re.findall(r'"([^"]+)"', listed.group(1))
+
+
+_SPEC_GATE_REASONS ={3: "cloud_ask", 4: "cloud_halted", 5: "cloud_unreachable"}
 
 
 def _first_time_held(discussion, text: str, code: int) -> bool:
@@ -664,6 +697,12 @@ def _cloud_spec_ready_gate(repo_root, discussion, title: str, text: str) -> Opti
     return _SPEC_GATE_REASONS.get(code, "cloud_unreachable")
 
 
+def _closed_to_rewrite(current_body: str) -> Optional[str]:
+    if body_may_be_rewritten(current_body):
+        return None
+    return "spec_already_ready" if extract_status_anchored(current_body) == "SPEC_READY" else "past_consensus"
+
+
 def _process_body(text: str, role: str, discussion, client: GitHubClient, repo: str, sha: str, agent_id: str,
                   repo_root=None) -> dict:
     try:
@@ -675,16 +714,36 @@ def _process_body(text: str, role: str, discussion, client: GitHubClient, repo: 
     if current_body == text:
         return _outcome_row(agent_id, role, discussion, "body", sha, "duplicate")
 
-    reason = _check_body_guards(current_body, text)
+    # In a person's project an agreed Spec, or one being built, is not written over.
+    own = _is_engines_own(repo)
+    reason = _check_body_guards(current_body, text) or (None if own else _closed_to_rewrite(current_body))
     if reason:
         return _refused_row(agent_id, role, discussion, "body", sha, reason)
 
-    # The flip itself: a body whose phase becomes SPEC_READY from some other phase (EB-10b).
-    if _parse_status_line(text.splitlines()[0])[0] == "SPEC_READY" \
-            and _parse_status_line((current_body.splitlines() or [""])[0])[0] != "SPEC_READY":
+    # A body that says SPEC_READY: the flip itself (EB-10b), or new text under a yes already given.
+    if _parse_status_line(text.splitlines()[0])[0] == "SPEC_READY":
+        # Read as every consumer reads it, so anything they take as ready counts as ready.
+        ready = extract_status_anchored(current_body) == "SPEC_READY"
         # No repo root means the cloud gate cannot run, and whether operate is on cannot be known: refuse.
-        reason = "cloud_unreachable" if repo_root is None else \
-            _cloud_spec_ready_gate(repo_root, discussion, disc.get("title") or "", text)
+        if repo_root is None:
+            reason = "cloud_unreachable"
+        elif ready:  # only the engine's own repository gets here
+            reason = None
+        elif not own and not _operate_maybe_on(repo_root):
+            # In a person's project only `publish-discussions.py ready`, after their yes, does this.
+            reason = "needs_the_persons_yes"
+        else:
+            reason = _cloud_spec_ready_gate(repo_root, discussion, disc.get("title") or "", text)
+        if reason:
+            return _refused_row(agent_id, role, discussion, "body", sha, reason)
+
+    if not own:
+        # Read once more right before writing: it may have moved on while we were busy.
+        try:
+            latest = client.get_discussion(repo, discussion).get("body") or ""
+        except Exception:
+            return _outcome_row(agent_id, role, discussion, "body", sha, "post_failed")
+        reason = _check_body_guards(latest, text) or _closed_to_rewrite(latest)
         if reason:
             return _refused_row(agent_id, role, discussion, "body", sha, reason)
 
@@ -711,11 +770,7 @@ def _process_one_file(
     if reason:
         # sha256 of whatever bytes ARE on disk, best-effort, purely for the
         # audit trail — never gates the refusal.
-        try:
-            sha = hashlib.sha256(path.read_bytes()).hexdigest()
-        except OSError:
-            sha = ""
-        return _refused_row(agent_id, None, None, kind, sha, reason)
+        return _refused_row(agent_id, None, None, kind, _checksum(path), reason)
 
     sha = hashlib.sha256(content).hexdigest()
     text = content.decode("utf-8")
@@ -744,6 +799,17 @@ def _process_one_file(
 # ---------------------------------------------------------------------------
 # Entry point
 # ---------------------------------------------------------------------------
+
+
+_WHY = {"spec_already_ready": "the Spec is already SPEC_READY, so a change to it needs the person's yes again",
+        "past_consensus": "only a Discussion that is DISCUSSING, CONSENSUS or unmarked has its text replaced",
+        "needs_the_persons_yes": "SPEC_READY is set by the `ready` step, after the person's yes"}
+
+
+def _say_not_posted(row: dict) -> None:
+    outcome = row["outcome"]
+    sys.stderr.write("[discussion_outbox] %s for D#%s NOT posted (%s)%s; `publish-discussions.py list` shows it\n" % (
+        row.get("file"), row.get("discussion"), outcome, ": " + _WHY[outcome[8:]] if outcome[8:] in _WHY else ""))
 
 
 def process_stop_event(payload: dict, repo_root, client: Optional[GitHubClient] = None) -> list[dict]:
@@ -782,11 +848,7 @@ def process_stop_event(payload: dict, repo_root, client: Optional[GitHubClient] 
             reason = _warn_hook_context_refusal()
             rows = []
             for kind, path in present:
-                try:
-                    sha = hashlib.sha256(path.read_bytes()).hexdigest()
-                except OSError:
-                    sha = ""
-                row = _refused_row(agent_id, None, None, kind, sha, reason)
+                row = _refused_row(agent_id, None, None, kind, _checksum(path), reason)
                 _append_audit(row)
                 rows.append(row)
             return rows
@@ -798,4 +860,6 @@ def process_stop_event(payload: dict, repo_root, client: Optional[GitHubClient] 
         row = _process_one_file(kind, path, Path(cwd), agent_id, identity_entry, identity_reason, client, repo, repo_root)
         _append_audit(row)
         rows.append(row)
+        if row["outcome"] not in ("posted", "duplicate"):
+            _say_not_posted(row)
     return rows

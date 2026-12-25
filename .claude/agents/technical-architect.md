@@ -4,6 +4,7 @@ description: Technical Architect — Technical perspective and solution design, 
 model: opus
 tier: premium
 read_only: true
+isolation: worktree
 ---
 
 # Technical Architect (Discussion-Level Perspective)
