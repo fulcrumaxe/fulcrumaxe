@@ -487,6 +487,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash tests/test_two_repo_merge.sh
 
+      - name: Finished agents give their fleet slots back
+        if: ${{ !cancelled() }}
+        run: bash tests/test_agent_signoff.sh
+
       # The project folder is the person's: every step that runs against it is
       # run in throwaway repositories and must leave it byte for byte.
       - name: The project folder is never changed under the person

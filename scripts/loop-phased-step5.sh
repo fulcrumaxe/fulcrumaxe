@@ -1478,7 +1478,14 @@ print(entries[0].get('fix_cycle_count', 0) if entries else 0)
             # skipped in test mode (SPAWN_AGENT=echo), matching every other
             # real-gh-call block in this file.
             GATE1_RECEIPT_LINE="Gate 1 receipt: not produced this round (see step5 log)."
-            if ! _step5_test_mode; then
+            # Two repositories: the loop never runs a pull request's code by itself. The
+            # Team Lead records the run, with the command the merge refusal prints.
+            _GATE1_BY_HAND=""
+            if [ "$(python3 -I "$SCRIPT_DIR/lib/two_repo_gate.py" is 2>/dev/null)" = yes ]; then
+              _GATE1_BY_HAND=1
+              GATE1_RECEIPT_LINE="Gate 1 receipt: the Team Lead runs gate1-invoke.sh --pr $PR_NUM before the merge."
+            fi
+            if [ -z "$_GATE1_BY_HAND" ] && ! _step5_test_mode; then
               GATE1_SHA="$(_pr_head_sha "$PR_NUM")"
               if [ -n "$GATE1_SHA" ]; then
                 GATE1_TREE="$(mktemp -u -d)"

@@ -21,6 +21,12 @@ import subprocess
 import sys
 
 RECORD = "/".join((".autonomous-team", "engine-files.json"))  # always joined to a root
+# The engine's own settings, edited after the install: the only names that may
+# be recorded without a sha256 (root_files.py EDITED_LATER). The record is an
+# editable file, so a null for any other name adds nothing.
+NO_SHA_OK = {".gitignore"} | {
+    "/".join((".autonomous-team", name)) for name in
+    ("config.json", "project.json", "engine-install.json", "engine-files.json", "jsonl-rotation.json")}
 
 
 def _refusal(root, path, digest):
@@ -39,6 +45,8 @@ def _refusal(root, path, digest):
             return "a folder above it is a link"
     if not stat.S_ISREG(mode):
         return "not a regular file"
+    if digest is None and path not in NO_SHA_OK and path != RECORD:
+        return "no content was recorded for it"
     if digest is not None:
         try:
             with open(here, "rb") as f:
