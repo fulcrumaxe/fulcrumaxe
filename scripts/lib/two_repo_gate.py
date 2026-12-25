@@ -259,7 +259,11 @@ def publish(root, include_mine=False):
         print("[two-repo] Left out, because your ignore rules hide them: %s." % ", ".join(left_out))
         print("[two-repo] Agents' worktrees will not have these files.")
     # -f names exact files only: those the install created and nobody changed since.
-    for group, flags in (([n for n in names if n not in forced], ()), (forced, ("-f",))):
+    # A file already tracked needs -f too where its folder is ignored: git refuses
+    # the plain add although nothing new gets in.
+    tracked = set(_run(root, "ls-files", "-z").stdout.split("\0"))
+    known = set(forced) | (tracked & set(names))
+    for group, flags in (([n for n in names if n not in known], ()), (sorted(known), ("-f",))):
         if not group:
             continue
         done = _run(root, "add", *flags, *from_list, data="".join(n + "\0" for n in group))
