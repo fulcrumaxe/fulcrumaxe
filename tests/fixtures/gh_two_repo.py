@@ -192,10 +192,14 @@ if path.startswith("repos/"):
         emit([rest_pr(n) for n, p in st["prs"].items() if p["state"] == "OPEN"] if full == CODE_SLUG else [])
     if rest[0] == "commits" and len(rest) > 2:
         if rest[2] == "check-runs":
-            emit({"total_count": 1, "check_runs": [{"name": "ci", "status": "completed", "conclusion": "success"}]})
+            emit({"total_count": 1, "check_runs": [{"name": "ci", "status": "completed", "conclusion": "success",
+                                                    "app": {"slug": "github-actions"}}]})
         emit({"state": "success", "statuses": [], "total_count": 0} if rest[2] == "status" else [])
+    # The code repository's own CI: one workflow, its run finished and green.
     if rest[:2] == ["actions", "workflows"]:
-        emit({"total_count": 0, "workflows": []})
+        emit({"total_count": 1, "workflows": [{"name": "ci", "state": "active", "path": ".github/workflows/ci.yml"}]})
+    if rest[:2] == ["actions", "runs"]:
+        emit({"total_count": 1, "workflow_runs": [{"name": "ci", "status": "completed", "conclusion": "success"}]})
     if rest[0] == "rules":
         emit([])
     if rest[0] in ("contents", "actions"):
