@@ -14,17 +14,22 @@ import re
 import sys
 from urllib.parse import urlsplit
 
-LIKELY = re.compile(r".*(_API_KEY|_SECRET|_SECRET_KEY|_TOKEN)|DATABASE_URL|AWS_SECRET_ACCESS_KEY")
+LIKELY = re.compile(
+    r".*(_API_KEY|_SECRET|_SECRET_KEY|_TOKEN|_PRIVATE_KEY|_ACCESS_KEY|PASSWORD)|(.*_)?(URL|URI)")
 # The logins the session itself runs on.
 NORMAL = {"GH_TOKEN", "GITHUB_TOKEN"}
+# Can be the person's own Claude login: said, but never put in the unset command.
+CLAUDE_LOGIN = "ANTHROPIC_API_KEY"
 NOT_A_SECRET = {"true", "false", "yes", "no", "none", "null"}
 
 
 def holds_a_secret(name, value):
     value = value.strip()
-    if not value or value.isdigit() or value.lower() in NOT_A_SECRET:
+    if not value or value.lower() in NOT_A_SECRET:
         return False
-    if name == "DATABASE_URL":
+    if value.isdigit() and not name.endswith("PASSWORD"):
+        return False
+    if name.endswith(("URL", "URI")):
         # An address without a password is not a key.
         try:
             return bool(urlsplit(value).password) or "password=" in value
@@ -58,9 +63,13 @@ def main(argv):
                 return
     except OSError:
         pass
-    unset = " ".join(f"-u {name}" for name in names)
-    print(f"  [WARN] Agents in this session can read these keys: {', '.join(names)}")
-    print(f"  Run: env {unset} claude    (after closing this session, to start a clean one)")
+    others = [name for name in names if name != CLAUDE_LOGIN]
+    if others:
+        unset = " ".join(f"-u {name}" for name in others)
+        print(f"  [WARN] Agents in this session can read keys, for example: {', '.join(others)}")
+        print(f"  Run: env {unset} claude    (after closing this session, to start a clean one)")
+    if CLAUDE_LOGIN in names:
+        print(f"  [WARN] {CLAUDE_LOGIN} is set and agents can read it. It may be your Claude login: you decide.")
     try:
         with open(marker, "w", encoding="utf-8") as fh:
             fh.write(today + "\n")
