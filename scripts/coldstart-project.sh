@@ -156,7 +156,7 @@ esac
 # ---------------------------------------------------------------------------
 # Validate project_name — reject path traversal attempts
 # ---------------------------------------------------------------------------
-if [[ ! "$PROJECT_NAME" =~ ^[a-zA-Z0-9_-]+$ ]]; then
+if ! (LC_ALL=C; [[ "$PROJECT_NAME" =~ ^[a-zA-Z0-9_-]+$ ]]); then
     echo "ERROR: project_name must match ^[a-zA-Z0-9_-]+$ (got: $PROJECT_NAME)" >&2
     exit 1
 fi
