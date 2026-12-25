@@ -62,11 +62,37 @@ check "edited seed is not overwritten" cmp -s "$MEM_TMP/feedback_no_nested_coord
 check "deleted seed is added back" test -f "$MEM_TMP/feedback_always_parallelize.md"
 check "new seed is added" test -f "$MEM_TMP/feedback_brand_new.md"
 check "index gains the new entry" grep -qF '(feedback_brand_new.md) — a lesson added in a later engine' "$MEM_TMP/MEMORY.md"
-check "existing index lines unchanged" bash -c 'n=$(wc -l < "$1"); head -n "$n" "$2" | cmp -s - "$1" || { echo "--- lines before:"; cat "$1"; false; }' _ "$WORK/index_before.md" "$MEM_TMP/MEMORY.md"
+check "existing index lines unchanged" bash -c 'grep -vF "(feedback_brand_new.md)" "$2" | cmp -s - "$1"' _ "$WORK/index_before.md" "$MEM_TMP/MEMORY.md"
+check "the new line stands in the engine's order" bash -c 'grep -A1 -F "(feedback_brand_new.md)" "$1" | tail -1 | grep -q "](feedback_"' _ "$MEM_TMP/MEMORY.md"
 check "learned index line kept once" test "$(grep -cF '(learned_thing.md)' "$MEM_TMP/MEMORY.md")" = 1
 bash "$SEEDER" --repo "$TMP_INSTALL" --seeds "$TMP_INSTALL/templates/memory-seed" > /dev/null
 check "no duplicate index line on re-run" test "$(grep -cF '(feedback_brand_new.md)' "$MEM_TMP/MEMORY.md")" = 1
 check "still nothing under .claude/projects in the repo" test -z "$(stray "$TMP_INSTALL")"
+
+echo "--- newer engine text: untouched notes take it, changed ones stay and are named ---"
+S="$WORK/newer"; cp -r "$TMP_INSTALL/templates/memory-seed" "$S"
+C="$WORK/cfg_up"; up() { CLAUDE_CONFIG_DIR="$C" bash "$SEEDER" --repo "$TMP_INSTALL" --seeds "$S" "$@" 2>&1; }
+up >/dev/null
+M="$C/projects/$(slug "$TMP_REAL")/memory"
+a=feedback_brand_new.md; b=feedback_no_nested_coordinator.md; c=feedback_always_parallelize.md
+printf 'my own words\n' >> "$M/$b"
+printf -- '- [mine](x.md) — kept here\n' >> "$M/MEMORY.md"
+sed -i.bak 's/^description: .*/description: "newer words"/' "$S/$a" && rm -f "$S/$a.bak"
+echo "newer body" >> "$S/$b"
+cp "$M/$b" "$WORK/mine.md"
+OUT="$(up)"
+check "an untouched note takes the new text" cmp -s "$M/$a" "$S/$a"
+check "its index line follows" grep -qF "($a) — newer words" "$M/MEMORY.md"
+check "a changed note stays" cmp -s "$M/$b" "$WORK/mine.md"
+check "and is named" grep -qF "has other text for them: $b" <<<"$OUT"
+check "the person's index line stays last" bash -c 'tail -1 "$1" | grep -qF "(x.md)"' _ "$M/MEMORY.md"
+# An install from before the record: the last shipped hashes stand in for it.
+rm -f "$M/.engine-seeds"
+prev="$WORK/previous"; printf '%s  %s\n' "$( (sha256sum < "$M/$c" 2>/dev/null || shasum -a 256 < "$M/$c") | cut -d' ' -f1)" "$c" > "$prev"
+echo "newer body" >> "$S/$c"
+up --previous "$prev" >/dev/null
+check "without a record, a note as last shipped takes the new text" cmp -s "$M/$c" "$S/$c"
+check "without a record, a changed note stays" cmp -s "$M/$b" "$WORK/mine.md"
 
 echo "--- install at a temp path, then move: memory ends under the final path ---"
 FINAL="$WORK/final/my.repo"

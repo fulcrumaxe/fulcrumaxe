@@ -2715,7 +2715,12 @@ echo "==> seeding memories into $MEMORY_DEST"
 if [[ "$DRY_RUN" == "true" ]]; then
   echo "[dry-run] would seed $(fx_eng)/$MEMORY_SEED_REL into $MEMORY_DEST (missing files only)"
 else
+  # What the previous install shipped, for an install that has no record of the
+  # notes it wrote: the old manifest, read before this run replaced it.
+  awk -F'\t' '("/" $1) ~ /\/templates\/memory-seed\/[^\/]+\.md$/ { n=$1; sub(/.*\//, "", n); print $2 "  " n }' \
+    "$MF_TSV" > "$PF_TMP/old-seeds" 2>/dev/null || :
   bash "$(fx_eng)/scripts/seed-memories.sh" --repo "$TARGET" --seeds "$(fx_eng)/$MEMORY_SEED_REL" \
+    --previous "$PF_TMP/old-seeds" \
     || echo "warn: memory seeding failed; it will be retried at the next engine start" >&2
 fi
 
