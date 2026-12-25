@@ -33,6 +33,23 @@
 .autonomous-team/hook-events/
 .autonomous-team/run-reports/
 .autonomous-team/releases/
+.autonomous-team/kpi.json
+.autonomous-team/orphan-diff-nudge-state.json
+.autonomous-team/scheduled-jobs/
+.autonomous-team/loop-runs/
+.autonomous-team/notification-log.jsonl
+.autonomous-team/route-decisions.jsonl
+.autonomous-team/sessions/
+.autonomous-team/traces/
+
+# Agent worktrees and the list of them.
+.claude/worktrees/
+.autonomous-team/worktrees.json
+.autonomous-team/worktrees.json.lock
+
+# Hourly clean-up marks.
+.autonomous-team/.last-jsonl-sweep
+.autonomous-team/.last-jsonl-sweep.log
 
 # Continuously rewritten feeds.
 .autonomous-team/events-bus.jsonl
@@ -69,6 +86,17 @@
 /blackboard
 
 # Build and test artifacts.
+.fulcrumaxe/**/*.log
+.fulcrumaxe/**/*.pem
+.fulcrumaxe/**/*.key
+.fulcrumaxe/**/*.token
+.fulcrumaxe/**/dashboard-token
+.fulcrumaxe/**/.autonomous-team/
+.fulcrumaxe/**/.claude/
+.fulcrumaxe/**/state.db*
+.fulcrumaxe/**/stats.duckdb
+.fulcrumaxe/**/audit.jsonl
+.fulcrumaxe/**/blackboard
 __pycache__/
 *.pyc
 .venv/

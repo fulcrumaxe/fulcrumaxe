@@ -378,7 +378,9 @@ caller-side wrapper, `scripts/gate1-invoke.sh`, rather than invoking
 runner executes (the operator's) from which *tree* it runs against (your own
 review worktree) — resolve the operator checkout via git plumbing, since
 your cwd is a worktree and a relative `scripts/gate1-invoke.sh` there would
-resolve to the PR head's own copy of that file instead:
+resolve to the PR head's own copy of that file instead. With two repositories
+(`code_repo` set) leave `--tree` out: your worktree is on the plans history and the
+wrapper makes its own copy of the head.
 
 ```bash
 OP_ROOT="$(dirname "$(git rev-parse --git-common-dir)")"

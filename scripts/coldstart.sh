@@ -496,7 +496,15 @@ if [[ -n "$CODE_REPO_ARG" ]]; then
   coldstart_code_plane_apply "$REPO_PATH" "$CODE_REPO_ARG" "$CODE_BRANCH_ARG" "$STATE_DIR" || exit 1
   coldstart_code_plane_remote_add "$REPO_PATH" "$CODE_REPO_ARG" || exit 1
   # The first copy of the code into the plans repository. It says why if it cannot.
-  python3 -I "$REPO_ROOT/scripts/lib/code_copy.py" "$REPO_PATH" || true
+  # An empty one has no branch to copy onto yet: that is not a failure.
+  _plans_rc=0
+  git -C "$REPO_PATH" ls-remote --exit-code --heads origin >/dev/null 2>&1 || _plans_rc=$?
+  if [[ "$_plans_rc" -eq 2 ]]; then
+    echo "The plans repository is still empty; the command at the end of this install pushes to it and copies the code."
+  else
+    python3 -I "$REPO_ROOT/scripts/lib/code_copy.py" "$REPO_PATH" ||
+      echo "The code is not copied yet. The command at the end of this install does it."
+  fi
   echo ""
 fi
 
@@ -662,5 +670,10 @@ to seed GitHub Discussions from it. Re-run to continue is always safe —
 seeding is idempotent (existing Discussion titles are skipped) and resumes
 from .autonomous-team/pending-imports.json if a prior run was rate-limited.
 EOF
+
+# Two repositories: the merge gate and agents' worktrees read the engine and the
+# test command from what is pushed to the plans repository. The last thing said
+# is the one command that puts them there.
+python3 -I "$REPO_ROOT/scripts/lib/two_repo_gate.py" missing "$REPO_PATH" || true
 
 exit 0

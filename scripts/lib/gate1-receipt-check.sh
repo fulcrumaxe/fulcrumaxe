@@ -401,6 +401,9 @@ if isinstance(_tree, dict) and _tree.get("project_no_tests") is True:
         "config.json, keep the others, and commit it: "
         '"tests": {"command": ["npm", "test"]}'
     )
+    # Always a stop, whatever the files route to: a suite that happens to live in
+    # a folder of the same name as an engine one is not the project's test.
+    emit("unrouted", "Gate 1: nothing is merged automatically without a test command" + _no_tests)
 
 for _entry in routing:
     if _entry.get("suite") is None and _entry.get("file", "").endswith(".py"):
@@ -519,7 +522,7 @@ gate1_receipt_check() {
 
   if [ -z "$receipt_json" ]; then
     GATE1_RECEIPT_CHECK_STATE="absent"
-    GATE1_RECEIPT_CHECK_REASON="Gate 1 receipt absent for PR #$pr -- run: bash /abs/path/to/operator/checkout/scripts/gate1-invoke.sh --pr $pr --tree /abs/path/to/pr-head/tree"
+    GATE1_RECEIPT_CHECK_REASON="$(_g1rc_unpushed "")Gate 1 receipt absent for PR #$pr: $(_g1rc_run_line "$pr")"
     return 1
   fi
 
@@ -538,7 +541,32 @@ gate1_receipt_check() {
   GATE1_RECEIPT_CHECK_STATE="$state"
   GATE1_RECEIPT_CHECK_REASON="$reason"
   [ "$state" = "ok" ] && return 0
+  # In a two-repository project the cause can simply be an unpushed test command
+  # ("routes to no suite"): then the push comes first.
+  local unpushed=""
+  [ "$state" = "tests_failed" ] || unpushed="$(_g1rc_unpushed "")"
+  [ -z "$unpushed" ] || GATE1_RECEIPT_CHECK_REASON="$unpushed$(_g1rc_run_line "$pr")
+$reason"
   return 1
+}
+
+# _g1rc_run_line <pr> — who records a test run, and the command as it can be run.
+_g1rc_run_line() {
+  printf 'no test run is recorded for this commit. The Team Lead runs it once, after review and green CI (it runs this pull request'\''s code on your computer), then the merge step again.\n  Run: bash %q --pr %s' \
+    "$(dirname "$_G1RC_SCRIPT_DIR")/gate1-invoke.sh" "$1"
+}
+
+# _g1rc_unpushed <project_root> — in a two-repository project that has not
+# pushed its settings, the line that says so and how (then "run gate 1 again").
+_g1rc_unpushed() {
+  local lib root="$1" line
+  lib="$(dirname "${BASH_SOURCE[0]}")"
+  if [ -z "$root" ]; then
+    root="$(unset FX_ENGINE_DIR FX_PROJECT_ROOT FX_LAYOUT; source "$lib/project-root.sh" 2>/dev/null && fx_trusted_main_root 2>/dev/null)" || root=""
+  fi
+  [ -n "$root" ] && [ -f "$lib/two_repo_gate.py" ] || return 0
+  line="$(python3 -I "$lib/two_repo_gate.py" missing "$root" 2>/dev/null)" || return 0
+  [ -z "$line" ] || printf '%s\nThen run gate1-invoke.sh again. ' "$line"
 }
 
 # _g1rc_no_test_command <project_root> — 0 for an installed project that has no
@@ -562,8 +590,7 @@ _g1rc_no_test_command() {
 gate1_loop_refuses() {
   GATE1_RECEIPT_CHECK_REASON=""
   GATE1_LOOP_HEAD=""
-  local pr="$1" repo="$2" root="${3:-}" invoke
-  invoke="$(dirname "$(dirname "${BASH_SOURCE[0]}")")/gate1-invoke.sh"
+  local pr="$1" repo="$2" root="${3:-}"
   # GATE1_RECEIPT_* stand in for the receipt, the head and the folder. A loop
   # merges on its own, so outside test mode it does not see them: an empty local
   # hides whatever the environment holds, here and in everything called below.
@@ -584,11 +611,12 @@ gate1_loop_refuses() {
   fi
   if _g1rc_no_test_command "$root"; then
     GATE1_RECEIPT_CHECK_REASON='Gate 1: this project has no test command, so nothing is merged automatically. Add "tests": {"command": ["npm", "test"]} (your own command) to config.json in the project'\''s .autonomous-team folder and commit it'
+    GATE1_RECEIPT_CHECK_REASON="$(_g1rc_unpushed "$root")$GATE1_RECEIPT_CHECK_REASON"
     return 0
   fi
   if ! gate1_receipt_check "$pr" "$repo"; then
     if [ "$GATE1_RECEIPT_CHECK_STATE" = "absent" ] && gate1_receipt_validate_sha "$GATE1_RECEIPT_CHECK_HEAD"; then
-      GATE1_RECEIPT_CHECK_REASON="Gate 1: no test run is recorded for this commit. Run: bash $invoke --pr $pr --tree <a checkout of $GATE1_RECEIPT_CHECK_HEAD>"
+      GATE1_RECEIPT_CHECK_REASON="Gate 1: $(_g1rc_run_line "$pr")"
     fi
     return 0
   fi

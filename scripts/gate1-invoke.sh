@@ -187,9 +187,21 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-if [ -z "$PR_NUMBER" ] || [ -z "$TREE_ROOT" ]; then
-  echo "Usage: $0 --pr PR_NUMBER --tree TREE_ROOT [--manifest-out PATH] [--pr-head-sha SHA] [--changed-files-from FILE] [--receipt-path-out PATH]" >&2
+if [ -z "$PR_NUMBER" ]; then
+  echo "Usage: $0 --pr PR_NUMBER [--tree TREE_ROOT] [--manifest-out PATH] [--pr-head-sha SHA] [--changed-files-from FILE] [--receipt-path-out PATH]" >&2
   exit 1
+fi
+# Without --tree the wrapper makes its own copy of the pull request's head, from
+# the project this engine is installed in.
+_OWN_COPY=""
+if [ -z "$TREE_ROOT" ]; then
+  # shellcheck source=scripts/lib/project-root.sh
+  TREE_ROOT="$(source "$SCRIPT_DIR/lib/project-root.sh" && fx_trusted_main_root)" || TREE_ROOT=""
+  if [ -z "$TREE_ROOT" ]; then
+    echo "gate1-invoke: the project folder cannot be found; pass --tree" >&2
+    exit 1
+  fi
+  _OWN_COPY=1
 fi
 
 # --pr must be a bare number: quoting elsewhere prevents shell injection, but
@@ -270,6 +282,35 @@ fi
 # reads the receipt back from; on a layout 2 install the default below would
 # otherwise split writer and reader (live bug 117).
 # shellcheck source=scripts/lib/state-dir.sh
+# Two repositories: the base commit has to be here even if the code repository moved
+# outside the merge wrapper. An agent's worktree is on the plans history and cannot
+# hold the code commit, so it is tested in a detached one of its own, removed afterwards.
+# An error is said on stderr, and the runner's own two-repository read then refuses.
+_TWO_REPO=""
+if [ -f "$SCRIPT_DIR/lib/two_repo_gate.py" ]; then
+  _TWO_REPO="$(python3 -I "$SCRIPT_DIR/lib/two_repo_gate.py" is)" || _TWO_REPO=""
+fi
+_CODE_REMOTE=origin
+[ "$_TWO_REPO" != yes ] || _CODE_REMOTE=code-plane
+if [ "$_TWO_REPO" = yes ] || [ -n "$_OWN_COPY" ]; then
+  git -C "$TREE_ROOT" fetch --quiet --no-tags "$_CODE_REMOTE" 2>/dev/null || true
+fi
+if [ -n "$_OWN_COPY" ] || { [ "$_TWO_REPO" = yes ] &&
+   ! git -C "$TREE_ROOT" merge-base --is-ancestor "$PR_HEAD_SHA" HEAD 2>/dev/null; }; then
+  git -C "$TREE_ROOT" fetch --quiet --no-tags "$_CODE_REMOTE" "refs/pull/$PR_NUMBER/head" 2>/dev/null || true
+  _SOURCE_TREE="$TREE_ROOT"
+  _PR_TREE_HOME="$(mktemp -d)"
+  chmod 755 "$_PR_TREE_HOME"
+  trap 'git -C "$_SOURCE_TREE" worktree remove --force "$_PR_TREE_HOME/tree" >/dev/null 2>&1 || true; rm -rf "$_PR_TREE_HOME"' EXIT
+  # No checkout hook: one the code's own settings point at would run with the keys.
+  if ! git -C "$_SOURCE_TREE" -c core.hooksPath=/dev/null worktree add --quiet --detach "$_PR_TREE_HOME/tree" "$PR_HEAD_SHA"; then
+    echo "gate1-invoke: PR #$PR_NUMBER's head $PR_HEAD_SHA could not be checked out; no suite is run" >&2
+    exit 1
+  fi
+  TREE_ROOT="$_PR_TREE_HOME/tree"
+  echo "gate1_tree_root=$TREE_ROOT (made for the code commit, removed afterwards)" >&2
+fi
+
 source "$SCRIPT_DIR/lib/state-dir.sh" || exit 1
 STATE_DIR="${AUTONOMOUS_TEAM_STATE_DIR:-$HOME/.autonomous-forever-state}"
 # From here on a run that dies must not leave an earlier result standing.
