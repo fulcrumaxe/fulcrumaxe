@@ -255,7 +255,8 @@ fi
 # A dry run with no fleet folder of its own would touch the real one: skip it.
 FLEET_SIGNOFF_DONE=0
 if [[ "${SUBAGENT_STOP_DRY_RUN:-0}" != "1" || -n "${AUTONOMOUS_FLEET_STATE_DIR:-}" ]]; then
-  PYTHONPATH="$SCRIPT_DIR/.." timeout 10 python3 -m fx_engine.fleet.signoff "$PROJECT_ROOT" "$SPAWN_EVENT_ID" \
+  ENGINE_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+  PYTHONPATH="$ENGINE_ROOT" timeout 10 python3 -m fx_engine.fleet.signoff "$PROJECT_ROOT" "$SPAWN_EVENT_ID" \
     <<<"$STDIN_JSON" >/dev/null 2>&1 && FLEET_SIGNOFF_DONE=1
 fi
 # post-agent-hook.sh must not release a second row for this stop.
