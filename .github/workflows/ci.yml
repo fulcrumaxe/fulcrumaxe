@@ -697,6 +697,12 @@ jobs:
       - name: From a new idea to a started executor, on a fresh install
         run: bash tests/test_idea_to_executor.sh
 
+      - name: A heredoc comment does not run, and a review role names its missing --pr
+        run: bash tests/test_trial_gaps_small.sh
+
+      - name: A verdict label takes the same gate's opposite off
+        run: bash tests/test_verdict_label_relay.sh
+
       - name: A new Discussion is published by the Team Lead, in the plans repo
         env:
           AUTONOMOUS_TEAM_STATE_DIR: ${{ runner.temp }}/publish-test-state
