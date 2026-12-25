@@ -64,6 +64,9 @@ def make_case(name: str, root: Path) -> Path:
     case_dir = root / name
     (case_dir / "scripts").mkdir(parents=True)
     shutil.copy2(UPDATE_CHECK, case_dir / "scripts" / "update-check.sh")
+    (case_dir / "scripts" / "lib").mkdir()
+    for lib in ("project-root.sh", "fx-paths.sh"):  # how the script finds its project
+        shutil.copy2(UPDATE_CHECK.parent / "lib" / lib, case_dir / "scripts" / "lib" / lib)
     return case_dir
 
 

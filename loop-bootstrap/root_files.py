@@ -583,12 +583,27 @@ def record_created(target, manifest, real):
 
 
 def hidden_files(target, manifest, real):
-    """"file (rule)" for every installed file git would still leave out."""
+    """"file (rule)" for every installed file git would still leave out.
+
+    A file that was the person's before (neither created by the installer nor
+    listed by an earlier run) is prefixed "yours: ": it stays out on purpose.
+    """
     tracked = _git(["-C", real, "ls-files", "-z"])
     paths = [p for p in installed_files(target, manifest) if p not in set(tracked.stdout.split("\0"))]
     rules = _read(os.path.join(target, ".gitignore")) or ""
-    return [f"{path} (rule {rule!r} in {source} line {number})"
-            for path, (source, number, rule) in _ignored(real, rules, paths, overlay=target).items()]
+    created = json.loads(_read(os.path.join(target, manifest), root=target)).get("created") or {}
+    earlier = set()
+    old_text = _read(os.path.join(real, manifest))
+    if old_text:
+        try:
+            earlier = {row["path"] for row in json.loads(old_text)["files"]}
+        except (ValueError, KeyError, TypeError, RecursionError):
+            pass
+    lines = []
+    for path, (source, number, rule) in _ignored(real, rules, paths, overlay=target).items():
+        yours = path not in created and path not in earlier and os.path.lexists(os.path.join(real, path))
+        lines.append(f"{'yours: ' if yours else ''}{path} (rule {rule!r} in {source} line {number})")
+    return lines
 
 
 def main(argv):

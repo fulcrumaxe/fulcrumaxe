@@ -741,6 +741,9 @@ jobs:
       - name: Ignore rules already there hide no installed file
         run: bash tests/test_install_ignore.sh
 
+      - name: An installed project takes a newer engine
+        run: bash tests/test_engine_update.sh
+
       # The wrapper as a person runs it: an installed project, a real receipt
       # and nothing set that the merge suites set. Here, not in the backend
       # job: each layout takes about three minutes.

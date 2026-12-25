@@ -12,9 +12,9 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1963 |
-| project | 429 |
-| unclear | 1281 |
+| engine | 1957 |
+| project | 437 |
+| unclear | 1287 |
 | files | 691 |
 
 | File | engine | project | unclear |
@@ -342,7 +342,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/spec-context-oracle.py | 1 | 0 | 1 |
 | scripts/start-dashboard.sh | 6 | 0 | 3 |
 | scripts/start-live-analyst.sh | 3 | 0 | 0 |
-| scripts/start-the-day.sh | 37 | 0 | 3 |
+| scripts/start-the-day.sh | 38 | 0 | 3 |
 | scripts/stop-dashboard.sh | 1 | 0 | 0 |
 | scripts/stop-live-analyst.sh | 1 | 0 | 0 |
 | scripts/subagent-stop-hook.sh | 0 | 0 | 4 |
@@ -370,8 +370,8 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/tui-local.sh | 1 | 1 | 0 |
 | scripts/tui-tester/pilot-sweep.py | 1 | 0 | 2 |
 | scripts/tui-tester/tmux-sweep.sh | 2 | 0 | 1 |
-| scripts/update-apply.sh | 4 | 5 | 14 |
-| scripts/update-check.sh | 3 | 2 | 0 |
+| scripts/update-apply.sh | 0 | 11 | 19 |
+| scripts/update-check.sh | 0 | 4 | 1 |
 | scripts/visual-verify.sh | 1 | 1 | 0 |
 | scripts/wiki-linkcheck.sh | 1 | 1 | 0 |
 | tests/backend/test_coldstart_duckdb_init.py | 2 | 0 | 1 |

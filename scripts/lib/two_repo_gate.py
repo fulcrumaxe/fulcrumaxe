@@ -273,7 +273,12 @@ def publish(root, include_mine=False):
     if set(changed) & set(names):
         show_files(names, changed)
         sys.stdout.flush()
-        done = _run(root, "commit", "-m", COMMIT_SUBJECT, *from_list, data=paths)
+        subject = COMMIT_SUBJECT
+        if since and _run(root, "cat-file", "-e", "%s:%s" % (since, STAMP)).returncode == 0:
+            import add_installed  # noqa: PLC0415
+
+            subject = add_installed.commit_title(root)  # the engine is there already
+        done = _run(root, "commit", "-m", subject, *from_list, data=paths)
         if done.returncode:
             return stop("git commit failed: %s." % (done.stderr.strip() or done.stdout.strip()))
     if there == 0:
