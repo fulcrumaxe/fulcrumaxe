@@ -232,7 +232,30 @@ else
 fi
 cp "$T/config.saved" "$P/.autonomous-team/config.json"
 
+# A local edit after the push must not count: only what is pushed does.
+set_tests '["false"]'
+if grep -q "uses the pushed one" <<<"$(missing)"; then
+  ok "an unpushed test command is pointed out"
+else
+  no "an unpushed test command is pointed out"
+fi
+
+before="$(trees)"
+gate 1
+if [[ $RC -eq 0 && "$(trees)" == "$before" ]] && grep -q "via node (npm test)" <<<"$OUT"; then
+  ok "gate 1 runs the code repository's test script at the pull request's head and removes its tree"
+else
+  no "gate 1 runs the code repository's test script at the pull request's head and removes its tree (rc=$RC)"
+fi
+merge 1
+if [[ $RC -eq 0 ]] && merged two.txt; then
+  ok "the pull request merges with no gate bypassed"
+else
+  no "the pull request merges with no gate bypassed (rc=$RC)"
+fi
+
 # A command that is committed here but not pushed: the refusal shows the push.
+# (After the first merge: a moved base leaves an older pull request untested.)
 git -C "$T/dev" fetch -q origin
 git -C "$T/dev" checkout -q -B main origin/main
 git -C "$T/dev" rm -q package.json
@@ -258,28 +281,6 @@ git -C "$P" commit -qm "Undo" -- .autonomous-team/config.json
 git -C "$T/dev" checkout -q -B main origin/main
 git -C "$T/dev" revert --no-edit HEAD >/dev/null
 git -C "$T/dev" push -q origin HEAD:refs/heads/main
-
-# A local edit after the push must not count: only what is pushed does.
-set_tests '["false"]'
-if grep -q "uses the pushed one" <<<"$(missing)"; then
-  ok "an unpushed test command is pointed out"
-else
-  no "an unpushed test command is pointed out"
-fi
-
-before="$(trees)"
-gate 1
-if [[ $RC -eq 0 && "$(trees)" == "$before" ]] && grep -q "via node (npm test)" <<<"$OUT"; then
-  ok "gate 1 runs the code repository's test script at the pull request's head and removes its tree"
-else
-  no "gate 1 runs the code repository's test script at the pull request's head and removes its tree (rc=$RC)"
-fi
-merge 1
-if [[ $RC -eq 0 ]] && merged two.txt; then
-  ok "the pull request merges with no gate bypassed"
-else
-  no "the pull request merges with no gate bypassed (rc=$RC)"
-fi
 
 pr 2 broken.txt x
 gate 2
