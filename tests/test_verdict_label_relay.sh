@@ -26,6 +26,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 GH_LABEL_SH="$REPO_ROOT/scripts/lib/gh-label.sh"
 RELAY_SH="$REPO_ROOT/scripts/hooks/post-agent.d/verdict-label.sh"
+# A clean checkout names no repository; the stub `gh` below answers for any.
+export AUTONOMOUS_TEAM_REPO="acme/widget" LABEL_REPO="acme/widget"
 
 PASS=0
 FAIL=0
