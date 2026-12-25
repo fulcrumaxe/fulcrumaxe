@@ -270,6 +270,23 @@ fi
 # reads the receipt back from; on a layout 2 install the default below would
 # otherwise split writer and reader (live bug 117).
 # shellcheck source=scripts/lib/state-dir.sh
+# Two repositories: an agent's worktree is on the plans history and cannot hold the
+# code commit, so it is tested in a detached worktree of its own, removed afterwards.
+if [ "$(python3 -I "$SCRIPT_DIR/lib/two_repo_gate.py" is)" = yes ] &&
+   ! git -C "$TREE_ROOT" merge-base --is-ancestor "$PR_HEAD_SHA" HEAD 2>/dev/null; then
+  git -C "$TREE_ROOT" fetch --quiet --no-tags code-plane "refs/pull/$PR_NUMBER/head" 2>/dev/null || true
+  _SOURCE_TREE="$TREE_ROOT"
+  _PR_TREE_HOME="$(mktemp -d)"
+  chmod 755 "$_PR_TREE_HOME"
+  trap 'git -C "$_SOURCE_TREE" worktree remove --force "$_PR_TREE_HOME/tree" >/dev/null 2>&1 || true; rm -rf "$_PR_TREE_HOME"' EXIT
+  if ! git -C "$_SOURCE_TREE" worktree add --quiet --detach "$_PR_TREE_HOME/tree" "$PR_HEAD_SHA"; then
+    echo "gate1-invoke: PR #$PR_NUMBER's head $PR_HEAD_SHA could not be checked out; no suite is run" >&2
+    exit 1
+  fi
+  TREE_ROOT="$_PR_TREE_HOME/tree"
+  echo "gate1_tree_root=$TREE_ROOT (made for the code commit, removed afterwards)" >&2
+fi
+
 source "$SCRIPT_DIR/lib/state-dir.sh" || exit 1
 STATE_DIR="${AUTONOMOUS_TEAM_STATE_DIR:-$HOME/.autonomous-forever-state}"
 # From here on a run that dies must not leave an earlier result standing.

@@ -663,4 +663,8 @@ seeding is idempotent (existing Discussion titles are skipped) and resumes
 from .autonomous-team/pending-imports.json if a prior run was rate-limited.
 EOF
 
+# Two repositories: the merge gate reads the test command from what is pushed to
+# the plans repository. Say it now, not at the first merge.
+python3 -I "$REPO_ROOT/scripts/lib/two_repo_gate.py" missing "$REPO_PATH" || true
+
 exit 0

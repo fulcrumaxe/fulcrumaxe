@@ -321,6 +321,10 @@ def main(argv):
         if problem:
             print("ERROR: %s" % problem, file=sys.stderr)
         return 2 if problem else 0
+    plans_at = None
+    if "--plans" in args:  # two repositories: see two_repo_gate.py
+        i = args.index("--plans")
+        plans_at, args = args[i + 1:i + 3], args[:i] + args[i + 3:]
     try:
         root = args[0]
         base_sha = args[args.index("--base") + 1]
@@ -331,6 +335,15 @@ def main(argv):
         return 2
     base, head = GitSource(root, base_sha), GitSource(root, head_sha)
     try:
+        if plans_at is not None:
+            sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+            import two_repo_gate  # noqa: PLC0415
+
+            plans = GitSource(*plans_at)
+            if field == "gate":
+                sys.stdout.write(two_repo_gate.gate(base, head, plans))
+                return 0
+            base = two_repo_gate.combined(base, plans)
         if field == "gate":
             sys.stdout.write(gate(base, head))
             return 0

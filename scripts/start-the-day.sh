@@ -976,6 +976,8 @@ bash "$REPO_ROOT/scripts/lib/telemetry.sh" || true
 python3 -I "$REPO_ROOT/scripts/lib/project_test_command.py" "$OWN_ROOT" check || true
 # Two repositories: one line when the plans repository's copy of the code is behind.
 python3 -I "$REPO_ROOT/scripts/lib/code_copy.py" "$OWN_ROOT" --behind || true
+# Two repositories: one line while the plans repository lacks the engine's settings.
+python3 -I "$REPO_ROOT/scripts/lib/two_repo_gate.py" missing "$OWN_ROOT" || true
 
 echo ""
 echo "==============================================================="
