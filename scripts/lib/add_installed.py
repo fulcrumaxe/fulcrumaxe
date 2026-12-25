@@ -20,7 +20,7 @@ import stat
 import subprocess
 import sys
 
-RECORD = ".autonomous-team/engine-files.json"
+RECORD = "/".join((".autonomous-team", "engine-files.json"))  # always joined to a root
 
 
 def _refusal(root, path, digest):
@@ -76,11 +76,14 @@ def main(argv):
     if argv[1:2] == ["--root"] and len(argv) == 3:
         root = argv[2]
     elif len(argv) == 1:
-        top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True)
-        if top.returncode != 0:
-            print("add_installed: not inside a git repository", file=sys.stderr)
+        # The engine's shared resolver says which project this is.
+        sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+        from fx_engine import project_paths
+        try:
+            root = project_paths.root()
+        except Exception as exc:  # no project here, or a broken install record
+            print(f"add_installed: {exc}", file=sys.stderr)
             return 1
-        root = top.stdout.rstrip("\n")
     else:
         print(__doc__, file=sys.stderr)
         return 2
