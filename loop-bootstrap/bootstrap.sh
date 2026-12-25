@@ -1783,6 +1783,9 @@ if [[ "$LAYOUT" == "2" ]]; then
             -e "s|bash scripts/|bash ${ENGINE_REL}/scripts/|g" \
             -e "s|python3 scripts/|python3 ${ENGINE_REL}/scripts/|g" \
             -e "s|\`scripts/|\`${ENGINE_REL}/scripts/|g" \
+            -e 's#`/start-the-day`#`/fx-start-the-day`#g' \
+            -e 's#`/coldstart`#`/fx-coldstart`#g' \
+            -e 's#`/update`#`/fx-update`#g' \
       > "$TARGET/$ENGINE_REL/PROTOCOL.md"
     echo "$ENGINE_REL/PROTOCOL.md" >> "$PF_CREATED_FILE"
     echo "Wrote $ENGINE_REL/PROTOCOL.md"

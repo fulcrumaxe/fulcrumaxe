@@ -191,7 +191,8 @@ if [[ -n "$PR_ARG" ]]; then
 fi
 
 # ── env-scrub: build unset list (D#886, narrowed D#1956) ─────────────────────
-# Compute the set of env vars that must never reach a subagent's shell, by
+# Compute the set of env vars to remove from THIS SCRIPT'S environment (only
+# agents it starts itself are reached; see scripts/lib/session_keys.py), by
 # NAME SHAPE alone — this step has no way to tell a credential from a
 # same-shaped non-credential, so anything matching one of these patterns is
 # swept unless it is explicitly allow-listed below:
@@ -1145,7 +1146,7 @@ unset _PA_SHA_FULL
 # fx_engine.prompt_builder reads SPAWN_PROMPT_JSON and writes the assembled
 # prompt to stdout.
 if [[ -n "$_ENV_SCRUB_SNIPPET" ]]; then
-  echo "[spawn-agent] env-scrub: injecting unset for ${_ENV_SCRUB_COUNT} secret-pattern var(s)" >&2
+  echo "[spawn-agent] env-scrub: removed ${_ENV_SCRUB_COUNT} secret-pattern var(s) for agents this script starts itself; an agent started with the Agent tool sees the session's environment" >&2
 fi
 unset _ENV_SCRUB_VARS _ENV_SCRUB_COUNT _ENV_SCRUB_ALLOWLIST
 

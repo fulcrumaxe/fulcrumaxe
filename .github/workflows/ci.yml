@@ -714,6 +714,9 @@ jobs:
       - name: The morning report puts the result first
         run: python3 -m pytest -q tests/test_morning_report.py
 
+      - name: Keys in the session are named once a day, and installed text says fx- commands
+        run: python3 -m pytest -q tests/test_session_keys.py
+
       - name: An owner login that is not set yet trusts nobody extra
         run: bash tests/test_unset_owner_trust.sh
 

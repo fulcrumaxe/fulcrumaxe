@@ -20,10 +20,14 @@ _PATH = re.compile(
     r"(?<![\w./:-])(?P<lead>\./|\$\{?(?:AGENT_REPO_ROOT|CLAUDE_PROJECT_DIR|OP_ROOT|REPO_ROOT)\}?/)?"
     r"(?P<path>(?:scripts|hooks|fx_engine|templates)/[A-Za-z0-9_][A-Za-z0-9_./-]*)"
 )
+# The engine's own commands, which layout 2 installs with an fx- name. Behind a
+# word, a path or a variable it is part of an address or a file, not a command.
+_COMMAND = re.compile(r"(?<![\w./~}>-])/(start-the-day|coldstart|update)(?![\w/-]|\.\w)")
 
 
 def installed_paths(text: str, engine_source: str, engine_rel: str) -> str:
-    """Put *engine_rel* in front of every name *engine_source* really has.
+    """Put *engine_rel* in front of every name *engine_source* really has, and
+    give the engine's commands the names layout 2 installs them under.
 
     A made-up example and a file the engine does not ship stay as they are.
     Running it twice changes nothing.
@@ -36,4 +40,4 @@ def installed_paths(text: str, engine_source: str, engine_rel: str) -> str:
         lead = "" if m["lead"] == "./" else m["lead"] or ""
         return f"{lead}{engine_rel}/{m['path']}"
 
-    return _PATH.sub(place, text)
+    return _COMMAND.sub(r"/fx-\1", _PATH.sub(place, text))
