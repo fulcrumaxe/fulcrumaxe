@@ -198,15 +198,19 @@ if [[ $RC -eq 0 && -z "$(missing)" ]]; then
 else
   no "the printed command works on the empty plans repository (rc=$RC)"
 fi
-git -C "$P" worktree add -q --detach "$T/fresh" origin/main
-if [[ -f "$T/fresh/.fulcrumaxe/engine/scripts/gate1-invoke.sh" && -f "$T/fresh/CLAUDE.md" &&
-  -n "$(find "$T/fresh/.claude/agents" -name '*executor*' 2>/dev/null)" ]]; then
-  ok "a new worktree of the pushed branch has the engine"
+git clone -q "$T/plans.git" "$T/fresh"
+if [[ -f "$T/fresh/.fulcrumaxe/engine/scripts/lib/two_repo_gate.py" && -f "$T/fresh/CLAUDE.md" &&
+  -f "$T/fresh/.claude/settings.json" && -n "$(find "$T/fresh/.claude/agents" -name '*executor*' 2>/dev/null)" ]]; then
+  ok "a fresh clone has the whole engine, whatever the ignore rules say"
 else
   OUT="$(ls -a "$T/fresh" "$T/fresh/.claude" 2>&1)"
-  no "a new worktree of the pushed branch has the engine"
+  no "a fresh clone has the whole engine, whatever the ignore rules say"
 fi
-git -C "$P" worktree remove --force "$T/fresh"
+if [[ ! -e "$T/fresh/.mcp.json" ]]; then
+  ok "an ignored file that was there before stays out"
+else
+  no "an ignored file that was there before stays out"
+fi
 if ! git -C "$T/plans.git" cat-file -e main:notes.txt 2>/dev/null &&
   git -C "$P" diff --cached --name-only | grep -qx notes.txt; then
   ok "and leaves what else was staged staged, not committed"
