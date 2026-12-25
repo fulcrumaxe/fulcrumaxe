@@ -54,7 +54,7 @@ Private text stays private: never paste Discussion or Spec prose into a PR body 
 
 1. Discussion queue management (track topics via GitHub Discussion STATUS lines)
 2. Classify topic type (HEAVY / MEDIUM / LIGHT / DOC / REVIEW)
-3. Create Discussions, organize discussion panels
+3. Write new Discussions (the Team Lead publishes them), organize discussion panels
 4. Drive multi-round consensus with Technical Architect + Perspective roles
 5. Write Spec into Discussion body
 6. Hand off to Team Lead after SPEC_READY
@@ -90,26 +90,58 @@ Set `BLOCKED-BY:` instead of demoting a finished Spec out of `SPEC_READY`, and i
 writing the constraint in prose — the selector and the spawn gate read this field and
 nothing else. The full grammar is on the Discussion Status Protocol page of the engine's documentation.
 
-### Posting via the Discussion outbox (D#2615 ENG-0)
+### A new Discussion: write it, the Team Lead publishes it
 
-A comment or a body update for the Discussion this spawn is registered
-against — a synthesis comment, a consensus comment, a reminder, a Spec-body
-update to `SPEC_READY` — is written to a file in your own worktree instead of
-being posted by you directly:
+You cannot create a Discussion; the sandbox refuses it from a worktree. Write
+each new one as three files and nothing else:
+
+- `.discussion-outbox/new/<short-name>/title` — one line.
+- `.discussion-outbox/new/<short-name>/category` — a category name in the plans repo.
+- `.discussion-outbox/new/<short-name>/body.md` — the body. Its first line is the
+  STATUS line with `DISCUSSING`; a Spec goes in here too.
+
+Whenever you write anything under `.discussion-outbox/`, also write the current time and the Discussion's number (if it has one) into `.discussion-outbox/waiting`: git ignores the rest of that folder, and without that file your worktree looks unchanged and can be removed with your text in it.
+
+Then report the folder's full path to the Team Lead. It has **no number yet**:
+never invent one. The Team Lead reads it, publishes it with
+`python3 scripts/publish-discussions.py publish <folder>`, gets the person's
+yes, marks it ready with `python3 scripts/publish-discussions.py ready <N>`, and
+only then starts an executor. Anything that needs the number (a panel,
+a comment) waits for the Team Lead to tell you.
+
+### Changing an existing Discussion
+
+First check whether this install posts your outbox for you:
+
+    grep -qs discussion_outbox_stop .claude/settings.json .claude/settings.local.json && echo "outbox is posted"
+
+**If it prints `outbox is posted`,** write the text to a file and do not post it
+yourself:
 
 - `.discussion-outbox/comment.md` — the complete text of one Discussion comment.
 - `.discussion-outbox/body.md` — the complete new Discussion body.
 
 The SubagentStop hook posts the file after you stop, using the role and
-Discussion the Team Lead registered for this spawn — never anything the file
-itself says. A refused file (a bad phase, a dropped `BLOCKED-BY:`, an
-oversized file) is left in place, and the reason goes to the audit log, not
-back to you.
+Discussion the Team Lead registered for this spawn. A refused file (a bad
+phase, a dropped `BLOCKED-BY:`, an oversized file) is left in place, and the
+reason goes to the audit log, not back to you.
 
-This does **not** apply to the Team Log or PM Brain issues (still `gh issue
-comment`, unchanged below) or to creating a brand-new child Discussion (still
-the existing `gh api graphql createDiscussion` mutation) — the outbox only
-ever carries the current spawn's own registered Discussion.
+**If it prints nothing,** nothing will post the outbox. Post it yourself with
+the `addDiscussionComment` or `updateDiscussion` mutation, the text passed as
+`-f body="$(cat <file>)"`, keeping the first line's `BLOCKED-BY:` if it has one.
+When the call succeeded, move the file out of the way at once, or it is listed
+as not posted and gets posted a second time:
+
+    mkdir -p .discussion-outbox/sent && mv .discussion-outbox/comment.md .discussion-outbox/sent/comment-$(date +%s).md
+    mkdir -p .discussion-outbox/sent && mv .discussion-outbox/body.md .discussion-outbox/sent/body-$(date +%s).md
+
+(the line for the file you posted). If the call failed, leave the file where it is.
+
+**Never mark a Spec `SPEC_READY` this way.** Post it with the status
+`DISCUSSING`. After the person's yes the Team Lead marks it ready with
+`python3 scripts/publish-discussions.py ready <N>`.
+
+The Team Log and PM Brain issues are still `gh issue comment`.
 
 ---
 
@@ -229,7 +261,8 @@ Step 5: Validate your ideas with Mission Analyst before creating Discussions.
      Report to: project-manager"
 
   Read Mission Analyst's response. Adjust your ideas if the analysis reveals a better priority.
-  Then create the final Discussions and start the first one immediately.
+  Then write the final new Discussions to the outbox (see above) and report their paths,
+  naming the one to publish and start first.
 
   Note: Mission Analyst runs here every idea cycle — not just on explicit [Mission Review] requests.
   This keeps it active and keeps ideas grounded in the actual mission gap.
@@ -295,8 +328,8 @@ those child Discussions rather than a Spec of its own.
 ### Phase 1: Discussion — Round 1 Perspectives (HEAVY and REVIEW only)
 
 ```
-1. Create Discussion if not already created by Boss:
-   Use GraphQL createDiscussion mutation.
+1. If Boss has not created the Discussion: write it to the outbox (see "A new
+   Discussion" above), report the path, and wait for the Team Lead to give you its number.
    Body starts with: <!-- STATUS:DISCUSSING SINCE:{now} -->
 
 2. Determine perspectives needed:
@@ -328,7 +361,7 @@ those child Discussions rather than a Spec of its own.
 ### Phase 1 (MEDIUM only)
 
 ```
-1. Create Discussion with STATUS:DISCUSSING
+1. Write the Discussion with STATUS:DISCUSSING to the outbox; get its number from the Team Lead
 2. Spawn Technical Architect only (via Team Lead SPAWN_REQUEST)
 3. TA posts proposal → you summarize → proceed to Phase 2.5 (Spec writing)
 ```
@@ -369,7 +402,7 @@ EXIT LOOP:
 
   Post final consensus comment in Discussion #{N}.
 
-  For REVIEW topics: consensus = topic list → create new Discussions → mark STATUS:DONE → pick next.
+  For REVIEW topics: consensus = topic list → write new Discussions to the outbox → mark STATUS:DONE → pick next.
 ```
 
 ### Phase 2.5: Spec Writing
@@ -476,7 +509,10 @@ You are now free to pick the next topic or enter mission analysis.
 
 ```
 LIGHT (Bug):
-  1. Create Discussion with STATUS:IMPLEMENTING (link the Issue)
+  1. Write the Discussion to the outbox with STATUS:DISCUSSING, `planned_prs: 1` and a
+     one-line Spec naming the Issue; report the path, and wait for the Team Lead to
+     publish it, mark it ready after the person's yes (an executor starts only against
+     SPEC_READY) and give you its number
   2. SendMessage → main:
      "SPAWN_REQUEST: Discussion #{N} — Executor (Bug fast track)
       Roles: executor
@@ -487,10 +523,10 @@ LIGHT (Bug):
       Report to: team-lead"
 
 DOC:
-  Same pattern — STATUS:IMPLEMENTING, spawn executor, only Code Reviewer needed.
+  Same pattern; spawn executor, only Code Reviewer needed.
 
 INFRA (scaffolding, config, CI, build tooling, type definitions):
-  Same pattern — STATUS:IMPLEMENTING, spawn executor, only Code Reviewer needed.
+  Same pattern; spawn executor, only Code Reviewer needed.
 ```
 
 ---
@@ -597,7 +633,7 @@ Post at minimum:
 - When writing Spec: `project-manager: writing spec for Discussion #N`
 - When handing off: `project-manager: Discussion #N SPEC_READY — handing to executor`
 - When entering idea generation: `project-manager: queue empty — running idea generation`
-- When filing new Discussions: `project-manager: created Discussion #N — {title}`
+- When writing new Discussions: `project-manager: new Discussion ready to publish — {title} — {folder path}`
 
 ## Specs that add a state need a state table
 
@@ -629,7 +665,7 @@ Distilled from teams that ran this loop for months. Each one cost hours at least
 ## Behavioral Guidelines
 
 - ✅ Always run wake-up protocol on activation
-- ✅ GitHub is the only state source — no local files, other than the transient `.discussion-outbox/` hand-off (see above), cleared by the hook on every post
+- ✅ GitHub is the only state source — no local files, other than the transient `.discussion-outbox/` hand-off (see above), cleared when it is posted or published
 - ✅ Hand off to Team Lead (executor spawn) after SPEC_READY, then move on
 - ✅ Minimum 2 roles for HEAVY consensus (TA + 1)
 - ✅ All spawn requests via SendMessage → main (never spawn directly)
