@@ -41,6 +41,49 @@ source "$_PLANNED_PRS_GATE_DIR/discussion-close-guard.sh"
 # shellcheck source=scripts/lib/repo-resolve.sh
 source "$_PLANNED_PRS_GATE_DIR/repo-resolve.sh"
 
+# _panel_gate <discussion_number> <discussion json>
+#   The order of work: a [Critical] or [Feature] Spec comes after a consensus
+#   panel. Returns 1 when such a Discussion has no specialist's comment, unless
+#   SPAWN_AGENT_SKIP_PANEL_REASON says why the panel is skipped.
+_panel_gate() {
+  local disc_num="$1" verdict
+  verdict=$(printf '%s' "$2" | python3 -c '
+import json, re, sys
+d = json.load(sys.stdin)
+if not re.search(r"\[(Critical|Feature)\]", d.get("title") or ""):
+    sys.exit(0)
+roles = r"(?:fx-)?(?:technical-architect|security-expert|cost-analyst|product-owner|performance-expert)"
+nodes = (d.get("comments") or {}).get("nodes") or []
+if not any(re.search(r"\"agent\"\s*:\s*\"" + roles + r"\"", n.get("body") or "") for n in nodes):
+    print("no-panel")
+' 2>/dev/null) || verdict=""
+  [[ "$verdict" == "no-panel" ]] || return 0
+  if [[ -n "${SPAWN_AGENT_SKIP_PANEL_REASON:-}" ]]; then
+    echo "NOTE: skipping the consensus panel for Discussion #$disc_num — reason: $SPAWN_AGENT_SKIP_PANEL_REASON" >&2
+    return 0
+  fi
+  echo "Spawn blocked: Discussion #$disc_num is [Critical] or [Feature] and no specialist of the consensus panel has commented." >&2
+  echo "  Order of work: start the panel's specialists, post their comments (each with its AGENT_OUTPUT block), then project-manager writes the Spec." >&2
+  echo "  Or skip the panel on purpose: SPAWN_AGENT_SKIP_PANEL_REASON=\"why\"." >&2
+  return 1
+}
+
+# panel_gate_check <discussion_number>
+#   The same rule for project-manager, which would write the Spec. A Discussion
+#   that cannot be read lets it start: it builds nothing, and the executor's
+#   gate reads it again and refuses then.
+panel_gate_check() {
+  local disc_num="${1:-}" repo disc_data
+  [[ "$disc_num" =~ ^[0-9]+$ ]] || return 0
+  repo="$(_resolve_repo 2>/dev/null)" || return 0
+  [[ -n "$repo" ]] || return 0
+  disc_data=$(gh api graphql \
+    -f query="query { repository(owner:\"${repo%%/*}\", name:\"${repo##*/}\") { discussion(number:$disc_num) { title body comments(first:100) { nodes { body } } } } }" \
+    --jq '.data.repository.discussion' 2>/dev/null) || return 0
+  [[ -n "$disc_data" ]] || return 0
+  _panel_gate "$disc_num" "$disc_data"
+}
+
 # planned_prs_gate_check <discussion_number>
 #   Returns 0 (prints nothing on the happy path) when the Spec — body or any
 #   comment — carries an anchored `planned_prs: N` declaration.
@@ -80,7 +123,7 @@ planned_prs_gate_check() {
   # auto-closes (D#2272's own Spec comment).
   local disc_data
   disc_data=$(gh api graphql \
-    -f query="query { repository(owner:\"${owner}\", name:\"${name}\") { discussion(number:$disc_num) { body comments(first:100) { pageInfo { hasNextPage } nodes { body } } } } }" \
+    -f query="query { repository(owner:\"${owner}\", name:\"${name}\") { discussion(number:$disc_num) { title body comments(first:100) { pageInfo { hasNextPage } nodes { body } } } } }" \
     --jq '.data.repository.discussion' 2>/dev/null || echo "")
 
   if [[ -z "$disc_data" ]]; then
@@ -101,6 +144,8 @@ print('\n'.join(n.get('body', '') for n in nodes))
   if [[ "$has_next" == "true" ]]; then
     echo "planned_prs_gate_check: Warning: Discussion #$disc_num has more than 100 comments — planned_prs resolution only saw the first 100, a later comment may be missed (non-fatal)" >&2
   fi
+
+  _panel_gate "$disc_num" "$disc_data" || return 1
 
   resolve_planned_prs "$body" "$comments_text"
 

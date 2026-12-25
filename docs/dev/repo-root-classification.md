@@ -12,7 +12,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1956 |
+| engine | 1958 |
 | project | 429 |
 | unclear | 1278 |
 | files | 689 |
@@ -334,7 +334,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/setup-dev.sh | 1 | 1 | 0 |
 | scripts/setup-state-dir.sh | 0 | 1 | 4 |
 | scripts/smoke-test.sh | 1 | 3 | 0 |
-| scripts/spawn-agent.sh | 20 | 0 | 13 |
+| scripts/spawn-agent.sh | 21 | 0 | 13 |
 | scripts/spawn-browser-tester.sh | 4 | 0 | 3 |
 | scripts/spawn-hourly-stats.sh | 5 | 0 | 0 |
 | scripts/spawn-run-analyst-if-stale.sh | 3 | 0 | 0 |
@@ -342,7 +342,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/spec-context-oracle.py | 1 | 0 | 1 |
 | scripts/start-dashboard.sh | 6 | 0 | 3 |
 | scripts/start-live-analyst.sh | 3 | 0 | 0 |
-| scripts/start-the-day.sh | 35 | 0 | 3 |
+| scripts/start-the-day.sh | 36 | 0 | 3 |
 | scripts/stop-dashboard.sh | 1 | 0 | 0 |
 | scripts/stop-live-analyst.sh | 1 | 0 | 0 |
 | scripts/subagent-stop-hook.sh | 0 | 0 | 4 |

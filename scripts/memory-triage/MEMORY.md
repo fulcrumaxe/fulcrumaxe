@@ -7,8 +7,8 @@
 - [Canonical /loop is 8 steps](feedback_canonical_loop_8_steps.md) — every iteration runs steps 0-9 from CLAUDE.md, not "do work and ScheduleWakeup"
 - [Remove not delete](feedback_remove_not_delete.md) — git rm is NEVER allowed; inactive files get git mv'd to archive/<name>-<date>/ with a README; user rule from an incident session
 - [Never dump auth headers](feedback_never_dump_auth_headers.md) — curl -v, vastai --explain/--curl, gh api --verbose, set -x with secrets all leak; use curl -i or --raw instead
-- [Always parallelize](feedback_always_parallelize.md) — if steps don't depend on each other, they're separate parallel agents — never sequential
-- [Don't ask, just act](feedback_dont_ask_just_act.md) — when SPEC_READY work exists and pre-spawn passes, spawn immediately — never ask permission
+- [Always parallelize](feedback_always_parallelize.md) — if steps don't depend on each other, they're separate parallel agents — never sequential (applies to work the person has already approved)
+- [Don't ask, just act](feedback_dont_ask_just_act.md) — when SPEC_READY work exists and pre-spawn passes, spawn immediately — never ask permission (applies to work the person has already approved)
 - [Fixes apply everywhere](feedback_fixes_apply_everywhere.md) — when fixing a pattern, apply to ALL subsystems (API, SaaS, TUI, dashboard) — not just where the bug was found
 - [Rotate team-log at 2500-comment cap](feedback_team_log_rotation.md) — archive full Issue, open new one labeled team-log; hooks must auto-rotate, not drop the log line
 - [High agent concurrency when monitored](feedback_higher_agent_concurrency.md) — 4-6+ parallel subagents with worktree isolation; sweep ALL SPEC_READY and ALL DISCUSSING per iteration, don't serialize
@@ -20,7 +20,7 @@
 - [Concurrency caps](feedback_concurrency_caps.md) — max 4 executors + max 4 other agents = 8 total; bottleneck is state.db/GH API/preflight, not subscription quota
 - [Tests-pass is not feature-works](feedback_tests_pass_not_equals_feature_works.md) — synthetic fixtures verify code-vs-spec; running real binary/UI verifies spec-vs-reality; both gates required (D#497 for UI, D#508 for CLI)
 - [Four working principles](feedback_four_working_principles.md) — Think Before Coding / Simplicity First / Surgical Changes / Goal-Driven Execution; apply to every PR; the aggregate test before emitting verdict:done
-- [Never let the session wait on a person](feedback_never_wait_on_a_person.md) — Never let the session sit waiting for the owner
+- [Never let the session wait on a person](feedback_never_wait_on_a_person.md) — Never let the session sit waiting for the owner (applies to work the person has already approved)
 - [Routine reversible steps inside approved work need no permission](feedback_routine_steps_without_asking.md) — Routine, reversible steps inside work that is already approved are done without asking, then reported in one line
 - [Give estimates from measured throughput](feedback_estimate_from_measured_rate.md) — Give time estimates from measured throughput, not padded guesses
 - [Check the real state before claiming progress](feedback_verify_state_before_claiming.md) — Before you claim progress or list what is left, check the real state: what is on main, what the live environment has, and which planned rows map to me
@@ -36,7 +36,7 @@
 - [Use unique scratch names; parallel agents share one folder](feedback_unique_scratch_names.md) — Parallel agents share one scratch folder
 - [Check which main a CI run actually merged](feedback_stale_merge_ref_check.md) — Re-running an old CI run reuses its original merge commit, and closing and reopening a PR often does not refresh the merge ref
 - [A question from the owner is not a change of priorities](feedback_owner_questions_not_redirects.md) — A question or passing mention from the owner is not a change of priorities
-- [Decide clear technical forks yourself](feedback_decide_clear_forks.md) — For technical and design forks that have a clear best option within existing rulings, decide yourself, record the decision and the reason, and tell th
+- [Decide clear technical forks yourself](feedback_decide_clear_forks.md) — (applies to work the person has already approved) For technical and design forks that have a clear best option within existing rulings, decide yourself, record the decision and the reason, and tell th
 - [An interrupted tool call is not a rejection](feedback_interrupt_is_not_rejection.md) — A tool call cut short because the owner started typing is an interrupt, not a rejection
 - [Keep a ledger for bugs found in live testing](feedback_bug_ledger.md) — Every bug found in live or end-to-end testing gets a ledger row the moment it is found: id, description, date, component, whether it blocks launch, fi
 - [The local usage percentage is an estimate](feedback_usage_estimate_unreliable.md) — The local usage percentage is an estimate and can be far off

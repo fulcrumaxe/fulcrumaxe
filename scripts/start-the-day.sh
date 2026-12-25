@@ -121,7 +121,7 @@ if [[ -f "$LOOP_METRICS_PATH" ]]; then
       echo "  ✅ Last /loop iteration: ${AGE_MIN}m ago — TUI tiles fresh"
     elif [[ "$AGE_MIN" -lt 180 ]]; then
       echo "  ⚠️  Last /loop iteration: ${AGE_MIN}m ago — TUI tiles getting stale"
-      echo "      → Run canonical 8-step /loop now (see CLAUDE.md and memory feedback_canonical_loop_8_steps)"
+      echo "      → Run canonical 8-step /loop now (see memory feedback_canonical_loop_8_steps)"
     else
       echo "  🔴 Last /loop iteration: ${AGE_MIN}m ago — TUI is SHOWING STALE DATA"
       echo "      → Required next action: run canonical 8-step /loop as Team Lead"
@@ -193,11 +193,13 @@ fi
 
 # Reminder of the canonical 8-step loop
 echo ""
-echo "  ℹ️  How /loop runs: 8 canonical steps from CLAUDE.md, executed by Team Lead"
+echo "  ℹ️  How /loop runs: 8 canonical steps, executed by Team Lead"
 echo "     in this session (NOT via bash run-loop-iteration.sh or trigger.py)."
 echo "     Steps: 0=preflight, 1=repo, 2=team-log, 3=Discussions, 4=PRs,"
 echo "            5=ACT, 6=auto-merge, 7=heartbeat, 7.5=subsystem-sweep,"
 echo "            8=now.md update, 9=ScheduleWakeup (skip in interactive sessions)."
+echo "     Each step is written out in $REPO_ROOT/scripts/memory-triage/feedback_canonical_loop_8_steps.md"
+echo "     The order each piece of work goes through: \"The order of work\" in the Team Lead protocol."
 
 # ── 1. Pull main fresh, restore HEAD if drifted ──────────────────────────────
 echo ""
