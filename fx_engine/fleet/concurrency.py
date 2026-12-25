@@ -278,6 +278,20 @@ def count_project(project_name: str) -> int:
         conn.close()
 
 
+def _refuse_unknown_project(name: str) -> None:
+    """For a count asked by hand: in a project install a wrong name must not read as "no agents"."""
+    if not state_dir_config.installed_in_project():
+        return
+    from fx_engine.fleet.project_name import ProjectNameUnresolvable, resolve_project_name
+    try:
+        own = resolve_project_name()
+    except ProjectNameUnresolvable:
+        own = ""
+    if name != own and not count_project(name):
+        print(f"ERROR: no project named {name!r} has agents here; this project is {own!r}", file=sys.stderr)
+        sys.exit(1)
+
+
 def count_project_capped(project_name: str) -> int:
     """Like ``count_project()``, but excludes ``agent-tool-`` rows (D#2314 S2).
 

@@ -322,7 +322,7 @@
     "scripts/start-tui.sh": "d53fad29f11f1e6eb48fd7e2723f88567cc4bd96f364910d20a074c03b3c1c8c",
     "scripts/stop-dashboard.sh": "481c279ce1b36b033ce6767ade4ce92d16beaa2d487910cbb5b6ed0a94481bc7",
     "scripts/stop-live-analyst.sh": "fed63a79f96c72d62b7aff7efa5da52eff2e137e58225a6d03801afc61930e58",
-    "scripts/subagent-stop-hook.sh": "94250e6600254fa1eb2d67f811cf1525a691b44ce5d4ae7b4cc421be9ae0b63a",
+    "scripts/subagent-stop-hook.sh": "d8ad0d9e5a783945a9f79a01a81dd8a4fc62e02900adcab4bb4f96882aeee48a",
     "scripts/sweep-bugs.sh": "c3fc8a318ae4dba9708fed6853cae19f56f95dd67f83accae8fbb28d3a713460",
     "scripts/sweep-hook-events.sh": "6f2c8c71103c160ba44e8c375dac21d92aec2967da0598a7892dcd8d1aacdb81",
     "scripts/sweep-jsonl.sh": "5e5cebd99a49c36f268f6d4751c63d6ca40e06e7765a0b7ec49f6dcd18e4146a",
