@@ -2577,6 +2577,22 @@ print(f"Wrote {out} ({len(entries)} files)")
 MF_WRITE_PY
 fi
 
+# 21a. What this installer created, for the commit: an ignore rule, the
+#      person's or one that arrives later, cannot be written around without
+#      opening their ignored files too, so these files are added by name with
+#      `git add -f` (scripts/lib/add_installed.py). Name what a rule hides now.
+if [[ "$DRY_RUN" != "true" ]]; then
+  python3 "$ROOT_FILES_PY" record-created "$TARGET" "$MANIFEST_REL" "$FX_REAL_TARGET" || exit "$ROOT_FILES_EXIT"
+  GI_HIDDEN="$(python3 "$ROOT_FILES_PY" hidden-files "$TARGET" "$MANIFEST_REL" "$FX_REAL_TARGET")" \
+    || { GI_HIDDEN=""; echo "WARNING: could not check whether .gitignore hides installed files" >&2; }
+  if [[ -n "$GI_HIDDEN" ]]; then
+    echo "WARNING: an ignore rule hides these installed files, so 'git add -A' leaves them out:" >&2
+    sed 's/^/  /' <<<"$GI_HIDDEN" >&2
+    echo "Run: python3 ${ENGINE_REL:+$ENGINE_REL/}scripts/lib/add_installed.py" >&2
+    echo "It stages the files this installer created; a file that was already there and ignored is left alone." >&2
+  fi
+fi
+
 # 21c. CI pipeline for a repo that has none. Only when the target has no
 #      .github/workflows/ entries at all: an existing workflow is the
 #      customer's CI and is never touched, and once this file exists the
