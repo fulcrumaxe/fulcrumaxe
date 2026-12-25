@@ -554,6 +554,7 @@ def report(written: list, kept: list, args) -> None:
     if not kept:
         return
     print("Kept as they were, because the answer would allow more:")
+    print("Each command below switches a protection off and needs the person's own yes.")
     again = [sys.executable or "python3", "-I", os.path.abspath(__file__),
              "--answers", os.path.abspath(args.answers), "--out", os.path.abspath(args.out)]
     for key, old, new in kept:

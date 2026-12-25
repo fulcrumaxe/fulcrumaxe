@@ -160,6 +160,8 @@ phrasing, and depth are yours to choose. Persist every answer via --record-topic
 go, confirm --coverage-check comes back empty, then --finish-session and put the answers into
 config.json (other settings there are kept):
   python3 $_GENERATE --answers "$state_dir/coldstart/$session/answers.json" --out "$repo_path/.autonomous-team"
+It keeps any protection already set and prints a command with --allow-looser for
+each. Such a command switches a protection off: run it only with the person's own yes.
 
 GITHUB REPO STATE (D#2227): by the time you're reading this, preflight already
 checked -- if "$repo_path" has a github.com origin remote, gh confirmed the active
