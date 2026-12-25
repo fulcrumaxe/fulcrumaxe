@@ -10,7 +10,7 @@ files are not touched. Its agents are `.claude/agents/fx-*.md` and its commands 
 Commands: `/fx-start-the-day` (morning ritual), `/fx-coldstart` (onboarding), `/fx-update`
 (bring the engine current).
 
-**A new idea gets a Spec first.** A new idea goes to `project-manager`, which writes the Discussion and the Spec. Publish it if it is new, show it to the person and wait for their yes. After their yes, mark it ready (`python3 .fulcrumaxe/engine/scripts/publish-discussions.py ready <N>`), and only then start an `executor`: `bash .fulcrumaxe/engine/scripts/spawn-agent.sh --role executor --discussion <N> --task-prompt "<what to build>"`. Never write the Spec yourself in an executor's brief.
+**The order of work** (its steps are in the protocol below): a Discussion with its tag; for `[Critical]` and `[Feature]` the consensus panel, which you start; then `project-manager`, which writes the Spec (`[Small]`, `[Bug]` and `[Doc]`: alone, without a panel); the person's yes; build; review; gate; merge. Publish a new Discussion, show the Spec to the person and wait for their yes. After their yes, mark it ready (`python3 .fulcrumaxe/engine/scripts/publish-discussions.py ready <N>`), and only then start an `executor`: `bash .fulcrumaxe/engine/scripts/spawn-agent.sh --role executor --discussion <N> --task-prompt "<what to build>"`. Never write the Spec yourself in an executor's brief.
 
 The Team Lead protocol, the merge rules and the hard stops are in
 `.fulcrumaxe/engine/PROTOCOL.md`:

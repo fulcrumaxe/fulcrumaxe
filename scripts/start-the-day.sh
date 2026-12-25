@@ -20,6 +20,19 @@
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+# The result first. The day runs in a second shell with its output in a file, and
+# this one prints what to do next and where the rest is. A day that stops with an
+# error is printed whole. FX_START_DAY_FULL=1 prints everything, as it happens.
+if [[ "${FX_START_DAY_FULL:-0}" != "1" ]] && _DAY_LOG="$(mktemp "${TMPDIR:-/tmp}/start-the-day.XXXXXX")"; then
+  FX_START_DAY_FULL=1 bash "${BASH_SOURCE[0]}" "$@" >"$_DAY_LOG" 2>&1
+  _DAY_RC=$?
+  if [[ $_DAY_RC -eq 0 ]] && python3 -I "$REPO_ROOT/scripts/lib/morning_report.py" "$_DAY_LOG" "$@"; then
+    exit 0
+  fi
+  cat "$_DAY_LOG"
+  exit "$_DAY_RC"
+fi
 # shellcheck disable=SC1091  # scripts/lib/project-root.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/project-root.sh" || exit 1
 PROJECT_ROOT="$(fx_project_root)" || exit 1
@@ -121,7 +134,7 @@ if [[ -f "$LOOP_METRICS_PATH" ]]; then
       echo "  ✅ Last /loop iteration: ${AGE_MIN}m ago — TUI tiles fresh"
     elif [[ "$AGE_MIN" -lt 180 ]]; then
       echo "  ⚠️  Last /loop iteration: ${AGE_MIN}m ago — TUI tiles getting stale"
-      echo "      → Run canonical 8-step /loop now (see CLAUDE.md and memory feedback_canonical_loop_8_steps)"
+      echo "      → Run canonical 8-step /loop now (see memory feedback_canonical_loop_8_steps)"
     else
       echo "  🔴 Last /loop iteration: ${AGE_MIN}m ago — TUI is SHOWING STALE DATA"
       echo "      → Required next action: run canonical 8-step /loop as Team Lead"
@@ -193,11 +206,13 @@ fi
 
 # Reminder of the canonical 8-step loop
 echo ""
-echo "  ℹ️  How /loop runs: 8 canonical steps from CLAUDE.md, executed by Team Lead"
+echo "  ℹ️  How /loop runs: 8 canonical steps, executed by Team Lead"
 echo "     in this session (NOT via bash run-loop-iteration.sh or trigger.py)."
 echo "     Steps: 0=preflight, 1=repo, 2=team-log, 3=Discussions, 4=PRs,"
 echo "            5=ACT, 6=auto-merge, 7=heartbeat, 7.5=subsystem-sweep,"
 echo "            8=now.md update, 9=ScheduleWakeup (skip in interactive sessions)."
+echo "     Each step is written out in $REPO_ROOT/scripts/memory-triage/feedback_canonical_loop_8_steps.md"
+echo "     The order each piece of work goes through: \"The order of work\" in the Team Lead protocol."
 
 # ── 1. Pull main fresh, restore HEAD if drifted ──────────────────────────────
 echo ""
@@ -270,6 +285,10 @@ _SYNC_PULLED=false
 
 if ! _SYNC_ELSEWHERE="$(own_folder_on_default "$_SYNC_MAIN_ROOT")"; then
   echo "  Not pulled: $_SYNC_ELSEWHERE"
+elif _SYNC_EMPTY="$(python3 -I "$SCRIPT_DIR/lib/two_repo_gate.py" empty "$_SYNC_MAIN_ROOT" 2>/dev/null)" &&
+  [[ -n "$_SYNC_EMPTY" ]]; then
+  # Two repositories, nothing pushed yet: there is nothing to pull.
+  echo "  Not pulled: $_SYNC_EMPTY"
 elif PULL_OUT="$(own_folder_fast_forward "$_SYNC_MAIN_ROOT")"; then
   _SYNC_PULLED=true
   echo "$PULL_OUT" | tail -8
@@ -313,6 +332,12 @@ else
     echo "  🔴 ALARM: working tree has diverged from HEAD in a critical path — this is"
     echo "     the D#1759 signature (HEAD correct, tree content wrong). Stopping —"
     echo "     nothing downstream today is trustworthy until this is resolved."
+    # The usual cause in an installed project: an update nobody committed yet.
+    if ! git -C "$OWN_ROOT" diff --quiet HEAD -- .autonomous-team/engine-install.json 2>/dev/null; then
+      echo ""
+      echo "  An engine update is waiting to be committed. Commit it, then start again:"
+      echo "  Run: $(python3 "$REPO_ROOT/scripts/lib/add_installed.py" --root "$OWN_ROOT" --commit-command)"
+    fi
     exit 1
   fi
 fi
@@ -983,6 +1008,9 @@ bash "$REPO_ROOT/scripts/lib/telemetry.sh" || true
 python3 -I "$REPO_ROOT/scripts/lib/project_test_command.py" "$OWN_ROOT" check || true
 # Two repositories: one line when the plans repository's copy of the code is behind.
 python3 -I "$REPO_ROOT/scripts/lib/code_copy.py" "$OWN_ROOT" --behind || true
+# Two repositories: one line while the plans repository lacks the engine's settings.
+python3 -I "$REPO_ROOT/scripts/lib/two_repo_gate.py" missing "$OWN_ROOT" || true
+echo "Merging a pull request: after review and green CI the Team Lead runs gate1-invoke.sh --pr N once (it runs that code on this computer), then merge-and-hook.sh."
 
 echo ""
 echo "==============================================================="

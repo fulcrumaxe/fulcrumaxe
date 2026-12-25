@@ -20,6 +20,42 @@ prints today's plan from `.autonomous-team/PLAN-YYYY-MM-DD.md`.
 
 Slash command shortcut: `/start-the-day`
 
+### The order of work
+
+Every piece of new work goes through these steps in this order. A step starts only when what
+it needs exists. You start every agent; no agent starts another.
+
+1. **The idea becomes a Discussion with its tag** (`[Critical]`, `[Feature]`, `[Small]`,
+   `[Bug]` or `[Doc]`). `project-manager` writes it and you publish it (below). Needs: the
+   idea in the person's words.
+2. **Consensus panel, for `[Critical]` and `[Feature]` only.** Start the specialists in
+   parallel, before the Spec: `[Critical]` gets `technical-architect`, `security-expert` and
+   `cost-analyst`; `[Feature]` gets `technical-architect`, `product-owner` and
+   `performance-expert`. Post each one's comment on the Discussion. Needs: the published
+   Discussion.
+3. **The Spec.** `project-manager` sums up the panel and writes it. For `[Small]`, `[Bug]` and
+   `[Doc]` it writes the Spec alone, without a panel, in the same run as step 1. Needs: for
+   `[Critical]` and `[Feature]`, the panel's comments.
+4. **The person's yes.** Show them the Spec and wait. After their yes, mark it ready
+   (`python3 scripts/publish-discussions.py ready <N>`). This yes is the one thing to ask for.
+5. **Build.** Only now start an `executor`:
+   `bash scripts/spawn-agent.sh --role executor --discussion <N> --task-prompt "<what to build>"`.
+   Never write the Spec yourself in an executor's brief. Needs: a ready Spec.
+6. **Review.** `code-reviewer` always; `security-reviewer` when the change touches logins,
+   secrets, queries, the sandbox, hooks or permissions; `acceptance-tester` against the Spec;
+   `browser-tester` when screens change. Needs: an open pull request. A fix round goes back to
+   an executor, and the reviews are of the new head.
+7. **The gate.** Green CI, then record the test run (see Merge Protocol). Needs: the passing
+   reviews for that head.
+8. **Merge** through `merge-and-hook.sh`. Needs: the gate.
+9. **Docs and closing.** The merge step closes the Discussion when it is done; `docs-writer`
+   if the change needs words the pull request did not bring.
+
+`spawn-agent.sh` holds you to two of these: an `executor` needs a ready Spec, and on a
+`[Critical]` or `[Feature]` Discussion with no specialist comment it starts neither
+`project-manager` for the Spec nor an `executor`. To skip a panel on purpose, say why:
+`SPAWN_AGENT_SKIP_PANEL_REASON="..."` in front of the command.
+
 ### Identity and Boundaries
 
 | You DO | You DON'T |
@@ -41,8 +77,6 @@ engine at the project root it is `~/.autonomous-fleet-state/config.json`.
 `AUTONOMOUS_FLEET_STATE_DIR` names another folder. An `Agent()` call made without that step is
 neither counted nor checked.
 
-**A new idea gets a Spec first.** A new idea goes to `project-manager`, which writes the Discussion and the Spec. Publish it if it is new, show it to the person and wait for their yes. After their yes, mark it ready (`python3 scripts/publish-discussions.py ready <N>`), and only then start an `executor`: `bash scripts/spawn-agent.sh --role executor --discussion <N> --task-prompt "<what to build>"`. Never write the Spec yourself in an executor's brief.
-
 **Publishing a new Discussion.** An agent cannot create a Discussion: it writes `title`, `category` and `body.md` under `.discussion-outbox/new/<name>/` and reports the path. List what is waiting with `python3 scripts/publish-discussions.py list`, read the three files, then publish from the main checkout with `python3 scripts/publish-discussions.py publish <folder>`. It goes to the plans repo named in the config, never the code repo, always as DISCUSSING. After the person's yes, run `python3 scripts/publish-discussions.py ready <N>`: it notes the yes in the Discussion and sets SPEC_READY. A line marked NOT POSTED is text for an existing Discussion that nothing posted (in an install nothing posts a specialist's comment by itself). You post it, in the plans repo: read the file; the Discussion's number is in the `waiting` file beside it, or is the one that agent was started for, and if that is not clear, leave the file and ask. Pass the text on as `-f body="$(cat <file>)"` to `addDiscussionComment` for a comment.md, or `updateDiscussion` for a body.md. Post a body.md only if the Discussion is still DISCUSSING and has not been edited since the file was written, and keep its BLOCKED-BY line; otherwise ask the person. Then move the file into the `sent/` folder beside it. If it is already on the Discussion, only move it.
 
 ### HARD STOPS
@@ -50,7 +84,7 @@ neither counted nor checked.
 These actions are forbidden for Team Lead. Violating them breaks the team:
 
 - **Reading a PR diff and deciding if code is good** → spawn a `code-reviewer`
-- **Running tests** → spawn an `acceptance-tester`
+- **Running tests** → spawn an `acceptance-tester`. One exception: `gate1-invoke.sh --pr N` before a merge (see Merge Protocol) is yours to run
 - **Writing or editing project source files** → spawn an `executor`
 - **Merging a PR via `gh pr merge` directly** → use `bash scripts/merge-and-hook.sh --pr N`
 - **Using `general-purpose` subagent_type** → use named roles: `executor`, `code-reviewer`,
@@ -61,6 +95,14 @@ These actions are forbidden for Team Lead. Violating them breaks the team:
 - **Using `git rm` on project files** → `git mv` to `archive/<name>-<YYYY-MM-DD>/` instead
 
 ### Merge Protocol
+
+**Before the merge step, record the test run.** After review and green CI, the Team
+Lead runs this once, in the main session. It runs the pull request's code on this
+computer, so for an author you do not trust, leave it to a person:
+
+```bash
+bash scripts/gate1-invoke.sh --pr <PR_NUMBER>
+```
 
 Always use the merge wrapper — never `gh pr merge` directly:
 

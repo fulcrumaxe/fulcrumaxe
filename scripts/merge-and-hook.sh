@@ -485,7 +485,18 @@ if [[ "$FORCE_NO_TWO_GATE" == "true" ]]; then
 else
   if ! check_two_gate_markers "$PR" "$_PR_REPO" "$_HEAD"; then
     echo "[merge-and-hook] Two-Gate check FAILED for PR #$PR: $TWO_GATE_FAIL_REASON" >&2
-    echo "[merge-and-hook] Add Gate 1 and Gate 2 markers to the PR body, or use --force-no-two-gate to bypass." >&2
+    # Failing tests are fixed, not stepped over: no bypass is suggested then.
+    gate1_receipt_check "$PR" "$_PR_REPO" "$_HEAD" >/dev/null 2>&1 || true
+    if [[ "${GATE1_RECEIPT_CHECK_STATE:-}" == "tests_failed" ]]; then
+      echo "[merge-and-hook] Fix the failing tests, push, and run gate1-invoke.sh again." >&2
+    elif [[ "$TWO_GATE_FAIL_REASON" == *"has no test command"* || "$TWO_GATE_FAIL_REASON" == *"declares no tests"* ]]; then
+      # A missing test command is added, not stepped over either.
+      echo "[merge-and-hook] Add the test command as said above, run gate1-invoke.sh --pr $PR, then this merge step again." >&2
+    elif [[ "$TWO_GATE_FAIL_REASON" == *"Run: bash "*"gate1-invoke.sh --pr"* ]]; then
+      echo "[merge-and-hook] Run the line(s) above, then this merge step again." >&2
+    else
+      echo "[merge-and-hook] Add Gate 1 and Gate 2 markers to the PR body, or use --force-no-two-gate to bypass." >&2
+    fi
     exit 1
   fi
   echo "[merge-and-hook] Two-Gate check passed for PR #$PR."

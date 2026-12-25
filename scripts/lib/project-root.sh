@@ -47,11 +47,11 @@ fx_project_root() {
   fi
 }
 
-# The object store of that project's git repository (shared by its worktrees).
-# Nothing is printed when it is not a repository.
+# The object store of that project's git repository (shared by its worktrees), or
+# of the folder named. Nothing is printed when it is not a repository.
 fx_own_git_objects() {
   local common
-  common="$(_fx_git -C "$(fx_own_project_root)" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 0
+  common="$(_fx_git -C "${1:-$(fx_own_project_root)}" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 0
   printf '%s/objects\n' "$common"
 }
 

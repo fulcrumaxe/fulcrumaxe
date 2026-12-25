@@ -158,6 +158,9 @@ line.
      reads the stale timestamp and refuses forever. Always refresh instead of
      add-label directly, whether or not you expect the label to already be there:
        bash scripts/refresh-gate-label.sh {pr_number} code-review-passed
+     After a fix round, remove that needs-fix label first, then set the pass
+     (the refresh is refused while code-review-needs-fix is on):
+       CODE_REPO="$(source scripts/lib/repo-resolve.sh && _resolve_code_repo)"; gh pr edit {pr_number} --repo "${CODE_REPO:?code plane unresolved}" --remove-label code-review-needs-fix
      Re-read the label afterwards — don't trust the exit code alone:
        CODE_REPO="$(source scripts/lib/repo-resolve.sh && _resolve_code_repo)"; gh pr view {pr_number} --repo "${CODE_REPO:?code plane unresolved}" --json labels --jq '[.labels[].name]'
      Post a brief summary comment: "Code review passed. {brief note if any suggestions}"
@@ -378,7 +381,9 @@ caller-side wrapper, `scripts/gate1-invoke.sh`, rather than invoking
 runner executes (the operator's) from which *tree* it runs against (your own
 review worktree) — resolve the operator checkout via git plumbing, since
 your cwd is a worktree and a relative `scripts/gate1-invoke.sh` there would
-resolve to the PR head's own copy of that file instead:
+resolve to the PR head's own copy of that file instead. With two repositories
+(`code_repo` set) leave `--tree` out: your worktree is on the plans history and the
+wrapper makes its own copy of the head.
 
 ```bash
 OP_ROOT="$(dirname "$(git rev-parse --git-common-dir)")"

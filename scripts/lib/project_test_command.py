@@ -84,7 +84,12 @@ CONFIG = ".autonomous-team/config.json"
 # One key to add, not a whole file to paste over the other settings.
 EXAMPLE = '"tests": {"command": ["npm", "test"]}'
 NO_TESTS = ("This project declares no tests, so the merge gate will let nothing through. "
-            "Add this key to %s, keep the others, and commit it: %s" % (CONFIG, EXAMPLE))
+            "Add this key to %s, keep the others, commit and push it: %s" % (CONFIG, EXAMPLE))
+# Two repositories: the code, and its test script, may not be in this folder yet.
+NOT_HERE_YET = ("Two repositories: no test command is in this folder yet. A test script in the code "
+                "repository is used once the code is here (git pull); start of day checks again. If "
+                "the code has none, add this key to %s, keep the others, commit and push it: %s"
+                % (CONFIG, EXAMPLE))
 NOT_COMMITTED = ("The test command is not committed yet. The merge gate reads the committed "
                  "one: commit %s." % CONFIG)
 
@@ -233,6 +238,22 @@ def config_problem(root):
     return "" if isinstance(data, dict) else "%s is not a JSON object" % CONFIG
 
 
+def likely_command(src):
+    """A test script that is there under a name detect() does not take, or None."""
+    for name in ("test.sh", "run-tests.sh", "run_tests.sh", "scripts/test.sh", "scripts/test-all.sh",
+                 "scripts/run-tests.sh", "tests/run.sh", "tests/test.sh", "tests/run-tests.sh"):
+        if src.has(name):
+            return ["bash", name]
+    pkg = src.json("package.json")
+    scripts = pkg.get("scripts") if pkg else None
+    for name in sorted(scripts) if isinstance(scripts, dict) else []:
+        if "test" in name and name != "test":
+            return ["npm", "run", name]
+    if re.search(r"(?m)^test:", src.text("Makefile")):
+        return ["make", "test"]
+    return None
+
+
 def check(root):
     """Say what is wrong with the project's test command, if anything.
 
@@ -249,7 +270,27 @@ def check(root):
         print("[tests] %s" % e, file=sys.stderr)
         return 2
     if d["arm"] == "none":
-        print("[tests] %s" % NO_TESTS)
+        found = likely_command(WorkTreeSource(root))
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        text = NO_TESTS
+        try:
+            import two_repo_gate  # noqa: PLC0415
+
+            if two_repo_gate.two_repo(root):
+                text = NOT_HERE_YET
+        except (ImportError, ValueError):
+            pass  # a copy of this file alone, or a config said above
+        print("[tests] %s" % (text.replace(EXAMPLE, '"tests": {"command": %s}' % json.dumps(found))
+                              if found else text))
+        try:
+            import two_repo_gate  # noqa: PLC0415
+
+            if two_repo_gate.two_repo(root):
+                print("[tests] Two repositories: this is checked again at each start of day, once the code "
+                      "is in this folder (git pull). The gate reads the pushed setting, so also push it.\n  Run: %s"
+                      % two_repo_gate.push_command(root))
+        except (ImportError, ValueError):
+            pass  # a copy of this file alone, or a config said above
         return 0
     try:
         committed = detect(GitSource(root, "HEAD")).get("test")
@@ -321,6 +362,10 @@ def main(argv):
         if problem:
             print("ERROR: %s" % problem, file=sys.stderr)
         return 2 if problem else 0
+    plans_at = None
+    if "--plans" in args:  # two repositories: see two_repo_gate.py
+        i = args.index("--plans")
+        plans_at, args = args[i + 1:i + 3], args[:i] + args[i + 3:]
     try:
         root = args[0]
         base_sha = args[args.index("--base") + 1]
@@ -331,6 +376,15 @@ def main(argv):
         return 2
     base, head = GitSource(root, base_sha), GitSource(root, head_sha)
     try:
+        if plans_at is not None:
+            sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+            import two_repo_gate  # noqa: PLC0415
+
+            plans = GitSource(*plans_at)
+            if field == "gate":
+                sys.stdout.write(two_repo_gate.gate(base, head, plans))
+                return 0
+            base = two_repo_gate.combined(base, plans)
         if field == "gate":
             sys.stdout.write(gate(base, head))
             return 0

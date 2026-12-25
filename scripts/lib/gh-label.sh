@@ -166,7 +166,48 @@ _gh_label_emit_gate() {
     --result "$result" --head-sha "$sha" >/dev/null 2>&1 || true
 }
 
+# _gh_label_opposites <label> — the labels of the SAME gate that say the opposite
+# of <label>, read from the verdict relay's map and exclusion lists so there is
+# one list of them. A label no gate owns has none.
+_gh_label_opposites() {
+  local relay
+  relay="$(dirname "${BASH_SOURCE[0]}")/../hooks/post-agent.d/verdict-label.sh"
+  [[ -f "$relay" ]] || return 0
+  (
+    # Sourced with these set, the relay applies a label itself, and calls back here.
+    unset ROLE VERDICT PR
+    # shellcheck source=../hooks/post-agent.d/verdict-label.sh
+    source "$relay" >/dev/null 2>&1
+    label="$1"
+    for pair in code-reviewer:pass code-reviewer:needs-fix security-reviewer:pass acceptance-tester:pass acceptance-tester:fail; do
+      own="$(_verdict_label_map "${pair%%:*}" "${pair##*:}")"
+      others="$(_verdict_label_exclusions "${pair%%:*}" "${pair##*:}")"
+      if [[ "$own" == "$label" ]]; then
+        printf '%s\n' $others
+      elif [[ " $others " == *" $label "* ]]; then
+        printf '%s\n' "$own"
+      fi
+    done | sort -u
+  )
+}
+
+# _gh_label_clear_opposites <pr_number> <label> — takes the opposite labels of the
+# same gate off. Another gate's labels are not touched. Only those the PR carries
+# are removed; if its labels cannot be read, all of them are tried.
+_gh_label_clear_opposites() {
+  local pr=$1 opposites present other
+  opposites="$(_gh_label_opposites "$2")"
+  [[ -n "$opposites" ]] || return 0
+  present="$(gh pr view "$pr" --repo "$_GH_LABEL_REPO" --json labels --jq '.labels[].name' 2>/dev/null)" || present="$opposites"
+  for other in $opposites; do
+    grep -qxF -- "$other" <<<"$present" || continue
+    remove_label "$pr" "$other" || echo "apply_label: WARN: '$2' is on #${pr}, but '${other}' could not be removed" >&2
+  done
+  return 0
+}
+
 # apply_label <pr_number> <label>
+# Also removes the same gate's opposite label, once the new one is on.
 # Adds a label to a PR/issue. REST outside a worktree, GraphQL inside one.
 # Returns the real exit status either way — a nonexistent label is a
 # reported failure, not a silent success (D#2031 criterion 2).
@@ -181,7 +222,10 @@ apply_label() {
   if _gh_label_in_worktree; then
     local wrc=0
     _gh_label_graphql_mutate "addLabelsToLabelable" "$pr" "$label" || wrc=$?
-    [[ $wrc -eq 0 ]] && _gh_label_emit_gate "$pr" "$label"
+    if [[ $wrc -eq 0 ]]; then
+      _gh_label_clear_opposites "$pr" "$label"
+      _gh_label_emit_gate "$pr" "$label"
+    fi
     return $wrc
   fi
 
@@ -191,6 +235,7 @@ apply_label() {
   if [[ $rc -ne 0 ]]; then
     echo "apply_label: failed to add '${label}' to #${pr}: ${out}" >&2
   else
+    _gh_label_clear_opposites "$pr" "$label"
     _gh_label_emit_gate "$pr" "$label"
   fi
   return $rc

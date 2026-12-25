@@ -25,7 +25,9 @@ cat >"$WORK/bin/gh" <<'STUB'
 case "$*" in
   *"pulls/8 "*".state"*) cat "$PR_STATE_FILE" ;;
   *pulls/*) printf '0123456789012345678901234567890123456789\tfeature-x\n' ;;
-  *graphql*) echo '{"body":"planned_prs: 1","comments":{"pageInfo":{"hasNextPage":false},"nodes":[]}}' ;;
+  *graphql*)
+    if [[ -n "${DISC_JSON_FILE:-}" && -f "$DISC_JSON_FILE" ]]; then cat "$DISC_JSON_FILE"
+    else echo '{"body":"planned_prs: 1","comments":{"pageInfo":{"hasNextPage":false},"nodes":[]}}'; fi ;;
   *) echo '[]' ;;
 esac
 STUB
@@ -113,6 +115,37 @@ spawn --role project-manager
 started "project-manager starts without a Discussion"
 spawn --role researcher
 started "researcher starts without a Discussion"
+
+# The order of work: a [Feature] or [Critical] Spec comes after the consensus panel,
+# a [Small] one does not wait for it.
+echo SPEC_READY >"$P/status-1"
+export DISC_JSON_FILE="$WORK/discussion.json"
+discussion() { # title, comment bodies as JSON list of {"body":...}
+  printf '{"title":"%s","body":"planned_prs: 1","comments":{"pageInfo":{"hasNextPage":false},"nodes":[%s]}}\n' "$1" "${2:-}" >"$DISC_JSON_FILE"
+}
+panel_comment='{"body":"<!-- AGENT_OUTPUT -->\n{\"agent\": \"technical-architect\", \"verdict\": \"done\"}"}'
+for role in project-manager executor; do
+  for tag in Feature Critical; do
+    discussion "[$tag] a thing"
+    spawn --role "$role" --discussion 1
+    refused "$role on a [$tag] without a panel is refused and told the next step" "Order of work: start the panel's specialists, post their comments"
+    refused "$role on a [$tag] is told what to do with an old Spec" "spawn-agent.sh --role technical-architect --discussion 1 --task-prompt"
+    discussion "[$tag] a thing" "$panel_comment"
+    spawn --role "$role" --discussion 1
+    started "$role on a [$tag] starts once a specialist has commented"
+  done
+  discussion "[Small] a thing"
+  spawn --role "$role" --discussion 1
+  started "$role on a [Small] needs no panel"
+  discussion "[Feature] a thing"
+  SPAWN_AGENT_SKIP_PANEL_REASON="one line of text" spawn --role "$role" --discussion 1
+  if [[ "$OUT" == *"skipping the consensus panel"*"one line of text"* ]]; then
+    started "$role: the panel can be skipped with a reason, and says so"
+  else
+    no "$role: the panel can be skipped with a reason, and says so"
+  fi
+done
+unset DISC_JSON_FILE
 
 echo "passed $PASS, failed $FAIL"
 [[ $FAIL -eq 0 ]]
