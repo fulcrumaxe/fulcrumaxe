@@ -126,11 +126,12 @@ def plain_file(root, name):
 
 
 def installed_files(root):
-    """The files the install created that may go in whatever a rule says: the
-    installer's own helper decides (unchanged since, plain files only)."""
+    """(files the install created that may go in whatever a rule says, those it
+    created that the person has changed since). The installer's helper decides."""
     import add_installed  # noqa: PLC0415
 
-    return add_installed.to_add(root)[0]
+    paths, skipped = add_installed.to_add(root)
+    return paths, [name for name, reason in skipped if reason.startswith("changed")]
 
 
 def _ignored(root, names):
@@ -141,8 +142,10 @@ def _ignored(root, names):
 
 def to_publish(root):
     """(files to add, those of them to force, those an ignore rule keeps out)."""
-    installed = {n for n in installed_files(root) if plain_file(root, n)}
-    names = sorted({n for n in (*engine_files(root), *ALSO_WRITTEN) if plain_file(root, n)} | installed)
+    paths, changed = installed_files(root)
+    installed = {n for n in paths if plain_file(root, n)}
+    # A changed one goes in only if no rule ignores it, and is named otherwise.
+    names = sorted({n for n in (*engine_files(root), *ALSO_WRITTEN, *changed) if plain_file(root, n)} | installed)
     ignored = _ignored(root, names)
     forced = ignored & installed
     left_out = ignored - forced
