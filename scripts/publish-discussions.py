@@ -276,7 +276,7 @@ def post(root: Path, number_arg: str, file_arg: str) -> None:
     if path.is_symlink():
         raise Refused(f"{path} is a link")
     path = path.resolve()
-    if path not in [p.resolve() for p in unposted(root)[1]] or path.name not in ("comment.md", "body.md"):
+    if path not in [p.resolve() for p in unposted(root)[1] if not p.is_symlink()] or path.name not in ("comment.md", "body.md"):
         raise Refused(f"{path} is not a waiting {OUTBOX_DIRNAME} comment.md or body.md of this project")
     text = _read(path)
     repo = plans_repo(root)
@@ -311,6 +311,10 @@ def post(root: Path, number_arg: str, file_arg: str) -> None:
 
 def show(root: Path) -> None:
     new, other = unposted(root)
+    linked = [checkout / OUTBOX_DIRNAME for checkout in checkouts(root)]
+    for outbox in linked:
+        if outbox.is_symlink():
+            print(f"Skipped, because it is a link: {str(outbox)!r}")
     if not new and not other:
         print("No unposted Discussion text.")
         return

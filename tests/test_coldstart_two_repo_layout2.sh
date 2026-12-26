@@ -125,6 +125,23 @@ refused() { # description, code repo args...
     bad "$desc (rc=$RC)"; tail -5 "$D/out.log"
   fi
 }
+echo "--- uninstall leaves the project as it was before the install ---"
+# Two things stay: the backlog under epics/ is the project's, and the ignore lines
+# hide records that stay.
+whole() { (cd "$D/repo" && find . \( -path ./.git -o -path ./.autonomous-team -o -path ./epics -o -path ./.gitignore \) -prune -o -type d -print -o -type f -exec sha256sum {} + | LC_ALL=C sort); }
+fresh again
+before="$(whole)"
+unified --code-repo acme/code --code-default-branch trunk
+env HOME="$D/home" PATH="$T/bin:$PATH" GH_LOG="$D/gh.log" bash "$D/repo/.fulcrumaxe/engine/scripts/uninstall-engine.sh" \
+  --engine-root "$T/eng" --apply > "$D/uninstall.log" 2>&1
+check "uninstall" 0 "$?"
+[[ "$(whole)" == "$before" ]] && ok "the tree is as before" \
+  || { bad "the tree differs"; diff <(printf '%s\n' "$before") <(whole) | head -20; grep -v '^  \.fulcrumaxe' "$D/uninstall.log" | tail -30; }
+grep -q "\.gitignore: the engine's section stays" "$D/uninstall.log" && ok "the ignore lines that stay are named" \
+  || bad "the ignore lines stay without a word"
+grep -q "not touched: epics/" "$D/uninstall.log" && ok "the backlog that stays is named" \
+  || bad "epics/ stays without a word"
+
 echo "--- refused before anything is created ---"
 fresh same; refused "both names equal" --code-repo ACME/Plans --code-default-branch main
 fresh norepo; refused "code repo missing" --code-default-branch main

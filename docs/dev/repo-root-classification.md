@@ -12,9 +12,9 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1963 |
+| engine | 1964 |
 | project | 437 |
-| unclear | 1291 |
+| unclear | 1292 |
 | files | 694 |
 
 | File | engine | project | unclear |
@@ -567,7 +567,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_pre_spawn_check_budget_guard.sh | 8 | 0 | 0 |
 | tests/test_pre_spawn_check_main_checkout.sh | 3 | 0 | 0 |
 | tests/test_pre_spawn_check_pm_dedup.sh | 2 | 0 | 0 |
-| tests/test_pre_spawn_check_role_caps.sh | 2 | 0 | 1 |
+| tests/test_pre_spawn_check_role_caps.sh | 3 | 0 | 2 |
 | tests/test_pre_spawn_check_sandbox_modify.sh | 2 | 0 | 0 |
 | tests/test_pre_spawn_check_syntax.sh | 2 | 0 | 0 |
 | tests/test_pre_spawn_engine_events.sh | 3 | 0 | 0 |

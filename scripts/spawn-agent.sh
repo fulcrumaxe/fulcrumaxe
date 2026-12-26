@@ -310,12 +310,14 @@ fi
 
 # ── 0a. Concurrency cap enforcement ──────────────────────────────────────────
 # Refuse to spawn if active executor or total agent count exceeds configured caps.
-# Caps are read from control_plane policies; defaults, also for a mistyped value: 3 executors, 6 total.
+# Caps are read from control_plane policies; 4 executors and 8 total when unset; a mistyped value means a new install's 3 and 6.
 # Override with --override-cap flag (documented above) for emergency hot-path fixes.
 if [[ "${OVERRIDE_CAP:-0}" != "1" ]]; then
-  _CAP_EXECUTORS=$(python3 "$REPO_ROOT/fx_engine/control_plane.py" get policies.team_lead.concurrency_cap_executors 2>/dev/null | tr -d '"' || echo "3")
-  _CAP_TOTAL=$(python3 "$REPO_ROOT/fx_engine/control_plane.py" get policies.team_lead.concurrency_cap_total 2>/dev/null | tr -d '"' || echo "6")
-  # Defaults when policy is not set
+  _CAP_EXECUTORS=$(python3 "$REPO_ROOT/fx_engine/control_plane.py" get policies.team_lead.concurrency_cap_executors 2>/dev/null | tr -d '"' || true)
+  _CAP_TOTAL=$(python3 "$REPO_ROOT/fx_engine/control_plane.py" get policies.team_lead.concurrency_cap_total 2>/dev/null | tr -d '"' || true)
+  # Unset first, then mistyped.
+  [[ -n "$_CAP_EXECUTORS" && "$_CAP_EXECUTORS" != "null" ]] || _CAP_EXECUTORS=4
+  [[ -n "$_CAP_TOTAL" && "$_CAP_TOTAL" != "null" ]]         || _CAP_TOTAL=8
   [[ "$_CAP_EXECUTORS" =~ ^[0-9]+$ ]] || _CAP_EXECUTORS=3
   [[ "$_CAP_TOTAL" =~ ^[0-9]+$ ]]     || _CAP_TOTAL=6
 
