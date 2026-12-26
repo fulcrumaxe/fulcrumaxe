@@ -1085,6 +1085,13 @@ _load_context() {
       # production. Unset (the default) is unchanged production behavior.
       _PER_PROJECT_CAP=$(python3 "$REPO_ROOT/fx_engine/control_plane.py" get "policies.executor.max_concurrent" 2>/dev/null | tr -d '"' || echo "")
     fi
+    # A project that names its total (policies.team_lead, as a new install does) has
+    # that one number for every role; the per-role keys above are then not used.
+    _TOTAL_CAP=$(python3 "$REPO_ROOT/fx_engine/control_plane.py" get "policies.team_lead.concurrency_cap_total" 2>/dev/null | tr -d '"' || echo "")
+    if [[ -n "$_TOTAL_CAP" && "$_TOTAL_CAP" != "null" ]]; then
+      [[ "$_TOTAL_CAP" =~ ^[0-9]+$ ]] || _TOTAL_CAP=6  # mistyped: the default, never no limit
+      _PER_PROJECT_CAP="$_TOTAL_CAP"
+    fi
     # Normalize: treat empty / null / non-numeric as "no per-project cap configured"
     if [[ -n "$_PER_PROJECT_CAP" && "$_PER_PROJECT_CAP" != "null" ]] && python3 -c "int('$_PER_PROJECT_CAP')" 2>/dev/null; then
       # count_project_capped, not count_project (D#2314 S2): agent-tool- rows

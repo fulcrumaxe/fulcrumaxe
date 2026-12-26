@@ -24,7 +24,7 @@ if any(a.startswith("query=mutation") for a in sys.argv):
     print(json.dumps({{"data": {{"createDiscussion": {{"discussion": {{"number": 12, "url": "u/12"}}}}}}}}))
 elif any("discussion(number:12)" in a for a in sys.argv):
     print(json.dumps({{"data": {{"repository": {{"discussion": {{
-        "id": "D_12", "url": "u/12", "body": os.environ["GH_BODY"]}}}}}}}}))
+        "id": "D_12", "url": "u/12", "title": "Twelve", "body": os.environ["GH_BODY"]}}}}}}}}))
 else:
     print(json.dumps({{"data": {{"repository": {{"id": "R_1",
         "discussionCategories": {{"nodes": [{{"id": "C_1", "name": "General"}}]}},
@@ -214,6 +214,69 @@ def test_list_names_every_unposted_file(world):
     # What the project-manager card does after posting a file itself.
     (worktree / ".discussion-outbox" / "body.md").rename(worktree / ".discussion-outbox" / "sent" / "body-1.md")
     assert "body" not in run(env, project, "list").stdout
+
+
+def test_a_draft_copied_by_hand_is_listed_once_and_both_are_put_away(world):
+    project, env, _ = world
+    worktree = project.parent / "agent"
+    git("worktree", "add", "-q", "--detach", str(worktree), cwd=project)
+    theirs, mine = new_folder(worktree), new_folder(project)
+    out = run(env, project, "list").stdout
+    assert "(1)" in out and "1 other folder" in out
+    assert run(env, project, "publish", str(mine)).returncode == 0
+    assert not theirs.exists() and not mine.exists()
+
+
+def test_a_linked_outbox_is_not_followed(world):
+    project, env, log = world
+    elsewhere = project.parent / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "comment.md").write_text("not this project's")
+    (project / ".discussion-outbox").symlink_to(elsewhere)
+    done = run(env, project, "post", "7", str(project / ".discussion-outbox" / "comment.md"))
+    assert "not a waiting" in done.stderr
+    assert not created(log)
+
+
+def waiting_file(project, name, text):
+    worktree = project.parent / "agent"
+    git("worktree", "add", "-q", "--detach", str(worktree), cwd=project)
+    path = worktree / ".discussion-outbox" / name
+    path.parent.mkdir()
+    path.write_text(text)
+    return path
+
+
+@pytest.mark.parametrize("name", ["comment.md", "body.md"])
+def test_post_puts_a_waiting_file_on_an_existing_discussion(world, name):
+    project, env, log = world
+    path = waiting_file(project, name, SHOWN.replace("DISCUSSING", "SPEC_READY"))
+    done = run(dict(env, GH_BODY=SHOWN), project, "post", "12", str(path))
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.startswith("D#12 is 'Twelve'")
+    (call,) = created(log)
+    (body,) = [a for a in call if a.startswith("body=")]
+    # A body never arrives ready; a comment is passed on as it is.
+    assert ("STATUS:DISCUSSING" in body) == (name == "body.md")
+    assert not path.exists()
+
+
+@pytest.mark.parametrize("why, shown, text", [
+    ("not DISCUSSING", SHOWN.replace("DISCUSSING", "SPEC_READY"), SHOWN),
+    ("drops that", SHOWN, SHOWN.replace(" BLOCKED-BY:#4", "")),
+    ("not DISCUSSING", SHOWN.replace("DISCUSSING", "IMPLEMENTING"), SHOWN),
+    ("not DISCUSSING", "<!-- STATUS: DONE -->\n", SHOWN),
+    # Lines another reader could take for SPEC_READY.
+    ("the first line of", SHOWN, "<!-- STATUS:DISCUSSING SINCE:x --> <!-- STATUS:SPEC_READY SINCE:x -->\n"),
+    ("the first line of", SHOWN, "<!-- STATUS:DISCUSSING SINCE:<!--STATUS:SPEC_READY-->\n"),
+    ("the first line of", SHOWN, "<!-- STATUS:DISCUSSING SINCE:<!--STATUS:SPEC_READY -->\n"),
+])
+def test_post_leaves_a_body_it_may_not_write(world, why, shown, text):
+    project, env, log = world
+    path = waiting_file(project, "body.md", text)
+    done = run(dict(env, GH_BODY=shown), project, "post", "12", str(path))
+    assert done.returncode == 1 and why in done.stderr, done.stderr
+    assert not created(log) and path.exists()
 
 
 RULE = ("**The order of work** (its steps are in {where}): a Discussion with its tag; for "
