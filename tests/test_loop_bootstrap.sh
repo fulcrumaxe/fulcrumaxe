@@ -1289,9 +1289,9 @@ fi
 PF_RC=0; bash "$UNINSTALL" --engine-root "$REPO_ROOT" --repo-root "$MF5" --apply > "$RUN_TMP/mf-un.out" 2>&1 || PF_RC=$?
 UN_LEFT="$(cd "$MF5" && find fx_engine scripts hooks .claude/agents .claude/commands -type f 2>/dev/null | LC_ALL=C sort | tr '\n' ' ' || true)"
 if [[ "$PF_RC" -eq 0 && "$UN_LEFT" == "fx_engine/db.py scripts/build.sh scripts/mine.sh " \
-   && -f "$MF5/NOTES.md" && -f "$MF5/CLAUDE.md" && -f "$MF5/.gitignore" ]] \
+   && -f "$MF5/NOTES.md" && ! -e "$MF5/CLAUDE.md" && ! -e "$MF5/.gitignore" ]] \
    && grep -q "kept (edited): fx_engine/db.py" "$RUN_TMP/mf-un.out"; then
-  pass "uninstall: removes owned unchanged files; keeps the edited file, the user's own files and CLAUDE.md"
+  pass "uninstall: removes owned unchanged files and the root files the install made; keeps the edited file and the user's own files"
 else
   fail "uninstall: rc=$PF_RC, left: $UN_LEFT"
 fi
@@ -2224,9 +2224,8 @@ else
   fail "uninstall: preview rc=$PF_RC or it changed the tree"
 fi
 ud_un "$D" --apply
-# The copy of the settings made before the rewrite is the one file that is new.
-UD_COPIES="$(find "$D/.claude" -name 'settings.json.before-uninstall-*' | wc -l)"
-find "$D/.claude" -name 'settings.json.before-uninstall-*' -exec cmp -s {} "$UD_BASE/.claude/settings.json" \; -delete
+# The copy of the settings made before the rewrite is kept out of the project's own files.
+UD_COPIES="$(find "$D/.autonomous-team/uninstall-saved" -path '*/.claude/settings.json' -exec cmp -s {} "$UD_BASE/.claude/settings.json" \; -print | wc -l)"
 if [[ "$PF_RC" -eq 0 && "$UD_COPIES" -eq 1 && "$(ud_hash "$D")" == "$(ud_hash "$UD_PRE")" && -z "$(ud_left "$D" | sed 's#scripts/build.sh##; s/ //g')" ]] \
    && [[ -z "$(find "$D" -name '.fx-*.tmp' -o -name '.engine-files.*' | head -1)" ]]; then
   pass "uninstall: install then uninstall leaves every file of the repo byte-identical (CLAUDE.md, .gitignore, settings.json, requirements.txt included)"

@@ -690,9 +690,17 @@ CREATED = doc.get("created") if isinstance(doc.get("created"), dict) else {}
 LOCAL = ".claude/settings.local.json"
 
 
+def claude_stub():
+    """The CLAUDE.md the install writes when the project has none, read from the installer."""
+    text = (engine_file("loop-bootstrap/bootstrap.sh") or b"").decode("utf-8", "replace")
+    found = re.search(r"<< 'CLAUDE_STUB'\n(.*?)\nCLAUDE_STUB\n", text, re.DOTALL)
+    return found.group(1).strip() if found else ""
+
+
 def empty_of_yours(rel, text):
-    """Whether what is left of a merged file may go: nothing in it, and the install
-    made it (the local settings: it held only the engine's hooks)."""
+    """Whether what is left of a merged file may go: nothing in it (or CLAUDE.md as the
+    install first wrote it), and the install made it (the local settings: it held only
+    the engine's hooks)."""
     if text is None or (rel != LOCAL and rel not in CREATED):
         return False
     if rel.endswith(".json"):
@@ -700,7 +708,7 @@ def empty_of_yours(rel, text):
             return json.loads(text) == {}
         except ValueError:
             return False
-    return not text.strip()
+    return not text.strip() or (rel == "CLAUDE.md" and text.strip() == claude_stub())
 
 
 def hidden_leftovers():
