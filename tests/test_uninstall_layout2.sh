@@ -90,13 +90,22 @@ json.dump(d, open(sys.argv[1], "w"), indent=2)
 EOF
 check "an engine file run from your own command stops it first" blocked "inside a command of your own"
 cp "$W/settings.good" "$S"
+L="$A/.claude/settings.local.json"
+for own in 'cd "$CLAUDE_PROJECT_DIR/.fulcrumaxe/engine" && python3 -m fx_engine.team_status' \
+           'PYTHONPATH="$CLAUDE_PROJECT_DIR/.fulcrumaxe/engine" python3 mine.py' \
+           'D="$CLAUDE_PROJECT_DIR/.fulcrumaxe/engine"; python3 $D/hooks/sandbox.py'; do
+  python3 -c 'import json,sys; json.dump({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": sys.argv[2]}]}]}}, open(sys.argv[1], "w"))' "$L" "$own"
+  check "your command naming the engine folder stops it first: ${own%% *}" blocked "names the engine folder inside a command of your own"
+done
+rm "$L"
 
 (cd "$B" && bash "$E/scripts/uninstall-engine.sh" --engine-root "$SRC" --apply) > "$W/apply.log" 2>&1; rc=$?
 check "the run finishes (exit 0)" test "$rc" = 0
 check "no hook of the engine is left" bash -c '! grep -q "\.fulcrumaxe/engine" "$1"' _ "$S"
 check "the hook with your matcher and timeout is printed as removed" grep -q 'settings.json: removed PreToolUse "Read": .*"timeout": 7' "$W/apply.log"
-check "a copy of the settings was saved as they were" bash -c 'cmp -s "$1" "$2".before-uninstall-*' _ "$W/settings.good" "$S"
-check "the copy's path is printed" grep -q 'copy saved as .claude/settings.json.before-uninstall-' "$W/apply.log"
+check "a copy of the settings was saved as they were" bash -c 'cmp -s "$1" "$2"/.autonomous-team/uninstall-saved/*/.claude/settings.json' _ "$W/settings.good" "$A"
+check "the copy's path is printed" grep -q 'copy saved as .autonomous-team/uninstall-saved/.*/.claude/settings.json' "$W/apply.log"
+check "git ignores every saved copy" bash -c 'cd "$1" && n=0; while read -r f; do git check-ignore -q "$f" || exit 1; n=$((n+1)); done < <(find .autonomous-team/uninstall-saved -type f); [ "$n" -gt 2 ]' _ "$A"
 check "the ignore lines stay while a .venv they hide stays" grep -q 'AUTONOMOUS_TEAM_BOOTSTRAP_GITIGNORE_START' "$A/.gitignore"
 check "and the reason is said" grep -q 'because it hides' "$W/apply.log"
 
@@ -117,6 +126,20 @@ check "shared state in your home folder is unchanged" test "$(tree "$HOME")" = "
 # settings written the person's own way keep every byte of theirs
 C="$W/c"; mkdir -p "$C"; git init -q -b main "$C"
 git -C "$C" commit -q --allow-empty -m base
+whole() { (cd "$1" && find . \( -path ./.git -o -path ./.autonomous-team \) -prune -o -type d -print -o -type f -exec sha256sum {} + | LC_ALL=C sort); }
+D="$W/d"; mkdir -p "$D"; git init -q -b main "$D"
+printf '# mine\n' > "$D/CLAUDE.md"; printf 'dist/\n' > "$D/.gitignore"
+git -C "$D" add -A; git -C "$D" commit -q -m base
+for P in "$C" "$D"; do
+  before="$(whole "$P")"
+  bash "$SRC/loop-bootstrap/bootstrap.sh" --repo acme/widget --layout 2 "$P" >"$W/boot.log" 2>&1 \
+    || { echo "FAIL: install"; tail -25 "$W/boot.log"; exit 1; }
+  bash "$P/.fulcrumaxe/engine/scripts/uninstall-engine.sh" --engine-root "$SRC" --apply > "$W/whole.log" 2>&1; rc=$?
+  check "untouched install, out again (exit 0): ${P##*/}" test "$rc" = 0
+  check "nothing is said to be unverified: ${P##*/}" bash -c '! grep -q "cannot vouch" "$1"' _ "$W/whole.log"
+  check "the project is as before the install: ${P##*/}" diff <(printf '%s\n' "$before") <(whole "$P")
+  rm -rf "$P/.autonomous-team"
+done
 bash "$SRC/loop-bootstrap/bootstrap.sh" --repo acme/widget --layout 2 "$C" >"$W/boot.log" 2>&1 \
   || { echo "FAIL: install"; tail -25 "$W/boot.log"; exit 1; }
 python3 - "$C/.claude/settings.json" "$W/expected.json" <<'EOF'

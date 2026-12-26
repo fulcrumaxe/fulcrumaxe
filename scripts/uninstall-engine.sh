@@ -36,8 +36,10 @@
 # install did not put there stay and are named. A hook that does nothing but run a
 # file that is going is taken out of .claude/settings.json and settings.local.json,
 # whatever its matcher or timeout, printed in full, after a copy of the file is
-# saved beside it; every other byte of the file stays. If a settings file cannot be handled safely (a link, bad JSON,
-# read-only, an engine file run from a longer command of yours) or a folder is
+# saved in .autonomous-team/uninstall-saved/, which git ignores; every other byte
+# of the file stays. A command of yours that names the engine folder stops the run
+# before anything is removed. If a settings file cannot be handled safely (a link, bad JSON,
+# read-only, a command of yours that names the engine folder) or a folder is
 # read-only, nothing is removed and the message says what to change.
 # A run stopped halfway can be started again.
 #
@@ -50,6 +52,7 @@
 #                           hook on Bash/Edit/Write and the SubagentStop adapter)
 #                           and hooks that only run an engine file; every other
 #                           byte of the file stays.
+# A merged file the install itself created goes when nothing of yours is in it.
 #   .mcp.json               only the browser server the engine added (browser checks)
 #                           is taken out, and only while unchanged.
 # .autonomous-team/ (state, config, backups) is otherwise untouched. Files the install
@@ -244,23 +247,30 @@ def engine_file(src):
     return read_nofollow(os.path.join(engine, src))
 
 
-def engine_paths(source):
-    """The rewrite bootstrap.sh gives a layout 2 command file (rewrite_command_paths)."""
-    d = ENGINE_DIR.encode()
-    for a in (b"bash ", b"python3 ", b"`"):
-        source = re.sub(re.escape(a) + (rb"scripts/(?=[A-Za-z])" if a == b"`" else rb"scripts/"), a + d + b"scripts/", source)
-    return source
+def as_installed(source):
+    """The engine's copy as a layout 2 install writes a card or command: the same
+    function the installer uses (loop-bootstrap/card_paths.py)."""
+    try:
+        sys.path.insert(0, engine)
+        from fx_engine.engine_text import installed_paths
+        return installed_paths(source.decode("utf-8"), engine, ENGINE_DIR.rstrip("/")).encode("utf-8")
+    except (ImportError, UnicodeError):
+        return source
+    finally:
+        sys.path.remove(engine)
 
 
-def same_but_identity(installed, source):
-    """Same bytes, or the same line count with every differing line one where the
-    engine's copy names the engine's own repo (what the install rewrites)."""
-    if installed == source:
+def same_but_identity(installed, source, rendered=None):
+    """Same bytes as rendered (by default the engine's copy), or the same line count
+    with every differing line one where the engine's copy names the engine's own repo
+    (what the install rewrites)."""
+    rendered = source if rendered is None else rendered
+    if installed == rendered:
         return True
-    a, b = installed.split(b"\n"), source.split(b"\n")
-    if len(a) != len(b):
+    a, b, c = installed.split(b"\n"), rendered.split(b"\n"), source.split(b"\n")
+    if not len(a) == len(b) == len(c):
         return False
-    return all(x == y or any(t.encode() in y for t in TOKENS) for x, y in zip(a, b))
+    return all(x == y or any(t.encode() in s for t in TOKENS) for x, y, s in zip(a, b, c))
 
 
 # --- removal that never follows a link --------------------------------------
@@ -352,14 +362,16 @@ for e in entries:
         ok = tpl is not None and data == tpl
     else:
         src_bytes = engine_file(e["source"]) if e["source"] else None
-        ok = src_bytes is not None and sha(src_bytes) == e["source_sha256"] and (
-            same_but_identity(data, src_bytes)
-            or (rel.startswith(".claude/commands/fx-") and same_but_identity(data, engine_paths(src_bytes))))
+        ok = src_bytes is not None and sha(src_bytes) == e["source_sha256"]
+        if ok:
+            layout2 = rel.startswith((".claude/agents/fx-", ".claude/commands/fx-"))
+            ok = same_but_identity(data, src_bytes, as_installed(src_bytes) if layout2 else None)
     (remove if ok else unverified).append(rel)
 
 # Layout 2 gives the engine a folder of its own. A file there that was edited is
 # moved out of it, so the folder can go and nothing is lost.
-SAVED = ".autonomous-team/uninstall-saved/" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+SAVED_ROOT = ".autonomous-team/uninstall-saved"
+SAVED = SAVED_ROOT + "/" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "-" + secrets.token_hex(2)
 aside = {rel for rel in changed if rel.startswith(ENGINE_DIR)}
 # Everything that will not be there afterwards, including what a run that was
 # stopped halfway already took.
@@ -381,21 +393,46 @@ def not_installed():
     return sorted(found)
 
 
+def saved_dir(rel):
+    """fd of the folder that will hold SAVED/rel, made without following a link."""
+    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+    for part in (SAVED + "/" + rel).split("/")[:-1]:
+        try:
+            os.mkdir(part, dir_fd=fd)
+        except FileExistsError:
+            pass
+        nfd = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+        os.close(fd)
+        fd = nfd
+    return fd
+
+
+def ignore_saved():
+    """Everything saved may hold secrets: a .gitignore of the folder's own keeps it
+    out of git, whatever the project's rules are."""
+    fd = saved_dir("x")
+    top = open_dir_chain(SAVED_ROOT.split("/"))
+    os.close(fd)
+    try:
+        try:
+            made = os.open(".gitignore", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644, dir_fd=top)
+        except FileExistsError:
+            pass   # looked at with the other blockers: it is the one line already
+        else:
+            with os.fdopen(made, "w") as f:
+                f.write("*\n")
+    finally:
+        os.close(top)
+
+
 def save_aside(rel):
     """Move rel to SAVED/rel without following a link on either side."""
     src = open_dir_chain(rel.split("/")[:-1])
     if src is None:
         return False
-    dst = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+    dst = None
     try:
-        for part in (SAVED + "/" + rel).split("/")[:-1]:
-            try:
-                os.mkdir(part, dir_fd=dst)
-            except FileExistsError:
-                pass
-            nfd = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=dst)
-            os.close(dst)
-            dst = nfd
+        dst = saved_dir(rel)
         name = rel.rsplit("/", 1)[-1]
         os.rename(name, name, src_dir_fd=src, dst_dir_fd=dst)
         return True
@@ -404,7 +441,8 @@ def save_aside(rel):
         return False
     finally:
         os.close(src)
-        os.close(dst)
+        if dst is not None:
+            os.close(dst)
 
 
 def tidy(rel):
@@ -472,6 +510,11 @@ def mentions_leaving(text):
     """Whether a command (or a file's text) names a file that is going."""
     head = r'(?:\$\{?CLAUDE_PROJECT_DIR\}?"?/|' + re.escape(root) + r'/|(?<![\w./-])(?:\./)?)'
     return any(rel in text and re.search(head + re.escape(rel) + r'(?![\w.-])', text) for rel in leaving)
+
+
+def names_engine(text):
+    """A file that is going, or the engine folder itself in any spelling."""
+    return mentions_leaving(text) or (bool(ENGINE_FILES) and ".fulcrumaxe" in text)
 
 
 def commands_in(node):
@@ -545,7 +588,7 @@ def strip_settings(rel):
             return None, [], None
         except OSError:
             seen = None
-        if seen is not None and not mentions_leaving(seen.replace("\\/", "/").replace('\\"', '"')):
+        if seen is not None and not names_engine(seen.replace("\\/", "/").replace('\\"', '"')):
             return None, [], None
         return None, [], (f"{exc}, so it is not rewritten, and it runs engine files. "
                           "Take the hooks that run engine files out of it yourself, then run this again")
@@ -595,9 +638,9 @@ def strip_settings(rel):
     if taken and not hooks:
         del data["hooks"]
         drop.add(("hooks",))
-    wrapped = [c for c in commands_in(data) if mentions_leaving(c)]
+    wrapped = [c for c in commands_in(data) if names_engine(c)]
     if wrapped:
-        return None, taken, (f"{rel} runs engine files from inside a command of your own, which would fail once they are gone. "
+        return None, taken, (f"{rel} names the engine folder inside a command of your own, which would fail once the engine is gone. "
                              "Change or remove it, then run this again: " + "; ".join(wrapped))
     if taken and not (os.access(path, os.W_OK) and os.access(os.path.dirname(path), os.W_OK)):
         return None, taken, f"{rel} cannot be written. Make it and its folder writable, then run this again"
@@ -627,11 +670,29 @@ def state_folder():
         return None
 
 
+CREATED = doc.get("created") if isinstance(doc.get("created"), dict) else {}
+LOCAL = ".claude/settings.local.json"
+
+
+def empty_of_yours(rel, text):
+    """Whether what is left of a merged file may go: nothing in it, and the install
+    made it (the local settings: it held only the engine's hooks)."""
+    if text is None or (rel != LOCAL and rel not in CREATED):
+        return False
+    if rel.endswith(".json"):
+        try:
+            return json.loads(text) == {}
+        except ValueError:
+            return False
+    return not text.strip()
+
+
 def hidden_leftovers():
     """Files the engine's .gitignore lines hide and this run leaves behind."""
     names = (".autonomous-team/state.db", ".autonomous-team/stats.duckdb", "stats.duckdb",
-             ".autonomous-team/audit.jsonl", ".venv", ENGINE_DIR + ".venv")
-    return [n for n in names if os.path.lexists(os.path.join(root, n))]
+             ".autonomous-team/audit.jsonl", ".venv", ENGINE_DIR + ".venv", LOCAL)
+    going = [rel for rel, text, _, _ in settings if rel == LOCAL and empty_of_yours(rel, text)]
+    return [n for n in names if n not in going and os.path.lexists(os.path.join(root, n))]
 
 
 def one_line(event, matcher, hook):
@@ -649,13 +710,16 @@ strays = not_installed()
 # Keep the ignore lines while something they hide stays: without them it is one "git add" from a commit.
 hidden = hidden_leftovers()
 if hidden:
-    plans = [("kept", f".gitignore: the engine's section stays, because it hides {', '.join(hidden)}; delete those, then the section")
+    plans = [("kept", f".gitignore: the engine's section stays, because it hides {', '.join(hidden)}; delete those or ignore them yourself, then the section")
              if pl[0] == "do" and pl[1] == ".gitignore" else pl for pl in plans]
 
 # Everything that could stop the run halfway is looked at before anything changes.
 blockers = [why for _, _, _, why in settings if why]
 folders = {os.path.dirname(rel) for rel in remove + sorted(aside)} | {""}
 folders |= {".autonomous-team"}
+ignore = os.path.join(root, SAVED_ROOT, ".gitignore")
+if os.path.islink(os.path.join(root, SAVED_ROOT)) or (os.path.lexists(ignore) and read_nofollow(ignore) != b"*\n"):
+    blockers.append(f"{SAVED_ROOT} is a link, or its .gitignore is not the one line '*'. Move it away, then run this again")
 for folder in sorted(folders):
     path = os.path.join(root, folder)
     if os.path.isdir(path) and not os.access(path, os.W_OK | os.X_OK):
@@ -732,21 +796,21 @@ if not apply_flag:
 by_path = {e["path"]: e for e in entries}
 removed = []
 def copy_settings(rel):
-    """A copy next to the settings file, before it is rewritten."""
-    name = f"{rel.rsplit('/', 1)[-1]}.before-uninstall-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}-{secrets.token_hex(2)}"
+    """A copy of the settings file as it is, before it is rewritten."""
     data = read_nofollow(os.path.join(root, rel))
-    dfd = open_dir_chain(rel.split("/")[:-1])
-    if data is None or dfd is None:
+    if data is None:
         cannot("settings_copy_failed", f"{rel} could not be copied")
     try:
-        fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=dfd)
-        with os.fdopen(fd, "wb") as f:
-            f.write(data)
+        dfd = saved_dir(rel)
+        try:
+            fd = os.open(rel.rsplit("/", 1)[-1], os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=dfd)
+            with os.fdopen(fd, "wb") as f:
+                f.write(data)
+        finally:
+            os.close(dfd)
     except OSError as exc:
         cannot("settings_copy_failed", f"{rel} could not be copied ({exc.strerror})")
-    finally:
-        os.close(dfd)
-    print(f"  {rel}: copy saved as {os.path.dirname(rel)}/{name}")
+    print(f"  {rel}: copy saved as {SAVED}/{rel}")
 
 
 def stopped(exc_type, exc, tb):
@@ -756,6 +820,8 @@ def stopped(exc_type, exc, tb):
 
 # The hooks go first: a run stopped halfway must not leave a hook whose file is gone.
 rewrite = [rel for rel, text2, _, _ in settings if text2 is not None]
+if rewrite or aside:
+    ignore_saved()
 for rel in rewrite:
     copy_settings(rel)
 for rel in rewrite:
@@ -801,6 +867,15 @@ for pl in plans:
         print(f"  kept (merged file): {rel}: {exc}")
 remove_files(sorted(r for r in remove if r.endswith(SELF)))
 
+for rel in ("CLAUDE.md", ".gitignore") + SETTINGS:
+    if rel == LOCAL and rel not in rewrite:
+        continue
+    data = read_nofollow(os.path.join(root, rel)) if real_parents(rel) else None
+    if data is None or not empty_of_yours(rel, data.decode("utf-8", "replace")):
+        continue
+    if delete_verified(rel, sha(data)):
+        print(f"  {rel}: removed, nothing of yours is in it")
+        tidy(rel)
 gone_set =set(removed) | set(saved) | set(gone)
 keep = [e for e in entries if e["path"] not in gone_set]
 if keep:
