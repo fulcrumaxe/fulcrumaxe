@@ -1,0 +1,141 @@
+#!/usr/bin/env bash
+# Uninstall on layout 2: a plain call changes nothing, only the engine goes, what
+# is yours stays, a second project on the same computer is not touched, and a run
+# stopped halfway can be finished by running it again.
+set -uo pipefail
+SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+W="$(readlink -f "$(mktemp -d)")"
+trap 'chmod -R u+w "$W" 2>/dev/null; rm -rf "$W"' EXIT
+mkdir -p "$W/bin" "$W/home" "$W/tmp"
+printf '#!/bin/sh\necho "stub: no %s here" >&2\nexit 99\n' gh > "$W/bin/gh"
+printf '#!/bin/sh\necho "stub: no %s here" >&2\nexit 99\n' claude > "$W/bin/claude"
+chmod +x "$W/bin/gh" "$W/bin/claude"
+export HOME="$W/home" TMPDIR="$W/tmp" GH_CONFIG_DIR="$W/ghcfg" PATH="$W/bin:$PATH"
+export GIT_AUTHOR_NAME=ci GIT_AUTHOR_EMAIL=ci@example.invalid GIT_COMMITTER_NAME=ci GIT_COMMITTER_EMAIL=ci@example.invalid
+unset CLAUDE_PROJECT_DIR GH_TOKEN GITHUB_TOKEN LOOP_BOOTSTRAP_LAYOUT GIT_DIR GIT_WORK_TREE
+
+FAILED=0
+check() { local label="$1"; shift; if "$@" >"$W/check.log" 2>&1; then echo "PASS: $label"; else echo "FAIL: $label"; sed 's/^/    /' "$W/check.log" | tail -15; FAILED=1; fi; }
+tree() { (cd "$1" && find . -path ./.git -prune -o \( -type f -exec sha256sum {} + \) -o \( -type l -printf '%p -> %l\n' \) | LC_ALL=C sort); }
+
+A="$W/a"; B="$W/b"
+for P in "$A" "$B"; do
+  mkdir -p "$P"; git init -q -b main "$P"
+  printf '# my project\nMy own notes.\n' > "$P/CLAUDE.md"
+  git -C "$P" add -A && git -C "$P" commit -q -m base
+  bash "$SRC/loop-bootstrap/bootstrap.sh" --repo acme/widget --layout 2 "$P" >"$W/boot.log" 2>&1 \
+    || { echo "FAIL: install"; tail -25 "$W/boot.log"; exit 1; }
+done
+E="$A/.fulcrumaxe/engine"
+# shared state of the same user that the other project relies on
+mkdir -p "$HOME/.widget-state"; echo keep > "$HOME/.widget-state/state.db"
+
+# what is the user's own
+echo '# my change' >> "$E/fx_engine/api.py"
+echo 'My text after the section.' >> "$A/CLAUDE.md"
+echo mine > "$E/notes.txt"; echo mine > "$A/untracked.txt"
+mkdir -p "$A/.autonomous-team"; echo record > "$A/.autonomous-team/record.jsonl"
+echo outside > "$W/outside.txt"
+ln -s "$W/outside.txt" "$E/my-link"
+rm "$E/fx_engine/backup.py"; ln -s "$W/outside.txt" "$E/fx_engine/backup.py"
+python3 - "$A/.claude/settings.json" <<'EOF'
+import json, sys
+d = json.load(open(sys.argv[1]))
+d.setdefault("hooks", {}).setdefault("PreToolUse", []).append(
+    {"matcher": "Bash", "hooks": [{"type": "command", "command": "echo my-own-hook"}]})
+# A hook of the person's own matcher and timeout that only runs an engine file.
+d["hooks"]["PreToolUse"].append({"matcher": "Read", "hooks": [{"type": "command", "timeout": 7,
+    "command": 'python3 "$CLAUDE_PROJECT_DIR/.fulcrumaxe/engine/hooks/sandbox.py"'}]})
+json.dump(d, open(sys.argv[1], "w"), indent=2)
+EOF
+mkdir -p "$E/.venv"; echo x > "$E/.venv/marker"
+# the browser server the engine added: a blocked run below must leave it, the real one takes it out
+python3 -I "$E/scripts/lib/browser_check.py" on "$A" >"$W/browser.log" 2>&1 \
+  && grep -q chrome-devtools "$A/.mcp.json" || { echo "FAIL: browser checks on"; cat "$W/browser.log"; exit 1; }
+B_BEFORE="$(tree "$B")"; HOME_BEFORE="$(tree "$HOME")"
+
+# 1. a plain call, run from the installed copy while standing in the other project
+A_BEFORE="$(tree "$A")"
+(cd "$B" && bash "$E/scripts/uninstall-engine.sh" --engine-root "$SRC") > "$W/preview.log" 2>&1; rc=$?
+check "plain call is a preview (exit 10)" test "$rc" = 10
+check "plain call changes nothing" test "$(tree "$A")" = "$A_BEFORE"
+check "preview names the edited file and where it would go" grep -q 'kept (edited): .fulcrumaxe/engine/fx_engine/api.py -- would be saved' "$W/preview.log"
+
+check "preview lists the files it would remove" grep -qx '  .fulcrumaxe/engine/scripts/start-the-day.sh' "$W/preview.log"
+check "preview prints the hook it would take out" grep -q '"timeout": 7' "$W/preview.log"
+check "preview names the state folder it keeps" grep -q "not touched: the engine's state folder outside the project: " "$W/preview.log"
+
+# 2. whatever could stop it halfway is looked at first: nothing changes
+blocked() { # <what the message must say>
+  local before rc
+  before="$(tree "$A")"
+  (cd "$B" && bash "$E/scripts/uninstall-engine.sh" --engine-root "$SRC" --apply) > "$W/blocked.log" 2>&1; rc=$?
+  [ "$rc" = 20 ] || { echo "exit $rc"; cat "$W/blocked.log"; return 1; }
+  grep -qF -- "$1" "$W/blocked.log" || { cat "$W/blocked.log"; return 1; }
+  [ "$(tree "$A")" = "$before" ] || { echo "the project changed"; return 1; }
+}
+S="$A/.claude/settings.json"; cp "$S" "$W/settings.good"
+chmod a-w "$E/scripts/lib"; check "a read-only engine folder stops it first" blocked "scripts/lib is read-only"; chmod u+w "$E/scripts/lib"
+chmod a-w "$A"; check "a read-only project stops it first" blocked "the project folder is read-only"; chmod u+w "$A"
+chmod a-w "$S"; check "read-only settings stop it first" blocked "settings.json cannot be written"; chmod u+w "$S"
+echo '{ not json' > "$S"; check "invalid settings stop it first" blocked "is not valid JSON"; cp "$W/settings.good" "$S"
+mv "$S" "$W/settings.linked"; ln -s "$W/settings.linked" "$S"
+check "linked settings stop it first" blocked "is a symbolic link"; rm "$S"; cp "$W/settings.good" "$S"
+python3 - "$S" <<'EOF'
+import json, sys
+d = json.load(open(sys.argv[1]))
+d["hooks"]["PreToolUse"].append({"matcher": "Write", "hooks": [{"type": "command",
+    "command": 'echo mine && python3 "$CLAUDE_PROJECT_DIR/.fulcrumaxe/engine/hooks/sandbox.py"'}]})
+json.dump(d, open(sys.argv[1], "w"), indent=2)
+EOF
+check "an engine file run from your own command stops it first" blocked "inside a command of your own"
+cp "$W/settings.good" "$S"
+
+(cd "$B" && bash "$E/scripts/uninstall-engine.sh" --engine-root "$SRC" --apply) > "$W/apply.log" 2>&1; rc=$?
+check "the run finishes (exit 0)" test "$rc" = 0
+check "no hook of the engine is left" bash -c '! grep -q "\.fulcrumaxe/engine" "$1"' _ "$S"
+check "the hook with your matcher and timeout is printed as removed" grep -q 'settings.json: removed PreToolUse "Read": .*"timeout": 7' "$W/apply.log"
+check "a copy of the settings was saved as they were" bash -c 'cmp -s "$1" "$2".before-uninstall-*' _ "$W/settings.good" "$S"
+check "the copy's path is printed" grep -q 'copy saved as .claude/settings.json.before-uninstall-' "$W/apply.log"
+check "the ignore lines stay while a .venv they hide stays" grep -q 'AUTONOMOUS_TEAM_BOOTSTRAP_GITIGNORE_START' "$A/.gitignore"
+check "and the reason is said" grep -q 'because it hides' "$W/apply.log"
+
+# 3. the engine is gone, everything else is there
+left() { find "$E" \( -type f -o -type l \) ! -path '*/__pycache__/*' ! -path '*/.autonomous-team/*' ! -path "$E/.venv/*" -printf '%P\n' | LC_ALL=C sort; }
+check "only your own files are left in the engine folder" test "$(left)" = "$(printf 'fx_engine/backup.py\nmy-link\nnotes.txt')"
+check "the edited file is saved aside with your change" bash -c 'grep -q "^# my change" "$1"/.autonomous-team/uninstall-saved/*/.fulcrumaxe/engine/fx_engine/api.py' _ "$A"
+check "the browser server the engine added is gone" test ! -e "$A/.mcp.json"
+check "your own hook is kept" grep -q 'echo my-own-hook' "$A/.claude/settings.json"
+check "the engine section is gone" bash -c '! grep -q FULCRUMAXE "$1"' _ "$A/CLAUDE.md"
+check "your CLAUDE.md text is kept" bash -c 'grep -q "My own notes." "$1" && grep -q "My text after the section." "$1"' _ "$A/CLAUDE.md"
+check "untracked files and records are kept" test "$(cat "$A/untracked.txt" "$A/.autonomous-team/record.jsonl" "$E/notes.txt")" = "$(printf 'mine\nrecord\nmine')"
+check "nothing behind a link was touched" test "$(cat "$W/outside.txt")" = outside
+check "the second project is unchanged" test "$(tree "$B")" = "$B_BEFORE"
+check "shared state in your home folder is unchanged" test "$(tree "$HOME")" = "$HOME_BEFORE"
+
+# 4. a fresh install taken straight out again: no engine folder, no engine hook, and
+# settings written the person's own way keep every byte of theirs
+C="$W/c"; mkdir -p "$C"; git init -q -b main "$C"
+git -C "$C" commit -q --allow-empty -m base
+bash "$SRC/loop-bootstrap/bootstrap.sh" --repo acme/widget --layout 2 "$C" >"$W/boot.log" 2>&1 \
+  || { echo "FAIL: install"; tail -25 "$W/boot.log"; exit 1; }
+python3 - "$C/.claude/settings.json" "$W/expected.json" <<'EOF'
+import json, sys
+def ours(path):
+    return json.dumps({"type": "command", "command": 'python3 "$CLAUDE_PROJECT_DIR/.fulcrumaxe/engine/hooks/' + path + '"'})
+mine = '{"type":"command",   "command":"echo mine"}'
+head = '{\r\n\t"env": {"A":"1",  "B": [1,2]},\r\n  "hooks": {\r\n    "PreToolUse": [\r\n      '
+kept = '{"matcher":"Bash", "hooks":[' + mine
+tail = ']}\r\n    ]\r\n  },\r\n\t\t"model" :"x"  }'
+before = (head + '{"matcher": "Edit", "hooks": [' + ours("sandbox.py") + ']},\r\n      '
+          + kept + ', ' + ours("sandbox.py") + ']}\r\n    ],\r\n    "SubagentStop": [\r\n      {"matcher": ".*", "hooks": ['
+          + ours("discussion_outbox_stop.py") + tail)
+open(sys.argv[1], "w", newline="").write(before)
+open(sys.argv[2], "w", newline="").write(head + kept + ']}\r\n    ]\r\n  },\r\n\t\t"model" :"x"  }')
+EOF
+bash "$C/.fulcrumaxe/engine/scripts/uninstall-engine.sh" --engine-root "$SRC" --apply > "$W/fresh.log" 2>&1; rc=$?
+check "a fresh install comes out (exit 0)" test "$rc" = 0
+check "the engine folder is gone" test ! -e "$C/.fulcrumaxe"
+check "settings are byte for byte yours" cmp "$W/expected.json" "$C/.claude/settings.json"
+check "your hooks are said to stay" grep -q 'not touched: 1 hook(s) of your own in .claude/settings.json' "$W/fresh.log"
+exit $FAILED

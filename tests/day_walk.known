@@ -1,3 +1,2 @@
 # Day-walk steps that do not work yet. See tests/test_day_walk.sh.
 # <layout> <step> <reason> :: <text the failure prints>
-2 uninstall-preview the ownership manifest is looked for in the engine folder :: reason=manifest_missing

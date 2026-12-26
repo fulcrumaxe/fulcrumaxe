@@ -236,6 +236,19 @@ def test_a_linked_outbox_is_not_followed(world):
     done = run(env, project, "post", "7", str(project / ".discussion-outbox" / "comment.md"))
     assert "not a waiting" in done.stderr
     assert not created(log)
+    assert "Skipped, because it is a link" in run(env, project, "list").stdout
+
+
+def test_post_refuses_what_a_linked_comment_leads_to(world):
+    project, env, log = world
+    target = project.parent / "elsewhere.d" / "comment.md"
+    target.parent.mkdir()
+    target.write_text("not this project's")
+    (project / ".discussion-outbox").mkdir()
+    (project / ".discussion-outbox" / "comment.md").symlink_to(target)
+    for given in (target, project / ".discussion-outbox" / "comment.md"):
+        assert run(env, project, "post", "7", str(given)).returncode != 0
+    assert not created(log)
 
 
 def waiting_file(project, name, text):

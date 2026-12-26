@@ -1,7 +1,10 @@
 """A new install has one place for how many agents run at once, and every reader agrees."""
 import json
 import re
+import subprocess
 from pathlib import Path
+
+import pytest
 
 ENGINE = Path(__file__).resolve().parent.parent
 KEYS = {"concurrency_cap_total": 6, "concurrency_cap_executors": 3}
@@ -35,8 +38,15 @@ def test_the_install_writes_no_second_number():
     assert '"concurrency_cap"' not in read("scripts/coldstart-project.sh")
 
 
-def test_a_mistyped_limit_falls_back_to_the_default():
-    gate = read("scripts/spawn-agent.sh")
-    total, executors = KEYS.values()
-    assert f"|| _CAP_TOTAL={total}\n" in gate and f"|| _CAP_EXECUTORS={executors}\n" in gate
-    assert f"|| _TOTAL_CAP={total}" in read("scripts/pre-spawn-check.sh")
+@pytest.mark.parametrize("configured, expected", [
+    (("", ""), "4 8"), (("null", "null"), "4 8"), (("2", "5"), "2 5"), (("three", "-1"), "3 6"),
+])
+def test_unset_keeps_the_old_limits_and_a_mistyped_one_gets_the_new(configured, expected):
+    lines = read("scripts/spawn-agent.sh").splitlines()
+    defaults = [line for line in lines if re.match(r"\s*\[\[ .*\|\| _CAP_(EXECUTORS|TOTAL)=\d+$", line)]
+    assert len(defaults) == 4
+    script = "\n".join([f"_CAP_EXECUTORS='{configured[0]}'", f"_CAP_TOTAL='{configured[1]}'",
+                        *defaults, 'echo "$_CAP_EXECUTORS $_CAP_TOTAL"'])
+    done = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=True)
+    assert done.stdout.strip() == expected
+    assert "|| _TOTAL_CAP=6" in read("scripts/pre-spawn-check.sh")

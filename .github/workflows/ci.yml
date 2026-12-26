@@ -721,6 +721,8 @@ jobs:
 
       - name: An owner login that is not set yet trusts nobody extra
         run: bash tests/test_unset_owner_trust.sh
+      - name: Uninstall takes out the engine and nothing else
+        run: bash tests/test_uninstall_layout2.sh
 
   install-layouts-merge:
     name: install-layouts, install and merge
