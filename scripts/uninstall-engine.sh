@@ -41,7 +41,8 @@
 # before anything is removed. If a settings file cannot be handled safely (a link, bad JSON,
 # read-only, a command of yours that names the engine folder) or a folder is
 # read-only, nothing is removed and the message says what to change.
-# A run stopped halfway can be started again.
+# A run stopped halfway can be started again. A script of your own that calls an
+# engine file is not noticed: look for those yourself.
 #
 # Merged files are not deleted; the engine's part is taken out of them:
 #   CLAUDE.md, .gitignore   the section between the engine's marker lines, when it
@@ -507,9 +508,23 @@ def only_calls_removed(hook):
 
 
 def mentions_leaving(text):
-    """Whether a command (or a file's text) names a file that is going."""
-    head = r'(?:\$\{?CLAUDE_PROJECT_DIR\}?"?/|' + re.escape(root) + r'/|(?<![\w./-])(?:\./)?)'
-    return any(rel in text and re.search(head + re.escape(rel) + r'(?![\w.-])', text) for rel in leaving)
+    """Whether a command (or a file's text) names a file that is going. Layout 1 has no
+    folder name of the engine's own, so whatever comes before the path counts, and so
+    does changing into its folder first: one stop too many is better than a hook to a
+    missing file."""
+    text = re.sub(r"/(?:\.?/)+", "/", text)   # a//b and a/./b are a/b
+
+    def named(word):
+        return word in text and re.search(r"(?<![\w.-])" + re.escape(word) + r"(?![\w.-])", text)
+
+    moves = re.search(r"(?<![\w.-])(?:cd|pushd)\s", text)
+    for rel in leaving:
+        if named(rel):
+            return True
+        parts = rel.split("/")
+        if moves and any(named("/".join(parts[:i])) and named("/".join(parts[i:])) for i in range(1, len(parts))):
+            return True
+    return False
 
 
 def names_engine(text):
@@ -582,7 +597,8 @@ def strip_settings(rel):
     except root_files.Refused as exc:
         # Never written through a link; it only stops the run if it runs engine files.
         try:
-            with open(path, "rb") as f:
+            # O_NONBLOCK: a pipe here, or a link to one, must not hang the open.
+            with os.fdopen(os.open(path, os.O_RDONLY | os.O_NONBLOCK), "rb") as f:
                 seen = f.read(1 << 20).decode("utf-8", "replace") if stat.S_ISREG(os.fstat(f.fileno()).st_mode) else None
         except FileNotFoundError:
             return None, [], None
@@ -850,6 +866,13 @@ def remove_files(rels):
         removed.append(rel)
         tidy(rel)
 
+
+# Right before the first file goes, both settings files are read again: a hook or a
+# command may have been written since the first look, also into a file that had none.
+for rel in SETTINGS:
+    _, taken, why = strip_settings(rel)
+    if why or taken:
+        cannot("uninstall_blocked", why or f"{rel} changed while this was running. Run this again")
 
 saved = [rel for rel in sorted(aside) if save_aside(rel)]
 remove_files(sorted(r for r in remove if not r.endswith(SELF)))

@@ -342,7 +342,7 @@
     "scripts/ts-backend-parity-check.sh": "0637c55311ef335a2324123307c59e35594cd36ceca09fc3d5970ee6630b29d3",
     "scripts/tui-local.sh": "a3f051c50a882663911eb1c4e47a71f1abee1d216cb59058d108351ba4d8b7c3",
     "scripts/tui-tester/tmux-sweep.sh": "e48fc98b759a736d5e8da685998e3ab6c4639890e2ab421b605624abc217394e",
-    "scripts/uninstall-engine.sh": "cf326e851c8c9794b5139a2583c9d2fdd82bdc229efd10d1547f32adae31b7bd",
+    "scripts/uninstall-engine.sh": "9754e411a6d9d29176c48a83c4af49b33826c263bc94f0cb7d37d49df82488d1",
     "scripts/update-apply.sh": "73c323318f1057822b2d2aeed2cec87b0d6d1470953517333adc8ce5bf0e7818",
     "scripts/update-check.sh": "97383a23a58a65965ce895002c1bd9596e117c32308a954bc0d868b6154b61b0",
     "scripts/validate-agent-result.sh": "2936a431c12006526a58eef1c5a22ea976c27d1e37f96abf5a750fb779206c26",

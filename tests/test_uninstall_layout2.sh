@@ -66,13 +66,17 @@ check "preview prints the hook it would take out" grep -q '"timeout": 7' "$W/pre
 check "preview names the state folder it keeps" grep -q "not touched: the engine's state folder outside the project: " "$W/preview.log"
 
 # 2. whatever could stop it halfway is looked at first: nothing changes
-blocked() { # <what the message must say>
-  local before rc
-  before="$(tree "$A")"
-  (cd "$B" && bash "$E/scripts/uninstall-engine.sh" --engine-root "$SRC" --apply) > "$W/blocked.log" 2>&1; rc=$?
+blocked() { # <what the message must say> [project] [the uninstall script]
+  local before rc p="${2:-$A}"
+  before="$(tree "$p")"
+  # timeout ends the whole process group: a hung open leaves no process behind.
+  (cd "$B" && timeout -k 5 120 bash "${3:-$E/scripts/uninstall-engine.sh}" --engine-root "$SRC" ${2:+--repo-root "$2"} --apply) > "$W/blocked.log" 2>&1; rc=$?
   [ "$rc" = 20 ] || { echo "exit $rc"; cat "$W/blocked.log"; return 1; }
   grep -qF -- "$1" "$W/blocked.log" || { cat "$W/blocked.log"; return 1; }
-  [ "$(tree "$A")" = "$before" ] || { echo "the project changed"; return 1; }
+  [ "$(tree "$p")" = "$before" ] || { echo "the project changed"; return 1; }
+}
+own_hook() { # <settings file> <command>: the file holds this one hook
+  python3 -c 'import json,sys; json.dump({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": sys.argv[2]}]}]}}, open(sys.argv[1], "w"))' "$1" "$2"
 }
 S="$A/.claude/settings.json"; cp "$S" "$W/settings.good"
 chmod a-w "$E/scripts/lib"; check "a read-only engine folder stops it first" blocked "scripts/lib is read-only"; chmod u+w "$E/scripts/lib"
@@ -93,11 +97,21 @@ cp "$W/settings.good" "$S"
 L="$A/.claude/settings.local.json"
 for own in 'cd "$CLAUDE_PROJECT_DIR/.fulcrumaxe/engine" && python3 -m fx_engine.team_status' \
            'PYTHONPATH="$CLAUDE_PROJECT_DIR/.fulcrumaxe/engine" python3 mine.py' \
-           'D="$CLAUDE_PROJECT_DIR/.fulcrumaxe/engine"; python3 $D/hooks/sandbox.py'; do
-  python3 -c 'import json,sys; json.dump({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": sys.argv[2]}]}]}}, open(sys.argv[1], "w"))' "$L" "$own"
-  check "your command naming the engine folder stops it first: ${own%% *}" blocked "names the engine folder inside a command of your own"
+           'D="$CLAUDE_PROJECT_DIR/.fulcrumaxe/engine"; python3 $D/hooks/sandbox.py' \
+           'python3 "${CLAUDE_PROJECT_DIR:-.}/.fulcrumaxe/engine/hooks/sandbox.py"' \
+           'python3 "$PWD/.fulcrumaxe/engine/hooks/sandbox.py"' \
+           'python3 "$(git rev-parse --show-toplevel)/.fulcrumaxe/engine/hooks/sandbox.py"' \
+           'python3 "$CLAUDE_PROJECT_DIR/./.fulcrumaxe/engine/hooks/sandbox.py"' \
+           'python3 "$CLAUDE_PROJECT_DIR//.fulcrumaxe/engine/hooks/sandbox.py"' \
+           'cd .fulcrumaxe/engine/hooks && python3 sandbox.py' \
+           "python3 \"$W/linked-a/.fulcrumaxe/engine/hooks/sandbox.py\""; do
+  [ -L "$W/linked-a" ] || ln -s "$A" "$W/linked-a"
+  own_hook "$L" "$own"
+  check "your command naming the engine folder stops it first: $own" blocked "names the engine folder inside a command of your own"
 done
 rm "$L"
+mkfifo "$L"; check "a pipe as local settings stops it, without hanging" blocked "not a regular file"; rm "$L"
+mkfifo "$W/pipe"; ln -s "$W/pipe" "$L"; check "a link to a pipe does too" blocked "is a symbolic link"; rm "$L"
 
 (cd "$B" && bash "$E/scripts/uninstall-engine.sh" --engine-root "$SRC" --apply) > "$W/apply.log" 2>&1; rc=$?
 check "the run finishes (exit 0)" test "$rc" = 0
@@ -161,4 +175,44 @@ check "a fresh install comes out (exit 0)" test "$rc" = 0
 check "the engine folder is gone" test ! -e "$C/.fulcrumaxe"
 check "settings are byte for byte yours" cmp "$W/expected.json" "$C/.claude/settings.json"
 check "your hooks are said to stay" grep -q 'not touched: 1 hook(s) of your own in .claude/settings.json' "$W/fresh.log"
+
+# 5. a hook written while the run is going, into a file that had none at the first look.
+# The engine checkout's browser helper runs between the two, so a copy of it writes one.
+R="$W/race-engine"; F="$W/f"; mkdir -p "$R" "$F"
+tar -C "$SRC" --exclude=./.git --exclude=node_modules -cf - . | tar -C "$R" -xf -
+cat > "$R/scripts/lib/browser_check.py" <<'EOF'
+import json, sys
+if "--dry-run" not in sys.argv:
+    command = 'python3 "$CLAUDE_PROJECT_DIR/.fulcrumaxe/engine/hooks/sandbox.py"'
+    hooks = {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": command}]}]}
+    with open(sys.argv[-1] + "/.claude/settings.local.json", "w") as f:
+        json.dump({"hooks": hooks}, f)
+EOF
+git init -q -b main "$F"; git -C "$F" commit -q --allow-empty -m base
+bash "$SRC/loop-bootstrap/bootstrap.sh" --repo acme/widget --layout 2 "$F" >"$W/boot.log" 2>&1 \
+  || { echo "FAIL: install"; tail -25 "$W/boot.log"; exit 1; }
+bash "$F/.fulcrumaxe/engine/scripts/uninstall-engine.sh" --engine-root "$R" --apply > "$W/race.log" 2>&1; rc=$?
+check "a hook added meanwhile stops it (exit 20)" test "$rc" = 20
+check "and it says so" grep -q 'settings.local.json changed while this was running' "$W/race.log"
+check "no engine file has gone" test -f "$F/.fulcrumaxe/engine/hooks/sandbox.py" -a -f "$F/.fulcrumaxe/engine/scripts/start-the-day.sh"
+bash "$F/.fulcrumaxe/engine/scripts/uninstall-engine.sh" --engine-root "$SRC" --apply > "$W/race.log" 2>&1; rc=$?
+check "run again, it finishes" test "$rc" = 0 -a ! -e "$F/.fulcrumaxe"
+
+# 6. layout 1 has no folder name of the engine's own: any spelling before the file
+# name counts, and so does changing into its folder first
+O="$W/o"; mkdir -p "$O"; git init -q -b main "$O"; git -C "$O" commit -q --allow-empty -m base
+bash "$SRC/loop-bootstrap/bootstrap.sh" --repo acme/widget --layout 1 "$O" >"$W/boot.log" 2>&1 \
+  || { echo "FAIL: install, layout 1"; tail -25 "$W/boot.log"; exit 1; }
+for own in 'python3 "${CLAUDE_PROJECT_DIR:-.}/hooks/sandbox.py"' \
+           'python3 "$PWD/hooks/sandbox.py"' \
+           'python3 "$(git rev-parse --show-toplevel)/hooks/sandbox.py"' \
+           'python3 "$CLAUDE_PROJECT_DIR/./hooks//sandbox.py"' \
+           'cd "$CLAUDE_PROJECT_DIR/hooks" && python3 sandbox.py' \
+           'cd scripts && bash lib/project-root.sh'; do
+  own_hook "$O/.claude/settings.local.json" "$own"
+  check "layout 1, your command stops it first: $own" blocked "inside a command of your own" "$O" "$O/scripts/uninstall-engine.sh"
+done
+own_hook "$O/.claude/settings.local.json" 'python3 my-hooks/sandbox.py'
+bash "$O/scripts/uninstall-engine.sh" --engine-root "$SRC" --repo-root "$O" > "$W/o.log" 2>&1; rc=$?
+check "layout 1, a look-alike of your own does not stop it" test "$rc" = 10
 exit $FAILED

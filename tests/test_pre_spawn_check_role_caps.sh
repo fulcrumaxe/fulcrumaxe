@@ -163,6 +163,27 @@ for role in executor code-reviewer project-manager; do
 done
 
 echo ""
+echo "=== both scripts allow the same total: unset, valid and mistyped ==="
+# The spawn script's own lines that read and default the two limits, run as they are.
+SPAWN_LIMITS="$(grep -E '^  (_CAP_(EXECUTORS|TOTAL)=|\[\[ .*_CAP_(EXECUTORS|TOTAL)=)' "$REPO_ROOT/scripts/spawn-agent.sh")"
+for case_ in 'unset|{}|8' 'valid|{"team_lead": {"concurrency_cap_total": 5}}|5' 'mistyped|{"team_lead": {"concurrency_cap_total": "lots"}}|6'; do
+  IFS='|' read -r name policies want <<<"$case_"
+  s=$(new_scratch)
+  printf '{"gates": {"budget_check": false, "subscription_throttle": false}, "policies": %s}\n' "$policies" >"$s/config.json"
+  spawn_total=$(AF_CONTROL_PLANE_CONFIG="$s/config.json" AUTONOMOUS_TEAM_STATE_DIR="$s/state" HOME="$s/home" REPO_ROOT="$REPO_ROOT" \
+    bash -c "$SPAWN_LIMITS"$'\necho "$_CAP_TOTAL"')
+  seed_fillers "$s/fleet" "$((want - 1))"
+  rc=$(run_gate "$s/fleet" "$s" executor "both-$name-1" 0)
+  rc2=$(run_gate "$s/fleet" "$s" executor "both-$name-2" 0)
+  if [[ "$spawn_total" == "$want" && "$rc" == "0" && "$rc2" == "1" ]] && grep -q "cap_exceeded" "$s/last-stderr.txt"; then
+    ok "$name total: both allow $want at once"
+  else
+    fail "$name total: the spawn script allows '$spawn_total', the gate gave exit=$rc then $rc2 at $want: $(cat "$s/last-stderr.txt")"
+  fi
+  rm -rf "$s"
+done
+
+echo ""
 echo "======================================="
 echo "Results: ${PASS} passed, ${FAIL} failed"
 echo "======================================="

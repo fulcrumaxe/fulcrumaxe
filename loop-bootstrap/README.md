@@ -52,6 +52,7 @@ bash loop-bootstrap/bootstrap.sh --dry-run /path/to/target-repo
   installed file is that engine file (or differs only where the install rewrote
   the repo name), it is unchanged since install, and no directory above it is a
   symlink. It removes nothing without a valid manifest or an engine checkout.
+  A script of your own that calls an engine file is not noticed.
   The same run takes the engine's part out of the files the install merged
   into: the section between the markers in `CLAUDE.md` and `.gitignore` (when
   it is still what the engine wrote; your text stays byte for byte) and the
