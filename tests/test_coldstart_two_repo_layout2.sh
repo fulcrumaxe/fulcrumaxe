@@ -139,6 +139,8 @@ check "uninstall" 0 "$?"
   || { bad "the tree differs"; diff <(printf '%s\n' "$before") <(whole) | head -20; grep -v '^  \.fulcrumaxe' "$D/uninstall.log" | tail -30; }
 grep -q "\.gitignore: the engine's section stays" "$D/uninstall.log" && ok "the ignore lines that stay are named" \
   || bad "the ignore lines stay without a word"
+grep -q "not touched: epics/" "$D/uninstall.log" && ok "the backlog that stays is named" \
+  || bad "epics/ stays without a word"
 
 echo "--- refused before anything is created ---"
 fresh same; refused "both names equal" --code-repo ACME/Plans --code-default-branch main

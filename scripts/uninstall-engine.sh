@@ -53,7 +53,9 @@
 #                           hook on Bash/Edit/Write and the SubagentStop adapter)
 #                           and hooks that only run an engine file; every other
 #                           byte of the file stays.
-# A merged file the install itself created goes when nothing of yours is in it.
+# A merged file the install itself created goes when nothing of yours is in it: it
+# is moved to .autonomous-team/uninstall-saved/<time>/emptied/, not deleted.
+# After a two-repository coldstart the backlog in epics/ stays: it is yours.
 #   .mcp.json               only the browser server the engine added (browser checks)
 #                           is taken out, and only while unchanged.
 # .autonomous-team/ (state, config, backups) is otherwise untouched. Files the install
@@ -426,14 +428,14 @@ def ignore_saved():
         os.close(top)
 
 
-def save_aside(rel):
-    """Move rel to SAVED/rel without following a link on either side."""
+def save_aside(rel, under=""):
+    """Move rel to SAVED/<under>rel without following a link on either side."""
     src = open_dir_chain(rel.split("/")[:-1])
     if src is None:
         return False
     dst = None
     try:
-        dst = saved_dir(rel)
+        dst = saved_dir(under + rel)
         name = rel.rsplit("/", 1)[-1]
         os.rename(name, name, src_dir_fd=src, dst_dir_fd=dst)
         return True
@@ -512,12 +514,13 @@ def mentions_leaving(text):
     folder name of the engine's own, so whatever comes before the path counts, and so
     does changing into its folder first: one stop too many is better than a hook to a
     missing file."""
-    text = re.sub(r"/(?:\.?/)+", "/", text)   # a//b and a/./b are a/b
+    # "$D/hooks"/x.py is $D/hooks/x.py, and a//b and a/./b are a/b
+    text = re.sub(r"/(?:\.?/)+", "/", text.replace('"', "").replace("'", ""))
 
     def named(word):
         return word in text and re.search(r"(?<![\w.-])" + re.escape(word) + r"(?![\w.-])", text)
 
-    moves = re.search(r"(?<![\w.-])(?:cd|pushd)\s", text)
+    moves = re.search(r"(?<![\w.-])(?:(?:cd|pushd)\s|-C|--chdir)", text)   # env -C too
     for rel in leaving:
         if named(rel):
             return True
@@ -608,7 +611,7 @@ def strip_settings(rel):
             return None, [], None
         return None, [], (f"{exc}, so it is not rewritten, and it runs engine files. "
                           "Take the hooks that run engine files out of it yourself, then run this again")
-    if text is None:
+    if not text:   # no file, or an empty one: nothing in it
         return None, [], None
     try:
         data = json.loads(text)
@@ -742,8 +745,13 @@ blockers = [why for _, _, _, why in settings if why]
 folders = {os.path.dirname(rel) for rel in remove + sorted(aside)} | {""}
 folders |= {".autonomous-team"}
 ignore = os.path.join(root, SAVED_ROOT, ".gitignore")
-if os.path.islink(os.path.join(root, SAVED_ROOT)) or (os.path.lexists(ignore) and read_nofollow(ignore) != b"*\n"):
-    blockers.append(f"{SAVED_ROOT} is a link, or its .gitignore is not the one line '*'. Move it away, then run this again")
+kept_copies = os.path.join(root, SAVED_ROOT)
+if os.path.islink(kept_copies) or (os.path.lexists(kept_copies) and not os.path.isdir(kept_copies)):
+    blockers.append(f"{SAVED_ROOT} is not a folder. Move it away, then run this again")
+elif os.path.isdir(kept_copies) and not os.access(kept_copies, os.R_OK | os.W_OK | os.X_OK):
+    blockers.append(f"{SAVED_ROOT} cannot be written to. Make it writable, then run this again")
+elif os.path.lexists(ignore) and read_nofollow(ignore) != b"*\n":
+    blockers.append(f"{SAVED_ROOT}/.gitignore is not the one line '*'. Move the folder away, then run this again")
 for folder in sorted(folders):
     path = os.path.join(root, folder)
     if os.path.isdir(path) and not os.access(path, os.W_OK | os.X_OK):
@@ -788,6 +796,8 @@ for rel, _, taken, _ in settings:
     if others > 0:
         print(f"not touched: {others} hook(s) of your own in {rel}")
 print("not touched: anything else in .mcp.json, .autonomous-team/ (state, config, backups)")
+if os.path.isdir(os.path.join(root, "epics")):
+    print("not touched: epics/ (your backlog)")
 print(f"not touched: the engine's state folder outside the project: {state_folder() or 'none named in .autonomous-team/project.json'}")
 saved = os.path.join(root, ".autonomous-team/adopted-originals")
 # One folder per run; the .gitignore beside them is not a run.
@@ -880,7 +890,10 @@ def remove_files(rels):
 for rel in SETTINGS:
     _, taken, why = strip_settings(rel)
     if why or taken:
-        cannot("uninstall_blocked", why or f"{rel} changed while this was running. Run this again")
+        print(f"cannot proceed (reason=uninstall_blocked): {why or f'{rel} changed while this was running'}. "
+              "The engine's hooks are already out of your settings and no file has been removed; "
+              "run this again to finish the job.", file=sys.stderr)
+        sys.exit(20)
 
 saved = [rel for rel in sorted(aside) if save_aside(rel)]
 remove_files(sorted(r for r in remove if not r.endswith(SELF)))
@@ -904,13 +917,17 @@ for rel in ("CLAUDE.md", ".gitignore") + SETTINGS:
     data = read_nofollow(os.path.join(root, rel)) if real_parents(rel) else None
     if data is None or not empty_of_yours(rel, data.decode("utf-8", "replace")):
         continue
-    if delete_verified(rel, sha(data)):
-        print(f"  {rel}: removed, nothing of yours is in it")
+    # Moved, not deleted: text written into it at this very moment is not lost.
+    ignore_saved()
+    if save_aside(rel, "emptied/"):
+        print(f"  {rel}: removed, nothing of yours is in it (moved to {SAVED}/emptied/{rel})")
         tidy(rel)
 gone_set =set(removed) | set(saved) | set(gone)
 keep = [e for e in entries if e["path"] not in gone_set]
 if keep:
     out = {"schema": 1, "engine_commit": doc.get("engine_commit"), "files": [e["raw"] for e in sorted(keep, key=lambda e: e["path"])]}
+    if CREATED:
+        out["created"] = CREATED   # a later run still knows which root files the install made
     # Written through the same link-refusing directory chain as the deletes: a unique O_EXCL temp
     # in .autonomous-team, then a rename inside that directory's fd.
     mfd = open_dir_chain([".autonomous-team"])

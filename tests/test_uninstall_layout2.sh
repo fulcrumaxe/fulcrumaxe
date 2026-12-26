@@ -74,6 +74,7 @@ blocked() { # <what the message must say> [project] [the uninstall script]
   [ "$rc" = 20 ] || { echo "exit $rc"; cat "$W/blocked.log"; return 1; }
   grep -qF -- "$1" "$W/blocked.log" || { cat "$W/blocked.log"; return 1; }
   [ "$(tree "$p")" = "$before" ] || { echo "the project changed"; return 1; }
+  ! grep -q Traceback "$W/blocked.log" || { cat "$W/blocked.log"; return 1; }
 }
 own_hook() { # <settings file> <command>: the file holds this one hook
   python3 -c 'import json,sys; json.dump({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": sys.argv[2]}]}]}}, open(sys.argv[1], "w"))' "$1" "$2"
@@ -112,6 +113,14 @@ done
 rm "$L"
 mkfifo "$L"; check "a pipe as local settings stops it, without hanging" blocked "not a regular file"; rm "$L"
 mkfifo "$W/pipe"; ln -s "$W/pipe" "$L"; check "a link to a pipe does too" blocked "is a symbolic link"; rm "$L"
+: > "$L"
+(cd "$B" && bash "$E/scripts/uninstall-engine.sh" --engine-root "$SRC") > "$W/empty.log" 2>&1; rc=$?
+check "empty local settings do not block" test "$rc" = 10
+rm "$L"
+SV="$A/.autonomous-team/uninstall-saved"; mkdir -p "$A/.autonomous-team"
+echo x > "$SV"; check "the saved folder as a plain file stops it" blocked "uninstall-saved is not a folder"; rm "$SV"
+mkfifo "$SV"; check "and as a pipe" blocked "uninstall-saved is not a folder"; rm "$SV"
+mkdir "$SV"; chmod a-w "$SV"; check "and read-only" blocked "uninstall-saved cannot be written to"; chmod u+w "$SV"; rmdir "$SV"
 
 (cd "$B" && bash "$E/scripts/uninstall-engine.sh" --engine-root "$SRC" --apply) > "$W/apply.log" 2>&1; rc=$?
 check "the run finishes (exit 0)" test "$rc" = 0
@@ -152,6 +161,8 @@ for P in "$C" "$D"; do
   check "untouched install, out again (exit 0): ${P##*/}" test "$rc" = 0
   check "nothing is said to be unverified: ${P##*/}" bash -c '! grep -q "cannot vouch" "$1"' _ "$W/whole.log"
   check "the project is as before the install: ${P##*/}" diff <(printf '%s\n' "$before") <(whole "$P")
+  [ "${P##*/}" != c ] || check "the emptied files the install made are kept aside" \
+    bash -c 'cd "$1"/.autonomous-team/uninstall-saved/*/emptied && test -f CLAUDE.md -a -f .gitignore -a -f .claude/settings.json' _ "$P"
   rm -rf "$P/.autonomous-team"
 done
 bash "$SRC/loop-bootstrap/bootstrap.sh" --repo acme/widget --layout 2 "$C" >"$W/boot.log" 2>&1 \
@@ -194,6 +205,7 @@ bash "$SRC/loop-bootstrap/bootstrap.sh" --repo acme/widget --layout 2 "$F" >"$W/
 bash "$F/.fulcrumaxe/engine/scripts/uninstall-engine.sh" --engine-root "$R" --apply > "$W/race.log" 2>&1; rc=$?
 check "a hook added meanwhile stops it (exit 20)" test "$rc" = 20
 check "and it says so" grep -q 'settings.local.json changed while this was running' "$W/race.log"
+check "and that the hooks are already out" grep -q 'hooks are already out of your settings.*run this again to finish' "$W/race.log"
 check "no engine file has gone" test -f "$F/.fulcrumaxe/engine/hooks/sandbox.py" -a -f "$F/.fulcrumaxe/engine/scripts/start-the-day.sh"
 bash "$F/.fulcrumaxe/engine/scripts/uninstall-engine.sh" --engine-root "$SRC" --apply > "$W/race.log" 2>&1; rc=$?
 check "run again, it finishes" test "$rc" = 0 -a ! -e "$F/.fulcrumaxe"
@@ -208,6 +220,8 @@ for own in 'python3 "${CLAUDE_PROJECT_DIR:-.}/hooks/sandbox.py"' \
            'python3 "$(git rev-parse --show-toplevel)/hooks/sandbox.py"' \
            'python3 "$CLAUDE_PROJECT_DIR/./hooks//sandbox.py"' \
            'cd "$CLAUDE_PROJECT_DIR/hooks" && python3 sandbox.py' \
+           'python3 "$CLAUDE_PROJECT_DIR/hooks"/sandbox.py' \
+           'env -C "$CLAUDE_PROJECT_DIR/hooks" python3 sandbox.py' \
            'cd scripts && bash lib/project-root.sh'; do
   own_hook "$O/.claude/settings.local.json" "$own"
   check "layout 1, your command stops it first: $own" blocked "inside a command of your own" "$O" "$O/scripts/uninstall-engine.sh"
@@ -215,4 +229,16 @@ done
 own_hook "$O/.claude/settings.local.json" 'python3 my-hooks/sandbox.py'
 bash "$O/scripts/uninstall-engine.sh" --engine-root "$SRC" --repo-root "$O" > "$W/o.log" 2>&1; rc=$?
 check "layout 1, a look-alike of your own does not stop it" test "$rc" = 10
+
+# 7. a first run that keeps something rewrites the manifest; the next one still
+# knows which root files the install made
+G="$W/g"; mkdir -p "$G"; git init -q -b main "$G"; git -C "$G" commit -q --allow-empty -m base
+bash "$SRC/loop-bootstrap/bootstrap.sh" --repo acme/widget --layout 2 "$G" >"$W/boot.log" 2>&1 \
+  || { echo "FAIL: install"; tail -25 "$W/boot.log"; exit 1; }
+echo 'my change' >> "$G/.claude/agents/fx-executor.md"; mkdir "$G/.venv"; echo x > "$G/.venv/marker"
+bash "$SRC/scripts/uninstall-engine.sh" --engine-root "$SRC" --repo-root "$G" --apply > "$W/g.log" 2>&1; rc=$?
+check "a run that keeps an edited card finishes" test "$rc" = 0 -a -f "$G/.claude/agents/fx-executor.md" -a -f "$G/.gitignore"
+rm -r "$G/.venv"
+bash "$SRC/scripts/uninstall-engine.sh" --engine-root "$SRC" --repo-root "$G" --apply > "$W/g.log" 2>&1; rc=$?
+check "the second run still removes the ignore file the install made" test "$rc" = 0 -a ! -e "$G/.gitignore"
 exit $FAILED
