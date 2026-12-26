@@ -575,12 +575,18 @@ elif claude mcp list 2>/dev/null | grep -q "chrome-devtools"; then
     echo "  [OK] chrome-devtools MCP has --headless"
   else
     echo "  [WARN] chrome-devtools MCP missing --headless flag"
-    echo "         Fix: claude mcp remove chrome-devtools -s local && claude mcp add chrome-devtools npx -- -y chrome-devtools-mcp@latest --headless --isolated"
+    echo "         Fix: claude mcp remove chrome-devtools -s local && claude mcp add -s local chrome-devtools -- npx -y chrome-devtools-mcp@1.17.0 --headless --isolated --no-usage-statistics --no-performance-crux"
     SELFHEAL_WARNS+=("chrome-devtools MCP missing --headless")
   fi
 else
-  echo "  [SKIP] chrome-devtools MCP not configured (optional — needed only for browser-based visual verification)"
-  echo "         To enable: claude mcp add chrome-devtools npx -- -y chrome-devtools-mcp@latest --headless --isolated -s local"
+  BROWSER_RC=0
+  python3 -I "$SCRIPT_DIR/lib/browser_check.py" missing "$PROJECT_ROOT" || BROWSER_RC=$?
+  if [[ "$BROWSER_RC" -eq 3 ]]; then
+    SELFHEAL_WARNS+=("browser checks are on but chrome-devtools is missing")
+  else
+    echo "  [SKIP] chrome-devtools MCP not configured (optional — needed only for browser-based visual verification)"
+    echo "         To enable: python3 -I $SCRIPT_DIR/lib/browser_check.py on $PROJECT_ROOT"
+  fi
 fi
 
 # 6. Reap stale polling shells aged >30min (until...sleep patterns)

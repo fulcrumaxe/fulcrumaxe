@@ -43,7 +43,8 @@ it needs exists. You start every agent; no agent starts another.
    Never write the Spec yourself in an executor's brief. Needs: a ready Spec.
 6. **Review.** `code-reviewer` always; `security-reviewer` when the change touches logins,
    secrets, queries, the sandbox, hooks or permissions; `acceptance-tester` against the Spec;
-   `browser-tester` when screens change. Needs: an open pull request. A fix round goes back to
+   `browser-tester` when screens change (if it could not look, leave `browser-test-passed` off
+   and tell the person how to turn the browser on). Needs: an open pull request. A fix round goes back to
    an executor, and the reviews are of the new head.
 7. **The gate.** Green CI, then record the test run (see Merge Protocol). Needs: the passing
    reviews for that head.

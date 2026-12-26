@@ -777,6 +777,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: python3 tests/test_coldstart_interview_tty.py
 
+      - name: Browser checks are asked about once, and removed with the engine
+        if: ${{ !cancelled() }}
+        run: python3 tests/test_browser_check.py
+
       - name: In a fresh two-repository install a panel comment is posted
         if: ${{ !cancelled() }}
         run: python3 tests/test_two_repo_panel_posting.py
