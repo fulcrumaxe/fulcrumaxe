@@ -110,10 +110,9 @@ MERGE_GATE_REQUIRED_PASS_LABELS=(
 # *required*, not about who may *apply* it, so both belong here regardless).
 #
 # team-lead is always permitted to apply any label in this map. D#2529 itself
-# names the reason: browser-tester.md's own MCP-unreachable skip path has the
-# Team Lead apply browser-test-passed by hand, and elsewhere today the Team
-# Lead applied two review-passed labels after their reviewers' own writes
-# were refused by the permission classifier. That is a documented, legitimate
+# names the reason: the Team Lead applied two review-passed labels after their
+# reviewers' own writes were refused by the permission classifier. (A browser
+# test that was skipped is not such a case: that label stays off.) That is a documented, legitimate
 # escape valve — not the anomaly this map exists to catch — so it is
 # exempted by name rather than by accident.
 #

@@ -2450,7 +2450,9 @@ ud_doc "$D" --engine-root "$RUN_TMP"
 if [[ "$PF_RC" -eq 20 ]] && grep -q "reason=engine_root_invalid" "$RUN_TMP/ud-doc.out"; then pass "doctor: a directory that is not an engine checkout -> exit 20"; else fail "doctor: invalid engine root rc=$PF_RC"; fi
 PF_RC=0; bash "$UD_DOCTOR" frobnicate > /dev/null 2>&1 || PF_RC=$?
 if [[ "$PF_RC" -eq 2 ]]; then pass "doctor: an unknown subcommand -> exit 2"; else fail "doctor: unknown subcommand rc=$PF_RC"; fi
-if bash "$UD_DOCTOR" --help | grep -q "^Exit codes" && bash "$UNINSTALL" --help | grep -q "^Exit codes"; then pass "doctor and uninstall: --help documents the exit codes"; else fail "doctor/uninstall: --help lacks the exit codes"; fi
+# Read all of the help first: grep -q stops at its match, and under pipefail a
+# help longer than one write then fails with a broken pipe.
+if grep -q "^Exit codes" <<<"$(bash "$UD_DOCTOR" --help)" && grep -q "^Exit codes" <<<"$(bash "$UNINSTALL" --help)"; then pass "doctor and uninstall: --help documents the exit codes"; else fail "doctor/uninstall: --help lacks the exit codes"; fi
 # The marker lines the two scripts look for are the ones bootstrap writes.
 UD_MARK_OK=true
 for m in '<!-- LOOP_BOOTSTRAP_TEAM_LEAD_PROTOCOL_START -->' '<!-- LOOP_BOOTSTRAP_TEAM_LEAD_PROTOCOL_END -->' '# >>> AUTONOMOUS_TEAM_BOOTSTRAP_GITIGNORE_START >>>' '# <<< AUTONOMOUS_TEAM_BOOTSTRAP_GITIGNORE_END <<<'; do

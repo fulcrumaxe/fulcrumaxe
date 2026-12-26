@@ -12,10 +12,10 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1959 |
+| engine | 1962 |
 | project | 437 |
-| unclear | 1288 |
-| files | 692 |
+| unclear | 1291 |
+| files | 694 |
 
 | File | engine | project | unclear |
 |---|---|---|---|
@@ -415,6 +415,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_bootstrap_layout2.sh | 4 | 0 | 0 |
 | tests/test_bootstrap_paths_generated.sh | 4 | 0 | 0 |
 | tests/test_bootstrap_runtime_paths.py | 1 | 0 | 0 |
+| tests/test_browser_check.py | 0 | 0 | 2 |
 | tests/test_build_public_seed.sh | 5 | 42 | 0 |
 | tests/test_card_code_plane_pins.py | 1 | 2 | 1 |
 | tests/test_card_repo_identity_extraction.py | 2 | 2 | 1 |
@@ -440,7 +441,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_coldstart_repo_visibility.sh | 5 | 1 | 0 |
 | tests/test_coldstart_state_containment.sh | 5 | 0 | 1 |
 | tests/test_coldstart_state_dir_guard.sh | 2 | 0 | 0 |
-| tests/test_coldstart_two_repo_layout2.sh | 1 | 1 | 1 |
+| tests/test_coldstart_two_repo_layout2.sh | 4 | 1 | 1 |
 | tests/test_commands_twin_divergence.sh | 3 | 0 | 0 |
 | tests/test_completion_block.py | 1 | 0 | 1 |
 | tests/test_cross_file_detector.py | 7 | 0 | 3 |
@@ -710,4 +711,5 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_worktree_node_modules_symlink.sh | 2 | 0 | 2 |
 | tests/test_worktree_provisioning_ownership.sh | 2 | 0 | 3 |
 | tests/test_worktree_registry.sh | 2 | 1 | 1 |
+| tests/two_repo_prompt_paths.py | 0 | 0 | 1 |
 | testsupport/transcript_fixtures.py | 0 | 0 | 2 |

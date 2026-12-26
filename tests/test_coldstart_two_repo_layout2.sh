@@ -90,6 +90,13 @@ grep -q 'label.*acme/code' "$D/gh.log" && ok "labels asked for on the code repo"
 check "code-plane remote added" https://github.com/acme/code.git "$(remote)"
 git -C "$D/repo" rev-parse -q --verify refs/remotes/code-plane/trunk >/dev/null && ok "and fetched" || bad "code-plane/trunk not fetched"
 
+echo "--- what the cards and the spawn prompts tell an agent to run is there ---"
+env HOME="$D/home" python3 "$REPO_ROOT/tests/two_repo_prompt_paths.py" "$D/repo" > "$D/prompts.log" 2>&1
+check "spawn prompts" 0 "$?"; cat "$D/prompts.log"
+env HOME="$D/home" python3 "$REPO_ROOT/tests/installed_text_paths.py" "$D/repo" 2 \
+  "$REPO_ROOT/tests/installed_text_paths.known" > "$D/cards.log" 2>&1
+check "agent cards, commands and protocol" 0 "$?"; cat "$D/cards.log"
+
 echo "--- the first copy of the code into the plans repository ---"
 # During the install the plans repository was out of reach (https is off here).
 grep -q 'Repeat it with' "$D/out.log" && ok "a copy that cannot run says how to repeat it" || bad "no word about the copy"
