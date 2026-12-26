@@ -12,6 +12,8 @@ The Team Lead reads them and publishes from the project's main checkout:
     python3 scripts/publish-discussions.py list              every unposted outbox file
     python3 scripts/publish-discussions.py publish <folder>  create that one Discussion
     python3 scripts/publish-discussions.py ready <number>    after the person's yes
+    python3 scripts/publish-discussions.py post <number> <file>
+                                    a waiting comment.md or body.md, on an existing one
 
 A new Discussion is always published as DISCUSSING, whatever the file says. `ready`
 is the separate step that records the yes in the Discussion and sets SPEC_READY.
@@ -35,13 +37,18 @@ ENGINE_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ENGINE_ROOT))
 
 from fx_engine import fx_paths  # noqa: E402
-from fx_engine.discussion_status import extract_status_anchored, set_status_anchored  # noqa: E402
+from fx_engine.discussion_status import (  # noqa: E402
+    body_may_be_rewritten,
+    extract_blocked_by,
+    extract_status_anchored,
+    read_marker,
+    set_status_anchored,
+)
 from fx_engine.discussion_outbox import (  # noqa: E402
     MAX_BYTES,
     OUTBOX_DIRNAME,
     SENT_DIRNAME,
     _operate_maybe_on,
-    _parse_status_line,
 )
 
 NEW_DIRNAME = "new"
@@ -90,7 +97,7 @@ def unposted(root: Path) -> tuple[list[Path], list[Path]]:
     new, other = [], []
     for checkout in checkouts(root):
         outbox = checkout / OUTBOX_DIRNAME
-        if not outbox.is_dir():
+        if outbox.is_symlink() or not outbox.is_dir():
             continue
         for entry in sorted(outbox.iterdir()):
             if entry.name in (SENT_DIRNAME, WAITING_MARKER):
@@ -203,7 +210,7 @@ def publish(root: Path, folder_arg: str) -> None:
     title, category = title.strip(), category.strip()
     if not title or "\n" in title or len(title) > 256:
         raise Refused(f"{folder / 'title'} must hold one line of at most 256 characters")
-    phase = _parse_status_line((body.splitlines() or [""])[0])[0]
+    phase = read_marker(body)[0]
     if phase not in NEW_PHASES:
         raise Refused(f"the first line of {folder / 'body.md'} must be <!-- STATUS:... SINCE:... --> "
                       f"with one of {', '.join(NEW_PHASES)}")
@@ -231,14 +238,75 @@ def publish(root: Path, folder_arg: str) -> None:
     print(f"Published D#{made['number']} in {repo}: {made['url']}")
     print("It is DISCUSSING. Show it to the person. After their yes: "
           f"python3 {Path(__file__).resolve()} ready {made['number']}")
-    sent = folder.parent.parent / SENT_DIRNAME
+    for copy in next(group for group in same_drafts(waiting) if folder in group):
+        _put_away(copy, f"new-{made['number']}")
+
+
+def _put_away(path: Path, label: str) -> None:
+    """Move a posted file or folder into its outbox's sent/ folder."""
+    outbox = path.parent.parent if path.parent.name == NEW_DIRNAME else path.parent
+    sent = outbox / SENT_DIRNAME
     try:
         sent.mkdir(exist_ok=True)
         if sent.is_symlink():
             raise OSError("sent/ is a link")
-        folder.rename(sent / f"new-{made['number']}-{int(time.time())}")
+        path.rename(sent / f"{label}-{time.time_ns()}")
     except OSError as exc:
-        print(f"WARNING: could not move {folder} to {sent} ({exc}); remove it yourself.", file=sys.stderr)
+        print(f"WARNING: could not move {path} to {sent} ({exc}); remove it yourself.", file=sys.stderr)
+
+
+def same_drafts(folders: list[Path]) -> list[list[Path]]:
+    """The waiting folders, those holding the same text together (a copy made by hand)."""
+    groups: dict = {}
+    for folder in folders:
+        try:
+            key = tuple(_read(folder / name).strip() for name in NEW_FILES)
+        except Refused:
+            key = (str(folder),)
+        groups.setdefault(key, []).append(folder)
+    return list(groups.values())
+
+
+def post(root: Path, number_arg: str, file_arg: str) -> None:
+    """Put a waiting comment.md or body.md on an existing Discussion."""
+    _require_main_checkout()
+    if not (number_arg.isascii() and number_arg.isdigit()):
+        raise Refused(f"{number_arg!r} is not a Discussion number")
+    path = Path(file_arg)
+    if path.is_symlink():
+        raise Refused(f"{path} is a link")
+    path = path.resolve()
+    if path not in [p.resolve() for p in unposted(root)[1]] or path.name not in ("comment.md", "body.md"):
+        raise Refused(f"{path} is not a waiting {OUTBOX_DIRNAME} comment.md or body.md of this project")
+    text = _read(path)
+    repo = plans_repo(root)
+    owner, name = repo.split("/")
+    query = _ONE.replace("body url", "body url title lastEditedAt") % int(number_arg)
+    found = (_graphql(query, owner=owner, name=name).get("repository") or {}).get("discussion")
+    if not found:
+        raise Refused(f"cannot see D#{number_arg} in {repo}")
+    # Said before anything is written, so that a wrong number is noticed.
+    print(f"D#{number_arg} is {found.get('title')!r}", flush=True)
+    if path.name == "comment.md":
+        _graphql(_COMMENT, id=found["id"], body=text)
+    else:
+        if not body_may_be_rewritten(found["body"]):
+            raise Refused(f"D#{number_arg} is not DISCUSSING or CONSENSUS; ask the person before changing its body")
+        edited = found.get("lastEditedAt")
+        if edited and datetime.fromisoformat(edited.replace("Z", "+00:00")).timestamp() > path.stat().st_mtime:
+            raise Refused(f"D#{number_arg} was edited after {path} was written; ask the person")
+        first, newline, rest = text.partition("\n")
+        phase, blocked = read_marker(first)
+        if phase not in NEW_PHASES:
+            raise Refused(f"the first line of {path} must be <!-- STATUS:... SINCE:... -->")
+        if extract_blocked_by(found["body"]) and not blocked:
+            raise Refused(f"D#{number_arg} is BLOCKED-BY something and the new first line drops that")
+        body = first.replace("STATUS:SPEC_READY", "STATUS:DISCUSSING", 1) + newline + rest
+        if extract_status_anchored(body) != "DISCUSSING":
+            raise Refused(f"cannot post {path} as DISCUSSING; fix its first line")
+        _graphql(_UPDATE, id=found["id"], body=body)
+    print(f"Posted {path.name} on D#{number_arg}: {found['url']}")
+    _put_away(path, f"{path.stem}-{number_arg}")
 
 
 def show(root: Path) -> None:
@@ -246,9 +314,11 @@ def show(root: Path) -> None:
     if not new and not other:
         print("No unposted Discussion text.")
         return
-    print(f"Unposted Discussion text ({len(new) + len(other)}):")
-    for folder in new:
-        print(f"  new Discussion, waiting for you to read and publish: {str(folder)!r}")
+    drafts = same_drafts(new)
+    print(f"Unposted Discussion text ({len(drafts) + len(other)}):")
+    for first, *copies in drafts:
+        note = f" (the same text is also in {len(copies)} other folder(s))" if copies else ""
+        print(f"  new Discussion, waiting for you to read and publish: {str(first)!r}{note}")
     for path in other:
         print(f"  NOT POSTED (for an existing Discussion): {str(path)!r}")
 
@@ -262,8 +332,11 @@ def main(argv: list[str]) -> int:
             publish(root, argv[1])
         elif len(argv) == 2 and argv[0] == "ready":
             mark_ready(root, argv[1])
+        elif len(argv) == 3 and argv[0] == "post":
+            post(root, argv[1], argv[2])
         else:
-            print("usage: publish-discussions.py list | publish <folder> | ready <number>", file=sys.stderr)
+            print("usage: publish-discussions.py list | publish <folder> | ready <number> | post <number> <file>",
+                  file=sys.stderr)
             return 2
     except Refused as exc:
         print(f"Refused: {exc}", file=sys.stderr)

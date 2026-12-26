@@ -121,6 +121,10 @@ line.
 4. Run pytest — ONLY under `HOST_EXECUTION: host` (REQUIRED there unless the diff is non-code).
    Under `HOST_EXECUTION: static-only`, skip this step — see above:
 
+   **In an installed project (the engine is in `.fulcrumaxe/`) your test run is this one
+   alone: the project's own tests for what the pull request changes, with the project's test
+   command; skip 4b and `gate1-invoke.sh`.**
+
    If the diff touches any .py, .ts, .tsx, .sh, or other code files, run the test suite:
      pytest <changed_test_paths> -q
      # OR for the full backend suite:
@@ -374,6 +378,11 @@ Behavior:
 
 Applies only under `HOST_EXECUTION: host` — see the HOST_EXECUTION section
 above. Under `static-only`, this whole section is skipped.
+
+**In an installed project (the engine is in `.fulcrumaxe/`), skip this section too.**
+The sandbox refuses `gate1-invoke.sh` inside your worktree; the Team Lead runs it from
+the main session before the merge. Say so in your review and do not count its absence
+against the pull request.
 
 Code-reviewer must execute tests, not just read them. Run Gate 1 through the
 caller-side wrapper, `scripts/gate1-invoke.sh`, rather than invoking

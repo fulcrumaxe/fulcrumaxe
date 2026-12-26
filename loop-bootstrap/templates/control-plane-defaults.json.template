@@ -32,8 +32,7 @@
     "code-reviewer": {
       "timeout_minutes": 15,
       "max_retries": 1,
-      "token_ceiling": 100000,
-      "max_concurrent": 2
+      "token_ceiling": 100000
     },
     "security-reviewer": {
       "timeout_minutes": 15,
@@ -44,6 +43,10 @@
       "timeout_minutes": 20,
       "max_retries": 1,
       "token_ceiling": 150000
+    },
+    "team_lead": {
+      "concurrency_cap_total": 6,
+      "concurrency_cap_executors": 3
     }
   },
   "settings": {

@@ -78,7 +78,11 @@ engine at the project root it is `~/.autonomous-fleet-state/config.json`.
 `AUTONOMOUS_FLEET_STATE_DIR` names another folder. An `Agent()` call made without that step is
 neither counted nor checked.
 
-**Publishing a new Discussion.** An agent cannot create a Discussion: it writes `title`, `category` and `body.md` under `.discussion-outbox/new/<name>/` and reports the path. List what is waiting with `python3 scripts/publish-discussions.py list`, read the three files, then publish from the main checkout with `python3 scripts/publish-discussions.py publish <folder>`. It goes to the plans repo named in the config, never the code repo, always as DISCUSSING. After the person's yes, run `python3 scripts/publish-discussions.py ready <N>`: it notes the yes in the Discussion and sets SPEC_READY. A line marked NOT POSTED is text for an existing Discussion that nothing posted (a finished agent's `comment.md` is posted for you, found by the last line of the prompt `spawn-agent.sh` built, so pass that prompt on whole; NOT POSTED means that did not happen). You post it, in the plans repo: read the file; the Discussion's number is in the `waiting` file beside it, or is the one that agent was started for, and if that is not clear, leave the file and ask. Pass the text on as `-f body="$(cat <file>)"` to `addDiscussionComment` for a comment.md, or `updateDiscussion` for a body.md. Never post by hand a body.md whose first line says SPEC_READY: that is the `ready` step, after the person's yes. After a panel, run `list` before the project manager starts: a comment that failed to post shows there. Post a body.md only if the Discussion is still DISCUSSING and has not been edited since the file was written, and keep its BLOCKED-BY line; otherwise ask the person. Then move the file into the `sent/` folder beside it. If it is already on the Discussion, only move it.
+**At most 6 agents at once, 3 of them executors.** A new install sets those in
+`.autonomous-team/config.json` (`policies.team_lead.concurrency_cap_total` and
+`concurrency_cap_executors`), where a person can change them.
+
+**Publishing a new Discussion.** An agent cannot create a Discussion: it writes `title`, `category` and `body.md` under `.discussion-outbox/new/<name>/` and reports the path. List what is waiting with `python3 scripts/publish-discussions.py list`, read the three files, then publish from the main checkout with `python3 scripts/publish-discussions.py publish <folder>`. It goes to the plans repo named in the config, never the code repo, always as DISCUSSING. After the person's yes, run `python3 scripts/publish-discussions.py ready <N>`: it notes the yes in the Discussion and sets SPEC_READY. A line marked NOT POSTED is text for an existing Discussion that nothing posted (a finished agent's `comment.md` is posted for you, found by the last line of the prompt `spawn-agent.sh` built, so pass that prompt on whole; NOT POSTED means that did not happen). Publish and post from the folder an agent reports, wherever that is; never copy it first. For an existing Discussion, read the file and run `python3 scripts/publish-discussions.py post <N> <file>`: the number is in the `waiting` file beside it, or is the one that agent was started for, and if that is not clear, leave the file and ask. If it refuses, or the text is already on the Discussion, ask the person. After a panel, run `list` before the project manager starts: a comment that failed to post shows there.
 
 ### HARD STOPS
 
@@ -98,8 +102,9 @@ These actions are forbidden for Team Lead. Violating them breaks the team:
 ### Merge Protocol
 
 **Before the merge step, record the test run.** After review and green CI, the Team
-Lead runs this once, in the main session. It runs the pull request's code on this
-computer, so for an author you do not trust, leave it to a person:
+Lead runs this once, in the main session. Reviewers cannot: it is refused inside an
+agent's worktree. It runs the pull request's code on this computer, so for an author
+you do not trust, leave it to a person:
 
 ```bash
 bash scripts/gate1-invoke.sh --pr <PR_NUMBER>
