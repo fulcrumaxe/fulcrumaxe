@@ -164,6 +164,27 @@ class TestMain:
         assert exc_info.value.code == 1
 
 
+class TestTwoRepositories:
+    def test_a_pull_request_is_read_from_the_code_repository(self, capsys, monkeypatch):
+        monkeypatch.setattr(spawn_inspect, "_GH_REPO", "owner/plans")
+        monkeypatch.setattr(spawn_inspect, "_CODE_REPO", "owner/product")
+        asked = []
+
+        def branch_of(repo, pr):
+            asked.append((repo, pr))
+            return "feature/x", None
+
+        monkeypatch.setattr(spawn_inspect, "_fetch_pr_branch", branch_of)
+        monkeypatch.setattr(spawn_inspect, "_run_dry_run", lambda *a: _FIXTURE)
+        spawn_inspect.main(["--role", "code-reviewer", "--discussion", "365", "--pr", "5", "--prompt-only"])
+
+        assert asked == [("owner/product", 5)]
+        built = spawn_inspect._build_render_vars(_FIXTURE, 365, 5, "feature/x")
+        assert built["pr_url"] == "https://github.com/owner/product/pull/5"
+        assert built["discussion_url"] == "https://github.com/owner/plans/discussions/365"
+        assert built["pr_repo"] == "owner/product"
+
+
 class TestFetchPrBranch:
     """D#1788 round 3: _fetch_pr_branch must distinguish success from
     failure (not just return "" for both) so main() can tell a real gh api

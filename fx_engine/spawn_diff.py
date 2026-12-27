@@ -119,7 +119,8 @@ _DEFAULT_FIXTURE: dict = {
     "agent_memory": "[agent_memory placeholder]",
     "gate_context": "{}",
     "pr_number": "0",
-    "pr_url": f"https://github.com/{_GH_REPO}/pull/0",
+    "pr_url": f"https://github.com/{_CODE_REPO_SLUG}/pull/0",
+    "pr_repo": _CODE_REPO_SLUG,
     "context_summary": "(spawn-diff fixture)",
     "security_triggers": "",
 }
