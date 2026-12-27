@@ -12,9 +12,9 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1971 |
+| engine | 1976 |
 | project | 421 |
-| unclear | 1304 |
+| unclear | 1305 |
 | files | 699 |
 
 | File | engine | project | unclear |
@@ -296,7 +296,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/lib/self-observe-gate.sh | 10 | 2 | 5 |
 | scripts/lib/spec-ready-gate.sh | 2 | 1 | 0 |
 | scripts/lib/state-dir.sh | 1 | 1 | 3 |
-| scripts/lib/telemetry.sh | 3 | 0 | 0 |
+| scripts/lib/telemetry.sh | 5 | 0 | 0 |
 | scripts/lib/trust_id_resolver.py | 1 | 1 | 3 |
 | scripts/lib/worktree-claims.sh | 4 | 1 | 0 |
 | scripts/lib/worktree-registry.sh | 0 | 7 | 16 |
@@ -357,7 +357,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/tail-agents.sh | 1 | 0 | 1 |
 | scripts/task-inventory.py | 1 | 0 | 1 |
 | scripts/team-lead-iteration.sh | 19 | 0 | 5 |
-| scripts/telemetry-erase.sh | 1 | 0 | 1 |
+| scripts/telemetry-erase.sh | 4 | 0 | 1 |
 | scripts/test-auto-plan.sh | 3 | 0 | 0 |
 | scripts/test-spawn-agent-exit-trap.sh | 7 | 0 | 1 |
 | scripts/tests/test_event_id_containment.py | 3 | 0 | 0 |
@@ -394,7 +394,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_api_smoke.py | 1 | 1 | 0 |
 | tests/test_append_loop_metrics.sh | 4 | 0 | 0 |
 | tests/test_assert_not_contains_dash_needle.sh | 1 | 1 | 0 |
-| tests/test_audit_dashboard_tiles.py | 3 | 0 | 10 |
+| tests/test_audit_dashboard_tiles.py | 3 | 0 | 11 |
 | tests/test_audit_registered_hooks.sh | 2 | 0 | 0 |
 | tests/test_audit_replay.py | 2 | 0 | 0 |
 | tests/test_audit_repo_plane.py | 3 | 0 | 22 |

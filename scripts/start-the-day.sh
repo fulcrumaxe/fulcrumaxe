@@ -736,7 +736,7 @@ else
   echo ""
   echo "  Subscription:"
   python3 "$REPO_ROOT/fx_engine/subscription_usage.py" 2>/dev/null | sed 's/^/    /' || echo "    (subscription_usage.py failed)"
-  python3 "$REPO_ROOT/fx_engine/subscription_usage.py" --weekly 2>/dev/null | head -3 | sed 's/^/    /' || true
+  python3 "$REPO_ROOT/fx_engine/subscription_usage.py" --weekly 2>/dev/null | head -4 | sed 's/^/    /' || true
 
   echo ""
   echo "  Self-observe gate:"

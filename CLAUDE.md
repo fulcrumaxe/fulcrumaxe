@@ -675,25 +675,52 @@ Fields sent, exactly — no more:
 map, no repository name or URL, no file paths, no branch names, no
 Discussion or PR content, no usernames, no tokens, no IP address.
 
-Opt in with:
+What is counted, over the last 24 hours: `spawns` is agents started,
+`prs_merged` pull requests merged, `gate_pass` every `pass` verdict from any
+agent role (not merge gates, whatever the field name suggests), `sent_back`
+every `needs-fix` verdict.
+
+`version` is the release date of the installed engine version (`RELEASE` in
+`fx_engine/telemetry_report.py`), not the version number. A count with nothing
+behind it is left out, and a day with no counts sends nothing.
+`python3 fx_engine/telemetry_report.py --dry-run --json` prints what would be
+sent, without the id.
+
+The report goes out from the end of `scripts/start-the-day.sh`, at most once a
+day. A server that cannot be reached is silent; if the server refuses part of a
+report, one line says so, once. The last result is in
+`telemetry-report.json` in the state directory.
+
+A person opts in, in a terminal, from the project. An agent does not:
 
     python3 fx_engine/telemetry_install_id.py --opt-in
 
-This mints the per-install id (32 random hex characters, outside the repo,
-under `fx_engine.state_paths.STATE_DIR`, never derived from hostname, repo
-slug, MAC address, or `git config user.email`) and prints the field list
-above, the disclosure page (https://fulcrumaxe.dev/telemetry.html), and the
-erase command below — before the first report ever goes out. The id itself
-is never printed, logged, or written to `audit.jsonl`.
+It shows the field list above, the disclosure page
+(https://fulcrumaxe.dev/telemetry.html) and the erase command below, then asks
+yes or no; without a terminal it refuses and changes nothing. On yes it mints
+the per-install id (32 random hex characters, outside the repo, under
+`fx_engine.state_paths.STATE_DIR`, never derived from hostname, repo slug, MAC
+address, or `git config user.email`) and notes the yes in the state directory.
+The id itself is never printed, logged, or written to `audit.jsonl`.
+
+The gate in the config is never enough on its own: a config can arrive with a
+clone or a pull. Without that noted yes nothing is sent, and the start of the
+day says that a person decides it in a terminal. A start of day that finds the
+gate off withdraws the yes, so turning the gate back on does not resume
+reporting; opting in again does.
 
 **The order matters: erase first, then delete the state file — never the
 other way round.** To stop reporting and remove every row already sent:
 
     bash scripts/telemetry-erase.sh
 
-The script reads the id itself and issues the `DELETE`, so the id never
-reaches scrollback or a clipboard. Deleting the state file (or the id file
-inside it) before running this forfeits erasure of rows already sent
+The script stops reporting and turns the gate off, then reads the id itself and
+issues the `DELETE`, so the id never reaches scrollback or a clipboard. Only a
+status 200 answer that says `"deleted": true` counts; then the id file is
+deleted too, and a later opt-in is a new install. Otherwise the id is kept and
+reporting stays stopped: run it again. It exits with a failure if the erase
+failed or the gate could not be turned off. Deleting the state file (or the id
+file inside it) before running this forfeits erasure of rows already sent
 permanently — the id is gone locally, but the rows persist server-side under
 an id nobody can reproduce anymore.
 

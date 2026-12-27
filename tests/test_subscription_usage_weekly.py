@@ -257,6 +257,37 @@ class TestSumTokensByModel:
 # ---------------------------------------------------------------------------
 
 class TestWeeklyUsage:
+    @pytest.fixture(autouse=True)
+    def _own_plans_file(self, tmp_path, monkeypatch):
+        """Invented quotas: the arithmetic is tested, not anyone's plan."""
+        plans_file = tmp_path / "own-plans.json"
+        plans_file.write_text(json.dumps({"plans": {"max-20x": {
+            "weekly": {"sonnet_hours_quota": 50, "opus_hours_quota": 5}}}}))
+        monkeypatch.setattr(su, "_plans_file", lambda: plans_file)
+
+    def test_without_a_plans_file_the_percentage_is_not_known(self, tmp_path, monkeypatch, capsys):
+        monkeypatch.setattr(su, "_plans_file", lambda: tmp_path / "absent.json")
+        monkeypatch.setattr(su, "_projects_dir", lambda: tmp_path / "none")
+        result = su.weekly_usage(plan="max-20x")
+        for model in ("sonnet", "opus"):
+            assert result[f"weekly_pct_{model}"] is None
+            assert result[f"{model}_hours_quota"] is None
+            assert result[f"{model}_hours_used"] == 0.0
+
+        monkeypatch.setattr(sys, "argv", ["subscription_usage.py", "--weekly"])
+        su.main()
+        lines = capsys.readouterr().out.splitlines()
+        assert len(lines) == 4  # start-the-day.sh shows the first four
+        assert "not known" in lines[1] and "not known" in lines[2]
+        assert "%" not in lines[1] + lines[2]
+        assert "/usage" in lines[3] and "subscription-plans.json" in lines[3]
+
+    def test_weekly_numbers_alone_keep_the_window_quota(self):
+        plans = su._load_plans()
+        assert plans["max-20x"]["weekly"]["sonnet_hours_quota"] == 50
+        assert plans["max-20x"]["tokens_quota"] == su._BUILTIN_PLANS["max-20x"]["tokens_quota"]
+        assert plans["pro"] == su._BUILTIN_PLANS["pro"]
+
     def test_output_shape(self, tmp_path):
         """weekly_usage() returns all required keys."""
         projects_dir = tmp_path / "empty_projects"
@@ -283,7 +314,7 @@ class TestWeeklyUsage:
         assert result["weekly_pct_opus"] == 0.0
 
     def test_sonnet_hours_math(self, tmp_path):
-        """4M Sonnet tokens → 1.0 Sonnet-hour → 100%/240h ≈ 0.42%."""
+        """4M Sonnet tokens → 1.0 Sonnet-hour → 2% of 50h."""
         now = datetime.now(timezone.utc)
         # Put entry inside the weekly window (within last 7 days)
         ts = now - timedelta(days=1)
@@ -299,12 +330,11 @@ class TestWeeklyUsage:
 
         # 4M tokens / 4M tokens-per-hour = 1 hour
         assert abs(result["sonnet_hours_used"] - 1.0) < 0.01
-        # 1h / 240h quota * 100 ≈ 0.42%
-        expected_pct = 1.0 / 240 * 100
+        expected_pct = 1.0 / 50 * 100
         assert abs(result["weekly_pct_sonnet"] - expected_pct) < 0.01
 
     def test_opus_hours_math(self, tmp_path):
-        """800K Opus tokens → 1.0 Opus-hour → 100%/24h ≈ 4.17%."""
+        """800K Opus tokens → 1.0 Opus-hour → 20% of 5h."""
         now = datetime.now(timezone.utc)
         ts = now - timedelta(days=1)
         e = _make_entry(ts, input_tokens=400_000, output_tokens=400_000, model="claude-opus-4-5")
@@ -318,7 +348,7 @@ class TestWeeklyUsage:
                     result = su.weekly_usage(plan="max-20x", now=now)
 
         assert abs(result["opus_hours_used"] - 1.0) < 0.01
-        expected_pct = 1.0 / 24 * 100
+        expected_pct = 1.0 / 5 * 100
         assert abs(result["weekly_pct_opus"] - expected_pct) < 0.01
 
     def test_window_start_equals_last_reset(self, tmp_path):
@@ -387,16 +417,6 @@ class TestCLIWeekly:
         assert isinstance(data, dict)
         return data
 
-    def test_cli_weekly_json_produces_numeric_sonnet_pct(self):
-        data = self._run_weekly_json()
-        assert "weekly_pct_sonnet" in data
-        assert isinstance(data["weekly_pct_sonnet"], (int, float))
-
-    def test_cli_weekly_json_produces_numeric_opus_pct(self):
-        data = self._run_weekly_json()
-        assert "weekly_pct_opus" in data
-        assert isinstance(data["weekly_pct_opus"], (int, float))
-
     def test_cli_weekly_json_has_time_to_reset(self):
         data = self._run_weekly_json()
         ttr = data.get("time_to_reset", "")
@@ -415,7 +435,15 @@ class TestCLIWeekly:
         assert "opus" in out.lower()
         assert "reset in" in out.lower()
 
-    def test_cli_weekly_plan_override(self):
-        data = self._run_weekly_json(["--plan", "pro"])
+    def test_cli_weekly_plan_override(self, tmp_path, monkeypatch, capsys):
+        plans_file = tmp_path / "plans.json"
+        plans_file.write_text(json.dumps({"plans": {"pro": {
+            "weekly": {"sonnet_hours_quota": 7, "opus_hours_quota": 0}}}}))
+        monkeypatch.setattr(su, "_plans_file", lambda: plans_file)
+        monkeypatch.setattr(su, "_projects_dir", lambda: tmp_path / "none")
+        monkeypatch.setattr(sys, "argv", ["subscription_usage.py", "--weekly", "--json", "--plan", "pro"])
+        su.main()
+        data = json.loads(capsys.readouterr().out)
         assert data["plan"] == "pro"
-        assert data["sonnet_hours_quota"] == 40
+        assert (data["sonnet_hours_quota"], data["opus_hours_quota"]) == (7, 0)
+        assert (data["weekly_pct_sonnet"], data["weekly_pct_opus"]) == (0.0, 0.0)

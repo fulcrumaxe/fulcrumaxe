@@ -819,7 +819,6 @@ tests/test_stats_screen_workers.py	F401	1	`unittest.mock.patch` imported but unu
 tests/test_status_page.py	F401	1	`pytest` imported but unused
 tests/test_subscription_usage.py	F401	1	`pytest` imported but unused
 tests/test_subscription_usage.py	F401	1	`tempfile` imported but unused
-tests/test_subscription_usage_weekly.py	F401	1	`pytest` imported but unused
 tests/test_subscription_usage_weekly.py	F401	1	`tempfile` imported but unused
 tests/test_substrate_reaper_and_inflight.py	F401	1	`time` imported but unused
 tests/test_sweep_premature_closes.py	F401	1	`pytest` imported but unused
