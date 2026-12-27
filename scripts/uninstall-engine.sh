@@ -917,7 +917,7 @@ def remove_timer():
         # A unit records its project; an older one is told by the script it runs.
         record = re.search(r"^# fx-project=(.+)$", text, re.M)
         if record:
-            if os.path.realpath(record.group(1).strip()) != root:
+            if os.path.realpath(record.group(1)) != root:
                 continue
         elif not any(re.search(rf"(?<![^\s\"'=]){re.escape(s)}(?![^\s\"'])", text) for s in scripts):
             continue

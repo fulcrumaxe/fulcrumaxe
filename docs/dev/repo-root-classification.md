@@ -12,9 +12,9 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1967 |
+| engine | 1968 |
 | project | 437 |
-| unclear | 1297 |
+| unclear | 1299 |
 | files | 697 |
 
 | File | engine | project | unclear |
@@ -647,7 +647,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_spawn_agent_includes_template_body.sh | 4 | 0 | 4 |
 | tests/test_spawn_agent_pr_amend_e2e.sh | 4 | 0 | 0 |
 | tests/test_spawn_agent_pr_branch_validation.sh | 2 | 0 | 4 |
-| tests/test_spawn_agent_readonly_claims.sh | 9 | 1 | 2 |
+| tests/test_spawn_agent_readonly_claims.sh | 10 | 1 | 2 |
 | tests/test_spawn_agent_start_run.sh | 5 | 0 | 6 |
 | tests/test_spawn_browser_tester_drain.sh | 2 | 0 | 4 |
 | tests/test_spawn_enforcement_gates.sh | 4 | 0 | 4 |
@@ -708,7 +708,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_verify_test_deps_declared.sh | 3 | 1 | 0 |
 | tests/test_verify_tree.sh | 2 | 0 | 0 |
 | tests/test_worktree_cap_guard.sh | 2 | 0 | 0 |
-| tests/test_worktree_claims.sh | 8 | 0 | 0 |
+| tests/test_worktree_claims.sh | 8 | 0 | 2 |
 | tests/test_worktree_context_guard.sh | 2 | 1 | 3 |
 | tests/test_worktree_ground_check.sh | 2 | 0 | 0 |
 | tests/test_worktree_node_modules_symlink.sh | 2 | 0 | 2 |
