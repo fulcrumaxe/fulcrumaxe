@@ -48,10 +48,8 @@ _ID_RE = re.compile(r"[0-9a-f]{32}")
 DISCLOSURE_URL = "https://fulcrumaxe.dev/telemetry.html"
 ERASE_COMMAND = "bash scripts/telemetry-erase.sh"
 
-# The exact field set the payload ships (AC-9, PR-b). Defined here, once, so
-# the disclosure printed at opt-in (and again at first send, PR-b's AC-17)
-# can never drift from the actual payload -- PR-b's payload builder should
-# import DISCLOSED_FIELDS rather than re-deriving the list.
+# The exact field set the payload ships. The disclosure printed at opt-in (or
+# before the first send) lists these; a test holds the report to them.
 DISCLOSED_FIELDS: tuple[str, ...] = (
     "install",
     "version",
@@ -78,7 +76,7 @@ def read_id() -> str | None:
 
     A shape mismatch (truncated write, a clobbered or hand-edited file) is
     treated as absent rather than passed through: this value flows straight
-    into the erase wrapper's DELETE body and, in PR-b, the report payload,
+    into the erase wrapper's DELETE body and the report payload,
     so a malformed value should skip the day exactly like a missing file
     does (AC-7's guard), not get sent anywhere.
     """
@@ -117,14 +115,15 @@ def ensure_id() -> str:
 
 
 def format_disclosure() -> str:
-    """The text printed at opt-in (and again at first send, PR-b) -- the
+    """The text printed at opt-in (or before the first send) -- the
     field list, the disclosure URL, and the erase command. Never the id
     itself (AC-16).
     """
     lines = ["Telemetry report enabled. At most once a day, this sends:"]
     lines.extend(f"  - {field}" for field in DISCLOSED_FIELDS)
+    lines.append('"version" is the release date of the installed engine version.')
     lines.append(f"Details: {DISCLOSURE_URL}")
-    lines.append(f"Erase everything ever sent: {ERASE_COMMAND}")
+    lines.append(f"Stop sending and erase everything ever sent: {ERASE_COMMAND}")
     return "\n".join(lines)
 
 
@@ -138,6 +137,9 @@ def opt_in() -> str:
     cp.load()
     cp.set("gates.telemetry_report", True)
     ensure_id()
+    # Shown here, so the first send does not show it again.
+    from fx_engine import telemetry_report  # noqa: PLC0415 -- it imports this module
+    telemetry_report.mark_disclosed()
     return format_disclosure()
 
 

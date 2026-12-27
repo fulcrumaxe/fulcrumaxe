@@ -675,7 +675,18 @@ Fields sent, exactly — no more:
 map, no repository name or URL, no file paths, no branch names, no
 Discussion or PR content, no usernames, no tokens, no IP address.
 
-Opt in with:
+`version` is the release date of the installed engine version (`RELEASE` in
+`fx_engine/telemetry_report.py`), not the version number. A count with nothing
+behind it is left out, and a day with no counts sends nothing.
+`python3 fx_engine/telemetry_report.py --dry-run --json` prints what would be
+sent, without the id.
+
+The report goes out from the end of `scripts/start-the-day.sh`, at most once a
+day. A server that cannot be reached is silent; if the server refuses part of a
+report, one line says so, once. The last result is in
+`telemetry-report.json` in the state directory.
+
+Opt in with (from the project):
 
     python3 fx_engine/telemetry_install_id.py --opt-in
 
@@ -684,15 +695,18 @@ under `fx_engine.state_paths.STATE_DIR`, never derived from hostname, repo
 slug, MAC address, or `git config user.email`) and prints the field list
 above, the disclosure page (https://fulcrumaxe.dev/telemetry.html), and the
 erase command below — before the first report ever goes out. The id itself
-is never printed, logged, or written to `audit.jsonl`.
+is never printed, logged, or written to `audit.jsonl`. Turning the gate on any
+other way mints no id: nothing is sent, and the start of the day names the
+command above.
 
 **The order matters: erase first, then delete the state file — never the
 other way round.** To stop reporting and remove every row already sent:
 
     bash scripts/telemetry-erase.sh
 
-The script reads the id itself and issues the `DELETE`, so the id never
-reaches scrollback or a clipboard. Deleting the state file (or the id file
+The script turns the gate off, then reads the id itself and issues the
+`DELETE`, so the id never reaches scrollback or a clipboard. If the request
+fails it says so; run it again. Deleting the state file (or the id file
 inside it) before running this forfeits erasure of rows already sent
 permanently — the id is gone locally, but the rows persist server-side under
 an id nobody can reproduce anymore.

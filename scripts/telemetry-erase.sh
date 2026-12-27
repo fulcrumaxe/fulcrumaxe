@@ -39,10 +39,25 @@ if [ "$DRY_RUN" = true ]; then
   exit 0
 fi
 
-curl -sS --connect-timeout 1 --max-time 1.5 --retry 0 \
-  -X DELETE "https://fulcrumaxe.dev/api/telemetry" \
+URL="https://fulcrumaxe.dev/api/telemetry"
+# For tests: a server on this machine, and nothing else.
+if [ -n "${FX_TELEMETRY_URL:-}" ]; then
+  [[ "$FX_TELEMETRY_URL" =~ ^http://127\.0\.0\.1:[0-9]+/[A-Za-z0-9/_-]*$ ]] || { echo "FX_TELEMETRY_URL must be on 127.0.0.1." >&2; exit 2; }
+  URL="$FX_TELEMETRY_URL"
+fi
+
+# Stop sending first: tomorrow's start must not put back what is erased now.
+if python3 "$REPO_ROOT/fx_engine/control_plane.py" set gates.telemetry_report false >/dev/null; then
+  echo "Reporting is off (gates.telemetry_report = false)."
+else
+  echo "Could not turn gates.telemetry_report off; set it to false yourself." >&2
+fi
+
+# The id goes in on stdin, not on the command line. An error status is a failure.
+printf '{"install": "%s"}' "$INSTALL_ID" | curl -sS --fail --connect-timeout 1 --max-time 1.5 --retry 0 \
+  --noproxy 127.0.0.1 -X DELETE "$URL" \
   -H "Content-Type: application/json" \
-  -d "{\"install\": \"${INSTALL_ID}\"}" \
+  --data-binary @- \
   -o /dev/null
 RC=$?
 

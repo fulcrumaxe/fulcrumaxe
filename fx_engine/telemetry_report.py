@@ -1,54 +1,246 @@
-"""fx_engine/telemetry_report.py — pure-read payload builder for the opt-in
-telemetry report (D#2565).
+"""fx_engine/telemetry_report.py — the opt-in daily counter report: what goes
+in it, when it is due, and what became of it (D#2565).
 
-PR-a (this file, this PR) ships only the network-safety seam:
-:func:`maybe_send` is the single Python-side function that would ever
-initiate a report send, and at gate-off (the default) it returns
-immediately without importing ``socket``, ``requests``, or ``urllib``, or
-touching the network in any way whatsoever -- this is what the Python
-level-0 guard test targets (a pytest that patches ``socket.socket`` and
-``socket.getaddrinfo`` to raise, then calls this function with the gate
-off; the call must return cleanly with neither patch invoked).
+This module reads and writes local files only and opens no connection.
+``scripts/lib/telemetry.sh`` does the send, with ``curl``.
 
-The counts read + payload assembly -- a ``counts`` dict with exactly
-``{spawns, prs_merged, gate_pass, sent_back}``, no ``failures`` key, and the
-``--dry-run --json`` CLI that prints it -- lands in PR-b, along with the
-actual send. The send itself is ``curl`` via ``scripts/lib/telemetry.sh``,
-not Python: ``requests`` isn't installed on the reference host, and a bare
-``urllib.request.urlopen`` with no timeout was measured hanging past 120s
-during Spec review. Left as :class:`NotImplementedError` here rather than
-guessed at, so PR-b's payload shape isn't pre-empted by this PR.
+    --dry-run --json   print the report that would be sent; changes nothing
+    --prepare          if a report is due, print it (stdout) and mark today done;
+                       the first one is preceded by the disclosure (stderr)
+    --record CODE      note how the send went (the server's answer on stdin)
+
+The state file (``STATE_DIR/telemetry-report.json``) holds the day of the last
+attempt, whether the disclosure has been shown, and the last result. It never
+holds the install id.
 """
 from __future__ import annotations
 
+import argparse
+import json
+import os
+import re
 import sys
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 # Allow running as a script from repo root (mirrors control_plane.py).
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from fx_engine import control_plane  # noqa: E402
+from fx_engine import control_plane, state_paths, telemetry_install_id  # noqa: E402
+from fx_engine.agent_run_tracker import _ORPHAN_ROLE  # noqa: E402
+
+# (engine version, the date it was set). The server takes a date as the version,
+# and an install carries none, so the pair lives here. A test fails when
+# engine_version is bumped without moving both.
+RELEASE = ("0.4.9", "2026.12.10")
+
+WINDOW_HOURS = 24
+STATE_FILENAME = "telemetry-report.json"
 
 
-def maybe_send(counts: dict | None = None) -> None:
-    """The Python-side telemetry entry point.
+def os_family(platform: str = sys.platform) -> str:
+    if platform.startswith("linux"):
+        return "linux"
+    if platform == "darwin":
+        return "macos"
+    if platform in ("win32", "cygwin"):
+        return "windows"
+    return "other"
 
-    At gate-off this returns immediately -- no socket, no DNS, no
-    subprocess. PR-a never calls this with the gate on; PR-b wires the
-    actual send (curl, via scripts/lib/telemetry.sh) behind this seam.
+
+def read_counts(now: datetime | None = None) -> dict[str, int]:
+    """Counts for the last 24 hours from the stats store, read-only.
+
+    A count with nothing behind it is left out, never sent as 0. Raises when
+    the store exists but cannot be read (another process writing to it).
+    """
+    db = state_paths.STATS_DB
+    if not db.exists():
+        return {}
+    import duckdb  # noqa: PLC0415
+
+    since = (now or datetime.now(timezone.utc)) - timedelta(hours=WINDOW_HOURS)
+    since_utc = since.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    verdicts = (
+        "SELECT count(*) FROM metric_event WHERE metric = 'role_verdict' "
+        "AND ts >= CAST(? AS TIMESTAMP) AND json_extract_string(tags, '$.verdict') = ?"
+    )
+    queries = {
+        "spawns": (
+            "agent_run",
+            "SELECT count(*) FROM agent_run WHERE epoch(start_ts) >= ? AND role <> ?",
+            [since.timestamp(), _ORPHAN_ROLE],
+        ),
+        "prs_merged": (
+            "metric_event",
+            "SELECT count(DISTINCT json_extract_string(tags, '$.pr')) FROM metric_event "
+            "WHERE metric = 'time_to_merge_seconds' AND ts >= CAST(? AS TIMESTAMP)",
+            [since_utc],
+        ),
+        "gate_pass": ("metric_event", verdicts, [since_utc, "pass"]),
+        "sent_back": ("metric_event", verdicts, [since_utc, "needs-fix"]),
+    }
+    conn = duckdb.connect(str(db), read_only=True)
+    try:
+        tables = {r[0] for r in conn.execute(
+            "SELECT table_name FROM information_schema.tables").fetchall()}
+        counts = {}
+        for name, (table, sql, args) in queries.items():
+            if table in tables:
+                value = conn.execute(sql, args).fetchone()[0]
+                if value:
+                    counts[name] = int(value)
+        return counts
+    finally:
+        conn.close()
+
+
+def build_report(install: str, counts: dict[str, int]) -> dict:
+    return {
+        "install": install,
+        "version": RELEASE[1],
+        "os": os_family(),
+        "window_hours": WINDOW_HOURS,
+        "counts": counts,
+    }
+
+
+def _state_path() -> Path:
+    return state_paths.STATE_DIR / STATE_FILENAME
+
+
+def read_state() -> dict:
+    try:
+        state = json.loads(_state_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return state if isinstance(state, dict) else {}
+
+
+def write_state(state: dict) -> None:
+    path = _state_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.name}.{os.getpid()}")
+    tmp.write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def _note(state: dict, result: str, **more) -> None:
+    state["last"] = {
+        "at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "result": result,
+        **more,
+    }
+    write_state(state)
+
+
+def mark_disclosed() -> None:
+    write_state({**read_state(), "disclosed": True})
+
+
+def prepare(today: str | None = None) -> str | None:
+    """The report to send now, as JSON, or ``None``.
+
+    Marks the day before returning, so a send that fails is not tried again
+    until tomorrow. A day with nothing to report, or a store that cannot be
+    read, is not marked and gets another chance at the next start.
     """
     if not control_plane.check_gate("telemetry_report"):
-        return
-    raise NotImplementedError("send seam wired in PR-b (D#2565)")
+        return None
+    install = telemetry_install_id.read_id()
+    if install is None:
+        print(
+            "telemetry_report is on but this install has no id, so nothing is sent. "
+            f"Run: python3 {telemetry_install_id.__file__} --opt-in",
+            file=sys.stderr,
+        )
+        return None
+    today = today or date.today().isoformat()
+    state = read_state()
+    if state.get("day") == today:
+        return None
+    try:
+        counts = read_counts()
+    except Exception:  # noqa: BLE001 -- a busy or damaged store must not stop the day
+        _note(state, "skipped: the stats store could not be read")
+        return None
+    if not counts:
+        _note(state, "nothing to report")
+        return None
+    if not state.get("disclosed"):
+        print(telemetry_install_id.format_disclosure(), file=sys.stderr)
+    state.update(day=today, disclosed=True)
+    _note(state, "sending")
+    return json.dumps(build_report(install, counts))
+
+
+def record(status: int, body: str) -> str | None:
+    """Note how a send went. Returns a line to show when the server refused
+    something, once per kind of refusal; an unreachable server says nothing.
+    """
+    try:
+        answer = json.loads(body)
+    except ValueError:
+        answer = {}
+    if not isinstance(answer, dict):
+        answer = {}
+    raw = answer.get("rejected")
+    # The names come from the server: keep only what a field name looks like.
+    rejected = sorted(
+        {str(n) for n in raw if re.fullmatch(r"[a-z_.]{1,40}", str(n))}
+    ) if isinstance(raw, list) else []
+    refused = bool(raw) or status in (400, 413)
+
+    if status == 0:
+        result = "no answer from the server"
+    elif status == 202 and not refused:
+        result = "accepted"
+    elif status == 202:
+        result = "accepted, but the server dropped fields"
+    else:
+        result = "refused"
+
+    state = read_state()
+    signature = f"{status}:{','.join(rejected)}"
+    tell = refused and state.get("told") != signature
+    if refused:
+        state["told"] = signature
+    elif status == 202:
+        state.pop("told", None)
+    _note(state, result, http_status=status, rejected=rejected)
+
+    if not tell:
+        return None
+    fields = f", fields: {', '.join(rejected)}" if rejected else ""
+    return (
+        f"telemetry_report: the server refused something in the report (HTTP {status}{fields}). "
+        f"Details: {_state_path()}"
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
-    print(
-        "fx_engine/telemetry_report.py: the payload builder (--dry-run --json) "
-        "lands in PR-b (D#2565) -- this PR ships only the network-safety seam.",
-        file=sys.stderr,
-    )
-    return 1
+    p = argparse.ArgumentParser(prog="telemetry_report")
+    g = p.add_mutually_exclusive_group(required=True)
+    g.add_argument("--dry-run", action="store_true", help="Print the report; change nothing.")
+    g.add_argument("--prepare", action="store_true", help="Print the report if one is due.")
+    g.add_argument("--record", metavar="CODE", help="Note a send; the answer on stdin.")
+    p.add_argument("--json", action="store_true", help="(--dry-run prints JSON either way)")
+    args = p.parse_args(argv)
+
+    if args.dry_run:
+        # The id is never printed, so the preview shows a stand-in.
+        print(json.dumps(build_report("<this install's id>", read_counts()), indent=2))
+        return 0
+    if args.prepare:
+        report = prepare()
+        if report:
+            print(report)
+        return 0
+    status = int(args.record) if args.record.isdigit() else 0
+    line = record(status, sys.stdin.read(65536))
+    if line:
+        print(line, file=sys.stderr)
+    return 0
 
 
 if __name__ == "__main__":
