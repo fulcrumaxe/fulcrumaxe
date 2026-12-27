@@ -176,8 +176,11 @@ _wtc_finished_mark() {
   printf '%s/fx-agent-finished' "$git_dir"
 }
 
-# $1 = the stopped agent's own transcript, $2 = the project root. Marks the
-# directory the agent worked in, if it is a linked worktree of this project.
+# $1 = the stopped agent's own transcript, $2 = the project root, $3 = its id.
+# Marks the directory the agent worked in, if it is a linked worktree of this
+# project made for that agent (agent-<id>). A helper or reviewer that only
+# started in another agent's worktree releases nothing, and neither does an
+# agent whose id is not known.
 wtc_mark_finished_from_transcript() {
   local wt_path mark ours theirs
   wt_path=$(python3 -c '
@@ -195,6 +198,7 @@ with open(sys.argv[1], encoding="utf-8", errors="replace") as transcript:
   [[ -n "$wt_path" && -d "$wt_path" && -n "$2" ]] || return 0
   # the worktree itself, not a folder the agent happened to start below it
   wt_path=$(git -C "$wt_path" rev-parse --show-toplevel 2>/dev/null) || return 0
+  [[ -n "${3:-}" && "${wt_path##*/}" == "agent-$3" ]] || return 0
   ours=$(git -C "$2" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0
   theirs=$(git -C "$wt_path" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0
   mark=$(_wtc_finished_mark "$wt_path") || return 0
@@ -216,9 +220,16 @@ _wtc_stopped_at() {
   stat -c %Y "$mark" 2>/dev/null || stat -f %m "$mark" 2>/dev/null
 }
 
-# Commits that are on no remote branch.
+# Commits that are on no remote branch. Prints nothing and fails when git does
+# not answer: unknown is not zero.
 _wtc_unpushed() {
-  git -C "$1" rev-list --count HEAD --not --remotes 2>/dev/null || echo 0
+  git -C "$1" rev-list --count HEAD --not --remotes 2>/dev/null
+}
+
+# True only when git says there is neither uncommitted nor unpushed work.
+_wtc_nothing_to_hold() { # <worktree> <number of uncommitted files>
+  (( $2 == 0 )) && git -C "$1" status --porcelain >/dev/null 2>&1 \
+    && [[ "$(_wtc_unpushed "$1")" == "0" ]]
 }
 
 _wtc_released_by_hand() {
@@ -261,8 +272,12 @@ wtc_describe() {
   else
     line="$line $(( seconds / 86400 )) days ago"
   fi
-  unpushed=$(_wtc_unpushed "$wt_path")
-  (( unpushed > 0 )) && line="$line, $(_wtc_count "$unpushed" commit) not pushed"
+  unpushed=$(_wtc_unpushed "$wt_path") || unpushed=""
+  if [[ -z "$unpushed" ]]; then
+    line="$line, git does not say what is pushed"
+  elif (( unpushed > 0 )); then
+    line="$line, $(_wtc_count "$unpushed" commit) not pushed"
+  fi
   (( WTC_DIRTY_COUNT > 0 )) && line="$line, $(_wtc_count "$WTC_DIRTY_COUNT" file) not committed"
   if [[ "$WTC_CLASS" == "STOPPED" ]]; then
     line="$line; free at $(date -d "@$WTC_FREE_AT" '+%a %H:%M' 2>/dev/null || date -r "$WTC_FREE_AT" '+%a %H:%M')"
@@ -691,7 +706,7 @@ wtc_classify() {
   if stopped_at=$(_wtc_stopped_at "$wt_path"); then
     WTC_FREE_AT=$(( stopped_at + hold ))
     if _wtc_released_by_hand "$wt_path" || (( $(_wtc_now_epoch) >= WTC_FREE_AT )) \
-        || { (( dirty_count == 0 )) && (( $(_wtc_unpushed "$wt_path") == 0 )); }; then
+        || _wtc_nothing_to_hold "$wt_path" "$dirty_count"; then
       WTC_CLASS="FINISHED"
       WTC_REASON="its agent has stopped and nothing is being held"
     else
@@ -954,7 +969,7 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
     list) wtc_cmd_list ;;
     census) wtc_cmd_census ;;
     explain) shift; wtc_cmd_explain "${1:-}" ;;
-    mark-finished) shift; wtc_mark_finished_from_transcript "${1:-}" "${2:-}" ;;
+    mark-finished) shift; wtc_mark_finished_from_transcript "${1:-}" "${2:-}" "${3:-}" ;;
     release) shift; wtc_release "${1:-}" ;;
     *)
       echo "usage: worktree-claims.sh {list|census|explain <path>|release <path>}" >&2

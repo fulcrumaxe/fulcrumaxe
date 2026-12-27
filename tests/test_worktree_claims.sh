@@ -1063,11 +1063,17 @@ BEFORE="$(_claims "$WT_F" agent-f)"
 assert_contains "WC-F1: before the agent stops, its committed file is claimed" "src/done.txt" "$BEFORE"
 assert_contains "WC-F1: and its uncommitted one" "src/half.txt" "$BEFORE"
 
-bash "$WTC_LIB" mark-finished "$FIXTURE_ROOT/agent.jsonl" "$FIXTURE_ROOT/elsewhere"
+bash "$WTC_LIB" mark-finished "$FIXTURE_ROOT/agent.jsonl" "$FIXTURE_ROOT/elsewhere" f
 assert_contains "WC-F2: another project's worktree is not marked" "src/half.txt" "$(_claims "$WT_F" agent-f)"
 
+_marked() { [[ -f "$(git -C "$WT_F" rev-parse --absolute-git-dir)/fx-agent-finished" ]] && echo yes || echo no; }
+bash "$WTC_LIB" mark-finished "$FIXTURE_ROOT/agent.jsonl" "$MAIN" g
+assert_eq "WC-F2: a second agent that stops in the live one's worktree marks nothing" "no" "$(_marked)"
+bash "$WTC_LIB" mark-finished "$FIXTURE_ROOT/agent.jsonl" "$MAIN" ""
+assert_eq "WC-F2: an agent without an id marks nothing" "no" "$(_marked)"
+
 sleep 1
-bash "$WTC_LIB" mark-finished "$FIXTURE_ROOT/agent.jsonl" "$MAIN"
+bash "$WTC_LIB" mark-finished "$FIXTURE_ROOT/agent.jsonl" "$MAIN" f
 AFTER="$(_claims "$WT_F" agent-f)"
 assert_contains "WC-F3: stopped with an unpushed commit: still claimed" "src/done.txt" "$AFTER"
 assert_contains "WC-F3: and its uncommitted file too" "src/half.txt" "$AFTER"
@@ -1097,8 +1103,17 @@ git -C "$WT_F" add src/half.txt
 _commit "$WT_F" "finish"
 git -C "$WT_F" push --quiet origin agent-f
 sleep 1
-bash "$WTC_LIB" mark-finished "$FIXTURE_ROOT/agent.jsonl" "$MAIN"
+bash "$WTC_LIB" mark-finished "$FIXTURE_ROOT/agent.jsonl" "$MAIN" f
 assert_empty "WC-F7: stopped with everything pushed: nothing is held" "$(_claims "$WT_F" agent-f)"
+
+# a git that cannot count the unpushed commits
+mkdir -p "$FIXTURE_ROOT/brokengit"
+printf '#!/usr/bin/env bash\n[[ " $* " == *" rev-list --count HEAD --not --remotes "* ]] && exit 128\nexec %q "$@"\n' \
+  "$(command -v git)" > "$FIXTURE_ROOT/brokengit/git"
+chmod +x "$FIXTURE_ROOT/brokengit/git"
+assert_contains "WC-F7: git does not say what is pushed: the claim holds" "src/done.txt" \
+  "$(PATH="$FIXTURE_ROOT/brokengit:$PATH" _claims "$WT_F" agent-f)"
+assert_empty "WC-F7: and only for a day" "$(PATH="$FIXTURE_ROOT/brokengit:$PATH" _claims "$WT_F" agent-f 2)"
 
 sleep 1
 echo "more" > "$WT_F/src/next.txt"
@@ -1107,7 +1122,7 @@ _commit "$WT_F" "more work"
 assert_contains "WC-F8: one that commits again claims again" "src/next.txt" "$(_claims "$WT_F" agent-f)"
 
 sleep 1
-bash "$WTC_LIB" mark-finished "$FIXTURE_ROOT/agent.jsonl" "$MAIN"
+bash "$WTC_LIB" mark-finished "$FIXTURE_ROOT/agent.jsonl" "$MAIN" f
 (
   source "$WTC_LIB"
   _WTC_REPO_ROOT="$MAIN"

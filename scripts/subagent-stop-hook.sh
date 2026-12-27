@@ -142,7 +142,7 @@ PARSE_OK="${PARSE_OK:-false}"
 
 # A finished agent lets go of its files (scripts/lib/worktree-claims.sh).
 if [[ -n "${OWN_TRANSCRIPT_PATH:-}" ]]; then
-  bash "$SCRIPT_DIR/lib/worktree-claims.sh" mark-finished "$OWN_TRANSCRIPT_PATH" "$REPO_ROOT" >/dev/null 2>&1 || true
+  bash "$SCRIPT_DIR/lib/worktree-claims.sh" mark-finished "$OWN_TRANSCRIPT_PATH" "$REPO_ROOT" "${AGENT_ID:-}" >/dev/null 2>&1 || true
 fi
 
 # ── 3. Derive idempotent event-id ─────────────────────────────────────────────
