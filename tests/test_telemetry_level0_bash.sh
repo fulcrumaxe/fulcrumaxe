@@ -111,14 +111,9 @@ assert_no_stub_called "id missing"
 assert_file_absent "no id file was minted by the send path" "$SCRATCH_STATE_DIR/telemetry-install-id"
 
 echo ""
-echo "== Sanity: gate on, install id present -> PR-a still makes no network call =="
-# PR-a has no payload/send logic yet, and scripts/lib/telemetry.sh does not
-# call fx_engine/telemetry_report.py's maybe_send() seam at all (confirmed by
-# tracing telemetry.sh's exit paths during D#2565 review) — this documents
-# current behaviour without claiming it satisfies an AC that belongs to
-# PR-b. Wiring the seam in, and distinguishing "network unreachable"
-# (silent, by design) from "the send seam itself malfunctioned" (should not
-# be silent), is a PR-b item.
+echo "== Gate on, id present, nothing to report -> no network =="
+# An empty state dir has no counts. The send itself is covered against a local
+# server in tests/test_telemetry_send.py.
 clear_stub_markers
 printf 'deadbeefdeadbeefdeadbeefdeadbeef\n' > "$SCRATCH_STATE_DIR/telemetry-install-id"
 chmod 0600 "$SCRATCH_STATE_DIR/telemetry-install-id"
@@ -128,7 +123,7 @@ OUT=$(AF_CONTROL_PLANE_CONFIG="$CONFIG_SCRATCH/config.json" \
   bash "$TELEMETRY_SH" 2>&1)
 RC=$?
 assert_exit_0 "telemetry.sh exits 0 with gate on, id present" "$RC"
-assert_no_stub_called "PR-a ships no send path yet"
+assert_no_stub_called "nothing to report"
 
 echo ""
 echo "================================"

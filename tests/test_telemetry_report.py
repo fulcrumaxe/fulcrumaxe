@@ -1,4 +1,5 @@
-"""Tests for the opt-in telemetry report — PR-a foundation (D#2565).
+"""Tests for the opt-in telemetry report: gate, id and disclosure (D#2565).
+The send itself is covered in tests/test_telemetry_send.py.
 
 Covers AC-1 (gate default/backfill), AC-2 (Python level-0 network guard),
 AC-4/AC-5/AC-6 (install id shape, location, uniqueness, never-minted-on-read),
@@ -19,8 +20,6 @@ import re
 import socket
 import sys
 from pathlib import Path
-
-import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -69,26 +68,15 @@ def _raise(*_args, **_kwargs):
 
 
 class TestLevel0GuardPython:
-    def test_maybe_send_no_socket_when_gate_off(self, monkeypatch, tmp_path):
+    def test_prepare_no_socket_when_gate_off(self, monkeypatch, tmp_path):
         monkeypatch.setenv("AF_CONTROL_PLANE_CONFIG", str(tmp_path / "config.json"))
+        monkeypatch.setenv("AUTONOMOUS_TEAM_STATE_DIR", str(tmp_path / "state"))
         monkeypatch.setattr(socket, "socket", _raise)
         monkeypatch.setattr(socket, "getaddrinfo", _raise)
 
-        # Must return cleanly — neither patch fires.
-        telemetry_report.maybe_send()
-
-    def test_maybe_send_raises_not_implemented_when_gate_on(self, monkeypatch, tmp_path):
-        # Gate-on path is PR-b's to build; PR-a proves it's not silently a
-        # no-op (a bare `return` here would be indistinguishable from the
-        # gate-off case and mask a regression PR-b needs to actually wire).
-        config_path = tmp_path / "config.json"
-        monkeypatch.setenv("AF_CONTROL_PLANE_CONFIG", str(config_path))
-        cp = ControlPlane(config_path=config_path)
-        cp.load()
-        cp.set("gates.telemetry_report", True)
-
-        with pytest.raises(NotImplementedError):
-            telemetry_report.maybe_send()
+        # Must return cleanly — neither patch fires, and nothing is written.
+        assert telemetry_report.prepare() is None
+        assert not (tmp_path / "state").exists()
 
 
 # ---------------------------------------------------------------------------

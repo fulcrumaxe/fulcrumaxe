@@ -12,7 +12,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1969 |
+| engine | 1974 |
 | project | 432 |
 | unclear | 1303 |
 | files | 698 |
@@ -296,7 +296,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/lib/self-observe-gate.sh | 10 | 2 | 5 |
 | scripts/lib/spec-ready-gate.sh | 2 | 1 | 0 |
 | scripts/lib/state-dir.sh | 1 | 1 | 3 |
-| scripts/lib/telemetry.sh | 3 | 0 | 0 |
+| scripts/lib/telemetry.sh | 5 | 0 | 0 |
 | scripts/lib/trust_id_resolver.py | 1 | 1 | 3 |
 | scripts/lib/worktree-claims.sh | 4 | 1 | 0 |
 | scripts/lib/worktree-registry.sh | 0 | 7 | 16 |
@@ -357,7 +357,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/tail-agents.sh | 1 | 0 | 1 |
 | scripts/task-inventory.py | 1 | 0 | 1 |
 | scripts/team-lead-iteration.sh | 19 | 0 | 5 |
-| scripts/telemetry-erase.sh | 1 | 0 | 1 |
+| scripts/telemetry-erase.sh | 4 | 0 | 1 |
 | scripts/test-auto-plan.sh | 3 | 0 | 0 |
 | scripts/test-spawn-agent-exit-trap.sh | 7 | 0 | 1 |
 | scripts/tests/test_event_id_containment.py | 3 | 0 | 0 |

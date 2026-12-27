@@ -6,18 +6,13 @@
 # — a DNS lookup ahead of the gate is itself a leak (it tells a resolver
 # this host runs the tool, before a byte of payload exists).
 #
-# PR-a (this file, this PR) ships the two offline-verifiable guards:
-#   - gate off                    -> return immediately (AC-2/AC-3)
-#   - gate on, no install id yet  -> skip silently, never mint one here
-#                                    (AC-7 — minting happens only on the
-#                                    opt-in transition, in
-#                                    fx_engine/telemetry_install_id.py)
-# The once-a-day stamp check, the payload build, and the actual curl POST
-# are PR-b's job (AC-11 to AC-13, AC-17).
+# With the gate on, fx_engine/telemetry_report.py decides whether a report is
+# due (install id present, not yet tried today, something to report), shows the
+# disclosure before the first one and prints the report. This file sends it and
+# hands the answer back. A server that cannot be reached is silent, and nothing
+# here can fail the ritual that calls it.
 #
-# Called from the end of scripts/start-the-day.sh, after the sweeps — kept
-# behind this one-line call rather than inlined, so the 700+ line ritual
-# does not grow a network dependency inline.
+# Called from the end of scripts/start-the-day.sh, after the sweeps.
 
 set -uo pipefail
 
@@ -25,19 +20,33 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
 GATE="$(python3 "$REPO_ROOT/fx_engine/control_plane.py" get gates.telemetry_report 2>/dev/null)"
 if [ "$GATE" != "true" ]; then
+  # Switched off, by hand too: an earlier yes no longer counts. Local only.
+  if [ "$GATE" = "false" ]; then
+    PYTHONPATH="$REPO_ROOT" python3 -W ignore "$REPO_ROOT/fx_engine/telemetry_report.py" --switched-off >/dev/null 2>&1 || true
+  fi
   exit 0
 fi
 
-# Gate is on. Check the install id exists — never regenerate here. A
-# missing id at send time means the day is skipped, not that a new install
-# is silently minted; that keeps a clobbered state dir from silently
-# splitting one install into two forever.
-INSTALL_ID="$(PYTHONPATH="$REPO_ROOT" python3 "$REPO_ROOT/fx_engine/telemetry_install_id.py" --read 2>/dev/null)"
-if [ -z "$INSTALL_ID" ]; then
-  exit 0
+URL="https://fulcrumaxe.dev/api/telemetry"
+PROTO="=https"
+# For tests: a server on this machine, and nothing else.
+if [ -n "${FX_TELEMETRY_URL:-}" ]; then
+  [[ "$FX_TELEMETRY_URL" =~ ^http://127\.0\.0\.1:[0-9]+/[A-Za-z0-9/_-]*$ ]] || exit 0
+  URL="$FX_TELEMETRY_URL"
+  PROTO="=http"
 fi
 
-# PR-b adds here: the once-a-day stamp check, the payload build
-# (fx_engine/telemetry_report.py), disclosure-at-first-send, and the curl
-# POST with --connect-timeout 1 --max-time 1.5 --retry 0.
+# stderr is for the "nobody has agreed" line; a crash leaves REPORT empty.
+REPORT="$(PYTHONPATH="$REPO_ROOT" python3 -W ignore "$REPO_ROOT/fx_engine/telemetry_report.py" --prepare)" || exit 0
+[ -n "$REPORT" ] || exit 0
+
+# The report goes in on stdin, so the install id is not on a command line.
+# -q comes first: a .curlrc could send a copy of it somewhere else.
+ANSWER="$(printf '%s' "$REPORT" | curl -q -s --connect-timeout 1 --max-time 1.5 --retry 0 \
+  --proto "$PROTO" -A fulcrumaxe \
+  --noproxy 127.0.0.1 -H "Content-Type: application/json" --data-binary @- \
+  -w '\n%{http_code}' "$URL" 2>/dev/null)" || true
+CODE="${ANSWER##*$'\n'}"
+printf '%s' "${ANSWER%$'\n'*}" |
+  PYTHONPATH="$REPO_ROOT" python3 -W ignore "$REPO_ROOT/fx_engine/telemetry_report.py" --record "${CODE:-0}" || true
 exit 0
