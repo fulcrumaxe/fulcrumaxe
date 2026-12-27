@@ -14,7 +14,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 |---|---|
 | engine | 1968 |
 | project | 437 |
-| unclear | 1301 |
+| unclear | 1302 |
 | files | 698 |
 
 | File | engine | project | unclear |
@@ -709,7 +709,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_verify_test_deps_declared.sh | 3 | 1 | 0 |
 | tests/test_verify_tree.sh | 2 | 0 | 0 |
 | tests/test_worktree_cap_guard.sh | 2 | 0 | 0 |
-| tests/test_worktree_claims.sh | 8 | 0 | 2 |
+| tests/test_worktree_claims.sh | 8 | 0 | 3 |
 | tests/test_worktree_context_guard.sh | 2 | 1 | 3 |
 | tests/test_worktree_ground_check.sh | 2 | 0 | 0 |
 | tests/test_worktree_node_modules_symlink.sh | 2 | 0 | 2 |

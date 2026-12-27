@@ -168,8 +168,22 @@ wtc_abandoned_hours_threshold() {
 # agent stops. With nothing uncommitted and no commit missing from the remotes,
 # the worktree claims nothing from then on. Otherwise it keeps its files for
 # claim_gate_abandoned_hours (24), so a resumed agent finds them still its own.
-# Working in it again (a commit, or a changed file newer than the mark) starts
-# over. Nothing in it is touched, and an open PR keeps its own claim.
+# Working in it again (a commit, a changed file newer than the mark, or a tracked
+# file deleted or renamed since) starts over. Nothing in it is touched, and an
+# open PR keeps its own claim.
+#
+# The mark's first line says who left it, `stopped` or `released`; below it is
+# git's status of the tracked files at that moment.
+_wtc_tracked_status() {
+  git -C "$1" status --porcelain --untracked-files=no 2>/dev/null
+}
+
+_wtc_write_mark() { # <mark> <stopped|released> <worktree>
+  local status
+  status=$(_wtc_tracked_status "$3") || return 1
+  printf '%s\n%s\n' "$2" "$status" > "$1"
+}
+
 _wtc_finished_mark() {
   local git_dir
   git_dir=$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null) || return 1
@@ -204,14 +218,18 @@ with open(sys.argv[1], encoding="utf-8", errors="replace") as transcript:
   mark=$(_wtc_finished_mark "$wt_path") || return 0
   # same repository, and not its main checkout
   [[ "$ours" == "$theirs" && "${mark%/*}" != "$theirs" ]] || return 0
-  : > "$mark"
+  _wtc_write_mark "$mark" stopped "$wt_path" || return 0
 }
 
 # When the agent here stopped, if nothing was done in the worktree since.
 _wtc_stopped_at() {
-  local wt_path="$1" mark f
+  local wt_path="$1" mark f status
   mark=$(_wtc_finished_mark "$wt_path") || return 1
   [[ -f "$mark" ]] || return 1
+  # no answer from git changes nothing: the mark and its 24 hours stand
+  if status=$(_wtc_tracked_status "$wt_path"); then
+    [[ "$status" == "$(tail -n +2 "$mark")" ]] || return 1
+  fi
   [[ "${mark%/*}/logs/HEAD" -nt "$mark" ]] && return 1
   _wtc_dirty_memo "$wt_path"
   while IFS= read -r f; do
@@ -235,7 +253,7 @@ _wtc_nothing_to_hold() { # <worktree> <number of uncommitted files>
 _wtc_released_by_hand() {
   local mark
   mark=$(_wtc_finished_mark "$1") || return 1
-  [[ "$(cat "$mark" 2>/dev/null)" == "released" ]]
+  [[ "$(head -n 1 "$mark" 2>/dev/null)" == "released" ]]
 }
 
 _wtc_worktree_named() { # <id or path> -> "<path><tab><branch>"
@@ -252,16 +270,18 @@ _wtc_worktree_named() { # <id or path> -> "<path><tab><branch>"
 _wtc_count() { printf '%s %s%s' "$1" "$2" "$([[ "$1" == 1 ]] || printf s)"; }
 
 # One line for a refusal: who holds the files, since when, why, how long, and
-# how to release them by hand.
+# what to do. Only a stopped agent's files are offered for release.
 wtc_describe() {
-  local found wt_path wt_branch line stopped seconds unpushed
+  local found wt_path wt_branch line stopped seconds unpushed todo
   found=$(_wtc_worktree_named "$1") || { printf 'WT:%s' "$1"; return 0; }
   IFS=$'\t' read -r wt_path wt_branch <<< "$found"
   wtc_classify "$wt_path" "$wt_branch"
   if stopped=$(_wtc_stopped_at "$wt_path"); then
     seconds=$(( $(_wtc_now_epoch) - stopped ))
     line="stopped"
+    todo=$(printf 'to release by hand: bash %q release %q' "$_WTC_LIB_DIR/worktree-claims.sh" "$wt_path")
   else
+    todo="wait for it to finish, or pick another task"
     seconds=$(_wtc_last_activity_age_seconds "$wt_path")
     line="last active"
   fi
@@ -282,8 +302,7 @@ wtc_describe() {
   if [[ "$WTC_CLASS" == "STOPPED" ]]; then
     line="$line; free at $(date -d "@$WTC_FREE_AT" '+%a %H:%M' 2>/dev/null || date -r "$WTC_FREE_AT" '+%a %H:%M')"
   fi
-  printf 'WT:%s (%s; to release by hand: bash %q release %q)' \
-    "${wt_path##*/}" "$line" "$_WTC_LIB_DIR/worktree-claims.sh" "$wt_path"
+  printf 'WT:%s (%s; %s)' "${wt_path##*/}" "$line" "$todo"
 }
 
 # A person gives up a worktree's claim. Its files and commits stay as they are.
@@ -293,7 +312,7 @@ wtc_release() {
     || { echo "no such worktree: $1" >&2; return 1; }
   IFS=$'\t' read -r wt_path wt_branch <<< "$found"
   mark=$(_wtc_finished_mark "$wt_path") || return 1
-  echo released > "$mark"
+  _wtc_write_mark "$mark" released "$wt_path" || return 1
   echo "released: $wt_path claims nothing until it is worked in again; no file or commit was changed"
 }
 

@@ -1072,6 +1072,15 @@ assert_eq "WC-F2: a second agent that stops in the live one's worktree marks not
 bash "$WTC_LIB" mark-finished "$FIXTURE_ROOT/agent.jsonl" "$MAIN" ""
 assert_eq "WC-F2: an agent without an id marks nothing" "no" "$(_marked)"
 
+RUNNING="$(
+  source "$WTC_LIB"
+  _WTC_REPO_ROOT="$MAIN"
+  export WTC_MERGED_HEADS_OVERRIDE="none" WTC_ALL_PR_HEADS_OVERRIDE="agent-f"
+  wtc_describe agent-f
+)"
+assert_contains "WC-F2: a running agent's files: wait or pick another task" "wait for it to finish, or pick another task" "$RUNNING"
+assert_eq "WC-F2: and no release command" "0" "$(grep -c 'release' <<< "$RUNNING")"
+
 sleep 1
 bash "$WTC_LIB" mark-finished "$FIXTURE_ROOT/agent.jsonl" "$MAIN" f
 AFTER="$(_claims "$WT_F" agent-f)"
@@ -1137,6 +1146,18 @@ assert_empty "WC-F11: no stop seen, untouched past the stale threshold: let go" 
 
 # -----------------------------------------------------------------------
 # Summary
+# A resumed agent that only deletes or renames: no file is newer than the mark.
+for change in "rm src/done.txt" "mv src/next.txt src/moved.txt"; do
+  git -C "$WT_F" add -A
+  git -C "$WT_F" diff --cached --quiet || _commit "$WT_F" "tidy"
+  git -C "$WT_F" push --quiet -f origin agent-f
+  sleep 1
+  bash "$WTC_LIB" mark-finished "$FIXTURE_ROOT/agent.jsonl" "$MAIN" f
+  assert_empty "WC-F12: stopped with everything pushed, before: $change" "$(_claims "$WT_F" agent-f)"
+  (cd "$WT_F" && $change)
+  assert_contains "WC-F12: after $change it claims again, days later too" "src/" "$(_claims "$WT_F" agent-f 2)"
+done
+
 # -----------------------------------------------------------------------
 echo ""
 echo "================================"
