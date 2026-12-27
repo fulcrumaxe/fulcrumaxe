@@ -29,11 +29,31 @@ _WRAPPERS = {
 }
 _RUNNERS = frozenset(["system", "popen", "run", "Popen", "call", "check_call", "check_output",
                       "getoutput", "getstatusoutput"])
+_FIND_RUNS = ("-exec", "-execdir", "-ok")
 
 
-def _split(text: str, tokenize: Callable[[str], list[str]]) -> Iterator[list[str]]:
+class OutOfWords(Exception):
+    """The text is too repetitive to read in the hook's time."""
+
+
+class Budget:
+    """How many words one judgement may read, however often it meets them. The
+    hook has a time limit, and a hook that runs out of it lets the call through."""
+
+    def __init__(self, words: int = 100_000) -> None:
+        self.left = words
+
+    def spend(self, words: int) -> None:
+        self.left -= words
+        if self.left < 0:
+            raise OutOfWords
+
+
+def _split(text: str, tokenize: Callable[[str], list[str]], budget: Budget) -> Iterator[list[str]]:
     words: list[str] = []
-    for word in tokenize(text) + [";"]:
+    tokens = tokenize(text)
+    budget.spend(len(tokens))
+    for word in tokens + [";"]:
         if _SEPARATOR.match(word):
             if words:
                 yield words
@@ -42,21 +62,22 @@ def _split(text: str, tokenize: Callable[[str], list[str]]) -> Iterator[list[str
             words.append(word)
 
 
-def _peel(words: list[str]) -> Iterator[list[str]]:
+def _peel(words: list[str], budget: Budget) -> Iterator[list[str]]:
     """*words* without what stands in front of the command, and the commands a
     wrapper or `find -exec` hands on."""
+    budget.spend(len(words))
     while words and (words[0] in _LEAD or _ASSIGNMENT.match(words[0])):
         words = words[1:]
     if not words:
         return
     name = os.path.basename(words[0])
     if name in ("env", "nohup", "nice", "command"):
-        yield from _peel(words[1:])
+        yield from _peel(words[1:], budget)
     elif name in ("timeout", "stdbuf", "setsid", "ionice"):
         rest = words[1:]
         while rest and (rest[0].startswith("-") or rest[0][:1].isdigit()):
             rest = rest[1:]
-        yield from _peel(rest)
+        yield from _peel(rest, budget)
     elif name in _WRAPPERS:
         rest = words[1:]
         while rest and rest[0].startswith("-"):
@@ -65,27 +86,30 @@ def _peel(words: list[str]) -> Iterator[list[str]]:
             rest = rest[1:]  # the lock file
             if rest[:1] == ["-c"] and len(rest) > 1:
                 rest = ["sh", "-c", rest[1]]
-        yield from _peel(rest)
+        yield from _peel(rest, budget)
     else:
         yield words
         if name == "find":
-            for at, word in enumerate(words):
-                if word in ("-exec", "-execdir", "-ok"):
-                    rest = words[at + 1:]
-                    end = next((i for i, w in enumerate(rest) if w in (";", "\\", "+")), len(rest))
-                    yield from _peel(rest[:end])
+            # Each stretch ends where the next one starts, so a `find` inside
+            # one does not read the rest of the line again.
+            start = None
+            for at, word in enumerate(words + [";"]):
+                if word in _FIND_RUNS or word in (";", "\\", "+"):
+                    if start is not None:
+                        yield from _peel(words[start:at], budget)
+                    start = at + 1 if word in _FIND_RUNS else None
 
 
-def commands(text: str, tokenize: Callable[[str], list[str]]) -> Iterator[list[str]]:
+def commands(text: str, tokenize: Callable[[str], list[str]], budget: Budget) -> Iterator[list[str]]:
     """The words of each command in *text*, whose heredoc bodies are already
     taken out. A shell's `-c` text is read the same way."""
-    for segment in _split(lines_as_commands(_OPENER.sub(" ", text)), tokenize):
-        for words in _peel(segment):
+    for segment in _split(lines_as_commands(_OPENER.sub(" ", text)), tokenize, budget):
+        for words in _peel(segment, budget):
             yield words
             if os.path.basename(words[0]) in ("bash", "sh", "zsh"):
                 for at, word in enumerate(words[1:-1], 1):
                     if word.startswith("-") and not word.startswith("--") and word.endswith("c"):
-                        yield from commands(words[at + 1], tokenize)
+                        yield from commands(words[at + 1], tokenize, budget)
                         break
 
 

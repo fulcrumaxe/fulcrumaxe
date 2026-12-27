@@ -1,6 +1,8 @@
 """Each command is judged by itself: on a later line, behind a keyword or a
 wrapper, and from a python program. A normal day's commands stay allowed."""
 
+import time
+
 import pytest
 
 from hooks import sandbox_rules as rules
@@ -93,3 +95,23 @@ def test_refused(command):
 @pytest.mark.parametrize("command", ALLOWED)
 def test_allowed(command):
     assert refusal(command) == ""
+
+
+@pytest.mark.parametrize("before", [
+    "find . " + "-exec find . " * 30,
+    "find . " + "-exec find . " * 3000,
+    "env " * 900 + "true",
+    "flock /tmp/l " * 900 + "true",
+    "echo a" + "\n" * 60000,
+])
+def test_repetitive_text_is_answered_in_time(before):
+    command = before + "\ngit reset --hard"
+    started = time.monotonic()
+    assert rules._refused_in_one_command(command) is None
+    assert refusal(command)
+    assert time.monotonic() - started < 1
+
+
+def test_past_the_budget_the_added_step_gives_no_opinion():
+    assert rules._refused_in_one_command("echo a\n" * 60000 + G) is None
+    assert rules._refused_in_one_command("echo a\n" * 100 + G)

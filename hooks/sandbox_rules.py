@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
 
-from hooks.every_command import commands as commands_in, python_runs
+from hooks.every_command import Budget, commands as commands_in, python_runs
 from hooks.gh_api_words import ARITHMETIC, lines_as_commands, read_gh_api
 from hooks.repo_root import (
     derive_main_repo_root,
@@ -4987,15 +4987,18 @@ def classify_git_rm(command: str) -> Decision:
 
 
 @_on_error(None)
-def _refused_in_one_command(command: str, depth: int = 0) -> Optional[Decision]:
+def _refused_in_one_command(command: str, depth: int = 0,
+                            budget: Optional[Budget] = None) -> Optional[Decision]:
     """A refusal for one of the commands *command* runs, judged by itself (see
     hooks/every_command.py): the spawn scripts, the Team Lead's scripts, a merge
-    and a `gh api` change. None when there is none."""
+    and a `gh api` change. None when there is none, and when the text holds more
+    words than the budget reads: the other rules then answer alone."""
+    budget = budget or Budget()
     stripped, fed = _strip_heredoc_bodies_capturing(re.sub(ARITHMETIC, " 0 ", command))
     nested = [body for kind, body in fed if kind == "shell"]
     programs = [body for kind, body in fed if kind == "python"]
 
-    for words in commands_in(stripped, _tokenize_shell_command):
+    for words in commands_in(stripped, _tokenize_shell_command, budget):
         name, rest = os.path.basename(words[0]), words[1:]
         if _is_py_interpreter_name(name):
             payload, _saw = _python_c_payload(words)
@@ -5030,7 +5033,7 @@ def _refused_in_one_command(command: str, depth: int = 0) -> Optional[Decision]:
 
     if depth < 2:
         for text in nested + [run for program in programs for run in python_runs(program)]:
-            found = _refused_in_one_command(text, depth + 1)
+            found = _refused_in_one_command(text, depth + 1, budget)
             if found is not None:
                 return found
     return None
