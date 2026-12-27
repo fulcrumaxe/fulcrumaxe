@@ -68,7 +68,7 @@ this order:
 2. `browser_check.start` and `browser_check.url` in the project's own
    `.autonomous-team/config.json` **as it is on the project's main branch**. The start line is
    a command you will run, so read it only this way, never from the PR's checkout or folder:
-   `git fetch -q origin HEAD && git show FETCH_HEAD:.autonomous-team/config.json`;
+   `git fetch -q origin +HEAD:refs/fulcrumaxe/main-head && git show refs/fulcrumaxe/main-head:.autonomous-team/config.json`;
 3. only when the PR touches `dashboard/` and `scripts/pr-browser-preview.sh` exists: that
    script (step 3 below).
 
@@ -165,9 +165,18 @@ Do NOT add the label. Do NOT fall back to any other browser driver. Do NOT subst
    - Nothing may answer at the address yet (`curl -sS -o /dev/null <URL>` must fail to
      connect). If something does, it is not this PR: return `verdict: blocked`; do not stop it.
    - Put the PR's head into a folder of its own, and start the app there, in the background,
-     with the start command (install its dependencies first the way the project says):
-     `git fetch <code-plane if that remote exists, else origin> pull/{pr_number}/head` then
-     `dir=$(mktemp -d); git archive FETCH_HEAD | tar -x -C "$dir"`.
+     with the start command (install its dependencies first the way the project says). Run this
+     as one command, with `code-plane` as the remote if it exists, else `origin`:
+
+         git fetch <remote> +pull/{pr_number}/head:refs/fulcrumaxe/pr/{pr_number} &&
+         sha=$(git rev-parse --verify "refs/fulcrumaxe/pr/{pr_number}^{commit}") &&
+         dir=$(mktemp -d) && git archive "$sha" | tar -x -C "$dir" && echo "serving $sha from $dir"
+
+     The ref outlives the run, so without that last line there is nothing new to serve: return
+     `verdict: blocked`. Never unpack the ref by hand after a failed fetch.
+   - Before you report, `gh pr view {pr_number} --repo <code repo> --json headRefOid` must give
+     the sha you served. If it does not, you tested an old head: return `verdict: blocked`.
+     Name the served sha in your report.
    - Wait up to 60s for the address to answer; if it does not, `verdict: fail` with the last
      lines the app printed. Use the address as `$PREVIEW_URL` below.
    - When you are done, stop only the process you started (by its process id).

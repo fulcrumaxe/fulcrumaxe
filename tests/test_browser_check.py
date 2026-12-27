@@ -146,7 +146,14 @@ class Card(unittest.TestCase):
         for path in ("agents/browser-tester.md", ".claude/agents/browser-tester.md",
                      "fx_engine/spawn_templates/browser-tester.tmpl"):
             with open(os.path.join(SRC, path), encoding="utf-8") as handle:
-                self.assertIn("git show FETCH_HEAD:.autonomous-team/config.json", handle.read(), path)
+                text = handle.read()
+                self.assertIn("git show refs/fulcrumaxe/main-head:.autonomous-team/config.json", text, path)
+                self.assertNotIn("FETCH_HEAD", text, path)  # one per directory, any fetch moves it
+            if path.endswith(".md"):
+                # The PR ref outlives a run: a failed fetch must not serve the old head.
+                self.assertIn('git rev-parse --verify "refs/fulcrumaxe/pr/{pr_number}^{commit}") &&', text, path)
+                self.assertIn('git archive "$sha"', text, path)
+                self.assertIn("--json headRefOid", text, path)
 
 
 class Install(unittest.TestCase):
