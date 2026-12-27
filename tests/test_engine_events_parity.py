@@ -31,10 +31,19 @@ def _load(path):
         return json.load(f)
 
 
+def _py_patterns(node):
+    """The schema with every pattern in Python's re flavour (the format-character class spelled out): jsonschema uses re."""
+    if isinstance(node, dict):
+        return {k: (engine_emit.py_pattern(v) if k == "pattern" and isinstance(v, str) else _py_patterns(v)) for k, v in node.items()}
+    if isinstance(node, list):
+        return [_py_patterns(x) for x in node]
+    return node
+
+
 @pytest.fixture(scope="module")
 def validator():
     jsonschema = pytest.importorskip("jsonschema")
-    schema = engine_emit.load_schema()
+    schema = _py_patterns(engine_emit.load_schema())
     jsonschema.Draft202012Validator.check_schema(schema)
     return jsonschema.Draft202012Validator(schema)
 

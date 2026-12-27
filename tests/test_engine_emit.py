@@ -35,7 +35,7 @@ FIELDS = {
     "checkin_tick": ({"name", "origin"}, set()),
     "engine_heartbeat": ({"origin"}, {"source_ages_s"}),
     "plan_snapshot": ({"plan_date", "snapshot_id", "chunk_index", "chunk_count", "items", "roadmap"}, set()),
-    "ask_raised": ({"ask_id", "ask_kind", "source"}, {"discussion", "pr"}),
+    "ask_raised": ({"ask_id", "ask_kind", "source"}, {"discussion", "pr", "summary"}),
     "ask_cleared": ({"ask_id", "how"}, set()),
     "host_started": (set(), {"reason"}),
     "host_stopped": (set(), {"reason"}),
