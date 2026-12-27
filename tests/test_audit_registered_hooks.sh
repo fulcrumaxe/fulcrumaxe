@@ -470,16 +470,16 @@ json.dump({"hooks": {"PreToolUse": [{"matcher": m, "hooks": [{"type": "command",
 PY
 }
 audit_d() { bash "$SCRIPT" --repo-root "$T/repoA" --project-settings "$T/dirD/settings.json" --global-settings "$MISSING_SETTINGS"; }
-mk_sb "$T/dirD/settings.json" Agent Bash Edit Write EnterWorktree
+mk_sb "$T/dirD/settings.json" Agent Bash Edit Write NotebookEdit EnterWorktree
 rm -f "$T/dirD/settings.local.json"
 if audit_d | grep -q '^sandbox-hook: REGISTERED'; then
-  ok "sandbox-hook summary: all five matchers in the tracked file are REGISTERED"
+  ok "sandbox-hook summary: all six matchers in the tracked file are REGISTERED"
 else
-  fail_test "sandbox-hook summary: all five matchers REGISTERED"
+  fail_test "sandbox-hook summary: all six matchers REGISTERED"
 fi
 # Split across tracked + local still counts; Agent|Task alternation counts.
 mk_sb "$T/dirD/settings.json" "Agent|Task" Bash
-mk_sb "$T/dirD/settings.local.json" Edit Write EnterWorktree
+mk_sb "$T/dirD/settings.local.json" Edit Write NotebookEdit EnterWorktree
 if audit_d | grep -q '^sandbox-hook: REGISTERED'; then
   ok "sandbox-hook summary: matchers split across tracked and local files are REGISTERED"
 else
@@ -492,13 +492,13 @@ import json, sys
 json.dump({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "python3 $CLAUDE_PROJECT_DIR/hooks/runaway_loop_guard.py"}]}]}}, open(sys.argv[1], "w"))
 PY
 echo '{}' > "$T/dirD/settings.json"
-if audit_d | grep -q '^sandbox-hook: MISSING matchers=Agent,Bash,Edit,Write,EnterWorktree'; then
+if audit_d | grep -q '^sandbox-hook: MISSING matchers=Agent,Bash,Edit,Write,NotebookEdit,EnterWorktree'; then
   ok "sandbox-hook summary: an unrelated in-repo hook does not count"
 else
   fail_test "sandbox-hook summary: unrelated in-repo hook counted"
 fi
 # An entry whose script is absent does not count.
-mk_sb "$T/dirD/settings.json" Agent Bash Edit Write EnterWorktree
+mk_sb "$T/dirD/settings.json" Agent Bash Edit Write NotebookEdit EnterWorktree
 rm -f "$T/dirD/settings.local.json"
 mv "$T/repoA/hooks/sandbox.py" "$T/repoA/hooks/sandbox.py.gone"
 if audit_d | grep -q '^sandbox-hook: MISSING'; then
@@ -517,31 +517,31 @@ json.dump({"hooks": {"PreToolUse": [{"matcher": m, "hooks": [{"type": "command",
 PY
 }
 rm -f "$T/dirD/settings.local.json"
-mk_raw "$T/dirD/settings.json" 'Agent|Bash|Edit|Write|EnterWorktree|[' 'python3 $CLAUDE_PROJECT_DIR/hooks/sandbox.py'
-if audit_d | grep -q '^sandbox-hook: MISSING matchers=Agent,Bash,Edit,Write,EnterWorktree'; then
+mk_raw "$T/dirD/settings.json" 'Agent|Bash|Edit|Write|NotebookEdit|EnterWorktree|[' 'python3 $CLAUDE_PROJECT_DIR/hooks/sandbox.py'
+if audit_d | grep -q '^sandbox-hook: MISSING matchers=Agent,Bash,Edit,Write,NotebookEdit,EnterWorktree'; then
   ok "regex-style matcher (...|[) counts for nothing"
 else
   fail_test "regex-style matcher counted"
 fi
-mk_raw "$T/dirD/settings.json" 'Agent|Bash|Edit|Write|EnterWorktree' 'echo $CLAUDE_PROJECT_DIR/hooks/sandbox.py'
+mk_raw "$T/dirD/settings.json" 'Agent|Bash|Edit|Write|NotebookEdit|EnterWorktree' 'echo $CLAUDE_PROJECT_DIR/hooks/sandbox.py'
 if audit_d | grep -q '^sandbox-hook: MISSING'; then
   ok "an echo command naming sandbox.py does not count"
 else
   fail_test "echo command counted"
 fi
-mk_raw "$T/dirD/settings.json" 'Agent|Bash|Edit|Write|EnterWorktree' 'python3 $CLAUDE_PROJECT_DIR/hooks/sandbox.py || true'
+mk_raw "$T/dirD/settings.json" 'Agent|Bash|Edit|Write|NotebookEdit|EnterWorktree' 'python3 $CLAUDE_PROJECT_DIR/hooks/sandbox.py || true'
 if audit_d | grep -q '^sandbox-hook: MISSING'; then
   ok "a '|| true' command does not count"
 else
   fail_test "'|| true' command counted"
 fi
-mk_raw "$T/dirD/settings.json" 'Agent, Bash,Edit | Write,EnterWorktree' 'python3 $CLAUDE_PROJECT_DIR/hooks/sandbox.py'
+mk_raw "$T/dirD/settings.json" 'Agent, Bash,Edit | Write,NotebookEdit,EnterWorktree' 'python3 $CLAUDE_PROJECT_DIR/hooks/sandbox.py'
 if audit_d | grep -q '^sandbox-hook: REGISTERED'; then
   ok "a comma/pipe list with whitespace counts"
 else
   fail_test "comma list not counted"
 fi
-mk_raw "$T/dirD/settings.json" 'Agent|Bash|Edit|Write|EnterWorktree' "python3 $T/repoA/hooks/sandbox.py"
+mk_raw "$T/dirD/settings.json" 'Agent|Bash|Edit|Write|NotebookEdit|EnterWorktree' "python3 $T/repoA/hooks/sandbox.py"
 if audit_d | grep -q '^sandbox-hook: REGISTERED'; then
   ok "the legacy absolute-path command resolving to this repo's script counts"
 else

@@ -485,8 +485,17 @@ def reap_stale(max_age_seconds: int = MAX_AGE_SECONDS) -> int:
 
 
 def register(project_name: str, agent_id: str, role: str,
-             pid: Optional[int] = None) -> bool:
-    """Register a new agent.  Returns True on success, False if fleet cap would be exceeded.
+             pid: Optional[int] = None, project_cap: Optional[int] = None) -> bool:
+    """Register a new agent.  Returns True on success, False if a cap would be exceeded.
+
+    The caps are the fleet's and, when *project_cap* is given, this project's.
+    """
+    return not _register(project_name, agent_id, role, pid, project_cap)
+
+
+def _register(project_name: str, agent_id: str, role: str,
+              pid: Optional[int], project_cap: Optional[int]) -> str:
+    """"" on success, else which cap refused: "fleet" or "project".
 
     *pid* is the PID of the registering process and is used by ``reap_stale()``
     to detect dead agents via /proc/<pid> liveness checks.  Defaults to
@@ -520,13 +529,23 @@ def register(project_name: str, agent_id: str, role: str,
             current = int(row[0]) if row else 0
             if current >= cap:
                 conn.execute("ROLLBACK")
-                return False
+                return "fleet"
+            # Counted inside the same transaction as the insert: two starts
+            # cannot both take the project's last place.
+            if project_cap is not None:
+                row = conn.execute(
+                    "SELECT COUNT(*) FROM agents WHERE project_name = ? AND agent_id != ? AND agent_id NOT LIKE ?",
+                    (project_name, agent_id, f"{AGENT_TOOL_ID_PREFIX}%")
+                ).fetchone()
+                if int(row[0]) >= project_cap:
+                    conn.execute("ROLLBACK")
+                    return "project"
         conn.execute(
             "INSERT OR IGNORE INTO agents (project_name, agent_id, role, started_at, pid) VALUES (?, ?, ?, ?, ?)",
             (project_name, agent_id, role, datetime.now(timezone.utc).isoformat(), pid)
         )
         conn.execute("COMMIT")
-        return True
+        return ""
     except sqlite3.Error:
         try:
             conn.execute("ROLLBACK")
@@ -593,8 +612,8 @@ def _main() -> None:
     cmd = args[0]
 
     if cmd == "register":
-        if len(args) not in (4, 5):
-            print("Usage: register <project> <agent_id> <role> [pid]", file=sys.stderr)
+        if len(args) not in (4, 5, 6):
+            print("Usage: register <project> <agent_id> <role> [pid] [project_cap]", file=sys.stderr)
             sys.exit(1)
         # D#2314 S2 follow-up: agent_id is caller-supplied here (e.g. from
         # pre-spawn-check.sh's --event-id), and AGENT_TOOL_ID_PREFIX rows are
@@ -609,10 +628,17 @@ def _main() -> None:
                 file=sys.stderr,
             )
             sys.exit(1)
-        pid_arg: Optional[int] = int(args[4]) if len(args) == 5 else None
-        ok = register(args[1], args[2], args[3], pid=pid_arg)
-        if ok:
+        pid_arg: Optional[int] = int(args[4]) if len(args) >= 5 else None
+        try:
+            project_cap = int(args[5])
+        except (IndexError, ValueError):
+            project_cap = None  # none configured
+        refused = _register(args[1], args[2], args[3], pid_arg, project_cap)
+        if not refused:
             print("registered")
+        elif refused == "project":
+            print(f"denied: project cap ({project_cap}) reached", file=sys.stderr)
+            sys.exit(3)
         else:
             print(f"denied: fleet cap ({fleet_cap()}) reached", file=sys.stderr)
             sys.exit(1)

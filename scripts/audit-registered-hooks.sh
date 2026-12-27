@@ -302,7 +302,7 @@ report("global", global_path, repo_root)
 # guards) does not count, and neither does an entry whose script is missing
 # (sha256 None). The project and project-local files are read together because
 # Claude Code merges them. Matchers may be alternations ("Agent|Task").
-SANDBOX_MATCHERS = ("Agent", "Bash", "Edit", "Write", "EnterWorktree")
+SANDBOX_MATCHERS = ("Agent", "Bash", "Edit", "Write", "NotebookEdit", "EnterWorktree")
 # Where the engine sits inside the project: "" (layout 1) or the layout 2 folder.
 engine_rel = os.environ["FX_AUDIT_ENGINE_REL"]  # from where this script is
 sandbox_script = os.path.realpath(os.path.join(repo_root, engine_rel + "hooks/sandbox.py"))

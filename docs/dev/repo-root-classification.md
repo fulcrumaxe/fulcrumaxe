@@ -14,8 +14,8 @@ or mixes both). Rules are in the script. `--list` prints every use.
 |---|---|
 | engine | 1968 |
 | project | 437 |
-| unclear | 1299 |
-| files | 697 |
+| unclear | 1301 |
+| files | 698 |
 
 | File | engine | project | unclear |
 |---|---|---|---|
@@ -476,6 +476,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_gate1_verify_containment.sh | 2 | 0 | 0 |
 | tests/test_gate_label_drift.py | 6 | 2 | 0 |
 | tests/test_gate_streak.sh | 7 | 0 | 0 |
+| tests/test_guard_gaps.py | 0 | 0 | 2 |
 | tests/test_guard_registry_check.sh | 3 | 0 | 1 |
 | tests/test_harness_answers_file.sh | 2 | 0 | 0 |
 | tests/test_health_metrics_freshness.py | 1 | 0 | 1 |
