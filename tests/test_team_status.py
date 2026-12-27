@@ -14,7 +14,13 @@ TEAM_STATUS = REPO_ROOT / "fx_engine" / "team_status.py"
 
 sys.path.insert(0, str(REPO_ROOT))
 
-from fx_engine.team_status import _spawn_breaker_line  # noqa: E402
+from fx_engine.team_status import _human_output, _spawn_breaker_line  # noqa: E402
+
+
+def test_an_unknown_weekly_percentage_is_shown_as_not_known():
+    out = _human_output({"subscription": {"weekly": {
+        "weekly_pct_sonnet": None, "weekly_pct_opus": 12.34, "time_to_reset": "1h 2m"}}}, None)
+    assert "weekly sonnet=not known  opus=12.3%  reset_in=1h 2m" in out
 
 
 def _run(*args: str, timeout: int = 30) -> tuple[int, str, str]:
