@@ -568,9 +568,21 @@ class TestBenchmarksCategoryOperation:
         )
         mock_rec = MagicMock()
         mock_rec.compute_stats.return_value = fake_stats
+        mock_rec.get_operations.return_value = ["POST /backup"]
         with patch("fx_engine.routers.info_benchmarks.get_recorder", return_value=mock_rec):
             resp = _authed().get("/benchmarks/http/POST%20%2Fbackup")
         assert resp.status_code == 200
+        assert mock_rec.compute_stats.call_args.kwargs["operation"] == "POST /backup"
+
+    @pytest.mark.parametrize("operation", ["nothing", "GET%20%2Fnot-recorded", "a/b/c", ""])
+    def test_an_unknown_operation_is_404(self, monkeypatch, operation):
+        monkeypatch.setenv("AF_API_AUTH_KEY", _AUTH_TOKEN)
+        from fx_engine.benchmarks import PerformanceRecorder
+        recorder = PerformanceRecorder()
+        recorder.record("http", "POST /backup", 1.0)
+        with patch("fx_engine.routers.info_benchmarks.get_recorder", return_value=recorder):
+            assert _authed().get(f"/benchmarks/http/{operation}").status_code == 404
+            assert _authed().get("/benchmarks/http/POST%20%2Fbackup").status_code == 200
 
     def test_benchmarks_category_operation_no_auth_returns_401(self, monkeypatch):
         monkeypatch.setenv("AF_API_AUTH_KEY", _AUTH_TOKEN)
