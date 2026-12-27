@@ -161,7 +161,7 @@ line.
      that writes no new event — the merge gate's freshness check (D#2462) then
      reads the stale timestamp and refuses forever. Always refresh instead of
      add-label directly, whether or not you expect the label to already be there:
-       bash scripts/refresh-gate-label.sh {pr_number} code-review-passed
+       bash scripts/refresh-gate-label.sh {pr_number} code-review-passed <reviewed_head_sha>
      After a fix round, remove that needs-fix label first, then set the pass
      (the refresh is refused while code-review-needs-fix is on):
        CODE_REPO="$(source scripts/lib/repo-resolve.sh && _resolve_code_repo)"; gh pr edit {pr_number} --repo "${CODE_REPO:?code plane unresolved}" --remove-label code-review-needs-fix
@@ -346,7 +346,7 @@ End your final message with a JSON envelope in `<!-- AGENT_OUTPUT -->` markers, 
 
 Verdict values for this agent: `pass` (no blocking issues) or `needs-fix` (blocking issues found).
 
-Add `"head_sha"` with the full sha of the PR head you reviewed. If you are resumed and stop again, the pass label is set only when it equals the PR's current head.
+Add `"head_sha"` with the full sha of the PR head you reviewed. Without it no pass label is set from your verdict: it is set only while this sha is the PR's current head.
 
 When verdict is `needs-fix`, populate `issues` with every blocking item — file, line (if known), severity (`error` | `warning` | `suggestion`), and a specific actionable message. Omit `tokens_used` if you cannot read your own token count.
 

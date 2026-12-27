@@ -83,6 +83,88 @@ def prompts(role):
             ).render()
 
 
+TEMPLATES = Path(prompt_builder.__file__).parent / "spawn_templates"
+
+
+def template(name):
+    return (TEMPLATES / f"{name}.tmpl").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("role", ["code-reviewer", "security-reviewer"])
+def test_a_reviewer_sets_its_pass_label_on_the_head_it_reviewed(role):
+    text = template(role)
+    label = role.removesuffix("er") + "-passed"  # code-review-passed
+    assert "--add-label " + label not in text
+    assert f'refresh-gate-label.sh" {{pr_number}} {label} <sha> "{{{{pr_repo}}}}"' in text
+
+
+def test_the_gate_runner_comes_from_the_filled_in_folder():
+    text = template("code-reviewer")
+    assert "OP_ROOT=$(dirname" not in text
+    assert 'OP_ROOT="__PR_OPERATOR_ROOT__"\n     if [ -x "$OP_ROOT/scripts/gate1-invoke.sh" ]' in text
+
+
+# A title or a branch name is its author's text: in a command line, a `$( )` in it runs.
+@pytest.mark.parametrize("path", sorted(TEMPLATES.glob("*.tmpl")), ids=lambda p: p.stem)
+def test_no_title_or_branch_name_is_written_into_a_command(path):
+    bad = [
+        line.strip()
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if re.search(r"\b(git (commit|push|checkout|fetch)|gh (pr|issue|api))\b.*\{\{(discussion_title|pr_title|pr_branch)\}\}", line)
+        or re.search(r"HEAD:refs/heads/\{\{pr_branch\}\}[\"']", line)
+    ]
+    assert not bad, "\n".join(bad)
+
+
+ROOT = Path(prompt_builder.__file__).parents[1]
+ALL_CARDS = sorted([*CARDS, *(ROOT / "agents").glob("*.md")])
+
+
+@pytest.mark.parametrize("path", ALL_CARDS, ids=lambda p: str(p.relative_to(ROOT)))
+def test_no_role_card_writes_a_title_or_branch_name_into_a_command(path):
+    bad = [
+        line.strip()
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if re.search(r"(\b(git (commit|push|checkout|fetch)|gh (pr|issue|api))\b|HEAD:refs/heads/).*"
+                     r"\{\{?(title|discussion_title|pr_title|pr_branch)\}\}?", line)
+    ]
+    assert not bad, "\n".join(bad)
+
+
+@pytest.mark.parametrize("path", [TEMPLATES / "docs-writer.tmpl", ROOT / "agents" / "docs-writer.md",
+                                  ROOT / ".claude" / "agents" / "docs-writer.md"],
+                         ids=lambda p: str(p.relative_to(ROOT)))
+def test_a_pr_from_a_fork_is_not_pushed_to(path):
+    # A fork's branch name (say `main`) names one of our own branches here.
+    text = path.read_text(encoding="utf-8")
+    reads = [line for line in text.splitlines() if "PR_BRANCH=\"$(" in line and "gh pr view" in line]
+    assert reads and all("isCrossRepository == false" in line for line in reads)
+    assert "HEAD:refs/heads/${PR_BRANCH:?" in text
+
+
+@pytest.mark.parametrize("role", ["code-reviewer", "security-reviewer", "acceptance-tester"])
+def test_a_role_whose_verdict_sets_a_pass_label_is_asked_for_the_head(role):
+    for path in (TEMPLATES / f"{role}.tmpl", ROOT / "agents" / f"{role}.md", ROOT / ".claude" / "agents" / f"{role}.md"):
+        assert '"head_sha"' in path.read_text(encoding="utf-8"), path
+
+
+@pytest.mark.parametrize("path", [TEMPLATES / "docs-writer.tmpl", ROOT / "agents" / "docs-writer.md",
+                                  ROOT / ".claude" / "agents" / "docs-writer.md"],
+                         ids=lambda p: str(p.relative_to(ROOT)))
+def test_the_docs_writer_runs_nothing_from_the_pr_tree(path):
+    # A script sourced after `cd "$DEST"`, or a git hook there, would be the PR's own.
+    text = path.read_text(encoding="utf-8")
+    assert 'cd "$DEST"' not in text
+    assert not re.search(r"inside `?\$DEST", text)
+    # Once the PR's tree exists, no helper is named by a path the current folder decides.
+    after = text[text.index("pr_tree_provision {"):].split("AGENT_OUTPUT")[0].split("## Docs-Coverage Gate")[0]
+    for command in after.replace("\\\n", " ").splitlines():
+        if re.search(r"\b(source|bash) scripts/", command):
+            assert 'cd "${OP_ROOT:?}"' in command, command
+    pushes = [line for line in text.splitlines() if re.search(r'git -C "\$DEST" .*\b(commit|push)\b', line)]
+    assert len(pushes) == 2 and all("-c core.hooksPath=/dev/null " in line for line in pushes)
+
+
 def test_the_extraction_finds_the_commands():
     text = "run `git log -1`, then:\n  git fetch -q origin\n  X=$(git rev-parse HEAD)\n"
     assert git_commands(text) == {"git log -1", "git fetch -q origin", "git rev-parse HEAD"}

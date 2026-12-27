@@ -114,7 +114,13 @@ again() { : > "$TMP/gh.log"; turn "$D" code-reviewer 8 "$1" 41 "${2:-}"; deliver
 D="d$RUN"
 echo "$HEAD_A" > "$TMP/head"
 again pass
-is "the first stop labels as before" yes "$(added code-review-passed)"
+is "a first report without a head sets no pass label" no "$(added code-review-passed)"
+D="h$RUN"
+again pass "$HEAD_B"
+is "nor does a first report naming another head" no "$(added code-review-passed)"
+D="i$RUN"
+again pass "$HEAD_A"
+is "a first report naming the head sets it" yes "$(added code-review-passed)"
 echo "$HEAD_B" > "$TMP/head"   # a push
 again pass
 is "the old report sets no pass label" no "$(added code-review-passed)"

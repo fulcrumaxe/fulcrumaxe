@@ -81,21 +81,24 @@ _verdict_label_apply() {
     return 0
   fi
 
-  # A resumed agent can end on its old report, and the merge gate trusts a
-  # label's time against the last push. So on a later stop a pass label is set,
-  # and a needs-fix cleared, only for the commit the report names.
-  if [[ "${LATER_STOP:-0}" == "1" && "$label" == *-passed ]]; then
-    local head=""
-    head=$(gh api "repos/${_REPO:-}/pulls/$pr" --jq .head.sha 2>/dev/null) || head=""
-    if [[ -z "$head" || "${REPORT_HEAD:-}" != "$head" ]]; then
-      # stdout: the hub drops this file's stderr.
-      echo "[verdict-label] '${label}' not set on #${pr}: a resumed agent's report must name the PR's current head (head_sha); report=${REPORT_HEAD:-none} head=${head:-unreadable}"
-      return 0
-    fi
-  fi
-
   # shellcheck source=../../lib/gh-label.sh
   source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/lib/gh-label.sh"
+
+  # The merge gate trusts a pass label's time against the last push, and a head
+  # can move during a review as well as before a resumed agent's later stop. So
+  # a pass label is set, and a needs-fix cleared, only for the commit the report
+  # names, on every stop.
+  local reviewed="" head_path="repos/${_REPO:-${_GH_LABEL_REPO:-}}/pulls/$pr"
+  if [[ "$label" == *-passed ]]; then
+    local head=""
+    head=$(gh api "$head_path" --jq .head.sha 2>/dev/null) || head=""
+    if [[ -z "$head" || "${REPORT_HEAD:-}" != "$head" ]]; then
+      # stdout: the hub drops this file's stderr.
+      echo "[verdict-label] '${label}' not set on #${pr}: the report must name the PR's current head (head_sha); report=${REPORT_HEAD:-none} head=${head:-unreadable}"
+      return 0
+    fi
+    reviewed="$head"
+  fi
 
   local excl x
   excl="$(_verdict_label_exclusions "$role" "$verdict")"
@@ -105,7 +108,16 @@ _verdict_label_apply() {
     fi
   done
 
-  if apply_label "$pr" "$label"; then
+  if apply_label "$pr" "$label" "$reviewed"; then
+    # A push can land between the check above and the add.
+    if [[ -n "$reviewed" && "$(gh api "$head_path" --jq .head.sha 2>/dev/null)" != "$reviewed" ]]; then
+      if remove_label "$pr" "$label"; then
+        echo "[verdict-label] the head of #${pr} moved while labelling, '${label}' taken off again"
+        return 0
+      fi
+      echo "[verdict-label] CRITICAL: the head of #${pr} moved and '${label}' could not be removed; remove it by hand"
+      return 1
+    fi
     echo "[verdict-label] applied '${label}' to #${pr} (${role}:${verdict})"
     return 0
   fi
@@ -121,6 +133,7 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
       --role)    _VL_ROLE="$2";    shift 2 ;;
       --verdict) _VL_VERDICT="$2"; shift 2 ;;
       --pr)      _VL_PR="$2";      shift 2 ;;
+      --report-head) REPORT_HEAD="$2"; shift 2 ;;
       *) shift ;;
     esac
   done

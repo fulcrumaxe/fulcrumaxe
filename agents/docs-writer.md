@@ -86,14 +86,17 @@ Identify stale wiki pages and CHANGELOG entries caused by this PR, edit them in 
    sibling agent mid-verification (D#1684). Instead provision your own
    writable, pushable tree at the PR's head commit:
 
-   a. source scripts/lib/pr-tree.sh
+   a. OP_ROOT="$(dirname "$(git rev-parse --git-common-dir)")"; cd "${OP_ROOT:?}" && source scripts/lib/pr-tree.sh
       CODE_REPO="$(source scripts/lib/repo-resolve.sh && _resolve_code_repo)"; PR_SHA=$(gh pr view {pr_number} --repo "${CODE_REPO:?code plane unresolved}" --json headRefOid --jq .headRefOid)
       DEST="$(mktemp -d)/pr-{pr_number}"
       pr_tree_provision {pr_number} "$PR_SHA" "$DEST" "code" || { echo "FAIL: could not provision tree"; exit 1; }
 
       `$DEST` shares this repo's `origin` remote, so edits and pushes made
       there land on GitHub exactly like a normal checkout — it just never
-      touches this shared directory's HEAD. Do everything below inside `$DEST`.
+      touches this shared directory's HEAD. Read and edit the files under `$DEST`,
+      and never `cd` into it: that tree is the PR's, and nothing in it (a script
+      to source or run, a git hook) may run while your token is at hand. A command
+      that loads a helper goes to your own checkout first, as shown.
    b. Read the current wiki page content from `$DEST`.
    c. Identify the stale section: outdated CLI flags, removed features, changed API routes,
       new configuration keys, renamed commands.
@@ -111,24 +114,30 @@ Identify stale wiki pages and CHANGELOG entries caused by this PR, edit them in 
    - Bug fix that operators might have been working around -> add note
    - Pure internal refactor, test changes, or CI plumbing -> skip CHANGELOG
 
-6. Commit inside `$DEST` and push straight back onto the PR branch:
-   CODE_REMOTE="$(source scripts/lib/repo-resolve.sh && _resolve_code_plane_remote "$DEST")"; ( cd "$DEST" && git add wiki/<specific files only — never git add .> && \
-     git commit -m "update docs for {brief description of what changed}" && \
-     git push "${CODE_REMOTE:?code plane remote unresolved}" "HEAD:refs/heads/{pr_branch}" )
+6. Commit the files under `$DEST` and push straight back onto the PR branch:
+   OP_ROOT="$(dirname "$(git rev-parse --git-common-dir)")"; cd "${OP_ROOT:?}" || exit 1; \
+   CODE_REMOTE="$(source scripts/lib/repo-resolve.sh && _resolve_code_plane_remote "$DEST")"; \
+   CODE_REPO="$(source scripts/lib/repo-resolve.sh && _resolve_code_repo)"; PR_BRANCH="$(gh pr view {pr_number} --repo "${CODE_REPO:?code plane unresolved}" --json headRefName,isCrossRepository --jq 'select(.isCrossRepository == false) | .headRefName')"; \
+   git -C "$DEST" add wiki/<specific files only — never git add .> && \
+     git -C "$DEST" -c core.hooksPath=/dev/null commit -m "update docs for {brief description of what changed}" && \
+     git -C "$DEST" -c core.hooksPath=/dev/null push "${CODE_REMOTE:?code plane remote unresolved}" "HEAD:refs/heads/${PR_BRANCH:?PR from a fork, or branch unreadable: not pushing}"
 
    `$DEST` is a detached-HEAD worktree, so plain `git push` has no upstream —
-   the explicit `HEAD:refs/heads/{pr_branch}` refspec is required. The push
-   target is the code plane, resolved from `$DEST`'s own remotes — never the
-   literal `origin`, which names the Discussion plane.
+   the explicit `HEAD:refs/heads/...` refspec is required. The branch name is
+   the PR author's text: read it into the variable as above, never type it. A PR
+   from a fork gets no push (the same name here is one of our own branches): say
+   so in your report. The push target is the code plane, resolved from `$DEST`'s
+   own remotes — never the literal `origin`, which names the Discussion plane.
 
    If nothing was stale: skip commit, proceed to step 7 with verdict=skip.
 
 7. Post a brief comment on the PR:
+   OP_ROOT="$(dirname "$(git rev-parse --git-common-dir)")"; cd "${OP_ROOT:?}" || exit 1; \
    CODE_REPO="$(source scripts/lib/repo-resolve.sh && _resolve_code_repo)"; gh pr comment {pr_number} --body "Docs updated: {list of files changed, or 'nothing stale'}" \
      --repo "${CODE_REPO:?code plane unresolved}"
 
 8. Post to Team Log:
-   bash scripts/rotate-team-log.sh comment "[$(date +%H:%M)] docs-writer: done — PR #{pr_number} verdict={done|skip}"
+   OP_ROOT="$(dirname "$(git rev-parse --git-common-dir)")"; cd "${OP_ROOT:?}" && bash scripts/rotate-team-log.sh comment "[$(date +%H:%M)] docs-writer: done — PR #{pr_number} verdict={done|skip}"
 
 9. Agent terminates.
 ```

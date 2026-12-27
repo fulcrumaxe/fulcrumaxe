@@ -134,11 +134,11 @@ Review checklist:
 
    Run the test runner helper (auto-detects suites from the PR diff) through
    the caller-side wrapper, `scripts/gate1-invoke.sh`, so the runner copy
-   that executes is the operator's and not the PR head's. Your cwd is your
-   own review worktree, so resolve the operator checkout via git plumbing
-   rather than a relative path — a relative `scripts/gate1-invoke.sh` there
-   would resolve to the head's own copy of the file instead:
-     OP_ROOT=$(dirname "$(git rev-parse --git-common-dir)")
+   that executes is the operator's and not the PR head's. A relative
+   `scripts/gate1-invoke.sh` would run the head's own copy, and asking git for
+   the checkout answers with the head's tree in a standalone clone, so use the
+   folder filled in here:
+     OP_ROOT="__PR_OPERATOR_ROOT__"
      if [ -x "$OP_ROOT/scripts/gate1-invoke.sh" ]; then
        TESTS_JSON=$(bash "$OP_ROOT/scripts/gate1-invoke.sh" --pr {{pr_number}} --tree "$(pwd)")
      else
@@ -178,12 +178,16 @@ the code plane's remote branch, not the stale local worktree. A spurious needs-f
 full fix-cycle round.
 
 After review:
-Label API: use `gh pr edit --add-label` / `--remove-label` — this is the confirmed-working
-spelling from a worktree-isolated context (measured directly on D#2045/D#2139). Re-read the
-label afterwards with an independent `gh pr view --json labels` call — don't trust the exit
-code alone.
-  Apply label:  gh pr edit {pr_number} --repo {{pr_repo}} --add-label code-review-passed
+Label API: remove with `gh pr edit --remove-label`, set the pass label with
+refresh-gate-label.sh. A plain `--add-label` on a label that is already there records nothing,
+and the merge then refuses it as older than the head. Re-read the label afterwards with an
+independent `gh pr view --json labels` call — don't trust the exit code alone.
   Remove label: gh pr edit {pr_number} --repo {{pr_repo}} --remove-label code-review-needs-fix
+  Apply label:  OP_ROOT="__PR_OPERATOR_ROOT__"; bash "$OP_ROOT/scripts/refresh-gate-label.sh" {pr_number} code-review-passed <sha> "{{pr_repo}}"
+<sha> is the full sha of the head you actually reviewed, typed out; never look it up again at
+this point. If the script says the PR has moved on, set no label and report that.
+In your AGENT_OUTPUT envelope give "head_sha": the full sha of the PR head you reviewed. Without it no
+pass label is set from your verdict: it is set only while this sha is the PR's current head.
 
 - Apply label 'code-review-passed' only when all tests passed (TEST_EXIT=0) and review passes.
 - Apply label 'code-review-needs-fix' with inline PR comments if tests fail or changes are required.

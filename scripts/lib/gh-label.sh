@@ -149,7 +149,7 @@ _gh_label_graphql_mutate() {
 # _gh_label_emit_gate <pr> <label>: a review-gate label as a gate_receipt event; other labels
 # are a no-op. Best effort. A label applied twice emits twice (the reader de-duplicates).
 _gh_label_emit_gate() {
-  local pr="$1" label="$2" gate result sha
+  local pr="$1" label="$2" gate result sha="${3:-}"
   case "$label" in
     code-review-passed)       gate=code_review;     result=pass ;;
     code-review-needs-fix)    gate=code_review;     result=fail ;;
@@ -160,7 +160,8 @@ _gh_label_emit_gate() {
     browser-test-passed)      gate=browser;         result=pass ;;
     *) return 0 ;;
   esac
-  sha=$(gh pr view "$pr" --repo "$_GH_LABEL_REPO" --json headRefOid --jq .headRefOid 2>/dev/null || true)
+  # The reviewed sha where the caller has it: the head may have moved since.
+  [[ -n "$sha" ]] || sha=$(gh pr view "$pr" --repo "$_GH_LABEL_REPO" --json headRefOid --jq .headRefOid 2>/dev/null || true)
   [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || return 0
   timeout 10 bash "$(dirname "${BASH_SOURCE[0]}")/../engine-emit.sh" gate_receipt --pr "$pr" --gate "$gate" \
     --result "$result" --head-sha "$sha" >/dev/null 2>&1 || true
@@ -212,7 +213,7 @@ _gh_label_clear_opposites() {
 # Returns the real exit status either way — a nonexistent label is a
 # reported failure, not a silent success (D#2031 criterion 2).
 apply_label() {
-  local pr=$1 label=$2
+  local pr=$1 label=$2 reviewed=${3:-}
   if [ -z "$pr" ] || [ -z "$label" ]; then
     echo "apply_label: usage: apply_label <pr_number> <label>" >&2
     return 1
@@ -224,7 +225,7 @@ apply_label() {
     _gh_label_graphql_mutate "addLabelsToLabelable" "$pr" "$label" || wrc=$?
     if [[ $wrc -eq 0 ]]; then
       _gh_label_clear_opposites "$pr" "$label"
-      _gh_label_emit_gate "$pr" "$label"
+      _gh_label_emit_gate "$pr" "$label" "$reviewed"
     fi
     return $wrc
   fi
@@ -236,7 +237,7 @@ apply_label() {
     echo "apply_label: failed to add '${label}' to #${pr}: ${out}" >&2
   else
     _gh_label_clear_opposites "$pr" "$label"
-    _gh_label_emit_gate "$pr" "$label"
+    _gh_label_emit_gate "$pr" "$label" "$reviewed"
   fi
   return $rc
 }
