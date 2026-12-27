@@ -176,12 +176,22 @@ in `repo`.
 # Both from project.json; code_repo is only set where there are two repos
 REPO=$(python3 -c "import json; print(json.load(open('.autonomous-team/project.json'))['repo'])")
 CODE=$(python3 -c "import json; d=json.load(open('.autonomous-team/project.json')); print(d.get('code_repo') or d['repo'])")
-gh pr list --repo "$CODE" --state open
-gh issue list --repo "$REPO" --state open
+gh pr list --repo "${CODE:?code repository unresolved}" --state open
+gh issue list --repo "${REPO:?repository unresolved}" --state open
 ```
 
-With two repos, pull requests are opened with `scripts/lib/code-plane-pr.sh open`, never by
-hand with `gh pr create`.
+With two repos the current branch never becomes the pull request: its commit is built on the
+code repository's default branch, pushed to the `code-plane` remote, and then opened there.
+The executor card has the details.
+
+```bash
+bash scripts/lib/code-plane-pr.sh default-ref
+bash scripts/lib/code-plane-pr.sh extract --ref <default-ref>   # before editing; prints a folder and a sha
+bash scripts/lib/code-plane-pr.sh build --target-ref <default-ref> --base-ref <sha extract printed> --branch fx/<name> --message "<what and why>" <repo-path>=<local-file>
+bash scripts/lib/code-plane-pr.sh push --remote code-plane --branch fx/<name> --commit <sha build printed>
+CODE=$(python3 -c "import json; print(json.load(open('.autonomous-team/project.json'))['code_repo'])")
+gh pr create --repo "${CODE:?code repository unresolved}" --base <code default branch> --head fx/<name> --title "<plain title>" --body-file <file>
+```
 
 Never hardcode a repo slug. Never post to repos you don't own.
 
