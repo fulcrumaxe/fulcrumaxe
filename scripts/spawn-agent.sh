@@ -200,6 +200,8 @@ fi
 #   - CLAUDE_* (harness config, may carry tokens/paths) — allow-list below
 #   - *_API_KEY  (any service key)
 #   - *_TOKEN    (any service token)
+#   - *_SECRET, *_SECRET_KEY, *_ACCESS_KEY, *_PRIVATE_KEY, *PASSWORD,
+#     *_PASSPHRASE, *_CREDENTIALS, *LICENSE_KEY, and SECRET_KEY on its own
 #
 # Allow-list: vars that match one of the patterns above but are NOT
 # credentials — they are the agent-to-Team-Lead messaging transport or
@@ -239,11 +241,19 @@ fi
 while IFS= read -r _var; do
   # Only real variable names: anything else cannot be unset and must not end up in the unset line.
   [[ "$_var" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
-  # Match patterns: ANTHROPIC_API_KEY | CLAUDE_* | *_API_KEY | *_TOKEN
+  # Match the name patterns listed above.
   if [[ "$_var" == "ANTHROPIC_API_KEY" ]] \
      || [[ "$_var" == CLAUDE_* ]] \
      || [[ "$_var" == *_API_KEY ]] \
-     || [[ "$_var" == *_TOKEN ]]; then
+     || [[ "$_var" == *_TOKEN ]] \
+     || [[ "$_var" == *_SECRET ]] \
+     || [[ "$_var" == *SECRET_KEY ]] \
+     || [[ "$_var" == *_ACCESS_KEY ]] \
+     || [[ "$_var" == *_PRIVATE_KEY ]] \
+     || [[ "$_var" == *PASSWORD ]] \
+     || [[ "$_var" == *PASSPHRASE ]] \
+     || [[ "$_var" == *CREDENTIALS ]] \
+     || [[ "$_var" == *LICENSE_KEY ]]; then
     # Skip allow-listed vars (e.g. CLAUDE_CODE_SSE_PORT)
     if [[ "$_ENV_SCRUB_ALLOWLIST" == *" $_var "* ]]; then
       continue

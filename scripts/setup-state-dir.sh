@@ -51,13 +51,24 @@ MANIFEST="$TEAM_DIR/state-symlinks.json"
 info()  { echo "[setup-state-dir] $*"; }
 warn()  { echo "[setup-state-dir] WARN: $*" >&2; }
 
+# The state folder is private (0700), whatever the umask: fx_engine/state_mode.py
+# says when an existing one is tightened.
+make_state_dir() {
+  local helper
+  helper="$(dirname "${BASH_SOURCE[0]}")/../fx_engine/state_mode.py"
+  if [[ -f "$helper" ]]; then
+    python3 -I "$helper" "$STATE_DIR"
+  fi
+  mkdir -p "$STATE_DIR/blackboard"
+}
+
 # ---------------------------------------------------------------------------
 # Guard: manifest must exist
 # ---------------------------------------------------------------------------
 # An installed project ships no manifest: it has no state files inside the
 # repository to move out, so the state directory is all there is to make.
 if [[ ! -f "$MANIFEST" && -f "$TEAM_DIR/engine-install.json" ]]; then
-  mkdir -p "$STATE_DIR/blackboard"
+  make_state_dir
   info "State dir  : $STATE_DIR (no in-repository state files to move)"
   exit 0
 fi
@@ -78,7 +89,7 @@ fi
 # ---------------------------------------------------------------------------
 # 1. Create external state dir + blackboard subdir
 # ---------------------------------------------------------------------------
-mkdir -p "$STATE_DIR/blackboard"
+make_state_dir
 info "State dir  : $STATE_DIR"
 info "Manifest   : $MANIFEST"
 

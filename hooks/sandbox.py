@@ -12,8 +12,9 @@ Telemetry: every decision is appended as a JSON line to
   .autonomous-team/hook-events/blocks-YYYY-MM-DD.jsonl
   Allow decisions are sampled at 10%; blocks are always written.
   Every line is serialised through _telemetry_line(), which scrubs spawn tags
-  via hooks/spawn_tag_redaction.py (D#1959) — this log records agent prompts
-  verbatim, and agents read this log.
+  via hooks/spawn_tag_redaction.py (D#1959) — this log records agent prompts,
+  and agents read this log. Secrets the shared filter recognises are masked
+  first (hooks/secret_filter.py).
 
 Install:
   bash scripts/install-sandbox-hook.sh
@@ -58,6 +59,12 @@ from hooks.enter_worktree_rule import classify_enter_worktree  # noqa: E402
 from hooks.payload_shape import default_state_dir, record_payload_shape  # noqa: E402
 from hooks.spawn_tag_redaction import redact_spawn_tags  # noqa: E402
 
+try:
+    from hooks.secret_filter import clean as _clean  # noqa: E402
+except Exception:  # no filter, no command text; the decisions below do not depend on it
+    def _clean(text: object, limit: int | None = None) -> str:
+        return "[command text not recorded: the secret filter failed]"[:limit]
+
 # ---------------------------------------------------------------------------
 # Telemetry
 # ---------------------------------------------------------------------------
@@ -86,8 +93,20 @@ def _telemetry_line(entry: dict) -> str:
     Running after the writers' [:300]/[:500] truncation is deliberate too: an
     id the truncation cut in half is already too short to be canonical, so no
     extractor takes it, and redacting what survives is the whole job.
+
+    Secrets are the other way round (half a token is still half a token), so the
+    writers filter with _clean(text, limit) before they cut; every text field
+    goes through it again here, for the ones that are not cut.
     """
+    entry = {
+        key: value if key in _FIXED_FIELDS or not isinstance(value, str) else _clean(value)
+        for key, value in entry.items()
+    }
     return redact_spawn_tags(json.dumps(entry)) + "\n"
+
+
+# Set by this hook itself, never from the caller's text.
+_FIXED_FIELDS = frozenset({"ts", "tool", "decision", "kind", "tier", "block_reason", "worktree_id"})
 
 
 def _write_telemetry(
@@ -114,7 +133,7 @@ def _write_telemetry(
             "decision": "allow" if decision.allow else "block",
             "reason": decision.reason,
             "cwd": cwd,
-            "command_or_path": command_or_path[:500],  # truncate long commands
+            "command_or_path": _clean(command_or_path, 500),  # filtered, then cut
             "worktree_id": worktree_id,
         }
         with open(log_file, "a") as fh:
@@ -191,7 +210,7 @@ def _write_claude_spawn_block_event(
             "decision": "block",
             "block_reason": "claude_spawn_forbidden",
             "reason": reason,
-            "command": command[:500],
+            "command": _clean(command, 500),
             "matched_pattern": matched_pattern,
             "cwd": cwd,
             "worktree_id": worktree_id,
@@ -227,7 +246,7 @@ def _write_agent_spawn_block_event(
             "reason": reason,
             "cwd": cwd,
             "worktree_id": worktree_id,
-            "attempted_target": str(args.get("prompt", args.get("task_prompt", "")))[:300],
+            "attempted_target": _clean(args.get("prompt", args.get("task_prompt", "")), 300),
         }
         with open(log_file, "a") as fh:
             fh.write(_telemetry_line(entry))
@@ -258,7 +277,7 @@ def _write_gh_api_mutation_block_event(
             "decision": "block",
             "cwd": cwd,
             "worktree_id": worktree_id,
-            "attempted_call": command[:500],
+            "attempted_call": _clean(command, 500),
         }
         with open(log_file, "a") as fh:
             fh.write(_telemetry_line(entry))
@@ -412,7 +431,7 @@ def _write_archive_protocol_warning_event(
             "decision": "warn",
             "tier": "team_lead",
             "cwd": cwd,
-            "command": command[:500],
+            "command": _clean(command, 500),
         }
         line = _telemetry_line(entry)
 
@@ -473,7 +492,7 @@ def _write_head_flip_warning_event(
             "decision": "warn",
             "tier": "team_lead",
             "cwd": cwd,
-            "command": command[:500],
+            "command": _clean(command, 500),
         }
         line = _telemetry_line(entry)
 
@@ -530,7 +549,7 @@ def _write_unclassified_command_event(cwd: str, command: str) -> None:
             "decision": "warn",
             "cwd": cwd,
             "command_bytes": len(command),
-            "command": command[:500],
+            "command": _clean(command, 500),
         }
         line = _telemetry_line(entry)
 
@@ -660,7 +679,7 @@ def main() -> None:
                 reason=agent_decision.reason,
                 args=tool_input,
             )
-            _block(tool_name, cwd, str(tool_input)[:300], worktree_id, agent_decision.reason)
+            _block(tool_name, cwd, _clean(tool_input, 300), worktree_id, agent_decision.reason)
         else:
             _allow(tool_name, cwd, str(tool_input), worktree_id)
         return
@@ -743,7 +762,7 @@ def main() -> None:
         # fail-open policy.
         decision = classify_enter_worktree(cwd, tool_input)
         if not decision.allow:
-            _block(tool_name, cwd, str(tool_input)[:300], worktree_id, decision.reason)
+            _block(tool_name, cwd, _clean(tool_input, 300), worktree_id, decision.reason)
         else:
             if decision.reason.startswith("unrecognised_enter_worktree_shape"):
                 # Acceptance item 4: name the unrecognised shape rather than

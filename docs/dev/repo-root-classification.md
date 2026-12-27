@@ -14,8 +14,8 @@ or mixes both). Rules are in the script. `--list` prints every use.
 |---|---|
 | engine | 1966 |
 | project | 437 |
-| unclear | 1295 |
-| files | 696 |
+| unclear | 1296 |
+| files | 697 |
 
 | File | engine | project | unclear |
 |---|---|---|---|
@@ -500,6 +500,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_layout2_gate1_merge.sh | 4 | 0 | 1 |
 | tests/test_layout2_gate_roots.sh | 2 | 0 | 0 |
 | tests/test_layout2_guards.sh | 1 | 0 | 0 |
+| tests/test_local_logs_hold_no_secrets.py | 0 | 0 | 1 |
 | tests/test_loop_bootstrap.sh | 25 | 2 | 25 |
 | tests/test_loop_bootstrap_extended.sh | 35 | 3 | 5 |
 | tests/test_loop_health_watchdog.py | 2 | 1 | 0 |

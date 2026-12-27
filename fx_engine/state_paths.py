@@ -322,7 +322,11 @@ def ensure_state_dir() -> Path:
         The resolved STATE_DIR path.
     """
     state_dir = _state_dir("STATE_DIR")
-    state_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        from fx_engine import state_mode
+    except ImportError:
+        import state_mode  # type: ignore[no-redef]
+    state_mode.ensure(state_dir)  # 0700, whatever the umask
     _blackboard_dir().mkdir(parents=True, exist_ok=True)
     return state_dir
 

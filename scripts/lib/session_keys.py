@@ -15,7 +15,8 @@ import sys
 from urllib.parse import urlsplit
 
 LIKELY = re.compile(
-    r".*(_API_KEY|_SECRET|_SECRET_KEY|_TOKEN|_PRIVATE_KEY|_ACCESS_KEY|PASSWORD)|(.*_)?(URL|URI)")
+    r".*(_API_KEY|_SECRET|SECRET_KEY|_TOKEN|_PRIVATE_KEY|_ACCESS_KEY|PASSWORD|PASSPHRASE|CREDENTIALS|LICENSE_KEY)"
+    r"|(.*_)?(URL|URI)")
 # The logins the session itself runs on.
 NORMAL = {"GH_TOKEN", "GITHUB_TOKEN"}
 # Can be the person's own Claude login: said, but never put in the unset command.
@@ -27,7 +28,7 @@ def holds_a_secret(name, value):
     value = value.strip()
     if not value or value.lower() in NOT_A_SECRET:
         return False
-    if value.isdigit() and not name.endswith("PASSWORD"):
+    if value.isdigit() and not name.endswith(("PASSWORD", "PASSPHRASE")):
         return False
     if name.endswith(("URL", "URI")):
         # An address without a password is not a key.

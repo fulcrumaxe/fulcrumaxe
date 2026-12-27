@@ -23,10 +23,10 @@ import sys
 from pathlib import Path
 
 try:
-    from fx_engine import state_dir_config
+    from fx_engine import state_dir_config, state_mode
 except ImportError:  # run as a file
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-    from fx_engine import state_dir_config
+    from fx_engine import state_dir_config, state_mode
 
 OWNER = "owner-project"
 STAGE = os.sep + "fx-install-stage."  # loop-bootstrap/bootstrap.sh builds an install there
@@ -197,7 +197,7 @@ def mark(state: str, project: str) -> str | None:
     found = check(state, project)
     if found is None:
         try:
-            os.makedirs(state, exist_ok=True)
+            state_mode.ensure(state)
         except OSError:
             return found
         record_if_new(state, project)
@@ -227,7 +227,7 @@ def claim(state: str, project: str) -> str | None:
             return (f"state folder {state} holds {_whose(state)}, and they name {other}, which exists; "
                     "not claimed. A copy needs its own state folder")
     print(f"recording {os.path.realpath(project)} as the owner of {os.path.realpath(state)}")
-    os.makedirs(state, exist_ok=True)
+    state_mode.ensure(state)
     _write_owner(state, project)
     return None
 

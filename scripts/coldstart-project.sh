@@ -238,8 +238,9 @@ echo ""
 
 # Create state dir
 coldstart_state_dir_check "$STATE_DIR" "$REPO_ABS" "$PROJECT_NAME" || exit 1
+STATE_MODE_PY="$SCRIPT_DIR/../fx_engine/state_mode.py"
 if [[ ! -d "$STATE_DIR" ]]; then
-    mkdir -p "$STATE_DIR"
+    python3 -I "$STATE_MODE_PY" "$STATE_DIR"
     echo "[+] Created state dir: $STATE_DIR"
 else
     echo "[=] State dir exists: $STATE_DIR"
@@ -283,6 +284,8 @@ if [[ ! -d "$STATE_DIR/blackboard" ]]; then
     mkdir -p "$STATE_DIR/blackboard"
     echo "[+] Created $STATE_DIR/blackboard/"
 fi
+# Now the folder shows it is the engine's: an existing one is made private too.
+python3 -I "$STATE_MODE_PY" "$STATE_DIR"
 
 # ---------------------------------------------------------------------------
 # .autonomous-team dir in repo

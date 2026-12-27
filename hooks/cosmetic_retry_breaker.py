@@ -55,6 +55,12 @@ from hooks._retry_common import (  # noqa: E402
 from hooks.repo_root import project_state_root  # noqa: E402
 from hooks.spawn_tag_redaction import redact_spawn_tags  # noqa: E402
 
+try:
+    from hooks.secret_filter import clean as _scrub  # noqa: E402
+except Exception:  # no filter, no command text; the hook still answers as before
+    def _scrub(text: object, limit: int | None = None) -> str:
+        return "[command text not recorded: the secret filter failed]"[:limit]
+
 # ---------------------------------------------------------------------------
 # Constants
 # ---------------------------------------------------------------------------
@@ -70,28 +76,6 @@ _CMD_MAX_CHARS = 200
 # Validate agent_id — alphanumeric, hyphens, underscores, 1–128 chars.
 # Rejects path-traversal payloads like "../../etc/passwd".
 _AGENT_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{1,128}$")
-
-# ---------------------------------------------------------------------------
-# Secret scrubber
-# ---------------------------------------------------------------------------
-# TODO: replace with fx_engine/secret_scrubber.py once that module exists.
-
-_SECRET_PATTERNS = [
-    re.compile(r"GH_TOKEN=\S+"),
-    re.compile(r"ANTHROPIC_API_KEY=\S+"),
-    re.compile(r"Authorization:\s*Bearer\s+\S+"),
-    re.compile(r"(?i)\b(?:API_KEY|SECRET|PASSWORD|TOKEN|PASSWD)\s*=\s*\S+"),
-]
-
-
-def _scrub(text: str) -> str:
-    for pat in _SECRET_PATTERNS:
-        text = pat.sub(lambda m: m.group(0).split("=")[0] + "=***REDACTED***"
-                       if "=" in m.group(0)
-                       else re.sub(r"Bearer\s+\S+", "Bearer ***REDACTED***", m.group(0)),
-                       text)
-    return text
-
 
 # ---------------------------------------------------------------------------
 # Command sanitizer (for BLOCKED message — prompt injection mitigation)
@@ -314,7 +298,8 @@ def main() -> None:
         sys.exit(0)
 
     # Check for cosmetic variant pattern
-    is_variant, variant_count = _is_cosmetic_variant(new_command, ring)
+    # The ring holds filtered text, so compare filtered with filtered.
+    is_variant, variant_count = _is_cosmetic_variant(_scrub(new_command), ring)
 
     # Append current call to ring — scrub secrets before writing to /tmp/.
     # (PostToolUse would update exit_code; for now we record None and treat
@@ -333,7 +318,7 @@ def main() -> None:
     # plus 1 for this new attempt = total attempts after this one would be variant_count+1
     total_variants = variant_count + 1  # counting this attempt as the next one
 
-    sanitized = _sanitize_cmd(new_command)
+    sanitized = _sanitize_cmd(_scrub(new_command))
 
     if total_variants >= _TERM_THRESHOLD:
         # Write sentinel file
