@@ -154,7 +154,13 @@ def test_a_role_whose_verdict_sets_a_pass_label_is_asked_for_the_head(role):
 def test_the_docs_writer_runs_nothing_from_the_pr_tree(path):
     # A script sourced after `cd "$DEST"`, or a git hook there, would be the PR's own.
     text = path.read_text(encoding="utf-8")
-    assert 'cd "$DEST" &&' not in text
+    assert 'cd "$DEST"' not in text
+    assert not re.search(r"inside `?\$DEST", text)
+    # Once the PR's tree exists, no helper is named by a path the current folder decides.
+    after = text[text.index("pr_tree_provision {"):].split("AGENT_OUTPUT")[0].split("## Docs-Coverage Gate")[0]
+    for command in after.replace("\\\n", " ").splitlines():
+        if re.search(r"\b(source|bash) scripts/", command):
+            assert 'cd "${OP_ROOT:?}"' in command, command
     pushes = [line for line in text.splitlines() if re.search(r'git -C "\$DEST" .*\b(commit|push)\b', line)]
     assert len(pushes) == 2 and all("-c core.hooksPath=/dev/null " in line for line in pushes)
 

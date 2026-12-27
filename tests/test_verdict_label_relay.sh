@@ -61,7 +61,13 @@ STATE_DIR="${GH_STUB_STATE_DIR:?GH_STUB_STATE_DIR not set}"
 echo "CALL: $*" >> "$LOG"
 
 if [[ "${1:-}" == "api" && "${2:-}" == repos/*/pulls/* ]]; then
-  echo "${GH_STUB_HEAD:-}"
+  # GH_STUB_HEAD_LATER: what every read after the first one answers (a push meanwhile).
+  if [[ -n "${GH_STUB_HEAD_LATER:-}" && -f "$STATE_DIR/head-read" ]]; then
+    echo "$GH_STUB_HEAD_LATER"
+  else
+    [[ -n "${GH_STUB_HEAD_LATER:-}" ]] && : > "$STATE_DIR/head-read"
+    echo "${GH_STUB_HEAD:-}"
+  fi
   exit 0
 fi
 
@@ -501,6 +507,18 @@ for pair in code-reviewer:needs-fix:code-review-needs-fix acceptance-tester:fail
   REPORT_HEAD="" bash "$RELAY_SH" --role "$role" --verdict "$verdict" --pr "$n" >/dev/null 2>&1
   if has_label "$n" "$label"; then pass "test17: $label needs no head_sha"; else fail "test17: $label needs no head_sha"; fi
 done
+
+echo "Test 18: the head moves while labelling: the pass label is taken off again"
+n=$((n + 1))
+export GH_STUB_LOG="$TEST_DIR/log$n" GH_STUB_CURRENT_PR="$n"
+seed_labels "$n"
+rm -f "$GH_STUB_STATE_DIR/head-read"
+OUT="$(REPORT_HEAD="$GH_STUB_HEAD" GH_STUB_HEAD_LATER="$HEAD_B" bash "$RELAY_SH" --role code-reviewer --verdict pass --pr "$n" 2>/dev/null)"
+if ! has_label "$n" code-review-passed && [[ "$OUT" == *"moved while labelling"* && -f "$GH_STUB_STATE_DIR/head-read" ]]; then
+  pass "test18: label removed and said so"
+else
+  fail "test18: label removed and said so" "labels=$(current_labels "$n") out=$OUT"
+fi
 
 # ── Summary ───────────────────────────────────────────────────────────────────
 rm -rf "$TEST_DIR"
