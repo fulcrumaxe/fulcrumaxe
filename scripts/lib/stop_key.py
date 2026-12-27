@@ -8,18 +8,28 @@ same agent gives a new one.
 
     python3 stop_key.py [<own_transcript_path>] < SubagentStop payload
 
-Prints 12 hex characters, or nothing when neither source is there.
+Prints "<key>|<head>": the key is 12 hex characters, or empty when neither
+source is there; the head is the full commit sha the report names as
+"head_sha", or empty.
 """
 from __future__ import annotations
 
 import hashlib
 import json
+import os
+import re
 import sys
+
+from subagent_payload import extract_text, find_envelope
+
+_SHA = re.compile(r"^[0-9a-f]{40}([0-9a-f]{24})?$")
 
 
 def assistant_records(path: str) -> int:
     """Assistant records in the transcript; 0 when it cannot be read."""
     count = 0
+    if not os.path.isfile(path):  # a pipe or a device would block or never end
+        return 0
     try:
         with open(path, errors="replace") as fh:
             for line in fh:
@@ -38,9 +48,18 @@ def assistant_records(path: str) -> int:
     return count
 
 
+def last_message(payload: object) -> str:
+    return extract_text(payload.get("last_assistant_message")) if isinstance(payload, dict) else ""
+
+
+def report_head(payload: object) -> str:
+    envelope = find_envelope(last_message(payload)) or {}
+    head = envelope.get("head_sha")
+    return head.lower() if isinstance(head, str) and _SHA.match(head.lower()) else ""
+
+
 def stop_key(payload: object, transcript: str) -> str:
-    last = payload.get("last_assistant_message") if isinstance(payload, dict) else None
-    last = last if isinstance(last, str) else ""
+    last = last_message(payload)
     named = payload.get("agent_transcript_path") if isinstance(payload, dict) else None
     count = assistant_records(named) if isinstance(named, str) and named else 0
     if not count and transcript:
@@ -55,7 +74,7 @@ def main(argv: list[str]) -> int:
         payload = json.load(sys.stdin)
     except ValueError:
         payload = {}
-    print(stop_key(payload, argv[0] if argv else ""))
+    print(f"{stop_key(payload, argv[0] if argv else '')}|{report_head(payload)}")
     return 0
 
 

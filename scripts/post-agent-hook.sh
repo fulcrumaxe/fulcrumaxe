@@ -62,6 +62,7 @@ CONTENT=""
 EVENT_ID_ARG=""
 STOP_KEY=""
 SUBAGENT_ID=""
+REPORT_HEAD=""
 RESUME_FLAG=""
 BLOCKED_REASON=""
 # self-observe gate: caller passes --self-observed true when envelope contains self_observed:true
@@ -88,6 +89,7 @@ while [[ $# -gt 0 ]]; do
     --event-id)           EVENT_ID_ARG="$2";       shift 2 ;;
     --stop-key)           STOP_KEY="$2";           shift 2 ;;
     --agent-id)           SUBAGENT_ID="$2";        shift 2 ;;
+    --report-head)        REPORT_HEAD="$2";        shift 2 ;;
     --self-observed)      AGENT_SELF_OBSERVED="$2"; shift 2 ;;
     --blocked-reason)     BLOCKED_REASON="$2";     shift 2 ;;
     --resume)             RESUME_FLAG="--resume";  shift ;;
@@ -168,7 +170,7 @@ if [[ -n "$STOP_KEY" && -n "$EVENT_ID_ARG" ]]; then
   [[ "$SUBAGENT_ID" =~ ^[A-Za-z0-9_-]{1,64}$ ]] && _AGENT_NAME="agent-$SUBAGENT_ID"
   AGENT_SO_FAR="${HOOK_EVENT_DIR:-$(_hook_event_resolve_dir)}/done/${_AGENT_NAME}.stops.json"
   if [[ -f "$AGENT_SO_FAR" ]]; then
-    _FIRST_KEY=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("first") or "")' "$AGENT_SO_FAR" 2>/dev/null || true)
+    _FIRST_KEY=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("first") or "" if isinstance(d, dict) else "")' "$AGENT_SO_FAR" 2>/dev/null || true)
     [[ "$_FIRST_KEY" == "$STOP_KEY" ]] || _PAH_SUFFIX="-pah-$STOP_KEY"
   fi
 fi
@@ -193,13 +195,15 @@ TOTAL_INPUT_TOKENS="$INPUT_TOKENS"; TOTAL_OUTPUT_TOKENS="$OUTPUT_TOKENS"
 TOTAL_CACHE_READ_TOKENS="$CACHE_READ_TOKENS"; TOTAL_CACHE_WRITE_TOKENS="$CACHE_WRITE_TOKENS"
 RUN_VERDICT="$VERDICT"
 LATER_STOP=0
+[[ "$_PAH_SUFFIX" == "-pah" ]] || LATER_STOP=1
 if [[ -n "$AGENT_SO_FAR" && -f "$AGENT_SO_FAR" ]]; then
   read -r _PREV_IN _PREV_OUT _PREV_CR _PREV_CW _PREV_VERDICT < <(python3 -c '
 import json, sys
 d = json.load(open(sys.argv[1]))
+if not isinstance(d, dict):  # [] or null: nothing was noted
+    sys.exit(1)
 print(*[int(d.get(k) or 0) for k in ("in", "out", "cache_read", "cache_write")], d.get("verdict") or "")
 ' "$AGENT_SO_FAR" 2>/dev/null) && {
-    LATER_STOP=1
     # A count below the earlier one is not a running total: take it as it is.
     (( INPUT_TOKENS >= _PREV_IN ))       && INPUT_TOKENS=$(( INPUT_TOKENS - _PREV_IN ))
     (( OUTPUT_TOKENS >= _PREV_OUT ))     && OUTPUT_TOKENS=$(( OUTPUT_TOKENS - _PREV_OUT ))
@@ -276,16 +280,23 @@ if ! hook_event_has_step "budget"; then
     || echo "[post-agent-hook] Warning: record-agent-result.sh failed (non-fatal)" >&2
   if [[ -n "$AGENT_SO_FAR" ]]; then
     python3 -c '
-import json, os, sys
+import json, os, sys, tempfile
 path = sys.argv[1]
 d = dict(zip(("in", "out", "cache_read", "cache_write"), (int(v or 0) for v in sys.argv[2:6])), verdict=sys.argv[6])
 try:
-    d["first"] = json.load(open(path))["first"]
-except (OSError, ValueError, KeyError):
-    d["first"] = sys.argv[7]
-with open(path + ".tmp", "w") as fh:
+    old = json.load(open(path))
+except (OSError, ValueError):
+    old = {}
+if not isinstance(old, dict):
+    old = {}
+# A stop whose transcript could not be read reports 0: never count it down.
+for k in ("in", "out", "cache_read", "cache_write"):
+    d[k] = max(d[k], int(old.get(k) or 0))
+d["first"] = old.get("first") or sys.argv[7]
+fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), suffix=".tmp")
+with os.fdopen(fd, "w") as fh:
     json.dump(d, fh)
-os.replace(path + ".tmp", path)
+os.replace(tmp, path)
 ' "$AGENT_SO_FAR" "$TOTAL_INPUT_TOKENS" "$TOTAL_OUTPUT_TOKENS" "$TOTAL_CACHE_READ_TOKENS" "$TOTAL_CACHE_WRITE_TOKENS" "$RUN_VERDICT" "$STOP_KEY" \
       || echo "[post-agent-hook] Warning: could not note this stop (non-fatal)" >&2
   fi
@@ -426,7 +437,7 @@ fi
 
 # ── 4c3. Verdict → label relay (D#2031) ──────────────────────────────────────
 if ! hook_event_has_step "verdict_label"; then
-  [ -f "$SCRIPT_DIR/hooks/post-agent.d/verdict-label.sh" ] && { export REPO_ROOT PR ROLE VERDICT; source "$SCRIPT_DIR/hooks/post-agent.d/verdict-label.sh" 2>/dev/null || true; }
+  [ -f "$SCRIPT_DIR/hooks/post-agent.d/verdict-label.sh" ] && { export _REPO REPO_ROOT PR ROLE VERDICT LATER_STOP REPORT_HEAD; source "$SCRIPT_DIR/hooks/post-agent.d/verdict-label.sh" 2>/dev/null || true; }
   hook_event_mark_step "verdict_label"
 fi
 

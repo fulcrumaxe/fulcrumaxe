@@ -251,4 +251,6 @@ End your final message with a JSON envelope in `<!-- AGENT_OUTPUT -->` markers, 
 
 Verdict values for this agent: `pass` (no security issues) or `needs-fix` (security issues found that must be resolved before merge).
 
+Add `"head_sha"` with the full sha of the PR head you reviewed. If you are resumed and stop again, the pass label is set only when it equals the PR's current head.
+
 When verdict is `needs-fix`, populate `issues` with every finding — file, line, severity (`error` for critical/must-fix, `warning` for should-fix, `suggestion` for informational), and a message that includes the OWASP/CWE reference. Omit `tokens_used` if you cannot read your own token count.

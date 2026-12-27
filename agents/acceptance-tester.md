@@ -341,4 +341,6 @@ End your final message with a JSON envelope in `<!-- AGENT_OUTPUT -->` markers, 
 
 Verdict values for this agent: `pass` (all acceptance criteria met, tests pass) or `fail` (one or more criteria not met or tests failing).
 
+Add `"head_sha"` with the full sha of the PR head you tested. If you are resumed and stop again, the pass label is set only when it equals the PR's current head.
+
 When verdict is `fail`, populate `issues` with each failing criterion — use file references where applicable. Omit `tokens_used` if you cannot read your own token count.
