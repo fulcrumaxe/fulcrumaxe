@@ -54,7 +54,7 @@ _UNCHANGED = [
 
 @pytest.mark.parametrize("command,secret", _SHAPES.values(), ids=_SHAPES.keys())
 def test_the_filter_masks_the_value_and_keeps_the_command(command, secret):
-    from hooks.secret_filter import clean
+    from hooks.log_redaction import clean
 
     out = clean(command)
     assert secret not in out
@@ -64,7 +64,7 @@ def test_the_filter_masks_the_value_and_keeps_the_command(command, secret):
 
 @pytest.mark.parametrize("command", _UNCHANGED)
 def test_the_filter_leaves_ordinary_commands_alone(command):
-    from hooks.secret_filter import clean
+    from hooks.log_redaction import clean
 
     assert clean(command) == command
 
@@ -138,7 +138,7 @@ def test_the_whole_hook_writes_no_secret(sandbox, tmp_path, monkeypatch, tool):
 
 
 def test_a_broken_filter_records_no_command_and_changes_no_answer(sandbox, tmp_path, monkeypatch):
-    import hooks.secret_filter as secret_filter
+    import hooks.log_redaction as log_redaction
 
     payload = {"tool_name": "Bash", "tool_input": {"command": f"gh pr merge 5 # {VALUE}"}, "cwd": str(tmp_path)}
     working = _run_hook(sandbox, monkeypatch, payload)
@@ -146,7 +146,7 @@ def test_a_broken_filter_records_no_command_and_changes_no_answer(sandbox, tmp_p
     def boom(_text):
         raise RuntimeError("forced")
 
-    monkeypatch.setattr(secret_filter, "redact", boom)
+    monkeypatch.setattr(log_redaction, "redact", boom)
     monkeypatch.setattr(sandbox, "_TELEMETRY_DIR", tmp_path / "broken")
     assert _run_hook(sandbox, monkeypatch, payload) == working == 2
     written = _rows(tmp_path / "broken")
@@ -157,7 +157,7 @@ def test_a_broken_filter_records_no_command_and_changes_no_answer(sandbox, tmp_p
 def test_a_filter_that_cannot_be_loaded_does_not_stop_the_guard(tmp_path):
     code = (
         "import io, json, sys, pathlib\n"
-        "sys.modules['hooks.secret_filter'] = None\n"
+        "sys.modules['hooks.log_redaction'] = None\n"
         "import hooks.sandbox as s\n"
         f"s._TELEMETRY_DIR = pathlib.Path({str(tmp_path / 'events')!r})\n"
         f"sys.stdin = io.StringIO(json.dumps({{'tool_name': 'Bash', 'tool_input': {{'command': 'gh pr merge 5 # {VALUE}'}}, 'cwd': {str(tmp_path)!r}}}))\n"

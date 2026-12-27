@@ -86,7 +86,7 @@ def _log_warn(command: str, target_repo: str | None) -> None:
         root = str(_REPO_ROOT)
         if root not in sys.path:
             sys.path.insert(0, root)
-        from hooks.secret_filter import clean
+        from hooks.log_redaction import clean
         from hooks.spawn_tag_redaction import redact_spawn_tags
 
         _TELEMETRY_DIR.mkdir(parents=True, exist_ok=True)

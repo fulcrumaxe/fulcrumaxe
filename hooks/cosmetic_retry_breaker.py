@@ -56,7 +56,7 @@ from hooks.repo_root import project_state_root  # noqa: E402
 from hooks.spawn_tag_redaction import redact_spawn_tags  # noqa: E402
 
 try:
-    from hooks.secret_filter import clean as _scrub  # noqa: E402
+    from hooks.log_redaction import clean as _scrub  # noqa: E402
 except Exception:  # no filter, no command text; the hook still answers as before
     def _scrub(text: object, limit: int | None = None) -> str:
         return "[command text not recorded: the secret filter failed]"[:limit]

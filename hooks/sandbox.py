@@ -14,7 +14,7 @@ Telemetry: every decision is appended as a JSON line to
   Every line is serialised through _telemetry_line(), which scrubs spawn tags
   via hooks/spawn_tag_redaction.py (D#1959) — this log records agent prompts,
   and agents read this log. Secrets the shared filter recognises are masked
-  first (hooks/secret_filter.py).
+  first (hooks/log_redaction.py).
 
 Install:
   bash scripts/install-sandbox-hook.sh
@@ -60,7 +60,7 @@ from hooks.payload_shape import default_state_dir, record_payload_shape  # noqa:
 from hooks.spawn_tag_redaction import redact_spawn_tags  # noqa: E402
 
 try:
-    from hooks.secret_filter import clean as _clean  # noqa: E402
+    from hooks.log_redaction import clean as _clean  # noqa: E402
 except Exception:  # no filter, no command text; the decisions below do not depend on it
     def _clean(text: object, limit: int | None = None) -> str:
         return "[command text not recorded: the secret filter failed]"[:limit]

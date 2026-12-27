@@ -101,7 +101,7 @@ tests_run_json, ts, agent, out_file, engine = sys.argv[1:6]
 # A test command and its output can hold a key: mask what the shared filter knows.
 try:
     sys.path.insert(0, engine)
-    from hooks.secret_filter import clean
+    from hooks.log_redaction import clean
 except Exception:
     def clean(text):
         return "[command text not recorded: the secret filter failed]"
