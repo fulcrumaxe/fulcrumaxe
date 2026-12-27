@@ -334,10 +334,10 @@ jobs:
         run: python3 open-source/checks/verify_classification.py
 
   # Import-smoke gate for backend/ itself (D#1608). Deliberately NOT the full
-  # backend/tests suite — this job only confirms Python modules import
-  # without throwing; it does not run the tests and cannot tell you whether
-  # they pass. D#1900 tracks adding a real pytest gate. Until then this job
-  # catches the cheap, common case: a fork PR that breaks a Python import.
+  # suite — this job only confirms Python modules import without throwing; it
+  # does not run the tests and cannot tell you whether they pass. The whole
+  # suite runs after each merge (full-suite.yml). This job catches the cheap,
+  # common case on the pull request: a change that breaks a Python import.
   backend:
     name: backend (import-smoke)
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
