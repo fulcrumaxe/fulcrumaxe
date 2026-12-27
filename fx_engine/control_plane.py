@@ -303,6 +303,21 @@ def _resolve_config_path() -> Path:
     return project_paths.install_root() / _CONFIG_PATH
 
 
+class DialKeyRefused(ValueError):
+    """A dial decides how much agents do alone; a plain set does not change one."""
+
+    def __init__(self) -> None:
+        super().__init__("a dial is not changed by set: use the dashboard's dial tile, "
+                         "or the cloud's set_dial command (engine inbox). Nothing was changed.")
+
+
+class ConfigUnreadable(ValueError):
+    """The config file does not parse, so it is not written over."""
+
+    def __init__(self, path: Path) -> None:
+        super().__init__(f"{path} does not parse as JSON. Nothing was changed.")
+
+
 class ControlPlane:
     """
     Runtime configuration, feature gates, and agent policies.
@@ -395,7 +410,10 @@ class ControlPlane:
                     # What the file holds now, plus this change -- never the
                     # injected defaults, which would freeze them for good.
                     text = self._path.read_text(encoding="utf-8")
-                    data = json.loads(text) if text.strip() else {}
+                    try:
+                        data = json.loads(text) if text.strip() else {}
+                    except json.JSONDecodeError as exc:
+                        raise ConfigUnreadable(self._path) from exc
                     change(data)
                 tmp_path.write_text(
                     json.dumps(data, indent=2, ensure_ascii=False) + "\n",
@@ -489,8 +507,10 @@ class ControlPlane:
         import logging as _logging  # noqa: PLC0415
         _cp_logger = _logging.getLogger(__name__)
 
-        old_value = self.get(key)
         parts = key.split(".")
+        if parts[0] == "dials":
+            raise DialKeyRefused
+        old_value = self.get(key)
 
         # Append audit entry (keep last 200 entries)
         entry = {
@@ -755,6 +775,12 @@ def _cmd_show(cp: ControlPlane, _args) -> int:
 
 
 def _cmd_get(cp: ControlPlane, args) -> int:
+    if args.key.split(".")[0] == "dials":
+        # What the spawn check uses, not what the config file happens to hold.
+        from fx_engine.dial_registry import list_directives  # noqa: PLC0415
+        cp._data["dials"] = {
+            d["class"]: {"level": d["level"], "ceiling": d["ceiling"]} for d in list_directives()
+        }
     value = cp.get(args.key)
     if value is None:
         print("(not set)", file=sys.stderr)
@@ -914,7 +940,11 @@ def main(argv: list[str] | None = None) -> int:
         parser.print_help()
         return 1
 
-    return handler(cp, args)
+    try:
+        return handler(cp, args)
+    except (DialKeyRefused, ConfigUnreadable) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

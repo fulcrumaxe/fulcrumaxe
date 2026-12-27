@@ -151,8 +151,11 @@ def opt_in() -> str:
 def ask_a_person() -> bool:
     """Show what would be sent and ask. False without a terminal to ask on."""
     # CLAUDECODE: an agent can hold a terminal too.
-    if (not sys.stdin.isatty() or os.environ.get("CLAUDECODE")
-            or os.environ.get("COLDSTART_AGENT_DRIVEN") == "1"
+    if os.environ.get("CLAUDECODE"):
+        print("This terminal belongs to a Claude session: open a normal one. Nothing was changed.",
+              file=sys.stderr)
+        return False
+    if (not sys.stdin.isatty() or os.environ.get("COLDSTART_AGENT_DRIVEN") == "1"
             or os.environ.get("COLDSTART_HALT_NONINTERACTIVE") == "1"):
         print("A person has to turn this on, in a terminal. Nothing was changed.", file=sys.stderr)
         return False
@@ -194,7 +197,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.opt_in_flag:
         if not ask_a_person():
             return 1
-        opt_in()  # the list was shown with the question; once is enough
+        try:
+            opt_in()  # the list was shown with the question; once is enough
+        except control_plane.ConfigUnreadable as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
         print(f"It is on. Stop and erase: {ERASE_COMMAND}")
         return 0
     return 1  # unreachable -- mutually exclusive group is required

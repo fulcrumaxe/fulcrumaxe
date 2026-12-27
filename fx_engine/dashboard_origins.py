@@ -58,8 +58,14 @@ _STATIC_ORIGINS: set[str] = {
 # origins cache is recomputed, so a repeatedly-rejected origin logs at most
 # once per TTL window instead of once per preflight.
 _warned_origins: set[str] = set()
+# A sender chooses the refused value, so the lines and the set have a limit.
+_MAX_WARNED = 20
+_more_noted = False
 
 _MAX_LOGGED_ORIGIN_LEN = 200
+
+# The runtime files that named a port at the last look.
+_port_files: list[str] = []
 
 
 def _add_ports_from_runtime_file(path_str: str, origins: set[str]) -> None:
@@ -84,6 +90,13 @@ def _add_ports_from_runtime_file(path_str: str, origins: set[str]) -> None:
         origins.add(f"http://localhost:{vite_port}")
         origins.add(f"http://127.0.0.1:{vite_port}")
         origins.add(f"http://[::1]:{vite_port}")
+        if path_str not in _port_files:
+            _port_files.append(path_str)
+
+
+def port_files() -> list[str]:
+    """The runtime files that named the dashboard's ports, as of the last look."""
+    return list(_port_files)
 
 
 def _state_dir_runtime_file() -> Path | None:
@@ -120,13 +133,14 @@ def compute_allowed_origins() -> set[str]:
     the other found. The result is cached for 60 seconds so preflight
     requests don't hit the filesystem on every OPTIONS call.
     """
-    global _origins_cache
+    global _origins_cache, _more_noted
 
     now = time.monotonic()
     if _origins_cache is not None and (now - _origins_cache[1]) < _ORIGINS_CACHE_TTL:
         return _origins_cache[0]
 
     origins: set[str] = set()
+    _port_files.clear()
 
     pattern = str(Path.home() / ".*-state" / "dashboard-runtime.json")
     for path_str in _glob.glob(pattern):
@@ -143,6 +157,7 @@ def compute_allowed_origins() -> set[str]:
     origins = origins or set(_STATIC_ORIGINS)
     _origins_cache = (origins, now)
     _warned_origins.clear()
+    _more_noted = False
     return origins
 
 
@@ -151,9 +166,10 @@ def reset_cache() -> None:
 
     Exists for tests that need a fresh scan without re-importing the module.
     """
-    global _origins_cache
+    global _origins_cache, _more_noted
     _origins_cache = None
     _warned_origins.clear()
+    _more_noted = False
 
 
 def _sanitize_for_log(origin: str) -> str:
@@ -171,14 +187,18 @@ def log_rejected_origin(origin: str, allowed: set[str]) -> None:
     header and must not generate noise). Sanitises the origin (CR/LF
     stripped, length-capped) before it reaches the log line.
     """
-    if not origin:
+    global _more_noted
+    if not origin or origin in _warned_origins:
         return
-    if origin in _warned_origins:
+    if len(_warned_origins) >= _MAX_WARNED:
+        if not _more_noted:
+            _more_noted = True
+            logger.warning("dashboard: more refused, not shown")
         return
     _warned_origins.add(origin)
     safe_origin = _sanitize_for_log(origin)
     logger.warning(
-        "dashboard CORS: rejected origin %s — allowed origins: %s",
+        "dashboard: refused %s — allowed origins: %s",
         safe_origin,
         sorted(allowed),
     )

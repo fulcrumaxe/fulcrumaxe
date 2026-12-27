@@ -11,6 +11,10 @@ Only the dashboard may talk to them from a browser.
 - A request with another `Origin` or `Host` gets 403. The answer names what was
   refused. Scripts and `curl` on this machine work as before.
 - A tunnel or port mapping must keep the same port number at both ends.
+- With `AF_API_AUTH_KEY` set and a non-loopback address, every path needs the
+  key under that address, `/health` and `/dashboard` too.
+- With a key set, `/ws` needs it in the `Authorization` header, which a browser
+  cannot send. That was so before, and the dashboard's live updates do not use it.
 - Another address for the message broker needs `--admin-token`. The dashboard's
   event server and the sandbox server stay on this machine.
 

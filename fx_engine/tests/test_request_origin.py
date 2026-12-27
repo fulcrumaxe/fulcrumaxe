@@ -164,6 +164,45 @@ def test_a_refusal_names_what_was_refused_and_is_logged_once(caplog):
     assert sum("a.invalid" in record.getMessage() for record in caplog.records) == 1
 
 
+def test_the_log_stops_after_twenty_different_refusals(caplog):
+    from fx_engine import dashboard_origins
+
+    dashboard_origins.reset_cache()
+    for number in range(30):
+        dashboard_origins.log_rejected_origin(f"origin http://{number}.invalid", set())
+
+    lines = [record.getMessage() for record in caplog.records]
+    assert len(lines) == 21 and lines[-1] == "dashboard: more refused, not shown"
+    assert lines[0].startswith("dashboard: refused origin http://0.invalid")
+    assert len(dashboard_origins._warned_origins) == 20
+
+
+def test_a_refused_local_page_is_told_which_file_names_the_ports(tmp_path):
+    local = request_origin.refusal("POST", "localhost:1", "http://localhost:5173", None, port=1, authorized=False)
+    foreign = request_origin.refusal("POST", "localhost:1", "http://a.invalid", None, port=1, authorized=False)
+
+    assert str(tmp_path / "state" / "dashboard-runtime.json") in local
+    assert str(tmp_path) not in foreign
+
+
+def test_stopping_the_dashboard_removes_both_runtime_files(tmp_path):
+    project, state = tmp_path / "project", tmp_path / "state"
+    (project / ".autonomous-team").mkdir(parents=True)
+    gone = 999999999  # above any process id
+    written = json.dumps({"state_dir": str(state), "pids": dict.fromkeys(("api", "server", "sse", "vite"), gone),
+                          "ports": {"api": 1, "rpc": 2, "sse": 3, "vite": 4}})
+    files = [project / ".autonomous-team" / "dashboard-runtime.json", state / "dashboard-runtime.json"]
+    for file in files:
+        file.write_text(written)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("AF_") and k != "AUTONOMOUS_TEAM_STATE_DIR"}
+
+    done = subprocess.run(["bash", "scripts/stop-dashboard.sh"], cwd=ROOT, capture_output=True, text=True,
+                          timeout=60, env={**env, "FX_PROJECT_ROOT": str(project)})
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert not any(file.exists() for file in files)
+
+
 def test_the_event_server_checks_both():
     import importlib.util
 

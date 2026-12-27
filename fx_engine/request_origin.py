@@ -59,13 +59,16 @@ def refusal(method: str, host: str, origin: str | None, fetch_site: str | None,
     own = {f"http://{host}"} | ({f"https://{host}"} if authorized else set())
     if origin in own:
         return None
-    from fx_engine.dashboard_origins import compute_allowed_origins  # noqa: PLC0415
+    from fx_engine import dashboard_origins  # noqa: PLC0415
 
-    if origin in compute_allowed_origins():
+    if origin in dashboard_origins.compute_allowed_origins():
         return None
-    return _refused(f"origin {_shown(origin)}",
-                    "open the dashboard on the port it was started on; a tunnel or port mapping "
-                    "must keep the same port")
+    advice = "open the dashboard on the port it was started on; a tunnel or port mapping must keep the same port"
+    stale = dashboard_origins.port_files()
+    # Only for a page on this machine: the answer then names folders.
+    if stale and origin.rpartition(":")[0] in {f"http://{name}" for name in _LOOPBACK_NAMES}:
+        advice += f". If no dashboard is running on another port, remove {', '.join(stale)}"
+    return _refused(f"origin {_shown(origin)}", advice)
 
 
 def guard(handler, *, authorized: bool) -> bool:

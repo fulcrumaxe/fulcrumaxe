@@ -7,7 +7,7 @@ import logging
 
 import pytest
 
-from fx_engine.control_plane import ControlPlane
+from fx_engine.control_plane import ConfigUnreadable, ControlPlane
 
 # Like an installed project's file: no 'version', no 'boss_github_username'.
 FILE = {"repo": "owner/name", "gates": {"auto_merge": False},
@@ -72,7 +72,7 @@ def test_a_file_that_does_not_parse_is_not_overwritten(config):
     cp = loaded(config)
     config.write_text('{"gates": ')
 
-    with pytest.raises(json.JSONDecodeError):
+    with pytest.raises(ConfigUnreadable):
         cp.set("gates.auto_merge", True)
 
     assert config.read_text() == '{"gates": '
