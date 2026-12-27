@@ -675,6 +675,9 @@ jobs:
       - name: Two projects on one computer never share a name
         run: python3 -m pytest -q tests/test_project_key_names.py
 
+      - name: One project's timer and process stops never touch another's
+        run: python3 -m pytest -q tests/test_project_services_stay_apart.py
+
       - name: The cron trigger (no test may start the installed claude)
         env:
           AUTONOMOUS_TEAM_STATE_DIR: ${{ runner.temp }}/trigger-test-state

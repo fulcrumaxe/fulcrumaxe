@@ -58,6 +58,8 @@
 # After a two-repository coldstart the backlog in epics/ stays: it is yours.
 #   .mcp.json               only the browser server the engine added (browser checks)
 #                           is taken out, and only while unchanged.
+# This project's snapshot timer is stopped and its systemd user units are removed;
+# another project's timer is left alone.
 # .autonomous-team/ (state, config, backups) is otherwise untouched. Files the install
 # replaced under --adopt were saved in .autonomous-team/adopted-originals/<run>/;
 # the report prints the command that puts each run back.
@@ -110,7 +112,7 @@ fi
 [[ -d "$ENGINE" ]] || { echo "ERROR: --engine-root is not a directory: $ENGINE" >&2; exit 2; }
 
 python3 - "$ROOT" "$ENGINE" "$APPLY" <<'UNINSTALL_PY'
-import errno, hashlib, json, os, re, secrets, stat, sys, time
+import errno, hashlib, json, os, re, secrets, stat, subprocess, sys, time
 
 root = os.path.realpath(sys.argv[1])
 engine = os.path.realpath(sys.argv[2])
@@ -896,6 +898,54 @@ for rel in SETTINGS:
               "run this again to finish the job.", file=sys.stderr)
         sys.exit(20)
 
+def remove_timer():
+    """This project's snapshot timer goes too: it would keep calling a folder that is gone."""
+    base = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    folder = os.path.join(base, "systemd", "user")
+    try:
+        units = sorted(n for n in os.listdir(folder)
+                       if n.startswith("loop-snapshot-refresh") and n.endswith(".service"))
+    except OSError:
+        return
+    scripts = [os.path.join(root, sub, "scripts/refresh-loop-snapshot.sh") for sub in ("", ENGINE_DIR)]
+    found = False
+    for unit in units:
+        try:
+            with open(os.path.join(folder, unit), encoding="utf-8", errors="replace") as f:
+                text = f.read()
+        except OSError:
+            continue
+        # A unit records its project; an older one is told by the script it runs.
+        record = re.search(r"^# fx-project=(.+)$", text, re.M)
+        if record:
+            if os.path.realpath(record.group(1).strip()) != root:
+                continue
+        elif not any(re.search(rf"(?<![^\s\"'=]){re.escape(s)}(?![^\s\"'])", text) for s in scripts):
+            continue
+        found = True
+        timer = unit[:-len(".service")] + ".timer"
+        stopped_it = systemctl("disable", "--now", timer)
+        for name in (timer, unit):
+            try:
+                os.unlink(os.path.join(folder, name))
+            except FileNotFoundError:
+                pass
+        print(f"  {timer}: removed, it was this project's snapshot timer" if stopped_it else
+              f"  {timer}: its unit files are removed, but systemctl could not stop it: "
+              f"run systemctl --user stop {timer}")
+    if found:
+        systemctl("daemon-reload")
+
+
+def systemctl(*args):
+    try:
+        subprocess.run(["systemctl", "--user", *args], check=True, capture_output=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return True
+
+
+remove_timer()
 saved = [rel for rel in sorted(aside) if save_aside(rel)]
 remove_files(sorted(r for r in remove if not r.endswith(SELF)))
 for rel in saved + [r for r in gone if in_scope(r)]:
