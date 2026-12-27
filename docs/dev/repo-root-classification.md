@@ -14,7 +14,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 |---|---|
 | engine | 1971 |
 | project | 421 |
-| unclear | 1304 |
+| unclear | 1305 |
 | files | 699 |
 
 | File | engine | project | unclear |
@@ -394,7 +394,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_api_smoke.py | 1 | 1 | 0 |
 | tests/test_append_loop_metrics.sh | 4 | 0 | 0 |
 | tests/test_assert_not_contains_dash_needle.sh | 1 | 1 | 0 |
-| tests/test_audit_dashboard_tiles.py | 3 | 0 | 10 |
+| tests/test_audit_dashboard_tiles.py | 3 | 0 | 11 |
 | tests/test_audit_registered_hooks.sh | 2 | 0 | 0 |
 | tests/test_audit_replay.py | 2 | 0 | 0 |
 | tests/test_audit_repo_plane.py | 3 | 0 | 22 |

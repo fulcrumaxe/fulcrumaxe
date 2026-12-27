@@ -1073,13 +1073,9 @@ class TestCorpusPathsAgreeAcrossCheckouts(unittest.TestCase):
             result.returncode, 0,
             f"run_analyst.py exited {result.returncode} from {repo_root}: {result.stderr}",
         )
-        # --dry-run's honest-zero corpus prints a diagnostic line
-        # ("0 runs analysed — no run-derived findings possible", see
-        # collect_run_derived_findings) ahead of the JSON report -- strip
-        # anything before the report's opening brace rather than assume
-        # stdout is pure JSON.
-        stdout = result.stdout
-        return json.loads(stdout[stdout.index("{"):])
+        # stdout is the report and nothing else, the honest-zero case included
+        # (its "0 runs analysed" line goes to stderr).
+        return json.loads(result.stdout)
 
     @staticmethod
     def _write_feed(main_repo: Path, n_events: int) -> None:
@@ -1145,14 +1141,15 @@ class TestHonestZeroRunsGate(unittest.TestCase):
         """Criterion 3. Corpus (feed_events/loop_logs/audit) is empty, but
         role_efficiency carries an outlier that would otherwise make
         classify_cost_outliers fire. No run-derived finding may appear, and
-        stdout must carry the explicit honest-zero line.
+        stderr must carry the explicit honest-zero line.
 
         Mutation: remove the runs_analyzed==0 guard in
         collect_run_derived_findings -- the outlier then fires and this test
         goes red.
         """
         buf = io.StringIO()
-        with redirect_stdout(buf):
+        out = io.StringIO()
+        with redirect_stderr(buf), redirect_stdout(out):
             findings = collect_run_derived_findings(
                 feed_events=[], loop_logs=[], audit=[],
                 role_efficiency=FIXTURE_COST_OUTLIER_ROLE_EFFICIENCY,
@@ -1162,6 +1159,7 @@ class TestHonestZeroRunsGate(unittest.TestCase):
         runs = [f for f in findings if f.get("provenance") == "runs"]
         self.assertEqual(runs, [])
         self.assertIn("0 runs analysed — no run-derived findings possible", buf.getvalue())
+        self.assertEqual(out.getvalue(), "")
 
     def test_zero_runs_still_emits_environment_findings(self):
         """Criterion 4. Empty corpus, MAIN checkout off main. The

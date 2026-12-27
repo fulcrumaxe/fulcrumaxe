@@ -631,6 +631,10 @@ def audit_tiles() -> list[TileAudit]:
 
             rpc_methods = _extract_rpc_methods(tsx_source)
             tile_rel = _tile_relative_path(tsx_path)
+            # The shared error component that tiles render is not a tile. Named
+            # exactly: any other file with an unknown source is to be reported.
+            if (tile_dir.name, tsx_path.name) == ("stats", "TileFetchError.tsx"):
+                continue
 
             # Run A/B checks against EACH RPC handler; tile passes only if ALL pass.
             # Check C is per-tile (not per-RPC handler).

@@ -75,7 +75,7 @@ installer/codegen script, out of the tree) IS execution and is host-only —
 skip that part of step 4b entirely under `static-only`. Under `static-only`,
 skip steps 5 and 5b entirely: validate each AC by reading the diff and the
 Discussion body, read CI instead
-(`gh pr checks {pr_number} --repo "${CODE_REPO:?code plane unresolved}"`), and
+(`CODE_REPO="$(source scripts/lib/repo-resolve.sh && _resolve_code_repo)"; gh pr checks {pr_number} --repo "${CODE_REPO:?code plane unresolved}"`), and
 report `tests_run: []` with `skip_reason: "host_execution_static_only"` in
 AGENT_OUTPUT. Steps 5 and 5b below apply only under `HOST_EXECUTION: host` —
 the default for a PR whose author is confirmed internal. A missing or
