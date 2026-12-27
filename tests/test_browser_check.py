@@ -146,7 +146,9 @@ class Card(unittest.TestCase):
         for path in ("agents/browser-tester.md", ".claude/agents/browser-tester.md",
                      "fx_engine/spawn_templates/browser-tester.tmpl"):
             with open(os.path.join(SRC, path), encoding="utf-8") as handle:
-                self.assertIn("git show FETCH_HEAD:.autonomous-team/config.json", handle.read(), path)
+                text = handle.read()
+                self.assertIn("git show refs/fulcrumaxe/main-head:.autonomous-team/config.json", text, path)
+                self.assertNotIn("FETCH_HEAD", text, path)  # one per directory, any fetch moves it
 
 
 class Install(unittest.TestCase):
