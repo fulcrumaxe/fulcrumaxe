@@ -168,14 +168,20 @@ an `fx/` branch unless that prefix is configured.
 
 ### Repo Invariant
 
-Every `gh` CLI call must be scoped to the project repo:
+Every `gh` CLI call names its repo. A project has one repo, or two: with `code_repo` set in
+`project.json`, pull requests and CI are there, and Discussions, Issues and the team log stay
+in `repo`.
 
 ```bash
-# Read repo from project.json
+# Both from project.json; code_repo is only set where there are two repos
 REPO=$(python3 -c "import json; print(json.load(open('.autonomous-team/project.json'))['repo'])")
-gh pr list --repo "$REPO" --state open
-gh pr create --base main --repo "$REPO" ...
+CODE=$(python3 -c "import json; d=json.load(open('.autonomous-team/project.json')); print(d.get('code_repo') or d['repo'])")
+gh pr list --repo "$CODE" --state open
+gh issue list --repo "$REPO" --state open
 ```
+
+With two repos, pull requests are opened with `scripts/lib/code-plane-pr.sh open`, never by
+hand with `gh pr create`.
 
 Never hardcode a repo slug. Never post to repos you don't own.
 
