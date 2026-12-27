@@ -48,6 +48,7 @@
 #                                    bounded by RUN_PR_TESTS_PYTEST_TIMEOUT (default
 #                                    900s) with AUTONOMOUS_TEAM_STATE_DIR exported to
 #                                    a scratch dir for the child process
+#   hooks/**/*.py, scripts/**/*.py → the same, in the engine's own tree only
 #   tests/*.sh (top-level)         → bash tests/<name>.sh, self-routed (see the
 #                                    third case block below) — does NOT also
 #                                    trigger pytest (D#2177; it used to, because
@@ -560,6 +561,15 @@ while IFS= read -r f; do
     dashboard_tui/*)
       RUN_TUI_ANTI_PATTERNS=true; suite="tui-anti-patterns" ;;
   esac
+
+  # The engine's own Python under hooks/ and scripts/ is covered by pytest.
+  # Only in the engine's own tree: elsewhere these are a project's files, and
+  # they stay unrouted unless its test command covers them.
+  if [ -z "$suite" ] && [ "$_STAMPED" = false ] && [ -f "$REPO_ROOT/engine/manifest.json" ]; then
+    case "$f" in
+      hooks/*.py|scripts/*.py) RUN_PYTHON=true; suite="pytest" ;;
+    esac
+  fi
 
   # A second case on purpose. The one above stops at its first matching arm, so
   # anything under tests/ is claimed by the `fx_engine/*|tests/*` arm and can never

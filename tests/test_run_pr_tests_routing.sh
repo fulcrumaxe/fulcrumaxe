@@ -279,6 +279,24 @@ print("ok")
   teardown
 }
 
+test_engine_python_routes_to_pytest_in_the_engine_tree_only() {
+  local out f
+  setup
+  GH_FILES=$'hooks/sandbox_rules.py\nscripts/lib/pytest_baseline.py'; FAKE_PYTEST_SLEEP=0; FAKE_PYTEST_EXIT=0
+  out=$(run_script 4243)
+  for f in hooks/sandbox_rules.py scripts/lib/pytest_baseline.py; do
+    if [ "$(routing_field "$out" "$f" suite)" = "None" ]; then pass "engine routing: $f is unrouted outside the engine's tree"
+    else fail "engine routing: $f is unrouted outside the engine's tree" "got: $(routing_field "$out" "$f" suite)"; fi
+  done
+  mkdir -p "$TEST_DIR/engine"; echo '{}' > "$TEST_DIR/engine/manifest.json"
+  out=$(run_script 4243)
+  for f in hooks/sandbox_rules.py scripts/lib/pytest_baseline.py; do
+    if [ "$(routing_field "$out" "$f" suite)" = "pytest" ]; then pass "engine routing: $f goes to pytest in the engine's tree"
+    else fail "engine routing: $f goes to pytest in the engine's tree" "got: $(routing_field "$out" "$f" suite)"; fi
+  done
+  teardown
+}
+
 test_item2_pytest_state_dir_and_no_timeout() {
   setup
   GH_FILES="fx_engine/foo.py"; FAKE_PYTEST_SLEEP=0; FAKE_PYTEST_EXIT=0
@@ -846,6 +864,7 @@ test_d2634_item4_mutation_deleting_arm_turns_item1_red() {
 REAL_ROWS_BEFORE=$(real_flaky_history_rows)
 
 test_item1_unrouted_files_are_null
+test_engine_python_routes_to_pytest_in_the_engine_tree_only
 test_item2_pytest_state_dir_and_no_timeout
 test_item3_pytest_bound_reports_timeout
 test_item7_bash_suite_maps_to_itself_and_runs
