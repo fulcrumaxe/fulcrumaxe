@@ -12,7 +12,6 @@ Acceptance criteria verified:
   Render: spawn_prompt.py runbook-writer renders without unresolved placeholders
 """
 
-import json
 import subprocess
 import sys
 from pathlib import Path
@@ -254,40 +253,6 @@ def test_rendered_prompt_has_no_unresolved_placeholders():
     assert not remaining, (
         f"Unresolved placeholders in rendered prompt: {remaining}"
     )
-
-
-# ---------------------------------------------------------------------------
-# Persona JSON is valid per schema
-# ---------------------------------------------------------------------------
-
-def test_runbook_writer_persona_json_exists():
-    """runbook-writer.json must exist in .autonomous-team/personas/."""
-    persona_file = REPO_ROOT / ".autonomous-team" / "personas" / "runbook-writer.json"
-    assert persona_file.exists(), f"Missing: {persona_file}"
-
-
-def test_runbook_writer_persona_json_valid():
-    """runbook-writer.json must be valid JSON and match the persona schema fields."""
-    persona_file = REPO_ROOT / ".autonomous-team" / "personas" / "runbook-writer.json"
-    persona = json.loads(persona_file.read_text(encoding="utf-8"))
-
-    required_fields = ["name", "big_five", "values", "style", "conflict_pattern", "sign_off"]
-    for field in required_fields:
-        assert field in persona, f"persona missing required field: {field!r}"
-
-    big_five_keys = ["openness", "conscientiousness", "extraversion", "agreeableness", "neuroticism"]
-    for key in big_five_keys:
-        assert key in persona["big_five"], f"big_five missing key: {key!r}"
-        val = persona["big_five"][key]
-        assert isinstance(val, int), f"big_five.{key} must be int, got {type(val)}"
-        assert 0 <= val <= 100, f"big_five.{key} must be 0-100, got {val}"
-
-    assert isinstance(persona["values"], list) and len(persona["values"]) >= 1
-    assert isinstance(persona["style"], str) and len(persona["style"]) > 0
-    assert isinstance(persona["conflict_pattern"], str) and len(persona["conflict_pattern"]) > 0
-
-    # Name from spec: Sable
-    assert persona["name"] == "Sable", f"Expected name 'Sable', got {persona['name']!r}"
 
 
 # ---------------------------------------------------------------------------

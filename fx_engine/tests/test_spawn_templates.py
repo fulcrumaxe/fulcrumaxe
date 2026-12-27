@@ -440,7 +440,7 @@ def test_security_reviewer_render_contains_stale_worktree_guidance() -> None:
     )
 
 
-def test_review_role_headref_lookup_scoped_to_code_repo() -> None:
+def test_review_role_headref_lookup_scoped_to_code_repo(monkeypatch) -> None:
     """The BRANCH/HEAD_SHA/PR_SHA lookups added for D#1940 FM-5 must resolve
     against the PR's own repo, never blindly against REPO (the Discussion
     plane) or (for code-reviewer/security-reviewer) an unconditional
@@ -460,10 +460,13 @@ def test_review_role_headref_lookup_scoped_to_code_repo() -> None:
     CODE_REPO; reverting either reviewer template's {{pr_repo}} back to
     {{CODE_REPO}} or {{REPO}} must turn this test red.
     """
-    assert _REPO != _CODE_REPO, (
-        "fixture invalid: _REPO and _CODE_REPO must differ in this checkout "
-        "for this test to discriminate anything — check .autonomous-team/config.json"
-    )
+    # A checkout of the engine has one repository for both, which would
+    # discriminate nothing: render with two.
+    from fx_engine import spawn_templates
+
+    _REPO, _CODE_REPO = "example-org/discussions", "example-org/product"
+    monkeypatch.setattr(spawn_templates, "_REPO", _REPO)
+    monkeypatch.setattr(spawn_templates, "_CODE_REPO", _CODE_REPO)
     assert _REPO not in _CODE_REPO and _CODE_REPO not in _REPO, (
         "fixture invalid: _REPO and _CODE_REPO must not be substrings of each "
         "other, or the substring checks below are unreliable"
