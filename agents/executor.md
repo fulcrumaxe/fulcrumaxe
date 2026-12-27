@@ -261,6 +261,11 @@ worktree. In a project that only has the engine installed there is nothing to re
    `bash scripts/lib/code-plane-pr.sh build --target-ref <default-ref> --base-ref <sha extract printed> --branch fx/<name> --message "<what and why>" <repo-path>=<local-file>`
    `bash scripts/lib/code-plane-pr.sh push --remote code-plane --branch fx/<name> --commit <sha>`
    then `gh pr create` on the code plane as below, with `--head fx/<name>`.
+   A review fix: run `build` again with `--target-ref <default-ref>` (never the PR
+   head) and the same `--base-ref`, list EVERY file the PR changes, not only the
+   fixed one, then `push --force`; the open PR follows. If the forced push is
+   refused, somebody else pushed to the branch: `git fetch code-plane fx/<name>`,
+   take their changes into your files, then build and push again.
    The commit message, title and body are public there: no Discussion text, plans
    or private links in them.
    Not: "feature/discussion-42-url-detection"

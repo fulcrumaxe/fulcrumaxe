@@ -167,6 +167,10 @@ is `fx/` and that one case is allowed). `code-plane-pr.sh build` and `push` refu
 an `fx/` branch unless that prefix is configured.
 In two-repo mode the commit message, PR title and PR body are public: no Discussion text,
 plans or private links in them.
+A review fix on such a PR: `code-plane-pr.sh build` again with `--target-ref <default-ref>`
+(never the PR head) and the same `--base-ref`, list every file the PR changes, then
+`push --force`. If the forced push is refused, somebody else pushed to the branch: fetch it,
+take their changes into your files, then build and push again.
 
 ### Repo Invariant
 

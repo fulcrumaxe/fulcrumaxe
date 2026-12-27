@@ -249,7 +249,7 @@ local ref, branch, index, or working tree.
           (mktemp -d) and prints that directory's path.
 
   push    --remote <name> --branch <name> --commit <sha>
-          [--skip-guards <reason>]
+          [--skip-guards <reason>] [--overlay-file <path>]
           Re-verifies <sha>'s tree against the three derived-file guards
           before pushing, and refuses (exit 5, "push: REFUSED") if one
           fails — before any network call. --skip-guards "<reason>" skips
@@ -870,6 +870,7 @@ PYEOF
 code_plane_pr_build() {
   # Read history as it is: replace refs and grafts can give a commit other parents.
   local -x GIT_NO_REPLACE_OBJECTS=1 GIT_GRAFT_FILE=/dev/null
+  local -x GIT_CONFIG_PARAMETERS="${GIT_CONFIG_PARAMETERS:+$GIT_CONFIG_PARAMETERS }'advice.graftFileDeprecated=false'"
   local base_ref="" target_ref="" branch="" message="" code_repo="" overlay_file=""
   local skip_guards_given=false skip_guards_reason=""
   local -a pairs=()
@@ -1173,6 +1174,7 @@ code_plane_pr_extract() {
 # commit on top of its freshly fetched default branch. 1 refused, 7 fetch failed.
 _cpp_require_public_parent() {
   local remote="$1" sha="$2" code url urls branch ref
+  local fix="for a review fix, build again with --target-ref <default-ref>, list every file the pull request changes, and push --force"
   local -a parents=()
   code="$(_cpp_config_get code_repo)"
   if [[ -z "$code" ]]; then
@@ -1198,11 +1200,11 @@ _cpp_require_public_parent() {
   fi
   read -ra parents < <(git rev-list --parents -n1 "$sha")
   if [[ "${#parents[@]}" -ne 2 ]]; then
-    _cpp_err "push: the commit must have exactly one parent — refusing"
+    _cpp_err "push: the commit must have exactly one parent — refusing; $fix"
     return 1
   fi
   if ! git merge-base --is-ancestor "${parents[1]}" "$ref"; then
-    _cpp_err "push: the commit's parent is not on the code repository's $branch — it would publish private history; refusing"
+    _cpp_err "push: the commit's parent is not on the code repository's $branch — it would publish private history; refusing; $fix"
     return 1
   fi
   if [[ "$(git rev-list "$sha" --not "$ref" | wc -l)" -ne 1 ]]; then
@@ -1214,7 +1216,8 @@ _cpp_require_public_parent() {
 code_plane_pr_push() {
   # Read history as it is: replace refs and grafts can give a commit other parents.
   local -x GIT_NO_REPLACE_OBJECTS=1 GIT_GRAFT_FILE=/dev/null
-  local remote="" branch="" commit="" force=false
+  local -x GIT_CONFIG_PARAMETERS="${GIT_CONFIG_PARAMETERS:+$GIT_CONFIG_PARAMETERS }'advice.graftFileDeprecated=false'"
+  local remote="" branch="" commit="" force=false overlay_file=""
   local skip_guards_given=false skip_guards_reason=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -1223,6 +1226,7 @@ code_plane_pr_push() {
       --commit)      commit="$2"; shift 2 ;;
       --force)       force=true;  shift ;;
       --skip-guards) skip_guards_given=true; skip_guards_reason="$2"; shift 2 ;;
+      --overlay-file) overlay_file="$2"; shift 2 ;;
       -*) _cpp_err "push: unknown flag '$1'"; return 2 ;;
       *) _cpp_err "push: unexpected argument '$1'"; return 2 ;;
     esac
@@ -1282,8 +1286,16 @@ code_plane_pr_push() {
   # A commit need not come from `build`, so the overlay list is checked here
   # too, on every path the commit touches (both sides of a rename).
   local -a changed=()
-  mapfile -d '' -t changed < <(git diff-tree -r -z --no-renames --name-only "${commit}^" "$commit")
-  _cpp_check_overlay push "" "${changed[@]}" || return $?
+  local list
+  list="$(mktemp)" || { _cpp_err "push: mktemp failed"; return 2; }
+  if ! git diff-tree -r -z --no-renames --name-only "${commit}^" "$commit" >"$list"; then
+    rm -f "$list"
+    _cpp_err "push: could not list what the commit changes — refusing"
+    return 1
+  fi
+  mapfile -d '' -t changed <"$list"
+  rm -f "$list"
+  _cpp_check_overlay push "$overlay_file" "${changed[@]}" || return $?
 
   # Every `build` starts fresh from --target-ref rather than the previous
   # round's commit (see the header comment), so a second round's commit is a
@@ -1291,7 +1303,11 @@ code_plane_pr_push() {
   # fast-forward on a second round. --force is opt-in and only ever moves
   # the caller's own PR branch, never a shared branch like main.
   if [[ "$force" == true ]]; then
-    git push --no-follow-tags --force-with-lease "$remote" "${commit}:refs/heads/${branch}"
+    git push --no-follow-tags --force-with-lease "$remote" "${commit}:refs/heads/${branch}" || {
+      local rc=$?
+      _cpp_err "push: the forced push was refused and nothing was overwritten. If somebody else pushed to '$branch': git fetch $remote $branch, take their changes into your files, then build and push again"
+      return "$rc"
+    }
   else
     git push --no-follow-tags "$remote" "${commit}:refs/heads/${branch}"
   fi

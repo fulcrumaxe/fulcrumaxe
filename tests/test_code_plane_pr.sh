@@ -1830,6 +1830,11 @@ git -C "$W" replace -d "$LEAK" >/dev/null
 mkdir -p "$W/.git/info"
 printf '%s %s\n' "$LEAK" "$TIP" > "$W/.git/info/grafts"
 _refused "a commit behind a graft" "$LEAK" 1 "private history"
+if grep -qi 'graft file' "$TEST_SCRATCH/pp.out"; then
+  _fail "git's graft advice comes before the refusal: $(cat "$TEST_SCRATCH/pp.out")"
+else
+  _pass "the graft refusal carries no git advice"
+fi
 rm "$W/.git/info/grafts"
 
 # push.followTags must not send a tag of the person's along.
@@ -1846,6 +1851,72 @@ for FLAG in "" --force; do
     _fail "push ${FLAG}: rc=$RC tags=$(git -C "$PUB" tag) $(cat "$TEST_SCRATCH/pp.out")"
   fi
 done
+
+# A failing file listing refuses, and another overlay list can be named.
+(cd "$W" && git() { [[ "$1" == diff-tree ]] && return 128; command git "$@"; } \
+  && code_plane_pr push --remote code-plane --branch no-list --commit "$GOOD" --skip-guards test) \
+  >"$TEST_SCRATCH/pp.out" 2>&1
+RC=$?
+if [[ "$RC" -eq 1 ]] && grep -q "could not list" "$TEST_SCRATCH/pp.out" \
+   && ! git -C "$PUB" rev-parse -q --verify refs/heads/no-list >/dev/null; then
+  _pass "push refuses when the changed files cannot be listed"
+else
+  _fail "push with a failing diff-tree: rc=$RC $(cat "$TEST_SCRATCH/pp.out")"
+fi
+printf 'f\n' > "$TEST_SCRATCH/other-overlay.txt"
+(cd "$W" && code_plane_pr push --remote code-plane --branch other-list --commit "$GOOD" \
+  --overlay-file "$TEST_SCRATCH/other-overlay.txt" --skip-guards test) >"$TEST_SCRATCH/pp.out" 2>&1
+RC=$?
+if [[ "$RC" -eq 5 ]] && grep -q "overlay list" "$TEST_SCRATCH/pp.out"; then
+  _pass "push reads the overlay list given by --overlay-file"
+else
+  _fail "push --overlay-file: rc=$RC $(cat "$TEST_SCRATCH/pp.out")"
+fi
+
+# A pull request and a review fix, as the executor card says.
+_build() { # <repo-path=local-file>...; prints the commit
+  (cd "$W" && code_plane_pr build --target-ref code-plane/main --base-ref "$TIP" --branch fix-round \
+    --message change --skip-guards test "$@" 2>"$TEST_SCRATCH/build.err")
+}
+_send() { # <commit> [--force]; sets RC
+  (cd "$W" && code_plane_pr push --remote code-plane --branch fix-round --commit "$@" --skip-guards test) \
+    >"$TEST_SCRATCH/pp.out" 2>&1
+  RC=$?
+}
+printf 'first\n' > "$TEST_SCRATCH/a.txt"
+printf 'kept\n' > "$TEST_SCRATCH/b.txt"
+FIRST="$(_build "a.txt=$TEST_SCRATCH/a.txt" "b.txt=$TEST_SCRATCH/b.txt")"
+_send "$FIRST"
+FIRST_RC=$RC
+_send "$(_commit "on the pull request head" "$FIRST")"
+if [[ "$RC" -eq 1 ]] && grep -q "list every file" "$TEST_SCRATCH/pp.out"; then
+  _pass "push refuses a commit on the pull request head and says what to do"
+else
+  _fail "push on the head: rc=$RC $(cat "$TEST_SCRATCH/pp.out")"
+fi
+printf 'fixed\n' > "$TEST_SCRATCH/a.txt"
+SECOND="$(_build "a.txt=$TEST_SCRATCH/a.txt" "b.txt=$TEST_SCRATCH/b.txt")"
+_send "$SECOND"
+PLAIN_RC=$RC
+_send "$SECOND" --force
+if [[ "$FIRST_RC" -eq 0 && "$PLAIN_RC" -ne 0 && "$RC" -eq 0 \
+      && "$(git -C "$PUB" rev-list --count "$TIP..refs/heads/fix-round")" == 1 \
+      && "$(git -C "$PUB" show refs/heads/fix-round:a.txt 2>/dev/null)" == fixed \
+      && "$(git -C "$PUB" show refs/heads/fix-round:b.txt 2>/dev/null)" == kept ]]; then
+  _pass "a review fix goes out with push --force: one commit with every file"
+else
+  _fail "review fix: first=$FIRST_RC plain=$PLAIN_RC forced=$RC $(cat "$TEST_SCRATCH/pp.out" "$TEST_SCRATCH/build.err")"
+fi
+THEIRS="$(_commit "somebody else" "$TIP")"
+git -C "$PUB" fetch -q "$W" "$THEIRS"
+git -C "$PUB" update-ref refs/heads/fix-round "$THEIRS"
+_send "$SECOND" --force
+if [[ "$RC" -ne 0 ]] && grep -q "nothing was overwritten" "$TEST_SCRATCH/pp.out" \
+   && [[ "$(git -C "$PUB" rev-parse refs/heads/fix-round)" == "$THEIRS" ]]; then
+  _pass "push --force leaves somebody else's newer push and says what to do"
+else
+  _fail "forced push over another push: rc=$RC $(cat "$TEST_SCRATCH/pp.out")"
+fi
 
 git -C "$W" remote set-url --push code-plane "$TEST_SCRATCH/push-case/example-owner/plans.git"
 _refused "to an address that is not the code repository" "$GOOD" 1 "is not the code repository"
