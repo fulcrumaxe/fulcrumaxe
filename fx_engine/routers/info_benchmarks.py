@@ -19,7 +19,7 @@ from __future__ import annotations
 from typing import Any, Optional
 from urllib.parse import unquote
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from fx_engine.benchmarks import _stats_to_dict, get_recorder
 from fx_engine.deps.auth import require_auth
@@ -125,10 +125,13 @@ def benchmarks_category(
 
 
 @router.get(
-    "/benchmarks/{category}/{operation}",
+    # :path, because an operation is a label such as "GET /health". Registered
+    # after the /benchmarks/history routes, which it would otherwise match.
+    "/benchmarks/{category}/{operation:path}",
     summary="Benchmark stats for a category and operation",
     description=(
-        "Returns stats for the given category and operation. "
+        "Returns stats for the given category and operation; 404 for an "
+        "operation that was never recorded in the category. "
         "Query param: window (int seconds, default 300). "
         "Requires authentication."
     ),
@@ -143,6 +146,8 @@ def benchmarks_category_operation(
     category_decoded = unquote(category)
     operation_decoded = unquote(operation)
     rec = get_recorder()
+    if operation_decoded not in rec.get_operations(category_decoded):
+        raise HTTPException(status_code=404, detail="unknown benchmark operation")
     stats = rec.compute_stats(
         category=category_decoded,
         operation=operation_decoded,
