@@ -7,6 +7,9 @@ it has to follow every merge in the code repository.
 
     python3 -I code_copy.py [PROJECT]            copy the code and push
     python3 -I code_copy.py [PROJECT] --behind   only say so when the copy is behind
+    python3 -I code_copy.py PROJECT --workflows TREE
+        put the code repository's workflow files into a tree of the plans
+        repository, ignored by git there (preflight does this before the tests)
 
 Without PROJECT it is the project this engine is installed in.
 
@@ -27,12 +30,15 @@ otherwise (a fresh install, or an edit in progress) into the folder's file, to
 be committed with it.
 """
 
+import fcntl
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 import tempfile
+import time
 
 TRAILER = "Code-Copy-Of:"
 # The plans repository's own files: never copied over, whatever the code holds.
@@ -303,6 +309,207 @@ def copy_once(root, code_branch, plans_branch):
     print(f"code copy: the project folder gets it with `git pull` on {plans_branch}")
 
 
+WORKFLOWS_DIR = ".github/workflows/"
+
+
+def plain_name(path):
+    """True for a file name directly under .github/workflows/ and nothing else."""
+    leaf = path.removeprefix(WORKFLOWS_DIR)
+    return (leaf != path and leaf not in ("", ".", "..") and leaf.lower() != ".git"
+            and "/" not in leaf and not leaf.endswith(" ")
+            and not any(ord(c) < 32 or ord(c) == 127 for c in leaf))
+
+
+def inside(tree_dir, path):
+    """The file `path` names in the tree; refused when a link would take it elsewhere."""
+    current = tree_dir
+    for part in path.split("/"):
+        current = os.path.join(current, part)
+        if os.path.islink(current):
+            raise CopyError(f"{current} is a link; the workflow files are not written through it. Remove it.")
+    return current
+
+
+def regular(filename):
+    """False when nothing is there. Anything but a plain file is refused: reading a pipe never ends."""
+    try:
+        mode = os.lstat(filename).st_mode
+    except FileNotFoundError:
+        return False
+    if not stat.S_ISREG(mode):
+        raise CopyError(f"{filename} is not a plain file; remove it.")
+    return True
+
+
+def blob_of(root, filename):
+    """The blob id of a plain file's bytes, None when there is nothing there."""
+    if not regular(filename):
+        return None
+    with open(filename, "rb") as handle:
+        return git(root, "hash-object", "--stdin", data=handle.read()).decode().strip()
+
+
+def write_beside(filename, data):
+    """Write a new file next to `filename` and put it in its place."""
+    descriptor, temporary = tempfile.mkstemp(dir=os.path.dirname(filename), prefix=".fx-")
+    try:
+        with os.fdopen(descriptor, "wb") as handle:
+            handle.write(data)
+        os.chmod(temporary, 0o644)
+        os.replace(temporary, filename)
+    finally:
+        if os.path.lexists(temporary):
+            os.unlink(temporary)
+
+
+def record_file(tree_dir):
+    return os.path.join(git(tree_dir, "rev-parse", "--absolute-git-dir").decode().strip(),
+                        "fulcrumaxe-workflows.json")
+
+
+def read_record(filename):
+    """{path: blob} of what was put into a tree; anything else in the file is dropped."""
+    try:
+        if not stat.S_ISREG(os.lstat(filename).st_mode):
+            return {}
+        with open(filename, encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError, RecursionError):
+        return {}  # every file that differs is then kept, and named
+    if not isinstance(data, dict):
+        return {}
+    return {name: sha for name, sha in data.items() if plain_name(name) and isinstance(sha, str)}
+
+
+def ignore_in_clone(tree_dir, name):
+    """Name one file in the clone's own exclude list and see that git now ignores it."""
+    common = git(tree_dir, "rev-parse", "--git-common-dir").decode().strip()
+    exclude = os.path.join(tree_dir, common, "info", "exclude")
+    line = b"/" + re.sub(rb"([\\*?\[])", rb"\\\1", os.fsencode(name))
+    os.makedirs(os.path.dirname(exclude), exist_ok=True)
+    text = b""
+    if regular(exclude):
+        with open(exclude, "rb") as handle:
+            text = handle.read()
+    if line not in text.splitlines():
+        with open(exclude, "ab") as handle:
+            handle.write((b"" if text.endswith(b"\n") or not text else b"\n") + line + b"\n")
+    try:
+        git(tree_dir, "check-ignore", "-q", "--", name)
+    except CopyError:
+        raise CopyError(
+            f"git would not ignore {name} in {tree_dir}, so `git add -A` could put it into the plans "
+            "repository. A .gitignore rule there that starts with ! matches it: remove that rule."
+        ) from None
+
+
+def fetch_again(root, remote, branch):
+    """fetch(), tried again: another fetch can hold the ref's lock for a moment."""
+    for pause in (1, 2, 4):
+        try:
+            return fetch(root, remote, branch)
+        except CopyError:
+            time.sleep(pause)
+    return fetch(root, remote, branch)
+
+
+def put_workflows(root, tree_dir, code_branch):
+    """Give a tree of the plans repository the code repository's workflow files.
+
+    The project's own tests may read them. The copy leaves them out so they do not
+    run a second time; here they are only files in a folder, which git ignores.
+    A file the agent changed is kept. What was put there is remembered per tree,
+    so that an unchanged file follows the code repository."""
+    check_addresses(root)
+    code = fetch_again(root, "code-plane", code_branch)
+    wanted = {}
+    for path, entry in sorted(tree(root, code).items()):
+        name = os.fsdecode(path)
+        if not name.startswith(WORKFLOWS_DIR):
+            continue
+        if plain_name(name) and entry.startswith(FILE_MODES):
+            wanted[name] = entry.split()[1].decode()
+        else:
+            print(f"workflow files: {name!r} is left out: not a plain file directly under {WORKFLOWS_DIR}")
+    listed = git(tree_dir, "ls-files", "-z", "--", WORKFLOWS_DIR)
+    tracked = {os.fsdecode(p) for p in listed.split(b"\0")}  # the plans repository's own: never touched
+    records = record_file(tree_dir)
+    record = read_record(records)
+    written, kept = 0, []
+    for name, sha in wanted.items():
+        if name in tracked:
+            continue
+        target = inside(tree_dir, name)
+        ignore_in_clone(tree_dir, name)  # first: nothing is written that git would take
+        have = blob_of(root, target)
+        if have not in (None, sha, record.get(name)):
+            kept.append(name)
+            continue
+        if have != sha:
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            write_beside(target, git(root, "cat-file", "blob", sha))
+            written += 1
+        record[name] = sha
+    # Gone from the code repository: take away what is still as it was put there.
+    for name in [n for n in record if n not in wanted]:
+        target = inside(tree_dir, name)
+        if name not in tracked and blob_of(root, target) == record[name]:
+            os.remove(target)
+        del record[name]
+    write_beside(records, json.dumps(record).encode())
+    if written:
+        print(f"workflow files: put {written} of the code repository's ({code[:12]}) into {tree_dir}; "
+              "git ignores them there. To change one, edit it and publish it with "
+              f"code-plane-pr.sh like any other file, with --base-ref {code}")
+    listed = git(tree_dir, "ls-files", "-o", "--exclude-standard", "-z", "--", WORKFLOWS_DIR)
+    new = [os.fsdecode(p) for p in listed.split(b"\0") if p]
+    new = [n for n in new if n != WORKFLOWS_DIR + "fulcrumaxe-ci.yml"]  # the install writes that one
+    if new:
+        print(f"workflow files: {', '.join(map(repr, new))} is not in the code repository and git shows it: "
+              "publish it with code-plane-pr.sh and do not `git add` it to the plans repository")
+    for name in kept:
+        print(f"workflow files: {name!r} differs from the code repository ({code[:12]}) and is tested as "
+              f"it is here. git status does not show it: name it when you publish ({name}=<your file>), "
+              "or delete it to get the code repository's")
+    if kept:
+        print(f"workflow files: kept: {','.join(kept)}")  # preflight puts this on its last line
+
+
+def workflows(root, tree_dir):
+    repeat = f"python3 -I {os.path.abspath(__file__)} {root} --workflows {tree_dir}"
+    try:
+        found = settings(root)
+        # A tree of the code repository has no install stamp, and has its own files.
+        if found and os.path.isfile(os.path.join(tree_dir, ".autonomous-team", "engine-install.json")):
+            common = git(tree_dir, "rev-parse", "--git-common-dir").decode().strip()
+            # One at a time in a clone: they share the exclude list and the fetched ref.
+            with open(os.path.join(tree_dir, common, "fulcrumaxe-workflows.lock"), "ab") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                put_workflows(root, tree_dir, found[0])
+    except (CopyError, OSError) as error:
+        check = f"Check that `git -C {root} fetch code-plane` works, then" if str(error).startswith(
+            "git fetch") else "Then"
+        print("workflow files: the project's tests need the code repository's workflow files, and they "
+              f"could not be put into {tree_dir}: {error}\n{check} repeat: {repeat}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def unrecorded(tree_dir, name):
+    """Print the ignored files under `name` that are not workflow files as they were put there.
+    The cleaners ask: anything printed keeps the worktree."""
+    try:
+        record = read_record(record_file(tree_dir))
+        listed = git(tree_dir, "ls-files", "-o", "-i", "--exclude-standard", "-z", "--", name)
+        for path in (os.fsdecode(p) for p in listed.split(b"\0") if p):
+            if path not in record or blob_of(tree_dir, inside(tree_dir, path)) != record[path]:
+                print(path)
+    except (CopyError, OSError) as error:
+        print(f"code copy: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def installed_in():
     """The project this engine is installed in, told by where its files are."""
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
@@ -312,6 +519,10 @@ def installed_in():
 
 
 def main(argv):
+    if len(argv) == 4 and argv[2] == "--workflows":
+        return workflows(os.path.abspath(argv[1]), os.path.abspath(argv[3]))
+    if len(argv) == 4 and argv[1] == "--unrecorded":
+        return unrecorded(argv[2], argv[3])
     behind = "--behind" in argv[1:]
     rest = [a for a in argv[1:] if a != "--behind"]
     if len(rest) > 1 or any(a.startswith("-") for a in rest):

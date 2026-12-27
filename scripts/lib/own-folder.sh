@@ -22,7 +22,8 @@ fi
 # (.env and the like) without asking. Prints the ignored ones nothing can
 # rebuild and returns 1 if there are any, or if git could not say.
 own_folder_ignored_extras() {
-  local out line name found=""
+  local out line name extra found="" lib
+  lib="$(dirname "${BASH_SOURCE[0]}")"
   out=$(_fx_git -C "$1" status --porcelain --untracked-files=normal --ignored 2>/dev/null) \
     || { echo "git status failed"; return 1; }
   while IFS= read -r line; do
@@ -33,6 +34,14 @@ own_folder_ignored_extras() {
     name=${name%/}
     case "/$name/" in
       */node_modules/*|*/__pycache__/*|*/.pytest_cache/*|*/.ruff_cache/*|*/.mypy_cache/*|*/.cache/*|*/.next/*|*/.turbo/*|*/.venv/*) ;;
+      /.github/*)
+        # Preflight's copies of the code repository's workflow files are no loss;
+        # one that was changed is. A quoted name is not looked into.
+        if [[ "$line" != *'"'* ]] && extra=$(python3 -I "$lib/code_copy.py" --unrecorded "$1" "$name" 2>/dev/null); then
+          [[ -z "$extra" ]] || found+="${found:+, }${extra//$'\n'/, }"
+        else
+          found+="${found:+, }$name"
+        fi ;;
       *) found+="${found:+, }$name" ;;
     esac
   done <<< "$out"
