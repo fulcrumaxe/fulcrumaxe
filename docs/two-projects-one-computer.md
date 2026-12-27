@@ -6,9 +6,10 @@ the main checkout's path. `python3 fx_engine/project_key.py` prints it (in a
 project install, `python3 .fulcrumaxe/engine/fx_engine/project_key.py`). All
 worktrees of a project share its key; moving a project gives it a new one.
 
-Not yet per project: the snapshot refresh timer
-(`scripts/install-snapshot-timer.sh`) still has one name for the whole computer,
-so install it for one project only.
+The snapshot refresh timer (`scripts/install-snapshot-timer.sh`) carries the key
+too. Installing or removing it touches only this project's units; a timer that
+nothing shows to be this project's is left alone and named. The dashboard scripts
+stop only a process they recorded themselves, never whatever holds the port.
 
 Pipes, locks, caches and logs live in one folder per project, printed by the same
 script with `dir`: `~/.fulcrumaxe-run/<key>`, the same for cron, a shell and a
