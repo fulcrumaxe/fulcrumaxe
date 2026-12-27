@@ -159,6 +159,8 @@ Review checklist:
      - PR touches fx_engine/** or tests/**:
          TEST_DIRS=""; [ -d tests ] && TEST_DIRS="tests/"; [ -d fx_engine/tests ] && TEST_DIRS="$TEST_DIRS fx_engine/tests/"
          python3 -m pytest $TEST_DIRS -x -q
+       (The engine's own repository only: if collection stops with "could not resolve a repo
+       slug", prefix AUTONOMOUS_TEAM_REPO=example-owner/example-repo.)
      - PR touches dashboard/**:
          cd dashboard && npm install --silent && npm run test && npm run test:e2e
      - PR touches tui/** or *.spec.ts / *.test.ts:

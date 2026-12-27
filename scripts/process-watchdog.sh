@@ -27,6 +27,14 @@ for arg in "$@"; do
   esac
 done
 
+# Its own tests set PROCESS_WATCHDOG_ONLY_PIDS (space separated) so that a run
+# of them looks at no process but the ones they started. Set and empty means
+# none; unset, as in every real run, means no restriction. It only narrows.
+in_scope() {
+  [ -z "${PROCESS_WATCHDOG_ONLY_PIDS+x}" ] && return 0
+  [[ " $PROCESS_WATCHDOG_ONLY_PIDS " == *" $1 "* ]]
+}
+
 echo "process-watchdog: REPO_DIR=$REPO_DIR"
 if [ "$KILL_MODE" = true ]; then
   echo "process-watchdog: mode=KILL (signals will be sent)"
@@ -281,6 +289,7 @@ for pattern in "${PATTERNS[@]}"; do
 
   while IFS= read -r pid; do
     [ -z "$pid" ] && continue
+    in_scope "$pid" || continue
 
     # Filtered, then cut: this text is printed and posted to the team log.
     cmd=$(ps -o args= -p "$pid" 2>/dev/null | python3 "$REPO_DIR/hooks/log_redaction.py" 80 | tr -d '\n' || true)
@@ -367,6 +376,7 @@ while IFS= read -r line; do
   ppid_val=$(printf '%s' "$line" | awk '{print $2}')
   elapsed=$(printf '%s' "$line" | awk '{print $3}')
   [ -z "$pid" ] && continue
+  in_scope "$pid" || continue
   [ "$ppid_val" = "1" ] || continue
 
   args=$(ps -o args= -p "$pid" 2>/dev/null || true)
