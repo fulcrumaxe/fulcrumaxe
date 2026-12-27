@@ -220,7 +220,7 @@ def _resolve_state_dir() -> Path | None:
 def _append(path: Path, line: str) -> None:
     """Append one line, swallowing every failure independently."""
     try:
-        with open(path, "a") as fh:
+        with open(path, "a", opener=lambda p, flags: os.open(p, flags, 0o600)) as fh:
             fh.write(line)
     except Exception:
         pass

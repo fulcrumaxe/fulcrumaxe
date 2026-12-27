@@ -20,6 +20,7 @@ from datetime import datetime, timezone
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from fx_engine import project_paths  # noqa: E402
+from hooks.log_redaction import clean as _clean  # noqa: E402
 
 # The project's feed, which in an install is not under the engine folder.
 FEED_FILE = os.path.join(project_paths.root(), ".autonomous-team", "agent-feed.jsonl")
@@ -48,7 +49,7 @@ def log_event(
         "agent": agent,
         "role": role,
         "event": event,
-        "detail": detail[:200],  # cap at 200 chars per spec
+        "detail": _clean(detail, 200),  # cap at 200 chars per spec
     }
     if discussion is not None:
         record["discussion"] = discussion

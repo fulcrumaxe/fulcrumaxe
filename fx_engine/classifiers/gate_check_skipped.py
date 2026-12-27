@@ -29,6 +29,8 @@ from __future__ import annotations
 import re
 from typing import Iterable
 
+from hooks.log_redaction import clean as _clean
+
 # ---------------------------------------------------------------------------
 # Patterns
 # ---------------------------------------------------------------------------
@@ -103,7 +105,7 @@ def classify_gate_check_skipped(turns: "Iterable") -> list:
                     turn_index=t.turn_idx,
                     detail=(
                         f"gh pr merge reached without security-review-passed gate check: "
-                        f"{cmd[:120]}"
+                        f"{_clean(cmd, 120)}"
                     ),
                 ))
                 # Flag once per transcript — one finding is enough.

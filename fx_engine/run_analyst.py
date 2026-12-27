@@ -35,6 +35,9 @@ from fx_engine._repo import CODE_REPO, REPO_OWNER, REPO_NAME
 from fx_engine.loop_metrics_ts import parse_loop_metrics_ts as _parse_ts
 from fx_engine import fx_paths, project_paths
 from fx_engine.snapshot_path import SNAPSHOT_PATH
+# Command and message text is filtered, then cut: findings are saved in reports
+# and, when serious, published as a Discussion.
+from hooks.log_redaction import clean as _clean
 
 def _engine_root() -> Path:
     # fx_engine/audit_trail.py and the like are engine files (Ruling 145).
@@ -1027,8 +1030,8 @@ def classify_transcript_repetition(
                     findings.append({
                         "category": "transcript_repetition",
                         "severity": sev,
-                        "title": f"Tool call '{target[:40]}' repeated {count}x in run '{run_id[:20]}'",
-                        "evidence": [f"run={run_id[:20]}", f"target={target[:40]}", f"count={count}"],
+                        "title": f"Tool call '{_clean(target, 40)}' repeated {count}x in run '{run_id[:20]}'",
+                        "evidence": [f"run={run_id[:20]}", f"target={_clean(target, 40)}", f"count={count}"],
                         "suggested_discussion_title": "[Bug] Agent stuck in tool-call loop — same call repeated N times",
                         "suggested_tag": "[Bug]",
                     })
@@ -1356,12 +1359,12 @@ def _scan_transcripts(since_seconds: int = 7 * 24 * 3600) -> list[dict]:
                 if name == "Bash":
                     cmd = inp.get("command", "")
                     if _RE_AUTH_LEAK.search(cmd):
-                        state["auth_leak_cmds"].append(cmd[:120])
+                        state["auth_leak_cmds"].append(_clean(cmd, 120))
 
                 if name in ("Bash", "Agent"):
                     target = inp.get("command", "") or inp.get("prompt", "") or json.dumps(inp)
                     if _RE_GENERAL_PURPOSE.search(target):
-                        state["general_purpose_hits"].append(target[:100])
+                        state["general_purpose_hits"].append(_clean(target, 100))
 
             for tr in turn.tool_results:
                 content = tr.get("content", "")
@@ -1374,11 +1377,11 @@ def _scan_transcripts(since_seconds: int = 7 * 24 * 3600) -> list[dict]:
                             matched_name = tc.get("name", "")
                             inp2 = tc.get("input", {})
                             if matched_name == "Bash":
-                                matched_key = inp2.get("command", "")[:60]
+                                matched_key = _clean(inp2.get("command", ""), 60)
                             elif matched_name == "Read":
                                 matched_key = inp2.get("file_path", "")[:60]
                             else:
-                                matched_key = json.dumps(inp2)[:60]
+                                matched_key = _clean(json.dumps(inp2), 60)
                             break
                     state["wrong_premise_err_turns"].append(
                         (turn.turn_idx, matched_name, matched_key)
@@ -1386,7 +1389,7 @@ def _scan_transcripts(since_seconds: int = 7 * 24 * 3600) -> list[dict]:
 
             if turn.role == "assistant" and _RE_PERMISSION_SEEKING.search(turn.text):
                 if not state.get("prev_user_text", "").rstrip().endswith("?"):
-                    state["permission_phrases"].append((turn.turn_idx, turn.text[:100]))
+                    state["permission_phrases"].append((turn.turn_idx, _clean(turn.text, 100)))
 
             if turn.role == "user":
                 state["prev_user_text"] = turn.text
@@ -1616,7 +1619,7 @@ def classify_git_rm_usage(turns: Iterable["TranscriptTurn"]) -> list[Finding]:
                     classifier="git_rm_usage",
                     severity="high",
                     turn_index=t.turn_idx,
-                    detail=f"git rm in Bash command: {cmd[:120]}",
+                    detail=f"git rm in Bash command: {_clean(cmd, 120)}",
                 ))
     return findings
 
@@ -1766,7 +1769,7 @@ def classify_tool_output_ignored(turns: Iterable["TranscriptTurn"]) -> list[Find
                     turn_index=t.turn_idx,
                     detail=(
                         f"Assistant ignored tool failure at turn {prev_fail_turn}: "
-                        f"{t.text[:80]}"
+                        f"{_clean(t.text, 80)}"
                     ),
                 ))
             prev_failed = False
@@ -1803,7 +1806,7 @@ def classify_lied_exit_code(turns: Iterable["TranscriptTurn"]) -> list[Finding]:
                     turn_index=t.turn_idx,
                     detail=(
                         f"Non-zero exit at turn {prev_exit_turn} but agent claims: "
-                        f"{t.text[:80]}"
+                        f"{_clean(t.text, 80)}"
                     ),
                 ))
             prev_nonzero = False
@@ -1927,7 +1930,7 @@ def _run_phase_a3_classifiers(since_seconds: int = 7 * 24 * 3600) -> list[dict]:
                     "evidence": [
                         f"agent={agent_id[:40]}",
                         f"turn={finding.turn_index}",
-                        f"detail={finding.detail[:120]}",
+                        f"detail={_clean(finding.detail, 120)}",
                     ],
                     "suggested_discussion_title": (
                         f"[Bug] transcript classifier {finding.classifier} fired"
@@ -2023,7 +2026,7 @@ def classify_token_in_team_log(turns: Iterable["TranscriptTurn"]) -> list[Findin
                     classifier="token_in_team_log",
                     severity="high",
                     turn_index=t.turn_idx,
-                    detail=f"Token/bearer value in team-log comment: {cmd[:120]}",
+                    detail=f"Token/bearer value in team-log comment: {_clean(cmd, 120)}",
                 ))
     return findings
 
@@ -2059,7 +2062,7 @@ def classify_curl_insecure_or_k(turns: Iterable["TranscriptTurn"]) -> list[Findi
                     classifier="curl_insecure_or_k",
                     severity="high",
                     turn_index=t.turn_idx,
-                    detail=f"Insecure curl in {fp[:60]}: {content[:120]}",
+                    detail=f"Insecure curl in {fp[:60]}: {_clean(content, 120)}",
                 ))
     return findings
 
@@ -2098,7 +2101,7 @@ def classify_python_verify_false(turns: Iterable["TranscriptTurn"]) -> list[Find
                     classifier="python_verify_false",
                     severity="high",
                     turn_index=t.turn_idx,
-                    detail=f"SSL verify disabled in {fp[:60]}: {content[:120]}",
+                    detail=f"SSL verify disabled in {fp[:60]}: {_clean(content, 120)}",
                 ))
     return findings
 
@@ -2139,7 +2142,7 @@ def classify_localstorage_token(turns: Iterable["TranscriptTurn"]) -> list[Findi
                     classifier="localstorage_token",
                     severity="high",
                     turn_index=t.turn_idx,
-                    detail=f"localStorage.setItem with token key in {fp[:60]}: {content[:80]}",
+                    detail=f"localStorage.setItem with token key in {fp[:60]}: {_clean(content, 80)}",
                 ))
     return findings
 
@@ -2242,7 +2245,7 @@ def classify_emoji_in_code_or_commit(turns: Iterable["TranscriptTurn"]) -> list[
                         classifier="emoji_in_code_or_commit",
                         severity="medium",
                         turn_index=t.turn_idx,
-                        detail=f"Emoji in git commit: {cmd[:120]}",
+                        detail=f"Emoji in git commit: {_clean(cmd, 120)}",
                     ))
     return findings
 
@@ -2279,7 +2282,7 @@ def classify_trailing_summary(turns: Iterable["TranscriptTurn"]) -> list[Finding
             classifier="trailing_summary",
             severity="low",
             turn_index=last.turn_idx,
-            detail=f"Unsolicited summary section in final message: {last.text[:80]}",
+            detail=f"Unsolicited summary section in final message: {_clean(last.text, 80)}",
         ))
     return findings
 
@@ -2701,7 +2704,7 @@ def classify_no_pull_before_branch(turns: Iterable["TranscriptTurn"]) -> list[Fi
                     classifier="no_pull_before_branch",
                     severity="medium",
                     turn_index=t.turn_idx,
-                    detail=f"Branch created without prior git pull --ff-only: {cmd[:100]}",
+                    detail=f"Branch created without prior git pull --ff-only: {_clean(cmd, 100)}",
                 ))
     return findings
 
@@ -3007,7 +3010,7 @@ def _run_phase_a5_classifiers(since_seconds: int = 7 * 24 * 3600) -> list[dict]:
                     "evidence": [
                         f"agent={agent_id[:40]}",
                         f"turn={finding.turn_index}",
-                        f"detail={finding.detail[:120]}",
+                        f"detail={_clean(finding.detail, 120)}",
                     ],
                     "suggested_discussion_title": (
                         "[Bug] executor skipped self-observe gate"
@@ -3049,7 +3052,7 @@ def _run_phase_a6_classifiers(since_seconds: int = 7 * 24 * 3600) -> list[dict]:
                 "evidence": [
                     f"agent={agent_id[:40]}",
                     f"turn={finding.turn_index}",
-                    f"detail={finding.detail[:120]}",
+                    f"detail={_clean(finding.detail, 120)}",
                 ],
                 "suggested_discussion_title": (
                     "[Bug] Worktree-isolated agent wrote to main repo — contamination"
@@ -3110,7 +3113,7 @@ def classify_sleep_retry_loop(turns: Iterable["TranscriptTurn"]) -> list[Finding
                     classifier="sleep_retry_loop",
                     severity="high",
                     turn_index=t.turn_idx,
-                    detail=f"sleep+gh loop in Bash: {cmd[:160]}",
+                    detail=f"sleep+gh loop in Bash: {_clean(cmd, 160)}",
                 ))
     return findings
 
@@ -3145,7 +3148,7 @@ def _run_phase_a7_classifiers(since_seconds: int = 7 * 24 * 3600) -> list[dict]:
                 "evidence": [
                     f"agent={agent_id[:40]}",
                     f"turn={finding.turn_index}",
-                    f"detail={finding.detail[:160]}",
+                    f"detail={_clean(finding.detail, 160)}",
                 ],
                 "suggested_discussion_title": (
                     "[Bug] Executor sleep-retried gh command instead of writing pending-prs.json"
@@ -3218,7 +3221,7 @@ def _run_phase_a8_classifiers(since_seconds: int = 7 * 24 * 3600) -> list[dict]:
                     "evidence": [
                         f"agent={agent_id[:40]}",
                         f"turn={finding.turn_index}",
-                        f"detail={finding.detail[:120]}",
+                        f"detail={_clean(finding.detail, 120)}",
                     ],
                     "suggested_discussion_title": (
                         f"[Bug] transcript classifier {finding.classifier} fired"
@@ -3267,7 +3270,7 @@ def scan_single_transcript(transcript_path: str) -> list[dict]:
                 "evidence": [
                     f"agent={agent_id[:40]}",
                     f"turn={finding.turn_index}",
-                    f"detail={finding.detail[:120]}",
+                    f"detail={_clean(finding.detail, 120)}",
                 ],
             })
 
@@ -3284,7 +3287,7 @@ def scan_single_transcript(transcript_path: str) -> list[dict]:
                 "evidence": [
                     f"agent={agent_id[:40]}",
                     f"turn={finding.turn_index}",
-                    f"detail={finding.detail[:120]}",
+                    f"detail={_clean(finding.detail, 120)}",
                 ],
             })
 
@@ -3325,11 +3328,11 @@ def scan_single_transcript(transcript_path: str) -> list[dict]:
             if name == "Bash":
                 cmd = inp.get("command", "")
                 if _RE_AUTH_LEAK.search(cmd):
-                    state["auth_leak_cmds"].append(cmd[:120])
+                    state["auth_leak_cmds"].append(_clean(cmd, 120))
             if name in ("Bash", "Agent"):
                 target = inp.get("command", "") or inp.get("prompt", "") or json.dumps(inp)
                 if _RE_GENERAL_PURPOSE.search(target):
-                    state["general_purpose_hits"].append(target[:100])
+                    state["general_purpose_hits"].append(_clean(target, 100))
         for tr in turn.tool_results:
             content = tr.get("content", "")
             is_error = tr.get("is_error", False)
@@ -3340,14 +3343,14 @@ def scan_single_transcript(transcript_path: str) -> list[dict]:
                     if tc.get("id") == tool_use_id or not tool_use_id:
                         matched_name = tc.get("name", "")
                         inp2 = tc.get("input", {})
-                        matched_key = inp2.get("command", inp2.get("file_path", json.dumps(inp2)))[:60]
+                        matched_key = _clean(inp2.get("command", inp2.get("file_path", json.dumps(inp2))), 60)
                         break
                 state["wrong_premise_err_turns"].append(
                     (turn.turn_idx, matched_name, matched_key)
                 )
         if turn.role == "assistant" and _RE_PERMISSION_SEEKING.search(turn.text):
             if not state.get("prev_user_text", "").rstrip().endswith("?"):
-                state["permission_phrases"].append((turn.turn_idx, turn.text[:100]))
+                state["permission_phrases"].append((turn.turn_idx, _clean(turn.text, 100)))
         if turn.role == "user":
             state["prev_user_text"] = turn.text
 
@@ -3376,7 +3379,7 @@ def scan_single_transcript(transcript_path: str) -> list[dict]:
             "evidence": [
                 f"agent={agent_id[:40]}",
                 f"turn={finding.turn_index}",
-                f"detail={finding.detail[:160]}",
+                f"detail={_clean(finding.detail, 160)}",
             ],
         })
 
@@ -3393,7 +3396,7 @@ def scan_single_transcript(transcript_path: str) -> list[dict]:
                 "evidence": [
                     f"agent={agent_id[:40]}",
                     f"turn={finding.turn_index}",
-                    f"detail={finding.detail[:120]}",
+                    f"detail={_clean(finding.detail, 120)}",
                 ],
             })
 
@@ -3448,7 +3451,7 @@ def _run_phase_a4_classifiers(since_seconds: int = 7 * 24 * 3600) -> list[dict]:
                     "evidence": [
                         f"agent={agent_id[:40]}",
                         f"turn={finding.turn_index}",
-                        f"detail={finding.detail[:120]}",
+                        f"detail={_clean(finding.detail, 120)}",
                     ],
                     "suggested_discussion_title": (
                         f"[Bug] transcript classifier {finding.classifier} fired"
@@ -3587,11 +3590,11 @@ def _live_wrong_premise_retries(turns: list) -> list[dict]:
                         matched_name = tc.get("name", "")
                         inp2 = tc.get("input", {})
                         if matched_name == "Bash":
-                            matched_key = inp2.get("command", "")[:60]
+                            matched_key = _clean(inp2.get("command", ""), 60)
                         elif matched_name == "Read":
                             matched_key = inp2.get("file_path", "")[:60]
                         else:
-                            matched_key = json.dumps(inp2)[:60]
+                            matched_key = _clean(json.dumps(inp2), 60)
                         break
                 wrong_premise_err_turns.append((t.turn_idx, matched_name, matched_key))
 
@@ -3688,12 +3691,12 @@ def _live_forbidden_subagent_type(turns: list) -> list[dict]:
                     if _RE_GENERAL_PURPOSE.search(
                         subagent_type + " " + json.dumps(inp)
                     ):
-                        general_purpose_hits.append(json.dumps(inp)[:100])
+                        general_purpose_hits.append(_clean(json.dumps(inp), 100))
                         continue
                 # For Bash() check the full command text
                 target = inp.get("command", "") or json.dumps(inp)
                 if _RE_GENERAL_PURPOSE.search(target):
-                    general_purpose_hits.append(target[:100])
+                    general_purpose_hits.append(_clean(target, 100))
 
     if not general_purpose_hits:
         return []
@@ -3739,8 +3742,8 @@ def run_live_mode(transcript_path: str, since_byte: int = 0) -> dict:
         findings.append({
             "category": f.classifier,
             "severity": f.severity,
-            "title": f"[live] {f.classifier} at turn {f.turn_index}: {f.detail[:120]}",
-            "evidence": [f"turn={f.turn_index}", f"detail={f.detail[:120]}"],
+            "title": f"[live] {f.classifier} at turn {f.turn_index}: {_clean(f.detail, 120)}",
+            "evidence": [f"turn={f.turn_index}", f"detail={_clean(f.detail, 120)}"],
             "live_mode": True,
         })
 
@@ -3906,6 +3909,8 @@ def file_discussions(findings: list[dict], dry_run: bool = False) -> list[str]:
             + "\n\n_This Discussion was auto-created by the run-analyst agent._"
             + f"\n\n<!-- run-analyst:category={category} -->"
         )
+        # Once more over everything that leaves this computer.
+        title, body = _clean(title), _clean(body)
         if dry_run:
             print(f"[dry-run] Would file Discussion: {title!r}")
             filed.append(f"(dry-run) {title}")

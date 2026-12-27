@@ -258,6 +258,12 @@ while IFS= read -r _var; do
     if [[ "$_ENV_SCRUB_ALLOWLIST" == *" $_var "* ]]; then
       continue
     fi
+    # This one normally names a key file, and a path is no secret: tools need it.
+    # A value that is the key itself is removed like any other.
+    if [[ "$_var" == "GOOGLE_APPLICATION_CREDENTIALS" ]] \
+       && [[ "${!_var}" == /* || "${!_var}" == *.json ]]; then
+      continue
+    fi
     _ENV_SCRUB_VARS+=("$_var")
   fi
 done <<<"$_ENV_NAMES"

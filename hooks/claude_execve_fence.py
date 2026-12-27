@@ -161,7 +161,7 @@ def _audit_block(pid: int, path: str) -> None:
     date_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     log_path = _FALLBACK_LOG_DIR / f"blocks-{date_str}.jsonl"
     _FALLBACK_LOG_DIR.mkdir(parents=True, exist_ok=True)
-    with log_path.open("a", encoding="utf-8") as fh:
+    with open(log_path, "a", encoding="utf-8", opener=lambda p, flags: os.open(p, flags, 0o600)) as fh:
         fh.write(
             json.dumps(
                 {

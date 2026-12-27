@@ -22,6 +22,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fx_engine import project_paths  # noqa: E402
+from hooks.log_redaction import clean as _clean  # noqa: E402
 
 
 # ---------------------------------------------------------------------------
@@ -112,7 +113,7 @@ def cmd_finish(args: argparse.Namespace) -> int:
         stderr_path = Path(args.stderr)
         if stderr_path.exists():
             try:
-                raw = stderr_path.read_text(errors="replace")
+                raw = _clean(stderr_path.read_text(errors="replace"))  # before the cut
                 # Truncate to 4KB before splitting
                 if len(raw) > 4096:
                     raw = raw[-4096:]

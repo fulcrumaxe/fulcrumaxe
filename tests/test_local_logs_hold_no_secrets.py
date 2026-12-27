@@ -10,10 +10,13 @@ Run with:
 from __future__ import annotations
 
 import io
+import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -49,7 +52,90 @@ _UNCHANGED = [
     "grep -rn 'password' src",
     "docker login --password-stdin",
     "curl http://localhost:8080/a@b",
+    'echo "TOKEN=$TOKEN" && ls',
+    'TOKEN="$(gh auth token)" make',
+    "curl -H 'Authorization: Bearer $TOKEN' https://example.com",
+    "git clone --depth 1 https://github.com/o/r && sort -u names.txt",
 ]
+
+# A value made of several glued parts, or one that runs over lines.
+_HEAD, _TAIL = VALUE[:8], VALUE[8:]
+_WHOLE_VALUES = {
+    "ansi-quoted": f"TOKEN=$'{VALUE}' make",
+    "locale-quoted": f'TOKEN=$"{VALUE}" make',
+    "quoted-then-plain": f'TOKEN="ab"{VALUE} make',
+    "plain-quoted-plain": f"TOKEN=ab'{VALUE}'cd make",
+    "quote-in-quotes": f"TOKEN='it'\\''{VALUE}' make",
+    "escaped-semicolon": f"PASSWORD=ab\\;{VALUE} make",
+    "escaped-ampersand": f"PASSWORD=ab\\&{VALUE} make",
+    "escaped-space": f"PASSWORD=ab\\ {VALUE} make",
+    "two-lines-single": f"PASSWORD='line1\n{VALUE}' make",
+    "two-lines-double": f'PASSWORD="line1\n{VALUE}" make',
+    "python-bytes": f"password=b'{VALUE}'",
+    "python-f-string": f'token = f"{VALUE}"',
+    "after-a-known-shape": f"TOKEN={GITHUB}.{VALUE} make",
+    "unclosed-single": f"TOKEN='abc\n{VALUE}",
+    "unclosed-double": f'TOKEN="abc\n{VALUE}',
+    "glued-after-outer-quote": f"env 'TOKEN=ab'{VALUE} make",
+    "after-substitution": f"TOKEN=$(printf x){VALUE} make",
+    "db-pass": f"DB_PASS={VALUE} make",
+    "secret-key-base": f"SECRET_KEY_BASE={VALUE} make",
+    "token-prod": f"API_TOKEN_PROD={VALUE} make",
+    "token-numbered": f"GITHUB_TOKEN2={VALUE} make",
+    "value-on-next-line": f"tool --token \\\n  {VALUE} --verbose",
+    "value-with-a-dash": f"tool --password -{VALUE} --verbose",
+    "environ": f"python3 -c \"import os; os.environ['API_TOKEN']='{VALUE}'\"",
+    "curl-su": f"curl -su me:{VALUE} https://example.com",
+    "curl-user-quoted": f"curl -u 'me:ab {VALUE}' https://example.com",
+    "other-scheme": f"curl -H 'Authorization: Splunk {VALUE}' https://example.com",
+    "other-scheme-bare": f"http https://example.com Authorization: Splunk {VALUE}",
+    "slack-app-token": f"echo xapp-1-{VALUE}",
+    "token-after-written-newline": str({"content": f"first line\n{GITHUB[:4]}{VALUE}"}),
+    "gh-secret-body": f"gh secret set NAME --repo o/r --body {VALUE}",
+    "docker-login-p": f"docker login -u me -p {VALUE} registry.example.com",
+    "address-query-key": f"curl 'https://example.com/v1?x=1&key={VALUE}'",
+    "vercel-t": f"vercel deploy --prod -t {VALUE}",
+    "private-key-cut-short": f"echo '-----BEGIN RSA PRIVATE KEY-----\n{VALUE}",
+    "private-key-on-one-line": f"KEY_FILE_TEXT='-----BEGIN PRIVATE KEY----- {VALUE} -----END PRIVATE KEY-----'",
+}
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        'grep -rn "-----BEGIN PRIVATE KEY-----" src && make test',
+        "pytest tests/test_auth.py::TestToken::test_expiry -q",
+        "docker run -p 8080:80 app && git checkout -t origin/dev",
+    ],
+)
+def test_text_that_only_talks_about_secrets_is_kept(command):
+    from hooks.log_redaction import clean
+
+    assert clean(command) == command
+
+
+@pytest.mark.parametrize("command", _WHOLE_VALUES.values(), ids=_WHOLE_VALUES.keys())
+def test_no_part_of_a_value_is_left(command):
+    from hooks.log_redaction import clean
+
+    out = clean(command)
+    assert _HEAD not in out and _TAIL not in out
+    assert "REDACTED" in out
+
+
+@pytest.mark.parametrize(
+    "unit",
+    ["token=\"", "token='", "\\", "token=\\\"", '"', "'", "token=$(", "token=a'b'", "authorization: ", "-u a:",
+     "vercel ", "docker login ", "-----BEGIN PRIVATE KEY-----", "?key="],
+)
+def test_a_long_input_is_filtered_quickly(unit):
+    from hooks.log_redaction import clean
+
+    text = "curl " + unit * (1_000_000 // len(unit))
+    started = time.monotonic()
+    clean(text)
+    clean("token='" + text)
+    assert time.monotonic() - started < 10
 
 
 @pytest.mark.parametrize("command,secret", _SHAPES.values(), ids=_SHAPES.keys())
@@ -80,6 +166,13 @@ def _long(limit: int) -> str:
 
 
 _SECRET_COMMAND = f"MY_TOKEN={VALUE} echo {GITHUB}"
+
+
+@pytest.fixture
+def loose_umask():
+    before = os.umask(0o022)
+    yield
+    os.umask(before)
 
 
 @pytest.fixture
@@ -231,6 +324,86 @@ def test_saved_test_runs_hold_no_secret(tmp_path):
     assert VALUE not in saved and GITHUB not in saved
 
 
+# --- what the run analyst publishes -------------------------------------------
+
+
+def _fake_gh(tmp_path, monkeypatch) -> Path:
+    """A gh that records what it is asked to send and answers like GitHub."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    sent = tmp_path / "sent"
+    answer = {"data": {"repository": {"id": "R", "discussionCategories": {"nodes": [{"id": "C", "name": "Ideas"}]},
+                                      "discussions": {"nodes": []}},
+                       "createDiscussion": {"discussion": {"number": 1, "url": "u"}}}}
+    gh = bin_dir / "gh"
+    gh.write_text(f"#!/usr/bin/env bash\nprintf '%s\\n' \"$@\" >> '{sent}'\ncat <<'EOF'\n{json.dumps(answer)}\nEOF\n")
+    gh.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ['PATH']}")
+    return sent
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        f"curl -v -u admin:{VALUE} https://example.com",
+        f"curl -v -H 'X-Api-Key: {VALUE}' https://example.com",
+        "curl -v " + "a" * 58 + f" {GITHUB}",
+    ],
+    ids=["curl-user", "header", "cut-when-published"],
+)
+def test_the_run_analyst_sends_and_saves_no_secret(tmp_path, monkeypatch, command):
+    monkeypatch.setenv("AUTONOMOUS_TEAM_REPO", "acme/widget")
+    from fx_engine import run_analyst
+
+    sent = _fake_gh(tmp_path, monkeypatch)
+    block = {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": command}}
+    transcript = tmp_path / "agent-abc.jsonl"
+    transcript.write_text(json.dumps({"type": "assistant", "message": {"role": "assistant", "content": [block]}}) + "\n")
+    findings = run_analyst.scan_single_transcript(str(transcript))
+    assert any(f["category"] == "auth_leak_risk" for f in findings), findings
+
+    run_analyst.file_discussions(findings)
+    monkeypatch.setattr(run_analyst, "_run_reports_dir", lambda: tmp_path / "reports")
+    saved_json, saved_md = run_analyst.write_report(run_analyst.build_report(run_analyst.parse_since("1h"), findings, 1))
+
+    everything = sent.read_text() + saved_json.read_text() + saved_md.read_text() + json.dumps(findings)
+    assert "createDiscussion" in everything
+    assert VALUE not in everything and GITHUB[:12] not in everything
+
+
+# --- the smaller writers -----------------------------------------------------
+
+
+def test_the_feed_the_loop_list_and_the_loop_runs_hold_no_secret(tmp_path, monkeypatch):
+    monkeypatch.setenv("AUTONOMOUS_TEAM_REPO", "acme/widget")
+    from fx_engine import active_loops, agent_log, loop_runs
+
+    command = f"DB_PASSWORD={VALUE} make deploy"
+    agent_log.log_event("a", "executor", "tool", command, feed_path=str(tmp_path / "feed.jsonl"))
+    monkeypatch.setattr(active_loops, "active_loops_path", lambda: tmp_path / "loops.json")
+    active_loops.create_loop(command, None, os.getpid())
+    (tmp_path / "run.json").write_text("{}")
+    (tmp_path / "err.txt").write_text(command + "\n")
+    args = argparse.Namespace(file=str(tmp_path / "run.json"), stderr=str(tmp_path / "err.txt"), exit=1)
+    assert loop_runs.cmd_finish(args) == 0
+
+    for name in ("feed.jsonl", "loops.json", "run.json"):
+        written = (tmp_path / name).read_text()
+        assert VALUE not in written and "make deploy" in written, name
+
+
+# --- the guard's own daily logs ----------------------------------------------
+
+
+def test_the_block_logs_are_private(sandbox, tmp_path, loose_umask):
+    _writers(sandbox, "ls")["decision"]()
+    for name in _WRITER_NAMES[1:]:
+        _writers(sandbox, "ls")[name]()
+    written = list((tmp_path / "events").glob("blocks-*.jsonl"))
+    assert written
+    assert {_mode(p) for p in written} == {0o600}
+
+
 # --- names removed from the environment of agents spawn-agent.sh starts ------
 
 _NAMES = [
@@ -256,6 +429,40 @@ def test_spawn_agent_removes_the_name(tmp_path, name):
     assert f"\n{name}=" not in "\n" + done.stdout
 
 
+@pytest.mark.parametrize("value,kept", [("/home/u/key.json", True), ("sa.json", True), ('{"private_key": "x"}', False)])
+def test_spawn_agent_keeps_a_path_to_a_key_file(tmp_path, value, kept):
+    env = dict(os.environ, AUTONOMOUS_TEAM_REPO="acme/widget", AUTONOMOUS_TEAM_STATE_DIR=str(tmp_path))
+    env["GOOGLE_APPLICATION_CREDENTIALS"] = value
+    done = subprocess.run(
+        ["bash", str(_REPO / "scripts" / "spawn-agent.sh"), "--role", "executor", "--dry-run-env-dump"],
+        env=env, capture_output=True, text=True, timeout=120, check=False,
+    )
+    assert done.returncode == 0, done.stderr[-2000:]
+    assert (f"\nGOOGLE_APPLICATION_CREDENTIALS={value}\n" in "\n" + done.stdout) is kept
+
+
+@pytest.mark.parametrize("flags", [["--dry-run"], []])
+def test_saved_diffs_are_private_and_a_dry_run_makes_no_folder(tmp_path, loose_umask, flags):
+    project = tmp_path / "project"
+    shutil.copytree(_REPO / "scripts", project / "scripts")
+    shutil.copytree(_REPO / "fx_engine", project / "fx_engine")
+    (project / ".autonomous-team").mkdir()
+    old = project / "archive" / "orphan-diffs-needs-review"
+    old.mkdir(parents=True)
+    (old / "a.patch").write_text("diff\n")
+    subprocess.run(["git", "init", "-q", str(project)], check=True)
+    env = {k: v for k, v in os.environ.items() if k != "PYTEST_CURRENT_TEST"}
+    env.update(AUTONOMOUS_TEAM_STATE_DIR=str(tmp_path / "state"), AUTONOMOUS_TEAM_REPO="acme/widget")
+    done = subprocess.run(
+        ["bash", str(project / "scripts" / "reap-worktrees.sh"), *flags],
+        cwd=project, env=env, capture_output=True, text=True, timeout=120, check=False,
+    )
+    assert done.returncode == 0, done.stderr[-2000:]
+    assert not (project / "archive" / "orphan-diffs").exists()
+    expected = (0o755, 0o644) if flags else (0o700, 0o600)
+    assert (_mode(old), _mode(old / "a.patch")) == expected
+
+
 @pytest.mark.parametrize("name", ["SIGNING_PASSPHRASE", "GCP_CREDENTIALS", "LICENSE_KEY"])
 def test_the_morning_warning_names_it(name):
     sys.path.insert(0, str(_REPO / "scripts" / "lib"))
@@ -269,13 +476,6 @@ def test_the_morning_warning_names_it(name):
 
 def _mode(path: Path) -> int:
     return path.stat().st_mode & 0o777
-
-
-@pytest.fixture
-def loose_umask():
-    before = os.umask(0o022)
-    yield
-    os.umask(before)
 
 
 def _setup(tmp_path: Path, state: Path) -> None:

@@ -73,6 +73,11 @@ _TELEMETRY_DIR = project_state_root(__file__) /".autonomous-team" / "hook-events
 _ALLOW_SAMPLE_RATE = 0.10  # 10% of allow decisions are logged
 
 
+def _owner_only(path: str, flags: int) -> int:
+    """open()'s opener: a log made here can be read by its owner alone."""
+    return os.open(path, flags, 0o600)
+
+
 def _telemetry_line(entry: dict) -> str:
     """Serialise one telemetry row, with spawn tags scrubbed (D#1959).
 
@@ -136,7 +141,7 @@ def _write_telemetry(
             "command_or_path": _clean(command_or_path, 500),  # filtered, then cut
             "worktree_id": worktree_id,
         }
-        with open(log_file, "a") as fh:
+        with open(log_file, "a", opener=_owner_only) as fh:
             fh.write(_telemetry_line(entry))
     except Exception:
         pass  # Swallow all telemetry errors
@@ -215,7 +220,7 @@ def _write_claude_spawn_block_event(
             "cwd": cwd,
             "worktree_id": worktree_id,
         }
-        with open(log_file, "a") as fh:
+        with open(log_file, "a", opener=_owner_only) as fh:
             fh.write(_telemetry_line(entry))
     except Exception:
         pass  # Swallow all telemetry errors
@@ -248,7 +253,7 @@ def _write_agent_spawn_block_event(
             "worktree_id": worktree_id,
             "attempted_target": _clean(args.get("prompt", args.get("task_prompt", "")), 300),
         }
-        with open(log_file, "a") as fh:
+        with open(log_file, "a", opener=_owner_only) as fh:
             fh.write(_telemetry_line(entry))
     except Exception:
         pass
@@ -279,7 +284,7 @@ def _write_gh_api_mutation_block_event(
             "worktree_id": worktree_id,
             "attempted_call": _clean(command, 500),
         }
-        with open(log_file, "a") as fh:
+        with open(log_file, "a", opener=_owner_only) as fh:
             fh.write(_telemetry_line(entry))
     except Exception:
         pass
@@ -349,7 +354,7 @@ def _write_gh_api_mutation_allow_event(
         # Write to daily hook-events file (consistent with other sandbox events)
         _TELEMETRY_DIR.mkdir(parents=True, exist_ok=True)
         log_file = _TELEMETRY_DIR / f"blocks-{date.today().isoformat()}.jsonl"
-        with open(log_file, "a") as fh:
+        with open(log_file, "a", opener=_owner_only) as fh:
             fh.write(line)
 
         # Also write to state-dir audit.jsonl for cross-subsystem observability.
@@ -401,7 +406,7 @@ def _write_foreign_defer_event(
         }
         _TELEMETRY_DIR.mkdir(parents=True, exist_ok=True)
         log_file = _TELEMETRY_DIR / f"blocks-{date.today().isoformat()}.jsonl"
-        with open(log_file, "a") as fh:
+        with open(log_file, "a", opener=_owner_only) as fh:
             fh.write(_telemetry_line(entry))
     except Exception:
         pass
@@ -438,7 +443,7 @@ def _write_archive_protocol_warning_event(
         # Write to daily hook-events file
         _TELEMETRY_DIR.mkdir(parents=True, exist_ok=True)
         log_file = _TELEMETRY_DIR / f"blocks-{date.today().isoformat()}.jsonl"
-        with open(log_file, "a") as fh:
+        with open(log_file, "a", opener=_owner_only) as fh:
             fh.write(line)
 
         # Also write to state-dir audit.jsonl for cross-subsystem observability.
@@ -499,7 +504,7 @@ def _write_head_flip_warning_event(
         # Write to daily hook-events file
         _TELEMETRY_DIR.mkdir(parents=True, exist_ok=True)
         log_file = _TELEMETRY_DIR / f"blocks-{date.today().isoformat()}.jsonl"
-        with open(log_file, "a") as fh:
+        with open(log_file, "a", opener=_owner_only) as fh:
             fh.write(line)
 
         # Also write to state-dir audit.jsonl for cross-subsystem observability.
@@ -555,7 +560,7 @@ def _write_unclassified_command_event(cwd: str, command: str) -> None:
 
         _TELEMETRY_DIR.mkdir(parents=True, exist_ok=True)
         log_file = _TELEMETRY_DIR / f"blocks-{date.today().isoformat()}.jsonl"
-        with open(log_file, "a") as fh:
+        with open(log_file, "a", opener=_owner_only) as fh:
             fh.write(line)
 
         # Also write to state-dir audit.jsonl for cross-subsystem observability.
