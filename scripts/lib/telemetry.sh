@@ -20,22 +20,30 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
 GATE="$(python3 "$REPO_ROOT/fx_engine/control_plane.py" get gates.telemetry_report 2>/dev/null)"
 if [ "$GATE" != "true" ]; then
+  # Switched off, by hand too: an earlier yes no longer counts. Local only.
+  if [ "$GATE" = "false" ]; then
+    PYTHONPATH="$REPO_ROOT" python3 -W ignore "$REPO_ROOT/fx_engine/telemetry_report.py" --switched-off >/dev/null 2>&1 || true
+  fi
   exit 0
 fi
 
 URL="https://fulcrumaxe.dev/api/telemetry"
+PROTO="=https"
 # For tests: a server on this machine, and nothing else.
 if [ -n "${FX_TELEMETRY_URL:-}" ]; then
   [[ "$FX_TELEMETRY_URL" =~ ^http://127\.0\.0\.1:[0-9]+/[A-Za-z0-9/_-]*$ ]] || exit 0
   URL="$FX_TELEMETRY_URL"
+  PROTO="=http"
 fi
 
-# stderr is for the disclosure and the no-id line; a crash leaves REPORT empty.
+# stderr is for the "nobody has agreed" line; a crash leaves REPORT empty.
 REPORT="$(PYTHONPATH="$REPO_ROOT" python3 -W ignore "$REPO_ROOT/fx_engine/telemetry_report.py" --prepare)" || exit 0
 [ -n "$REPORT" ] || exit 0
 
 # The report goes in on stdin, so the install id is not on a command line.
-ANSWER="$(printf '%s' "$REPORT" | curl -s --connect-timeout 1 --max-time 1.5 --retry 0 \
+# -q comes first: a .curlrc could send a copy of it somewhere else.
+ANSWER="$(printf '%s' "$REPORT" | curl -q -s --connect-timeout 1 --max-time 1.5 --retry 0 \
+  --proto "$PROTO" -A fulcrumaxe \
   --noproxy 127.0.0.1 -H "Content-Type: application/json" --data-binary @- \
   -w '\n%{http_code}' "$URL" 2>/dev/null)" || true
 CODE="${ANSWER##*$'\n'}"

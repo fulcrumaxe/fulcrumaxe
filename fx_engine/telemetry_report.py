@@ -5,13 +5,13 @@ This module reads and writes local files only and opens no connection.
 ``scripts/lib/telemetry.sh`` does the send, with ``curl``.
 
     --dry-run --json   print the report that would be sent; changes nothing
-    --prepare          if a report is due, print it (stdout) and mark today done;
-                       the first one is preceded by the disclosure (stderr)
+    --prepare          if a report is due, print it (stdout) and mark today done
     --record CODE      note how the send went (the server's answer on stdin)
+    --stop, --switched-off, --forget-id    used by the two shell scripts
 
-The state file (``STATE_DIR/telemetry-report.json``) holds the day of the last
-attempt, whether the disclosure has been shown, and the last result. It never
-holds the install id.
+The state file (``STATE_DIR/telemetry-report.json``) holds whether a person
+agreed (or later stopped), the day of the last attempt and the last result. It
+never holds the install id. Nothing is sent on the config's gate alone.
 """
 from __future__ import annotations
 
@@ -134,8 +134,29 @@ def _note(state: dict, result: str, **more) -> None:
     write_state(state)
 
 
-def mark_disclosed() -> None:
-    write_state({**read_state(), "disclosed": True})
+def agree() -> None:
+    """Note that a person turned the report on for this install."""
+    state = read_state()
+    state.pop("stopped", None)
+    write_state({**state, "consent": True})
+
+
+def stop() -> None:
+    """Withdraw it. Only opting in again, in a terminal, undoes this."""
+    state = read_state()
+    state.pop("consent", None)
+    write_state({**state, "stopped": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")})
+
+
+def switched_off() -> None:
+    """The gate is off at a start of day: an agreement does not outlive that."""
+    if read_state().get("consent"):
+        stop()
+
+
+def forget_id() -> None:
+    """After a confirmed erase: a later opt-in is a new, unrelated install."""
+    (state_paths.STATE_DIR / telemetry_install_id.ID_FILENAME).unlink(missing_ok=True)
 
 
 def prepare(today: str | None = None) -> str | None:
@@ -148,15 +169,17 @@ def prepare(today: str | None = None) -> str | None:
     if not control_plane.check_gate("telemetry_report"):
         return None
     install = telemetry_install_id.read_id()
-    if install is None:
+    state = read_state()
+    # The config alone is never enough: it can arrive with a clone or a pull.
+    if install is None or not state.get("consent") or state.get("stopped"):
+        # Names no command on purpose: an agent reads this.
         print(
-            "telemetry_report is on but this install has no id, so nothing is sent. "
-            f"Run: python3 {telemetry_install_id.__file__} --opt-in",
+            "telemetry_report is on in the config, but nobody has agreed to it on this "
+            "install, so nothing is sent. A person decides that in a terminal.",
             file=sys.stderr,
         )
         return None
     today = today or date.today().isoformat()
-    state = read_state()
     if state.get("day") == today:
         return None
     try:
@@ -167,9 +190,7 @@ def prepare(today: str | None = None) -> str | None:
     if not counts:
         _note(state, "nothing to report")
         return None
-    if not state.get("disclosed"):
-        print(telemetry_install_id.format_disclosure(), file=sys.stderr)
-    state.update(day=today, disclosed=True)
+    state.update(day=today)
     _note(state, "sending")
     return json.dumps(build_report(install, counts))
 
@@ -224,6 +245,9 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument("--dry-run", action="store_true", help="Print the report; change nothing.")
     g.add_argument("--prepare", action="store_true", help="Print the report if one is due.")
     g.add_argument("--record", metavar="CODE", help="Note a send; the answer on stdin.")
+    g.add_argument("--stop", action="store_true", help="Stop sending.")
+    g.add_argument("--switched-off", action="store_true", help="The gate was found off.")
+    g.add_argument("--forget-id", action="store_true", help="Delete the id after an erase.")
     p.add_argument("--json", action="store_true", help="(--dry-run prints JSON either way)")
     args = p.parse_args(argv)
 
@@ -235,6 +259,9 @@ def main(argv: list[str] | None = None) -> int:
         report = prepare()
         if report:
             print(report)
+        return 0
+    if args.stop or args.switched_off or args.forget_id:
+        (stop if args.stop else switched_off if args.switched_off else forget_id)()
         return 0
     status = int(args.record) if args.record.isdigit() else 0
     line = record(status, sys.stdin.read(65536))

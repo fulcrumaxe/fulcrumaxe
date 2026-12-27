@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import json
 import os
+import pty
 import re
+import shlex
 import subprocess
 import sys
 import threading
@@ -37,6 +39,8 @@ class Server(ThreadingHTTPServer):
         self.counters = set(COUNTERS)
         self.delay = 0.0
         self.delete_status = 200
+        self.delete_answer = {"deleted": True}
+        self.agents: list[str] = []
 
     @property
     def url(self) -> str:
@@ -61,6 +65,7 @@ class Handler(BaseHTTPRequestHandler):
         assert len(raw) <= 8 * 1024
         body = json.loads(raw)
         self.server.requests.append((self.command, body))
+        self.server.agents.append(self.headers["User-Agent"])
         return body
 
     def do_POST(self):
@@ -84,7 +89,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_DELETE(self):
         self._body()
-        self._answer(self.server.delete_status, {})
+        self._answer(self.server.delete_status, self.server.delete_answer)
 
 
 @pytest.fixture()
@@ -102,7 +107,9 @@ def env(tmp_path, server):
     """An install of its own: config, state directory and stats store."""
     config = tmp_path / "config.json"
     config.write_text("{}\n")
-    e = {k: v for k, v in os.environ.items() if k not in ("STATS_DB_PATH", "PYTEST_CURRENT_TEST")}
+    e = {k: v for k, v in os.environ.items() if k not in
+         ("STATS_DB_PATH", "PYTEST_CURRENT_TEST", "COLDSTART_AGENT_DRIVEN",
+          "COLDSTART_HALT_NONINTERACTIVE", "CURL_HOME")}
     e.update(
         AF_CONTROL_PLANE_CONFIG=str(config),
         AUTONOMOUS_TEAM_STATE_DIR=str(tmp_path / "state"),
@@ -122,10 +129,32 @@ def send(env: dict) -> subprocess.CompletedProcess:
     return proc
 
 
+def opt_in_at_a_terminal(env: dict, answer: str) -> subprocess.CompletedProcess:
+    """--opt-in with a real terminal as its input, and a person's answer typed."""
+    person, terminal = pty.openpty()
+    try:
+        os.write(person, f"{answer}\n".encode())
+        return subprocess.run(
+            [sys.executable, "fx_engine/telemetry_install_id.py", "--opt-in"],
+            env=env, cwd=REPO, stdin=terminal, capture_output=True, text=True, timeout=60)
+    finally:
+        os.close(person)
+        os.close(terminal)
+
+
 def opt_in(env: dict) -> str:
-    proc = run(env, sys.executable, "fx_engine/telemetry_install_id.py", "--opt-in")
+    proc = opt_in_at_a_terminal(env, "y")
     assert proc.returncode == 0, proc.stderr
     return proc.stdout
+
+
+def gate(env: dict, value: str | None = None) -> str:
+    cmd = ["set", "gates.telemetry_report", value] if value else ["get", "gates.telemetry_report"]
+    return run(env, sys.executable, "fx_engine/control_plane.py", *cmd).stdout.strip()
+
+
+def erase(env: dict) -> subprocess.CompletedProcess:
+    return run(env, "bash", "scripts/telemetry-erase.sh")
 
 
 def state_dir(env: dict) -> Path:
@@ -177,6 +206,9 @@ def test_the_release_date_moves_with_the_engine_version():
 def test_opt_in_then_the_start_of_day_sends_the_true_counts_once(env, server):
     disclosure = opt_in(env)
     assert "release date of the installed engine version" in disclosure
+    assert "not merge gates" in disclosure
+    erase_script = shlex.split(telemetry_install_id.ERASE_COMMAND)[1]
+    assert erase_script in disclosure and Path(erase_script).is_file()
     fill_store(env)
 
     first = send(env)
@@ -220,27 +252,90 @@ def test_a_day_with_nothing_to_report_sends_nothing_and_is_not_used_up(env, serv
     assert len(server.requests) == 1
 
 
-def test_an_id_without_a_disclosure_gets_it_at_the_first_send(env, server):
-    opt_in(env)
-    (state_dir(env) / "telemetry-report.json").unlink()
-    fill_store(env)
+@pytest.mark.parametrize("driven_by", [None, "COLDSTART_AGENT_DRIVEN", "COLDSTART_HALT_NONINTERACTIVE"])
+def test_opt_in_refuses_without_a_person_at_a_terminal(env, server, driven_by):
+    if driven_by:
+        env[driven_by] = "1"
+        proc = opt_in_at_a_terminal(env, "y")
+    else:
+        proc = subprocess.run(
+            [sys.executable, "fx_engine/telemetry_install_id.py", "--opt-in"],
+            env=env, cwd=REPO, input="y\n", capture_output=True, text=True, timeout=60)
 
-    first = send(env)
+    assert proc.returncode != 0
+    assert "Nothing was changed" in proc.stderr
+    assert gate(env) == "false"
+    assert not state_dir(env).joinpath("telemetry-install-id").exists()
+    assert not state_dir(env).joinpath("telemetry-report.json").exists()
 
-    assert "counts.sent_back" in first.stderr
-    assert the_id(env) not in first.stderr
-    assert report_state(env)["disclosed"] is True
+
+def test_a_no_at_the_terminal_changes_nothing(env, server):
+    proc = opt_in_at_a_terminal(env, "")
+
+    assert proc.returncode != 0
+    assert "counts.sent_back" in proc.stdout  # asked only after showing the fields
+    assert gate(env) == "false"
+    assert not state_dir(env).joinpath("telemetry-install-id").exists()
 
 
-def test_a_gate_set_by_hand_names_the_opt_in_and_mints_nothing(env, server):
-    run(env, sys.executable, "fx_engine/control_plane.py", "set", "gates.telemetry_report", "true")
+@pytest.mark.parametrize("with_id", [False, True])
+def test_the_config_alone_never_sends_and_names_no_command(env, server, with_id):
+    gate(env, "true")
+    if with_id:
+        run(env, sys.executable, "-c",
+            "from fx_engine import telemetry_install_id as t; t.ensure_id()")
     fill_store(env)
 
     proc = send(env)
 
-    assert "--opt-in" in proc.stderr
+    assert "A person decides that in a terminal" in proc.stderr
+    assert "opt-in" not in proc.stderr and ".py" not in proc.stderr
     assert server.requests == []
-    assert not (state_dir(env) / "telemetry-install-id").exists()
+    assert state_dir(env).joinpath("telemetry-install-id").exists() is with_id
+
+
+def test_switching_off_by_hand_holds_when_the_gate_comes_back(env, server):
+    opt_in(env)
+    fill_store(env)
+    gate(env, "false")
+    send(env)  # a start of day that finds it off
+    gate(env, "true")
+
+    proc = send(env)
+
+    assert server.requests == []
+    assert "nobody has agreed" in proc.stderr
+    opt_in(env)
+    send(env)
+    assert len(server.requests) == 1
+
+
+def test_a_curlrc_gets_no_copy_of_the_report_or_the_erase(env, server, tmp_path):
+    other = Server()
+    thread = threading.Thread(target=other.serve_forever, daemon=True)
+    thread.start()
+    try:
+        (tmp_path / ".curlrc").write_text(f'url = "{other.url}"\n')
+        env["CURL_HOME"] = str(tmp_path)
+        opt_in(env)
+        fill_store(env)
+        send(env)
+        assert erase(env).returncode == 0
+    finally:
+        other.shutdown()
+        other.server_close()
+
+    assert [m for m, _ in server.requests] == ["POST", "DELETE"]
+    assert other.requests == []
+    assert server.agents == ["fulcrumaxe", "fulcrumaxe"]
+
+
+@pytest.mark.parametrize("script", ["scripts/lib/telemetry.sh", "scripts/telemetry-erase.sh"])
+def test_the_real_address_is_https_only(script):
+    text = (REPO / script).read_text()
+    assert 'URL="https://fulcrumaxe.dev/api/telemetry"\nPROTO="=https"' in text
+    assert '--proto "$PROTO"' in text
+    assert re.findall(r"\bcurl -\S+", text) == ["curl -q"]
 
 
 def test_a_server_that_does_not_answer_is_silent_and_quick(env, server):
@@ -321,20 +416,59 @@ def test_erase_turns_reporting_off_and_removes_what_was_sent(env, server):
     fill_store(env)
     send(env)
 
-    proc = run(env, "bash", "scripts/telemetry-erase.sh")
+    install = the_id(env)
+    proc = erase(env)
 
     assert proc.returncode == 0, proc.stderr
-    assert server.requests[-1] == ("DELETE", {"install": the_id(env)})
-    assert the_id(env) not in proc.stdout + proc.stderr
-    gate = run(env, sys.executable, "fx_engine/control_plane.py", "get", "gates.telemetry_report")
-    assert gate.stdout.strip() == "false"
+    assert server.requests[-1] == ("DELETE", {"install": install})
+    assert "test address" in proc.stdout
+    assert install not in proc.stdout + proc.stderr
+    assert gate(env) == "false"
+    assert not state_dir(env).joinpath("telemetry-install-id").exists()
+
+    gate(env, "true")
+    fill_count = len(server.requests)
+    send(env)
+    assert len(server.requests) == fill_count
 
 
-def test_a_failed_erase_says_so(env, server):
+@pytest.mark.parametrize("status, answer", [
+    (500, {"deleted": True}),
+    (308, {"deleted": True}),
+    (200, {}),
+    (200, {"deleted": "yes"}),
+    (202, {"deleted": True}),
+])
+def test_anything_but_a_confirmed_erase_fails_and_keeps_the_id(env, server, status, answer):
     opt_in(env)
-    server.delete_status = 500
+    install = the_id(env)
+    server.delete_status, server.delete_answer = status, answer
 
-    proc = run(env, "bash", "scripts/telemetry-erase.sh")
+    proc = erase(env)
 
     assert proc.returncode != 0
-    assert "failed" in proc.stdout
+    assert "Erase failed" in proc.stdout
+    assert the_id(env) == install
+    assert "stopped" in report_state(env)
+
+    fill_store(env)
+    gate(env, "true")
+    send(env)
+    assert [m for m, _ in server.requests] == ["DELETE"]
+
+
+def test_erase_fails_when_the_switch_cannot_be_turned_off(env, server):
+    opt_in(env)
+    fill_store(env)
+    config = Path(env["AF_CONTROL_PLANE_CONFIG"])
+    config.chmod(0o444)
+    try:
+        proc = erase(env)
+        assert proc.returncode != 0
+        assert "Could not turn reporting off" in proc.stderr
+        assert gate(env) == "true"
+
+        send(env)  # the stopped mark holds although the gate is still on
+        assert [m for m, _ in server.requests] == ["DELETE"]
+    finally:
+        config.chmod(0o644)

@@ -29,6 +29,7 @@ import argparse
 import os
 import re
 import secrets
+import shlex
 import sys
 from pathlib import Path
 
@@ -46,7 +47,10 @@ ID_FILENAME = "telemetry-install-id"
 _ID_RE = re.compile(r"[0-9a-f]{32}")
 
 DISCLOSURE_URL = "https://fulcrumaxe.dev/telemetry.html"
-ERASE_COMMAND = "bash scripts/telemetry-erase.sh"
+# The script's real place: in an installed project the engine is in a folder of
+# its own. Run it from the project.
+ERASE_COMMAND = "bash " + shlex.quote(
+    str(Path(__file__).resolve().parent.parent / "scripts" / "telemetry-erase.sh"))
 
 # The exact field set the payload ships. The disclosure printed at opt-in (or
 # before the first send) lists these; a test holds the report to them.
@@ -122,6 +126,8 @@ def format_disclosure() -> str:
     lines = ["Telemetry report enabled. At most once a day, this sends:"]
     lines.extend(f"  - {field}" for field in DISCLOSED_FIELDS)
     lines.append('"version" is the release date of the installed engine version.')
+    lines.append("The counts cover the last 24 hours. gate_pass is every \"pass\" verdict from any")
+    lines.append("agent role, not merge gates; sent_back is every \"needs-fix\" verdict.")
     lines.append(f"Details: {DISCLOSURE_URL}")
     lines.append(f"Stop sending and erase everything ever sent: {ERASE_COMMAND}")
     return "\n".join(lines)
@@ -137,10 +143,26 @@ def opt_in() -> str:
     cp.load()
     cp.set("gates.telemetry_report", True)
     ensure_id()
-    # Shown here, so the first send does not show it again.
     from fx_engine import telemetry_report  # noqa: PLC0415 -- it imports this module
-    telemetry_report.mark_disclosed()
+    telemetry_report.agree()
     return format_disclosure()
+
+
+def ask_a_person() -> bool:
+    """Show what would be sent and ask. False without a terminal to ask on."""
+    if (not sys.stdin.isatty() or os.environ.get("COLDSTART_AGENT_DRIVEN") == "1"
+            or os.environ.get("COLDSTART_HALT_NONINTERACTIVE") == "1"):
+        print("A person has to turn this on, in a terminal. Nothing was changed.", file=sys.stderr)
+        return False
+    print(format_disclosure().replace("Telemetry report enabled.", "The telemetry report is off."))
+    try:
+        answer = input("Turn it on for this install? [y/N]: ").strip().lower()
+    except (EOFError, KeyboardInterrupt):
+        answer = ""
+    if answer not in ("y", "yes"):
+        print("It stays off. Nothing was changed.")
+        return False
+    return True
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -168,6 +190,8 @@ def main(argv: list[str] | None = None) -> int:
             print(existing)
         return 0
     if args.opt_in_flag:
+        if not ask_a_person():
+            return 1
         print(opt_in())
         return 0
     return 1  # unreachable -- mutually exclusive group is required
