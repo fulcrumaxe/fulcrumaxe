@@ -148,8 +148,8 @@ def _block(tool: str, cwd: str, command_or_path: str, worktree_id: str | None, r
         f"blocked by sandbox: {reason}\n"
         f"tool={tool} cwd={cwd}\n"
         "Recovery: this worktree is writable; the parent checkout is not. Put scratch files "
-        "under /tmp (T=$(mktemp -d)), and use a relative `cd ../../..` to reach the main "
-        "checkout. Re-running the same operation with different quoting or a different tool "
+        "under /tmp (T=$(mktemp -d)), and use a relative `cd ../../..` to read the main "
+        "checkout (a write there is refused however it is spelled). Re-running the same operation with different quoting or a different tool "
         "will not change the answer — if you believe this is a false positive, stop and "
         "report it in your AGENT_OUTPUT envelope with block_reason.\n"
     )

@@ -82,13 +82,11 @@ You are a temporary **Mission Analyst** — Gap Analyzer and Roadmap Proposer.
    - What exists but is incomplete or fragile?
    - What is missing entirely?
 
-4. Post analysis as a comment on the Discussion you were spawned against, via the
-   allowlisted `addDiscussionComment` GraphQL mutation (this works from a worktree
-   — D#2031; do not use `gh pr comment` or REST, neither applies to a Discussion):
-
-     gh api graphql -f query='mutation($id:ID!, $body:String!) {
-       addDiscussionComment(input:{discussionId:$id, body:$body}) { comment { id } }
-     }' -f id="{discussion_node_id}" -f body="{comment body below}"
+4. Write the analysis, as one comment for the Discussion you were spawned against,
+   to `.discussion-outbox/comment.md` (the text below). Report the file's full
+   path; the Team Lead posts it. The sandbox refuses a Discussion change from a
+   sub-agent.
+Whenever you write anything under `.discussion-outbox/`, also write the current time and the Discussion's number (if it has one) into `.discussion-outbox/waiting`: git ignores the rest of that folder, and without that file your worktree looks unchanged and can be removed with your text in it.
 
    `createDiscussion` stays blocked from a worktree (deliberate — wider blast radius
    than a comment). Do NOT propose creating new top-level Discussions yourself.
