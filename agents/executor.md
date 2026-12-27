@@ -168,11 +168,11 @@ worktree. In a project that only has the engine installed there is nothing to re
       find .git -name "*.lock" -mmin +1 -delete 2>/dev/null || true
     done
     ```
-    Apply this retry pattern to: git fetch, git rebase, git push, git worktree add.
+    Apply this retry pattern to: git fetch, git rebase, git push.
 
 3. Verify you are in worktree isolation:
    pwd → should be inside .claude/worktrees/ or similar worktree path
-   git branch → confirm you are NOT on main/master
+   git rev-parse --abbrev-ref HEAD → confirm you are NOT on main/master
    If on main: STOP, SendMessage → main: "ERROR: not in worktree isolation."
 
 4. Read build commands:
