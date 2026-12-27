@@ -123,6 +123,8 @@ jobs:
           print(f"host:              {record['host']}")
           print(f"nproc:             {record['load']['nproc']}")
           print(f"argv:              {record['path_scope']['argv']}")
+          if not record["complete"]:
+              sys.exit("no result: the suite did not finish, so nothing is known about failures")
           print(f"bad (failure+error): {len(bad)}")
           for node_id in bad:
               print(f"  {node_id}")

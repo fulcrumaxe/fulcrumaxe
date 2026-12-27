@@ -180,7 +180,7 @@ else
   timeout --kill-after=5s "$CAP" env AUTONOMOUS_TEAM_STATE_DIR="$STATE_DIR" \
     python3 -m pytest tests/ fx_engine/tests/ \
     --ignore=archive/ --ignore=tests/test_next_work.py \
-    -q --tb=no -p no:cacheprovider --junit-xml="$JUNIT_XML"
+    -q --tb=no -p no:cacheprovider -p scripts.lib.pytest_hang_report --junit-xml="$JUNIT_XML"
   EXIT_CODE=$?
 fi
 T1=$(date +%s)
@@ -191,12 +191,19 @@ _kill_sampler
 _reap_contention
 trap - EXIT
 
-if [ "$EXIT_CODE" -eq 124 ]; then
-  COMPLETE=false
-  TIMED_OUT=true
-else
+# A run is complete only when pytest finished (0: passed, 1: some tests failed)
+# and left a readable junit-xml. Anything else is no result: a killed run (137),
+# an interrupted or crashed one, a suite that never collected.
+if { [ "$EXIT_CODE" -eq 0 ] || [ "$EXIT_CODE" -eq 1 ]; } \
+   && python3 -I -c 'import sys, xml.etree.ElementTree as E; E.parse(sys.argv[1])' "$JUNIT_XML" 2>/dev/null; then
   COMPLETE=true
-  TIMED_OUT=false
+else
+  COMPLETE=false
+fi
+TIMED_OUT=false
+# 137 is the --kill-after signal, but only once the cap has passed.
+if [ "$EXIT_CODE" -eq 124 ] || { [ "$EXIT_CODE" -eq 137 ] && [ "$DURATION" -ge "$CAP" ]; }; then
+  TIMED_OUT=true
 fi
 
 # Pick the sample closest to the midpoint of the elapsed window from the

@@ -7,6 +7,7 @@ bootstrap run takes tens of seconds, so the cases share it.
 import hashlib
 import json
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -126,7 +127,11 @@ def test_layout1_moves_to_layout2_and_keeps_edits(migrated):
     # hooks point at the engine dir, once each; legacy CLAUDE.md block replaced
     settings = (repo / ".claude" / "settings.json").read_text()
     assert "CLAUDE_PROJECT_DIR/hooks/" not in settings and "CLAUDE_PROJECT_DIR/scripts/" not in settings
-    assert settings.count("hooks/sandbox.py") == 3
+    sandbox = [(g.get("matcher"), h["command"]) for g in json.loads(settings)["hooks"]["PreToolUse"]
+               for h in g["hooks"] if "hooks/sandbox.py" in h["command"]]
+    matchers = [m for m, _ in sandbox]
+    assert len(matchers) == len(set(matchers)) and {"Bash", "Edit", "Write"} <= set(matchers)
+    assert all(".fulcrumaxe/engine/hooks/sandbox.py" in c for _, c in sandbox)
     claude = (repo / "CLAUDE.md").read_text()
     assert "LOOP_BOOTSTRAP_TEAM_LEAD_PROTOCOL_START" not in claude and "FULCRUMAXE:BEGIN v2" in claude
     # moved files are no longer in the ownership manifest
@@ -261,7 +266,9 @@ def test_interrupted_move_then_rerun_matches_an_uninterrupted_one(l1, env, tmp_p
     # per-clone memory directory names differ with the path; everything else is identical
     a = {k: v for k, v in a.items() if not k.startswith(".claude/projects/")}
     b = {k: v for k, v in b.items() if not k.startswith(".claude/projects/")}
-    assert a == b
+    # the folder of saved originals is named after the run that saved them
+    named = [{re.sub(r"(adopted-originals/)[^/]+", r"\1RUN", k): v for k, v in d.items()} for d in (a, b)]
+    assert len(named[0]) == len(a) and named[0] == named[1]
 
 
 def test_failure_part_way_leaves_a_working_layout1_install(work, env):
