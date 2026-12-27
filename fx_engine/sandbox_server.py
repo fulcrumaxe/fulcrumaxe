@@ -445,7 +445,7 @@ async def _serve(host: str, port: int) -> None:
             method, path, headers, body = result
             reason = request_origin.refusal(
                 method, headers.get("host", ""), headers.get("origin"), headers.get("sec-fetch-site"),
-                path=path, port=writer.get_extra_info("sockname")[1], keyed=False)
+                port=writer.get_extra_info("sockname")[1], authorized=False)
             if reason:
                 await handler._send_response(writer, _Response.json({"error": reason}, status=403))
                 return

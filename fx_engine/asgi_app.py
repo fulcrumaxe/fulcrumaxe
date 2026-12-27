@@ -193,7 +193,7 @@ app.add_middleware(DefaultDenyMiddleware)
 app.add_middleware(LegacyEnvelopeMiddleware)
 
 # Origin and Host, HTTP and WebSocket: added last, so it runs first.
-app.add_middleware(request_origin.OriginGate, keyed=lambda: bool(os.environ.get("AF_API_AUTH_KEY")))
+app.add_middleware(request_origin.OriginGate, key=lambda: os.environ.get("AF_API_AUTH_KEY"))
 
 # Register spawn-origin guard exception handler.
 # Returns the byte-equivalent legacy 403 body: {"error": "spawn_blocked_test_origin"}

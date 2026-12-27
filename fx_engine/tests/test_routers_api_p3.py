@@ -130,7 +130,7 @@ class TestApiConfig:
 
         assert resp.status_code == 403
         body = resp.json()
-        assert body["error"] == "origin not accepted"
+        assert body["error"].startswith("origin http://evil.example.com not accepted")
 
     def test_localhost_origin_allowed(self, monkeypatch):
         """The dashboard's own dev origin is allowed."""

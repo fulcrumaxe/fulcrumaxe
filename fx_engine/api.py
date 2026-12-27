@@ -1973,7 +1973,8 @@ class _Handler(BaseHTTPRequestHandler):
     _sse_tracker: SSEConnectionTracker = SSEConnectionTracker(max_per_ip=5)
 
     def parse_request(self) -> bool:  # Origin and Host, before any method runs
-        return super().parse_request() and request_origin.guard(self, keyed=bool(self.__class__.auth_key))
+        return super().parse_request() and request_origin.guard(self, authorized=request_origin.has_key(
+            self.__class__.auth_key, self.headers.get("Authorization"), self.path))
 
     # Suppress default "200 OK" log lines to keep output clean.
     def log_request(self, code="-", size="-") -> None:  # type: ignore[override]

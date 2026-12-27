@@ -192,7 +192,9 @@ unset _pair _svc_name _svc_port _pids _first_pid _cmd
 # ---- Start fx_engine/api.py (REST API) ----------------------------------------
 
 log "Starting fx_engine/api.py on port $API_PORT..."
-nohup python3 "$REPO_ROOT/fx_engine/api.py" --host 127.0.0.1 --port "$API_PORT" \
+# The servers accept the dashboard's port from the runtime file written below.
+nohup env AF_DASHBOARD_RUNTIME_FILE="$STATE_RUNTIME_FILE" \
+  python3 "$REPO_ROOT/fx_engine/api.py" --host 127.0.0.1 --port "$API_PORT" \
   > "$LOG_DIR/api.log" 2>&1 &
 API_PID=$!
 echo $API_PID > "$PID_DIR/dashboard-api.pid"
@@ -230,7 +232,7 @@ log "fx_engine/api.py ready (PID $API_PID)"
 # ---- Start fx_engine/server.py (JSON-RPC HTTP adapter) -----------------------
 
 log "Starting fx_engine/server.py --http $RPC_PORT..."
-nohup env PYTHONPATH="$REPO_ROOT" python3 -m fx_engine.server --http "$RPC_PORT" \
+nohup env PYTHONPATH="$REPO_ROOT" AF_DASHBOARD_RUNTIME_FILE="$STATE_RUNTIME_FILE" python3 -m fx_engine.server --http "$RPC_PORT" \
   > "$LOG_DIR/server.log" 2>&1 &
 SERVER_PID=$!
 echo $SERVER_PID > "$PID_DIR/dashboard-server.pid"
@@ -340,7 +342,8 @@ log "Starting Vite dev server on port $VITE_PORT..."
 # script captures below IS the node process that binds the port, and
 # stop-dashboard.sh's `kill` lands on the right target.
 VITE_BIN="$REPO_ROOT/dashboard/node_modules/.bin/vite"
-nohup bash -c "cd '$REPO_ROOT/dashboard' && exec '$VITE_BIN' --port $VITE_PORT" \
+# Vite proxies /api and /rpc to the ports resolved above, wherever they came from.
+nohup env AF_API_PORT="$API_PORT" AF_RPC_PORT="$RPC_PORT" bash -c "cd '$REPO_ROOT/dashboard' && exec '$VITE_BIN' --port $VITE_PORT" \
   > "$LOG_DIR/vite.log" 2>&1 &
 VITE_PID=$!
 echo $VITE_PID > "$PID_DIR/dashboard-vite.pid"

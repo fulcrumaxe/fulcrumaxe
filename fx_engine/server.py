@@ -1933,7 +1933,8 @@ class _HttpHandler(BaseHTTPRequestHandler):
         logger.debug(fmt, *args)
 
     def parse_request(self) -> bool:  # Origin and Host, before any method runs
-        return super().parse_request() and request_origin.guard(self, keyed=bool(self._bearer_token))
+        return super().parse_request() and request_origin.guard(self, authorized=request_origin.has_key(
+            self._bearer_token, self.headers.get("Authorization"), self.path))
 
     def _origin(self) -> str:
         return self.headers.get("Origin", "")

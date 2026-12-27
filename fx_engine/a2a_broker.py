@@ -54,7 +54,6 @@ log = logging.getLogger("a2a_broker")
 # Configuration
 # ---------------------------------------------------------------------------
 BROKER_HOST = "127.0.0.1"
-_ADMIN_TOKEN_GIVEN = False  # set by run_broker when a person chose the admin token
 BROKER_PORT = int(os.environ.get("A2A_PORT", "8830"))
 ADMIN_PORT = int(os.environ.get("A2A_ADMIN_PORT", "8831"))
 
@@ -244,7 +243,7 @@ def _verify_bearer(headers: Any, required_agent_id: str | None = None) -> str | 
 
 def _verify_admin(headers: Any) -> bool:
     auth = headers.get("Authorization", "")
-    if not auth.startswith("Bearer "):
+    if not auth.startswith("Bearer ") or not _ADMIN_TOKEN:
         return False
     return auth[len("Bearer "):] == _ADMIN_TOKEN
 
@@ -318,7 +317,8 @@ def _notify_sse(agent_id: str, msg: dict) -> None:
 class A2AHandler(BaseHTTPRequestHandler):
 
     def parse_request(self) -> bool:  # Origin and Host, before any method runs
-        return super().parse_request() and request_origin.guard(self, keyed=_ADMIN_TOKEN_GIVEN)
+        return super().parse_request() and request_origin.guard(
+            self, authorized=bool(_verify_bearer(self.headers)) or _verify_admin(self.headers))
 
     def log_message(self, fmt: str, *args: Any) -> None:  # type: ignore[override]
         log.debug(fmt, *args)
@@ -677,8 +677,7 @@ def run_broker(
     admin_token: str = "",
 ) -> None:
     """Start the A2A broker (blocking)."""
-    global _ADMIN_TOKEN, _ADMIN_TOKEN_GIVEN
-    _ADMIN_TOKEN_GIVEN = bool(admin_token)
+    global _ADMIN_TOKEN
     if not admin_token and host not in request_origin.LOOPBACK_BINDS:
         raise SystemExit(f"--host {host} is not this machine only: give --admin-token, or leave --host out.")
     if admin_token:

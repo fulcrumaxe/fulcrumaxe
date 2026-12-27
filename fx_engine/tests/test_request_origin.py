@@ -96,9 +96,9 @@ def test_a_change_from_elsewhere_is_refused(api, invented, headers):
 
 @pytest.mark.parametrize("headers", [
     {},  # curl and scripts
-    {"Origin": "http://localhost:5173"},
-    {"Origin": "http://127.0.0.1:5173", "Sec-Fetch-Site": "same-site"},
+    {"Origin": "http://127.0.0.1:5199", "Sec-Fetch-Site": "same-site"},
     {"Origin": DEV},
+    {"Origin": "http://[::1]:5199"},
     {"Origin": "http://127.0.0.1:{port}"},  # the page this server serves
 ])
 def test_the_dashboard_and_scripts_still_work(api, invented, headers):
@@ -123,17 +123,65 @@ def test_a_websocket_from_elsewhere_is_refused_before_the_upgrade(api):
     assert send(api, "GET", "/ws", {**upgrade, "Origin": ELSEWHERE}) == 403
 
 
-def test_with_a_key_the_key_decides_the_host(monkeypatch, invented):
+def test_with_a_key_only_a_request_that_carries_it_may_name_another_host(monkeypatch, invented):
     from fx_engine.api import _Handler
 
-    monkeypatch.setattr(_Handler, "auth_key", "k" * 8)
+    key = "k" * 8
+    monkeypatch.setattr(_Handler, "auth_key", key)
     with serving(_Handler) as port:
-        named = {"Host": "dash.invalid", "Authorization": "Bearer " + "k" * 8}
+        for path in ("/api/config", "/api/config;x", "/health", "/metrics"):
+            assert send(port, "GET", path, {"Host": "dash.invalid"}) == 403, path
+            assert send(port, "GET", path, {"Host": "dash.invalid", "Authorization": "Bearer no"}) == 403
+        named = {"Host": "dash.invalid", "Authorization": "Bearer " + key}
+        assert send(port, "GET", "/health", named) == 200
+        assert send(port, "GET", f"/health?token={key}", {"Host": "dash.invalid"}) == 200
         assert change(port, {**named, "Origin": ELSEWHERE}) == 403
         assert change(port, {**named, "Origin": "https://dash.invalid"}) == 200
-        # The one route that answers without the key keeps the Host rule.
-        assert send(port, "GET", "/api/config", {"Host": "dash.invalid"}) == 403
-        assert send(port, "GET", "/api/config", {"Host": f"127.0.0.1:{port}"}) == 200
+
+
+def test_the_default_ports_count_only_without_a_runtime_file(tmp_path, monkeypatch):
+    from fx_engine import dashboard_origins
+
+    assert "http://localhost:5173" not in dashboard_origins.compute_allowed_origins()
+    (tmp_path / "state" / "dashboard-runtime.json").unlink()
+    dashboard_origins.reset_cache()
+    assert {"http://localhost:5173", "http://[::1]:4173"} <= dashboard_origins.compute_allowed_origins()
+
+    given = tmp_path / "elsewhere.json"
+    given.write_text(json.dumps({"ports": {"vite": 5311}}))
+    monkeypatch.setenv("AF_DASHBOARD_RUNTIME_FILE", str(given))
+    dashboard_origins.reset_cache()
+    assert "http://localhost:5311" in dashboard_origins.compute_allowed_origins()
+
+
+def test_a_refusal_names_what_was_refused_and_is_logged_once(caplog):
+    for _ in range(2):
+        reason = request_origin.refusal("POST", "localhost:1", "http://a.invalid\r\n" + "x" * 500, None,
+                                        port=1, authorized=False)
+
+    assert reason.startswith("origin http://a.invalidxxx") and "same port" in reason
+    assert len(reason) < 400 and "\n" not in reason
+    assert sum("a.invalid" in record.getMessage() for record in caplog.records) == 1
+
+
+def test_the_event_server_checks_both():
+    import importlib.util
+
+    from aiohttp.test_utils import TestClient, TestServer
+
+    spec = importlib.util.spec_from_file_location("event_server", ROOT / "dashboard" / "server.py")
+    event_server = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(event_server)
+
+    async def run():
+        async with TestClient(TestServer(event_server._make_app(), host="127.0.0.1")) as client:
+            answers = []
+            for headers in ({}, {"Host": "site.invalid"}, {"Origin": ELSEWHERE}):
+                async with client.get("/api/spawn-blocks", headers=headers) as response:
+                    answers.append(response.status)
+            return answers
+
+    assert asyncio.run(run()) == [200, 403, 403]
 
 
 def test_the_rpc_adapter_checks_both(monkeypatch):
@@ -192,6 +240,7 @@ def test_the_asgi_app_checks_http_and_websocket():
 @pytest.mark.parametrize("command", [
     ["fx_engine/api.py", "--host", "0.0.0.0", "--port", "0"],
     ["fx_engine/sandbox_server.py", "--host", "0.0.0.0", "--port", "0"],
+    ["dashboard/server.py", "--host", "0.0.0.0", "--port", "0"],
 ])
 def test_another_address_without_a_key_does_not_start(command):
     run = subprocess.run([sys.executable, *command], cwd=ROOT, capture_output=True, text=True,
