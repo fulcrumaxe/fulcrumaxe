@@ -394,6 +394,10 @@ class TestAuditTilesIntegration:
             f"Scoped tiles without RPC method: {[r.tile_path for r in unknown]}"
         )
 
+    def test_an_error_component_is_not_counted_as_a_tile(self):
+        names = [Path(r.tile_path).name for r in _mod.audit_tiles()]
+        assert "TileFetchError.tsx" not in names
+
     def test_generate_report_produces_markdown(self):
         results = _mod.audit_tiles()
         report = _mod.generate_report(results)

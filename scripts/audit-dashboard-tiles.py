@@ -630,6 +630,10 @@ def audit_tiles() -> list[TileAudit]:
             tsx_source = tsx_path.read_text(encoding="utf-8")
 
             rpc_methods = _extract_rpc_methods(tsx_source)
+            # An error component that tiles render is not a tile: it asks the
+            # backend for nothing. One that did would still be audited.
+            if tsx_path.name.endswith("Error.tsx") and rpc_methods[0] in ("(unknown)", "(props-only)"):
+                continue
             tile_rel = _tile_relative_path(tsx_path)
 
             # Run A/B checks against EACH RPC handler; tile passes only if ALL pass.

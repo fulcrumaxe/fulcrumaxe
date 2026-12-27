@@ -1,7 +1,7 @@
 {
   "engine_version": "0.4.9",
   "files": {
-    ".claude/agents/acceptance-tester.md": "58a92d24a5614c53cb3d4f6260d319614f4bf3af5c5f95a6a6f9fb84fff04b83",
+    ".claude/agents/acceptance-tester.md": "e2850f14e3498f47f894c456e750c375e23d59af12dbb71f516ed969e9f126a0",
     ".claude/agents/accessibility-reviewer.md": "148e5f6cf8dae9e3d337990aa056f433d8c88c03897f858a6cb20cb93df146fc",
     ".claude/agents/analytics-engineer.md": "556d89684b6ab9bc170eae5ed355940872cf90309cfd192500b14955ef569057",
     ".claude/agents/browser-tester.md": "4805f63f1796fa540e8c0094e278d8a593e6e7baef4f7e42b9222e6ced95702a",
