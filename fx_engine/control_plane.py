@@ -35,6 +35,7 @@ import argparse
 import copy
 import fcntl
 import json
+import os
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -374,21 +375,34 @@ class ControlPlane:
                 if cls in _DIAL_CEILINGS:
                     self._data["dials"][cls]["ceiling"] = _DIAL_CEILINGS[cls]
 
-    def save(self) -> None:
-        """Atomic write: flock the file, write to a temp file, then rename."""
+    def save(self, change=None) -> None:
+        """Atomic write: flock the file, write to a temp file, then rename.
+
+        With *change* (a function of the file's dict) only that change is
+        written and everything else in the file is kept as it is; a file that
+        does not parse is left alone and raises.
+        """
         self._path.parent.mkdir(parents=True, exist_ok=True)
         tmp_path = self._path.with_suffix(".json.tmp")
 
-        with self._path.open("a", encoding="utf-8") as lock_fh:
-            fcntl.flock(lock_fh, fcntl.LOCK_EX)
-            try:
+        while True:
+            with self._path.open("a", encoding="utf-8") as lock_fh:
+                fcntl.flock(lock_fh, fcntl.LOCK_EX)  # released on close
+                if os.fstat(lock_fh.fileno()).st_ino != os.stat(self._path).st_ino:
+                    continue  # another writer replaced the file while we waited
+                data = self._data
+                if change is not None:
+                    # What the file holds now, plus this change -- never the
+                    # injected defaults, which would freeze them for good.
+                    text = self._path.read_text(encoding="utf-8")
+                    data = json.loads(text) if text.strip() else {}
+                    change(data)
                 tmp_path.write_text(
-                    json.dumps(self._data, indent=2, ensure_ascii=False) + "\n",
+                    json.dumps(data, indent=2, ensure_ascii=False) + "\n",
                     encoding="utf-8",
                 )
                 tmp_path.rename(self._path)
-            finally:
-                fcntl.flock(lock_fh, fcntl.LOCK_UN)
+                return
 
     # ------------------------------------------------------------------
     # Get / Set with dot-notation
@@ -455,6 +469,16 @@ class ControlPlane:
             node = node[part]
         return node
 
+    def _schema_errors(self) -> list:
+        """What the config schema says about the loaded config; [] if unchecked."""
+        try:
+            from fx_engine.schema_validator import SchemaValidator  # noqa: PLC0415
+            # audit_log is not in the schema
+            data = {k: v for k, v in self._data.items() if k != "audit_log"}
+            return SchemaValidator().validate(data, "config") or []
+        except Exception:  # noqa: BLE001
+            return []
+
     def set(self, key: str, value) -> None:
         """
         Set a value using dot-notation and record an audit log entry.
@@ -467,10 +491,6 @@ class ControlPlane:
 
         old_value = self.get(key)
         parts = key.split(".")
-        node = self._data
-        for part in parts[:-1]:
-            node = node.setdefault(part, {})
-        node[parts[-1]] = value
 
         # Append audit entry (keep last 200 entries)
         entry = {
@@ -479,16 +499,21 @@ class ControlPlane:
             "old_value": old_value,
             "new_value": value,
         }
-        self._data.setdefault("audit_log", []).append(entry)
-        self._data["audit_log"] = self._data["audit_log"][-200:]
 
-        # Validate the new config state — log warnings, never block.
+        def change(data: dict) -> None:
+            node = data
+            for part in parts[:-1]:
+                node = node.setdefault(part, {})
+            node[parts[-1]] = value
+            data["audit_log"] = (data.get("audit_log", []) + [entry])[-200:]
+
+        errors_before = self._schema_errors()
+        change(self._data)
+
+        # Log what this write broke — warnings, never block. An installed
+        # project's config need not satisfy the whole schema to begin with.
         try:
-            from fx_engine.schema_validator import SchemaValidator  # noqa: PLC0415
-            sv = SchemaValidator()
-            # Validate a copy of the data without the audit_log (not in schema)
-            data_for_validation = {k: v for k, v in self._data.items() if k != "audit_log"}
-            errors = sv.validate(data_for_validation, "config")
+            errors = [e for e in self._schema_errors() if e not in errors_before]
             if errors:
                 for err in errors:
                     _cp_logger.warning("config validation after set(%s): %s", key, err)
@@ -502,9 +527,9 @@ class ControlPlane:
                 except Exception:  # noqa: BLE001
                     pass
         except Exception as exc:  # noqa: BLE001
-            _cp_logger.debug("schema validation skipped: %s", exc)
+            _cp_logger.debug("config validation event skipped: %s", exc)
 
-        self.save()
+        self.save(change)
 
         # Emit to centralized audit trail only on actual mutations (best-effort — never raises).
         # Skip when old_value == new_value so no-op writes (e.g. setting a key to its current
@@ -638,20 +663,6 @@ class ControlPlane:
         preset = copy.deepcopy(_MODE_PRESETS[mode_name])
         old_mode = self._data.get("active_mode")
 
-        # Deep-merge: update only the keys listed in the preset
-        for section in ("gates", "policies", "settings"):
-            preset_section = preset.get(section, {})
-            if not preset_section:
-                continue
-            current_section = self._data.setdefault(section, {})
-            for key, value in preset_section.items():
-                if isinstance(value, dict):
-                    current_section.setdefault(key, {}).update(value)
-                else:
-                    current_section[key] = value
-
-        self._data["active_mode"] = mode_name
-
         # Audit log entry
         entry = {
             "timestamp": _now_iso(),
@@ -659,10 +670,24 @@ class ControlPlane:
             "old_value": old_mode,
             "new_value": mode_name,
         }
-        self._data.setdefault("audit_log", []).append(entry)
-        self._data["audit_log"] = self._data["audit_log"][-200:]
 
-        self.save()
+        def change(data: dict) -> None:
+            # Deep-merge: update only the keys listed in the preset
+            for section in ("gates", "policies", "settings"):
+                preset_section = preset.get(section, {})
+                if not preset_section:
+                    continue
+                current_section = data.setdefault(section, {})
+                for key, value in preset_section.items():
+                    if isinstance(value, dict):
+                        current_section.setdefault(key, {}).update(value)
+                    else:
+                        current_section[key] = value
+            data["active_mode"] = mode_name
+            data["audit_log"] = (data.get("audit_log", []) + [entry])[-200:]
+
+        change(self._data)
+        self.save(change)
 
     def get_mode(self) -> str | None:
         """Return the currently active mode name, or None if no mode has been applied."""

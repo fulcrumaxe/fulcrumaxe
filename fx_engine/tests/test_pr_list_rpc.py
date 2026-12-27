@@ -190,7 +190,7 @@ class TestPrListCaching:
 
         srv._PR_LIST_CACHE.clear()
         call_pr_list_rpc()
-        assert "dashboard.pr_list" in srv._PR_LIST_CACHE
+        assert [key[0] for key in srv._PR_LIST_CACHE] == ["dashboard.pr_list"]  # keyed per repo
 
     def test_cache_returns_same_result(self, fixture_env):
         result1 = call_pr_list_rpc()

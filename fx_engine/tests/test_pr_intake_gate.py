@@ -134,11 +134,6 @@ def _label_age(seconds: float) -> str:
     )
 
 
-#: Well inside FIRST_OBSERVATION_GRACE_SECONDS (900); every pre-existing test
-#: below wants a first observation that is allowed to auto-baseline.
-FRESH_LABEL = _label_age(60)
-
-
 #: Distinguishes "caller said nothing" from "caller explicitly said None",
 #: which is one of the malformed `created_at` cases AC-4 has to reach.
 _UNSET = object()
@@ -155,7 +150,9 @@ def _labeled_event(actor, created_at=_UNSET, name="intake-approved", event_id=10
     return {
         "id": event_id,
         "event": "labeled",
-        "created_at": FRESH_LABEL if created_at is _UNSET else created_at,
+        # Fresh (well inside the 900s grace) when the test runs, not when the
+        # module was imported: in a full run those are over 20 minutes apart.
+        "created_at": _label_age(60) if created_at is _UNSET else created_at,
         "label": {"name": name},
         "actor": {"login": actor},
     }

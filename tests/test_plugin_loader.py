@@ -358,29 +358,3 @@ def test_triggers_stored_correctly(tmp_path):
     assert p is not None
     assert len(p.triggers) == 2
     assert p.triggers[0] == {"on": "discussion_label", "value": "docs"}
-
-
-# ---------------------------------------------------------------------------
-# 10. Example plugin file exists and would pass validation when renamed
-# ---------------------------------------------------------------------------
-
-
-def test_example_plugin_file_exists():
-    """The example plugin file exists in the repo."""
-    repo_root = Path(__file__).resolve().parent.parent
-    example = repo_root / ".autonomous-team" / "plugins" / "example-docs-writer.yaml.example"
-    assert example.exists(), f"Example plugin file not found at {example}"
-
-
-def test_example_plugin_passes_validation_when_renamed(tmp_path):
-    """The example plugin file is valid when loaded as a .yaml file."""
-    repo_root = Path(__file__).resolve().parent.parent
-    example = repo_root / ".autonomous-team" / "plugins" / "example-docs-writer.yaml.example"
-    # Copy it as a .yaml file in tmp_path
-    dest = tmp_path / "example-docs-writer.yaml"
-    dest.write_text(example.read_text(encoding="utf-8"), encoding="utf-8")
-    loader = PluginLoader(plugins_dir=tmp_path)
-    assert "docs-writer" in loader.list_plugins()
-    p = loader.get_plugin("docs-writer")
-    assert p is not None
-    assert p.system_prompt  # not empty

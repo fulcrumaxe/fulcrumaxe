@@ -225,11 +225,14 @@ class TestKeyIsRepoScoped:
         )
         assert ib.check_baseline("owner/repo#42", _current("h"), path=path) == "match"
 
-    def test_default_repo_slug_is_fulcrumaxe(self):
+    def test_default_repo_slug_is_the_discussion_repo(self, monkeypatch):
         sys.path.insert(0, str(_REPO_ROOT / "scripts" / "lib"))
         import external_intake_gate as gate  # noqa: E402
+        from fx_engine import _repo  # noqa: E402
 
-        assert gate.DEFAULT_DISCUSSION_REPO_SLUG == "autonomous-agent-7/fulcrumaxe"
+        monkeypatch.setattr(_repo, "DISCUSSION_REPO", "example-org/discussions")
+        monkeypatch.setattr(_repo, "REPO", "example-org/product")
+        assert gate._resolve_default_discussion_repo_slug() == "example-org/discussions"
 
 
 # ---------------------------------------------------------------------------

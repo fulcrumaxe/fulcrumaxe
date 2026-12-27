@@ -961,11 +961,9 @@ def _project_sub_endpoint(sub: str, project_id: str = "") -> dict | list | None:
 
     if sub == "control":
         # Read config.json + control_plane gates as the dashboard's ControlSettings.
-        try:
-            cfg_text = Path(".autonomous-team/config.json").read_text()
-            cfg = json.loads(cfg_text)
-        except Exception:
-            cfg = {}
+        cp = ControlPlane()
+        cp.load()
+        cfg = cp._data  # with the defaults: the file holds only what was set
         gates = cfg.get("gates") or {}
         policies = cfg.get("policies") or {}
         return {
@@ -982,11 +980,9 @@ def _project_sub_endpoint(sub: str, project_id: str = "") -> dict | list | None:
         }
 
     if sub == "control/gates":
-        try:
-            cfg = json.loads(Path(".autonomous-team/config.json").read_text())
-        except Exception:
-            cfg = {}
-        gates = cfg.get("gates") or {}
+        cp = ControlPlane()
+        cp.load()
+        gates = cp.list_gates()
         return [
             {"name": k, "enabled": bool(v), "requiredLabels": []}
             for k, v in gates.items()
@@ -3922,8 +3918,7 @@ class _Handler(BaseHTTPRequestHandler):
                         cp.set(cp_key, val)
                         updated[field] = val
                 # Return the full current settings so the UI can sync.
-                cfg_text = cp._path.read_text()
-                cfg = json.loads(cfg_text)
+                cfg = cp._data  # with the defaults: the file holds only what was set
                 gates = cfg.get("gates") or {}
                 policies = cfg.get("policies") or {}
                 self._ok({

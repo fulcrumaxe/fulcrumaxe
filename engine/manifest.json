@@ -260,7 +260,7 @@
     "scripts/lib/stuck-pr-detect.sh": "5ad6fdaa5891b71a38e614aeac85167789fe2374571f158d2c0264b6da8322ec",
     "scripts/lib/subshell-mutation-scan.sh": "3adb7615f9cf829d3b7d7bb7454965fc7676f4986b2793bb8f7acdb8adeac64c",
     "scripts/lib/team-lead-prompts.sh": "f9e3a5b0dc46f833ba88b9c9f1d7ff367a4bd624c1d45065121f3e651c087aa5",
-    "scripts/lib/telemetry.sh": "adf10153060c58a8019026b5fa6154d5343e4ee256ec8089b352a78650bf757e",
+    "scripts/lib/telemetry.sh": "e01b08863d457b9f3bf5fbd4da870dd9d930a7f9e3720794b1f989adeaa995ff",
     "scripts/lib/tree-capability.sh": "0f3fb232faa9c4b86296fa1b9914e7deb16834a4b23dfb58f0d3646a02bd245a",
     "scripts/lib/two-gate-check.sh": "c8c6bec981ff8b119b1409379e37698eb45b2d8a23201d3eca872c357269c375",
     "scripts/lib/two-repo-mode.sh": "8c6c2ca454d8d0602ea9182f3bb78e2d35d6f1fff236f3c17bf2184bb9273d63",
