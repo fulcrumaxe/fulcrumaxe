@@ -133,6 +133,17 @@ def parse_junit_outcomes(junit_xml_path: Optional[Path]) -> List[Dict[str, str]]
     return outcomes
 
 
+def _no_result(junit_xml_path: Path) -> bool:
+    """True when there is no junit result to read: a run that was killed leaves
+    no file or half a file, and that must never read as "nothing failed"."""
+    try:
+        ET.parse(junit_xml_path)
+    except (OSError, ET.ParseError):
+        sys.stderr.write(f"[pytest_baseline] no result: no readable junit-xml at {junit_xml_path}\n")
+        return True
+    return False
+
+
 def build_record(context: Dict[str, Any], junit_xml_path: Optional[Path]) -> Dict[str, Any]:
     missing = [f for f in REQUIRED_CONTEXT_FIELDS if f not in context]
     if missing:
@@ -400,6 +411,8 @@ def junit_id_to_pytest_nodeid(node_id: str) -> str:
 
 def cmd_manifest(args: argparse.Namespace) -> int:
     junit_path = Path(args.junit_xml)
+    if _no_result(junit_path):
+        return 1
     outcomes = parse_junit_outcomes(junit_path)
     outcome_kinds = set(args.dedup_convention.split("+"))
     node_ids = sorted({o["node_id"] for o in outcomes if o["outcome"] in outcome_kinds})
@@ -494,8 +507,10 @@ def cmd_check(args: argparse.Namespace) -> int:
 
     manifest_node_ids = set(manifest["node_ids"])
     junit_path = Path(args.junit_xml)
+    if _no_result(junit_path):
+        return 1
     outcomes = parse_junit_outcomes(junit_path)
-    bad_ids = {o["node_id"] for o in outcomes if o["outcome"] in outcome_kinds}
+    bad_ids ={o["node_id"] for o in outcomes if o["outcome"] in outcome_kinds}
 
     size = len(manifest_node_ids)
     sha = manifest.get("generated_sha", "unknown")

@@ -39,5 +39,7 @@ archive/*
 *token*
 *secret*
 *state_paths.py
+# a tool for the engine's own repository: its two modules are not installed
+scripts/measure-pytest-baseline.sh
 __pycache__/*
 *.pyc

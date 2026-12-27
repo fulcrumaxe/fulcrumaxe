@@ -261,6 +261,21 @@ assert_false "recovery declines" "$REC_RC"
 assert_contains "…and says so" "no incoming addition collides" "$AUTO_PULL_RECOVER_SUMMARY"
 assert_no_file "nothing was archived" "$WORK/archive"
 
+# ── another fetch in the same directory must not change what is incoming ─────
+echo "a second fetch between the fetch and the comparison changes nothing"
+new_fixture
+git -C "$UP" branch other
+upstream_add "docs/incoming.md" "from upstream"
+work_untracked "docs/incoming.md" "local leftover"
+git() { # the recovery's own git, with a neighbour's fetch right after its fetch
+  command git "$@" || return
+  [[ " $* " != *" fetch origin "* ]] || command git -C "$WORK" fetch -q origin other
+}
+auto_pull_recover_untracked "$WORK" >/dev/null 2>&1; RC=$?
+unset -f git
+assert_true "the colliding file is still found" "$RC"
+assert_no_file "and moved aside" "$WORK/docs/incoming.md"
+
 # ── item 10 — this repo itself carries no newline-bearing filename ───────────
 echo "this repository commits no filename containing a newline"
 A="$(git -C "$REAL_REPO_ROOT" ls-files -z | tr -d '\n' | wc -c)"

@@ -113,9 +113,10 @@ auto_pull_recover_modified() {
     return 1
   fi
 
-  # FETCH_HEAD has to be current — it is the incoming half of the derivation.
-  if ! git -C "$repo_root" fetch origin main >/dev/null 2>&1; then
-    AUTO_PULL_STASH_SUMMARY="declined: 'git fetch origin main' failed, so FETCH_HEAD cannot be trusted"
+  # The incoming half of the derivation is a named ref: FETCH_HEAD is one per
+  # directory, and another fetch here would move it under us.
+  if ! git -C "$repo_root" fetch origin +refs/heads/main:refs/remotes/origin/main >/dev/null 2>&1; then
+    AUTO_PULL_STASH_SUMMARY="declined: 'git fetch origin main' failed, so origin/main cannot be trusted"
     _apsr_log "$AUTO_PULL_STASH_SUMMARY"
     return 1
   fi
@@ -140,7 +141,7 @@ auto_pull_recover_modified() {
   local ip
   while IFS= read -r -d '' ip; do
     [[ -n "$ip" ]] && incoming["$ip"]=1
-  done < <(git -C "$repo_root" diff --name-only -z HEAD..FETCH_HEAD 2>/dev/null)
+  done < <(git -C "$repo_root" diff --name-only -z HEAD..refs/remotes/origin/main 2>/dev/null)
 
   local -a candidates=()
   for p in "${local_mod[@]}"; do
