@@ -129,16 +129,36 @@ _WEEKDAY_MAP: dict[str, int] = {
 # ---------------------------------------------------------------------------
 
 def _load_plans() -> dict[str, dict[str, Any]]:
-    """Load plan table from subscription-plans.json, falling back to built-ins."""
+    """The built-in plan table, with what subscription-plans.json says laid over
+    it. A file that gives only a plan's weekly numbers keeps its window quota."""
+    plans = dict(_BUILTIN_PLANS)
     try:
         if _plans_file().exists():
-            data = json.loads(_plans_file().read_text())
-            plans = data.get("plans", {})
-            if plans:
-                return plans
+            for name, entry in json.loads(_plans_file().read_text()).get("plans", {}).items():
+                plans[name] = {**plans.get(name, {}), **entry}
     except Exception:  # noqa: BLE001
-        pass
-    return _BUILTIN_PLANS.copy()
+        return dict(_BUILTIN_PLANS)
+    return plans
+
+
+def _weekly_quota(block: dict[str, Any], key: str) -> Optional[int]:
+    """A weekly hour quota from the plans file, or None: it is not known."""
+    value = block.get(key)
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0:
+        return int(value)
+    return None
+
+
+def _weekly_percent(hours: float, quota: Optional[int]) -> Optional[float]:
+    if quota is None:
+        return None
+    return hours / quota * 100.0 if quota > 0 else 0.0
+
+
+def _weekly_line(model: str, pct: Optional[float], hours: float, quota: Optional[int]) -> str:
+    if pct is None:
+        return f"  {model + ':':<8}not known  ({hours:.2f}h measured)"
+    return f"  {model + ':':<8}{pct:.1f}%  ({hours:.2f} / {quota}h)"
 
 
 def _plan_info(plan_name: str, plans: dict[str, dict[str, Any]]) -> dict[str, Any]:
@@ -686,12 +706,12 @@ def weekly_usage(
 
     Returns:
         dict with keys:
-          weekly_pct_sonnet   — float, Sonnet hour-equivalents used as a % of quota
-          weekly_pct_opus     — float, Opus hour-equivalents used as a % of quota (0 if plan has no opus quota)
+          weekly_pct_sonnet   — float % of quota, or None when the quota is not known
+          weekly_pct_opus     — float % of quota (0 for a quota of 0), or None when not known
           sonnet_hours_used   — float, estimated Sonnet hours consumed since reset
           opus_hours_used     — float, estimated Opus hours consumed since reset
-          sonnet_hours_quota  — int, weekly Sonnet quota from plan
-          opus_hours_quota    — int, weekly Opus quota from plan
+          sonnet_hours_quota  — int from the plans file, or None
+          opus_hours_quota    — int from the plans file, or None
           sonnet_tokens       — int, raw Sonnet tokens since reset
           opus_tokens         — int, raw Opus tokens since reset
           time_to_reset       — str, e.g. "47h 23m"
@@ -710,8 +730,9 @@ def weekly_usage(
     plan_info = _plan_info(effective_plan, plans)
 
     weekly_block = plan_info.get("weekly") or {}
-    sonnet_hours_quota = int(weekly_block.get("sonnet_hours_quota") or 240)
-    opus_hours_quota = int(weekly_block.get("opus_hours_quota") or 24)
+    # Anthropic publishes no weekly hours, so none are built in.
+    sonnet_hours_quota = _weekly_quota(weekly_block, "sonnet_hours_quota")
+    opus_hours_quota = _weekly_quota(weekly_block, "opus_hours_quota")
 
     reset_day, reset_time_str, reset_tz = _config_weekly_reset(config)
 
@@ -731,12 +752,15 @@ def weekly_usage(
     sonnet_hours = sonnet_tokens / _SONNET_TOKENS_PER_HOUR
     opus_hours = opus_tokens / _OPUS_TOKENS_PER_HOUR
 
-    weekly_pct_sonnet = (sonnet_hours / sonnet_hours_quota * 100.0) if sonnet_hours_quota > 0 else 0.0
-    weekly_pct_opus = (opus_hours / opus_hours_quota * 100.0) if opus_hours_quota > 0 else 0.0
+    note = ("Conversion: Sonnet 1h≈4M tokens, Opus 1h≈800K tokens. "
+            "Community-derived estimates only — not officially published.")
+    if sonnet_hours_quota is None or opus_hours_quota is None:
+        note = ("Weekly limit not published: see /usage in Claude Code, or put your own numbers "
+                "in .autonomous-team/subscription-plans.json (hours are community-derived estimates).")
 
     return {
-        "weekly_pct_sonnet": weekly_pct_sonnet,
-        "weekly_pct_opus": weekly_pct_opus,
+        "weekly_pct_sonnet": _weekly_percent(sonnet_hours, sonnet_hours_quota),
+        "weekly_pct_opus": _weekly_percent(opus_hours, opus_hours_quota),
         "sonnet_hours_used": round(sonnet_hours, 4),
         "opus_hours_used": round(opus_hours, 4),
         "sonnet_hours_quota": sonnet_hours_quota,
@@ -747,10 +771,7 @@ def weekly_usage(
         "window_start": window_start.isoformat(),
         "window_end": window_end.isoformat(),
         "plan": effective_plan,
-        "_note": (
-            "Conversion: Sonnet 1h≈4M tokens, Opus 1h≈800K tokens. "
-            "Community-derived estimates only — not officially published."
-        ),
+        "_note": note,
     }
 
 
@@ -1100,12 +1121,8 @@ def main() -> None:
             print(
                 f"weekly usage  plan={plan_name}  reset in {ttr}"
             )
-            print(
-                f"  sonnet: {spct:.1f}%  ({sh:.2f} / {sq}h)"
-            )
-            print(
-                f"  opus:   {opct:.1f}%  ({oh:.2f} / {oq}h)"
-            )
+            print(_weekly_line("sonnet", spct, sh, sq))
+            print(_weekly_line("opus", opct, oh, oq))
             print(f"  note: {result['_note']}")
         return
 
