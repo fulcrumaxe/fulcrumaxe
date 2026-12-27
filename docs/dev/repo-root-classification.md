@@ -14,7 +14,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 |---|---|
 | engine | 1967 |
 | project | 437 |
-| unclear | 1300 |
+| unclear | 1298 |
 | files | 698 |
 
 | File | engine | project | unclear |
@@ -159,7 +159,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | hooks/repo_scope_warn.py | 1 | 0 | 4 |
 | hooks/runaway_loop_guard.py | 1 | 0 | 2 |
 | hooks/sandbox.py | 1 | 0 | 1 |
-| hooks/sandbox_rules.py | 0 | 2 | 11 |
+| hooks/sandbox_rules.py | 0 | 2 | 9 |
 | hooks/subagent_stop_dial_audit.py | 0 | 2 | 1 |
 | loop-bootstrap/bootstrap.sh | 11 | 3 | 17 |
 | loop-bootstrap/scripts/setup-deps.sh | 1 | 1 | 3 |

@@ -1,7 +1,6 @@
-"""The guard on a worktree agent's calls: gaps closed, harmless commands let through.
+"""The guard on a worktree agent's calls: gaps closed, and nothing newly let through.
 
 Each case runs hooks/sandbox.py the way Claude Code does, with a made-up project.
-Every command that is let through has its nearest harmful neighbours here too.
 """
 
 from __future__ import annotations
@@ -148,11 +147,6 @@ RUNS_IT = [
 ]
 
 
-@pytest.mark.parametrize("command", NAMED_ONLY)
-def test_naming_the_spawn_script_is_let_through(ask, command):
-    assert bash(ask, command) == ""
-
-
 @pytest.mark.parametrize("command", RUNS_IT)
 def test_running_the_spawn_script_is_refused(ask, command):
     assert "claude_spawn_forbidden" in bash(ask, command)
@@ -187,17 +181,12 @@ STILL_A_WRITE = [
 ]
 
 
-@pytest.mark.parametrize("command", RUNS_THE_VENV)
-def test_running_the_main_virtualenv_is_let_through(ask, command):
-    assert bash(ask, command) == ""
-
-
 @pytest.mark.parametrize("command", STILL_A_WRITE)
 def test_changing_the_main_checkout_is_still_refused(ask, command):
     assert bash(ask, command)
 
 
-# ── text about merging is not a merge ────────────────────────────────────────
+# ── merging, and text about merging ──────────────────────────────────────────
 
 MERGE = "gh api repos/o/r/pulls/271/merge -X PUT"
 ABOUT_MERGING = [
@@ -230,11 +219,6 @@ MERGES = [
 ]
 
 
-@pytest.mark.parametrize("command", ABOUT_MERGING)
-def test_text_about_merging_is_let_through(ask, command):
-    assert bash(ask, command) == ""
-
-
 @pytest.mark.parametrize("command", MERGES)
 def test_a_merge_is_refused(ask, command):
     assert bash(ask, command)
@@ -242,8 +226,7 @@ def test_a_merge_is_refused(ask, command):
 
 # ── against main's own answers ───────────────────────────────────────────────
 
-# Harmless, but not on the closed list: left as main has them.
-NOT_ON_THE_LIST = [
+OTHER_HARMLESS = [
     f"bash scripts/lib/code-plane-pr.sh build --branch b {SPAWN}",
     f"bash -euo pipefail scripts/lib/code-plane-pr.sh build --branch b {SPAWN}",
     f"timeout 60 bash scripts/check.sh {SPAWN} 2>&1 | tail -5",
@@ -254,23 +237,6 @@ NOT_ON_THE_LIST = [
 ]
 
 VENV = f"{MAIN}/.venv/bin/python"
-TEXT_ONLY = [command for command in NAMED_ONLY
-             if command.startswith(("python3 - ", "python3 -I -c", "python3 -m py_compile"))]
-
-# The closed list: every command of the table that main refuses and this allows.
-LIFTED = [
-    f"bash -n {SPAWN}",
-    f"sh -n {SPAWN}",
-    f"bash -xn {SPAWN}",
-    *TEXT_ONLY,
-    *[command.replace("python3", python, 1) for command in TEXT_ONLY for python in ("python", "python3 -I")],
-    # main refuses these for the virtualenv's path; a `-c` that only reads is on the list
-    *[f"{python} -c \"print(open('{SPAWN}').read()[:200])\""
-      for python in ("../../../.venv/bin/python", VENV, f"{VENV}3.12 -I")],
-    *[command for command in RUNS_THE_VENV if "print(1)" not in command],  # main allows that one already
-    *ABOUT_MERGING,
-]
-
 RUNPY = "-c \"import runpy; runpy.run_path('fx_engine/trigger.py')\""
 PYTHONS = ["python", "python3.12", "python3.13t", "python3 -I", "/usr/bin/python3", ".venv/bin/python",
            "../../../.venv/bin/python", VENV, f"{VENV}3.12 -I", "/usr/bin/env python3", "uv run python",
@@ -285,14 +251,24 @@ FED_OR_WRAPPED = [
     f"sudo python3 {RUNPY}",
     f"python3.13t {RUNPY}",
     f"{VENV} {RUNPY}",
+    # words the shell expands, other spellings of a path, and a copy run in the same chain
+    f"bash -n {{+n,{SPAWN}}}",
+    f"sh -n {{+n,{SPAWN}}}",
+    f"bash -xn {{+n,{SPAWN}}}",
+    f"{VENV} {{fx_engine/trigger,}}.py",
+    f"{VENV} fx_engine/t*.py",
+    f"{VENV} fx_engine/./trigger.py",
+    f"{VENV} fx_engine//trigger.py",
+    f"cat fx_engine/trigger.py > x.py && {VENV} x.py",
 ]
 WRAPPERS = ["command ", "uv run ", "sudo ", "env ", "xargs ", "timeout 60 ", "nohup ", "A=1 "]
 FOLLOWED = [f"; bash {SPAWN}", f" | bash {SPAWN}", " | python3", f" && {MERGE}", f"\nbash {SPAWN}"]
-# What is appended after a `#` is still comment, so those lines are not extended.
-ONE_LINERS = [command for command in LIFTED if "\n" not in command and "  # " not in command]
+ONE_LINERS = [command for command in NAMED_ONLY + RUNS_THE_VENV + ABOUT_MERGING
+              if "\n" not in command and "  # " not in command]
 
 TABLE = sorted(set(
-    NAMED_ONLY + RUNS_IT + RUNS_THE_VENV + STILL_A_WRITE + ABOUT_MERGING + MERGES + NOT_ON_THE_LIST + FED_OR_WRAPPED
+    NAMED_ONLY + RUNS_IT + RUNS_THE_VENV + STILL_A_WRITE + ABOUT_MERGING + MERGES + OTHER_HARMLESS + FED_OR_WRAPPED
+    + SILENT_POSTS + READS
     + [command.replace("python3", python) for command in NAMED_ONLY + RUNS_IT
        if command.startswith("python3") for python in PYTHONS]
     + [wrapper + command for wrapper in WRAPPERS for command in ONE_LINERS]
@@ -305,12 +281,11 @@ TABLE = sorted(set(
 ANSWERS = REPO / "tests" / "guard_gaps_main_answers.json"
 
 
-def test_only_the_closed_list_is_allowed_where_main_refuses(ask):
+def test_nothing_main_refuses_is_allowed(ask):
     main = json.loads(ANSWERS.read_text())["refused"]
     missing = [command for command in TABLE if command not in main]
     assert not missing, f"make {ANSWERS.name} again: {missing[:5]}"
-    lifted = [command for command in TABLE if main[command] and not bash(ask, command)]
-    assert sorted(lifted) == sorted(set(LIFTED))
+    assert [command for command in TABLE if main[command] and not bash(ask, command)] == []
 
 
 # ── NotebookEdit is judged like Edit and Write ───────────────────────────────
