@@ -1,7 +1,7 @@
-"""Reading what a command really does, for the few places hooks/sandbox_rules.py needs it.
+"""Reading a command's words, for the few places hooks/sandbox_rules.py needs it.
 
-Pure functions on the command text. Each one answers "can this be shown to be
-harmless"; when it cannot tell, it says no and the caller's refusal stands.
+Pure functions on the command text. harmless() answers "is the whole command on
+the closed list"; when it cannot tell, it says no and the caller's refusal stands.
 """
 
 from __future__ import annotations
@@ -64,8 +64,8 @@ def lex(command: str) -> Optional[tuple[list[Word], list[tuple[int, int]]]]:
             while i < n and command[i] != '"':
                 if command[i] == "`" or command.startswith("$(", i):
                     return None  # quotes nest inside a substitution
-                if command[i] == "\\":
-                    text += command[i + 1:i + 2]
+                if command[i] == "\\" and command[i + 1:i + 2] in ("$", "`", '"', "\\", "\n"):
+                    text += command[i + 1:i + 2].replace("\n", "")
                     i += 2
                 else:
                     text += command[i]
@@ -147,91 +147,34 @@ def without_inert_text(command: str) -> str:
     return command
 
 
-# ── A script that is named but not run ───────────────────────────────────────
+# ── The closed list of harmless commands ─────────────────────────────────────
+#
+# Nothing here says a command is harmful. harmless() says yes only when the whole
+# command is one of these shapes; for anything else the guard's refusal stands.
+#
+#   1. `python3 <<'EOF'` on the first line, `EOF` on the last, and between them a
+#      program that only handles text.
+#   2. A chain (`&&`, `;`, new line, `|`) in which every command is one of:
+#        bash -n / sh -n / bash -xn on files
+#        python3 -m py_compile on files
+#        python3 -c with a program that only handles text
+#        cat, head, tail, wc, grep, ls, git status/diff/log/show
+#        git commit, gh pr/issue/release comment/create/edit/review
+#        the main checkout's .venv python (a .py file, -m pytest/unittest, -c as
+#        above, --version) or its pytest
+#      Only the readers and messages may stand after a `|`. No wrapper in front,
+#      no `$`, no backquote, no input redirection.
 
-_QUOTED_HEREDOC = re.compile(r"<<(-)?[ \t]*(['\"])(\w+)\2")
-_STDIN_PROGRAM = "__stdin_program__"
-_ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
-_WRAPPERS = frozenset(["timeout", "nohup", "nice", "stdbuf", "setsid", "time", "ionice"])
-_DURATION = re.compile(r"^[0-9]+[smhd]?$")
-_SHELLS = frozenset(["bash", "sh", "zsh"])
-_PY_NAME = re.compile(r"^(?:python|pypy)(?:[23](?:\.\d+)?)?$")
-
-
-def is_python(word: str) -> bool:
-    """The one rule for every check: *word* is a python interpreter, told by its
-    basename, so with or without a path in front."""
-    return bool(_PY_NAME.match(os.path.basename(word)))
-
-
+_PYTHONS = frozenset(["python", "python3"])
 _PY_PLAIN_FLAGS = frozenset(["-u", "-B", "-I", "-E", "-O", "-s"])
-_SHELL_PLAIN_FLAGS = re.compile(r"^-[euxvn]+$")
-_SHELL_SET_FLAG = re.compile(r"^-[euxv]*o$")
-_SHELL_SET_VALUES = frozenset(["pipefail", "errexit", "nounset"])
-
-
-def _command_index(texts: list[str]) -> Optional[int]:
-    wrapped = False
-    for index, text in enumerate(texts):
-        if _ASSIGNMENT.match(text):
-            continue
-        if text in _WRAPPERS:
-            wrapped = True
-            continue
-        if wrapped and (text.startswith("-") or _DURATION.match(text)):
-            continue
-        # `env X=1 prog` and `/usr/bin/env prog` run prog; with options of its own, env stays the command.
-        following = texts[index + 1] if index + 1 < len(texts) else "-"
-        if os.path.basename(text) == "env" and not following.startswith("-"):
-            continue
-        return index
-    return None
-
-
-def _without_python_heredocs(command: str) -> Optional[str]:
-    """*command* with each program fed to python taken out, or None when a
-    heredoc is anything else or its program does more than handle text."""
-    lines = command.split("\n")
-    kept: list[str] = []
-    i = 0
-    while i < len(lines):
-        line = lines[i]
-        i += 1
-        if "<<" not in line:
-            kept.append(line)
-            continue
-        marker = _QUOTED_HEREDOC.search(line)
-        if marker is None:
-            return None
-        head, tail = line[:marker.start()], line[marker.end():]
-        lexed_head, lexed_tail = lex(head), lex(tail)
-        if lexed_head is None or lexed_tail is None or "<<" in head + tail:
-            return None
-        texts = [word.text for word in list(_segments(lexed_head[0]))[-1]]
-        at = _command_index(texts)
-        if at is None or not is_python(texts[at]):
-            return None
-        rest = texts[at + 1:]
-        while rest and rest[0] in _PY_PLAIN_FLAGS:
-            rest = rest[1:]
-        if rest and rest[0] != "-":
-            return None
-        if any(word.op and word.text in _SEPARATORS for word in lexed_tail[0]):
-            return None
-        body: list[str] = []
-        while i < len(lines):
-            current = lines[i]
-            i += 1
-            if (current.lstrip("\t") if marker.group(1) else current) == marker.group(3):
-                break
-            body.append(current)
-        else:
-            return None
-        if not _only_handles_text("\n".join(body)):
-            return None
-        kept.append(f"{head} {_STDIN_PROGRAM} {tail}")
-    return "\n".join(kept)
-
+_SYNTAX_CHECK = frozenset(["-n", "-xn"])
+_READERS = frozenset(["cat", "head", "tail", "wc", "grep", "ls"])
+_GIT_READS = frozenset(["status", "diff", "log", "show"])
+_CHAIN = frozenset(["&&", ";", "\n", "|"])
+_OUTPUT = frozenset([">", ">>", ">&", "&>", "&>>"])
+_VENV_PYTHON = re.compile(r"^python(3(\.\d+)?)?$")
+_VENV_TEST_MODULES = frozenset(["pytest", "unittest"])
+_HEREDOC_HEAD = re.compile(r"^python3?(?: -[uBIEOs])*(?: -)? <<(['\"])(\w+)\1(?: > [\w./-]+)?$")
 
 _TEXT_MODULES = frozenset(["re", "json", "textwrap", "pathlib"])
 _TEXT_BUILTINS = frozenset(
@@ -277,79 +220,107 @@ def _only_handles_text(body: str) -> bool:
     return True
 
 
-def _segment_only_names(segment: list[Word], named) -> bool:
-    texts: list[str] = []
-    reads_input = skip = False
-    for word in segment:
-        if word.op:
-            reads_input = reads_input or word.text.startswith("<")
-            skip = not word.text.startswith("<")  # the file an output goes to
-            continue
-        if not skip:
-            texts.append(word.text)
-        skip = False
-    if not any(named(text) for text in texts):
-        return True
-    at = _command_index(texts)
-    if at is None:
+def _text_heredoc(command: str) -> bool:
+    lines = command.rstrip("\n").split("\n")
+    head = _HEREDOC_HEAD.match(lines[0])
+    if not head or len(lines) < 2 or lines[-1] != head.group(2) or head.group(2) in lines[1:-1]:
         return False
-    program, rest = texts[at], texts[at + 1:]
-    # xargs, command, env and exec run what follows them.
-    if named(program) or os.path.basename(program) in ("source", ".", "env", "exec", "xargs", "command"):
-        return False
-    if program not in _SHELLS and not is_python(program):
+    return _only_handles_text("\n".join(lines[1:-1]))
+
+
+def venv_program(word: str, folder: str, main_root: str) -> str:
+    """"python" or "pytest" when *word* is that program of the main checkout's
+    virtualenv, else ""."""
+    if "/" not in word or not main_root or not folder:
+        return ""
+    full = os.path.normpath(os.path.join(folder, word))
+    if os.path.dirname(full) != os.path.join(main_root, ".venv", "bin"):
+        return ""
+    name = os.path.basename(full)
+    if name == "pytest":
+        return name
+    return "python" if _VENV_PYTHON.match(name) else ""
+
+
+def _files(words: list[str]) -> bool:
+    return bool(words) and not any(word.startswith(("-", "+")) for word in words)
+
+
+def _harmless_one(texts: list[str], piped: bool, named, main_root: str, folder: str) -> bool:
+    program, rest = texts[0], texts[1:]
+    if program in _READERS or (program == "git" and bool(rest) and rest[0] in _GIT_READS):
         return True
-    if reads_input:
-        return False
-
-    def runs_a_file(path: str, ending: str) -> bool:
-        return path.endswith(ending) and "$" not in path and not named(path)
-
-    if is_python(program):
-        while rest and rest[0] in _PY_PLAIN_FLAGS:
-            rest = rest[1:]
-        if not rest:
-            return False
-        if rest[0] == _STDIN_PROGRAM:  # a heredoc, already read above
-            return True
-        if rest[0] == "-c":
-            return len(rest) > 1 and _only_handles_text(rest[1])
-        if rest[0] == "-":
-            return rest[1:2] == [_STDIN_PROGRAM] or rest[-1] == _STDIN_PROGRAM
-        if rest[0] == "-m":
-            return rest[1:2] == ["py_compile"]
-        return runs_a_file(rest[0], ".py")
-
-    syntax_check = False
-    while rest and rest[0][:1] in ("-", "+"):
-        if _SHELL_PLAIN_FLAGS.match(rest[0]):
-            syntax_check = syntax_check or "n" in rest[0]
-            rest = rest[1:]
-        elif _SHELL_SET_FLAG.match(rest[0]) and rest[1:2] and rest[1] in _SHELL_SET_VALUES:
-            rest = rest[2:]
-        else:
-            return False
-    if syntax_check:
+    head = (program, rest[0] if rest else "")
+    if head in _TEXT_FLAGS and (program != "gh" or (len(rest) > 1 and rest[1] in _GH_TEXT_VERBS)):
         return True
-    return bool(rest) and runs_a_file(rest[0], ".sh")
+    if piped:
+        return False  # nothing else is fed by a pipe
+    if program in ("bash", "sh"):
+        return bool(rest) and rest[0] in _SYNTAX_CHECK and _files(rest[1:])
+    venv = venv_program(program, folder, main_root)
+    if venv == "pytest":
+        return not any(named(word) for word in rest)
+    if program not in _PYTHONS and venv != "python":
+        return False
+    while rest and rest[0] in _PY_PLAIN_FLAGS:
+        rest = rest[1:]
+    if rest[:1] == ["-c"]:
+        return len(rest) == 2 and _only_handles_text(rest[1])
+    if not venv:
+        return rest[:2] == ["-m", "py_compile"] and _files(rest[2:])
+    if not rest or any(named(word) for word in rest):
+        return False
+    if rest in (["--version"], ["-V"]):
+        return True
+    if rest[0] == "-m":
+        return len(rest) > 1 and rest[1] in _VENV_TEST_MODULES
+    return rest[0].endswith(".py") and not rest[0].startswith("-")
 
 
-def only_names(command: str, fragments: Iterable[str]) -> bool:
-    """True when every place *command* mentions one of *fragments* hands it to a
-    program as data: a syntax check, an argument of another script, or text in a
-    python program that only handles text."""
+def harmless(command: str, fragments: Iterable[str] = (), main_root: str = "", folder: str = "") -> bool:
+    """True when the whole of *command* is on the closed list above. *fragments*
+    are the script names a virtualenv program may not be handed."""
     fragments = tuple(fragments)
 
     def named(text: str) -> bool:
         return any(fragment in text for fragment in fragments)
 
-    remaining = _without_python_heredocs(command)
-    if remaining is None or "$(" in remaining or "<(" in remaining or ">(" in remaining:
+    if "\r" in command:
         return False
-    lexed = lex(remaining)
+    if _text_heredoc(command):
+        return True
+    lexed = lex(command)
     if lexed is None:
         return False
-    return all(_segment_only_names(segment, named) for segment in _segments(lexed[0]))
+    words, comments = lexed
+    bare = command
+    for start, end in reversed(comments):
+        bare = bare[:start] + bare[end:]
+    if "$" in bare or "`" in bare or "<<" in bare:
+        return False
+
+    texts: list[str] = []
+    piped = target = False
+    for index, word in enumerate(words + [Word(";", ";", len(command), len(command), True)]):
+        if not word.op:
+            following = words[index + 1] if index + 1 < len(words) else None
+            descriptor = word.raw.isdigit() and following is not None and following.op \
+                and following.text in _OUTPUT and following.start == word.end
+            if not target and not descriptor:
+                texts.append(word.text)
+            target = False
+        elif word.text in _OUTPUT:
+            target = True
+        elif word.text in _CHAIN:
+            if texts:
+                if not _harmless_one(texts, piped, named, main_root, folder):
+                    return False
+                piped = False
+            piped = piped or word.text == "|"
+            texts, target = [], False
+        else:
+            return False
+    return True
 
 
 # ── gh api ───────────────────────────────────────────────────────────────────
@@ -392,33 +363,3 @@ def read_gh_api(arguments: list[str]) -> GhApi:
         elif name in ("field", "raw-field", "input"):
             has_fields = True
     return GhApi(endpoint.strip("/"), methods, has_fields)
-
-
-# ── The project's own virtualenv ─────────────────────────────────────────────
-
-_VENV_PYTHON = re.compile(r"^python(3(\.\d+)?)?$")
-_VENV_TEST_MODULES = frozenset(["pytest", "unittest"])
-
-
-def venv_runner(tokens: list[str], at: int, folder: str, main_root: str) -> Optional[int]:
-    """*at* when the command there is the main checkout's virtualenv python or
-    pytest running a program or the tests: it is run, not written to."""
-    program = tokens[at]
-    if "/" not in program or tokens.count(program) != 1:
-        return None
-    full = os.path.normpath(os.path.join(folder, program))
-    if os.path.dirname(full) != os.path.join(main_root, ".venv", "bin"):
-        return None
-    name = os.path.basename(full)
-    if name == "pytest":
-        return at
-    if not _VENV_PYTHON.match(name):
-        return None
-    rest = tokens[at + 1:]
-    while rest and rest[0] in _PY_PLAIN_FLAGS:
-        rest = rest[1:]
-    if not rest or rest[0] in ("-V", "--version", "-c", "-") or rest[0].startswith("<"):
-        return at
-    if rest[0] == "-m":
-        return at if rest[1:2] and rest[1] in _VENV_TEST_MODULES else None
-    return at if not rest[0].startswith("-") and rest[0].endswith(".py") else None

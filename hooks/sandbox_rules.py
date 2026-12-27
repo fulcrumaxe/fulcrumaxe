@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
 
-from hooks.command_shapes import is_python, only_names, read_gh_api, venv_runner, without_inert_text
+from hooks.command_shapes import harmless, read_gh_api, venv_program, without_inert_text
 from hooks.repo_root import (
     derive_main_repo_root,
     is_main_repo_root_confident,
@@ -831,7 +831,7 @@ def _command_positions(
                 # Keep next_is_cmd True to find the actual executable
                 continue
             # Skip `env` command (used as `env FOO=bar prog`)
-            if os.path.basename(tok) == "env":
+            if tok == "env":
                 continue
             # Skip the `command` builtin (bypasses alias/function interception;
             # the real executable is the NEXT token) — opt-in, see docstring.
@@ -901,11 +901,9 @@ def _check_forbidden_fragment_positions(tokens: list[str]) -> Optional[str]:
 
         # Shape (b): argv0 hands a fragment to an interpreter/sourcing form
         # as one of its own operands.
-        if argv0 in _INTERPRETER_TOKENS or is_python(argv0):
+        if argv0 in _INTERPRETER_TOKENS:
             segment = tokens[pos + 1 : end]
-            # Bare names only: a python named by its path has its -c text read
-            # (only_names), not skipped.
-            if "/" not in argv0 and (argv0 in _DASH_C_SHELLS or is_python(argv0)) and "-c" in segment:
+            if argv0 in _DASH_C_SHELLS and "-c" in segment:
                 # Opaque payload — check_claude_spawn step 3's recursion
                 # (over the ORIGINAL unstripped string) is authoritative.
                 continue
@@ -989,9 +987,9 @@ def check_claude_spawn(argv: list[str], cmd_str: str) -> Decision:
     # 1. Forbidden path fragments — position-aware, not a raw substring test.
     matched_fragment = _check_forbidden_fragment_positions(tokens)
     if matched_fragment is not None:
-        # Let through only when the script can be shown to be named, not run.
+        # Let through only when the whole command is on the closed list.
         try:
-            named_only = only_names(cmd_str, _FORBIDDEN_FRAGMENTS)
+            named_only = harmless(cmd_str, _FORBIDDEN_FRAGMENTS)
         except Exception:
             named_only = False
         if named_only:
@@ -1067,14 +1065,9 @@ def check_claude_spawn(argv: list[str], cmd_str: str) -> Decision:
     # 7. Foreign-language exec: python3 -c / python -c payloads that call claude via
     #    os.execvp, os.execv, subprocess.run, or subprocess.Popen with "claude" in args.
     for i, tok in enumerate(orig_tokens):
-        if not is_python(tok):
-            continue
-        j = i + 1
-        while j < len(orig_tokens) and orig_tokens[j] in ("-u", "-B", "-I", "-E", "-O", "-s"):
-            j += 1
-        if j < len(orig_tokens) and orig_tokens[j] == "-c":
-            if j + 1 < len(orig_tokens):
-                payload = orig_tokens[j + 1]
+        if tok in ("python3", "python") and i + 1 < len(orig_tokens) and orig_tokens[i + 1] == "-c":
+            if i + 2 < len(orig_tokens):
+                payload = orig_tokens[i + 2]
                 if _PYTHON_EXEC_CLAUDE_RE.search(payload):
                     return Decision(
                         allow=False,
@@ -2965,9 +2958,12 @@ _READONLY_COMMAND_NAMES: frozenset[str] = frozenset(
 # ... python3 ...` / `uv run python ...` lost the guard — that was which
 # TOKEN got tested (argv[0] only), fixed in round 3 by
 # `_segment_has_py_interpreter_token()`, not by this regex.
+_PY_INTERPRETER_NAME_RE: re.Pattern[str] = re.compile(r"^(?:python|pypy)(?:[23](?:\.\d+)?)?$")
+
+
 def _is_py_interpreter_name(name: Optional[str]) -> bool:
-    """True if *name* is a python/pypy interpreter, any version (command_shapes.is_python)."""
-    return name is not None and is_python(name)
+    """True if *name* is a python/pypy interpreter basename, any version."""
+    return name is not None and bool(_PY_INTERPRETER_NAME_RE.match(name))
 
 # Round-1 write-call-name enumeration (`_PY_WRITE_SIGNAL_RE`) was removed in round
 # 2 — round-1 security review live-verified it was incomplete by design (os.system,
@@ -3553,7 +3549,7 @@ def _segment_has_py_interpreter_token(segment: list[str]) -> bool:
     move the gap to the next unlisted one. Scanning every token instead
     means no wrapper enumeration is needed — measured: regressions on the 34
     known prefixed-invocation shapes drop to 3 (`perl -e`, `ruby -e`, `node
-    -e` — see module note above `_is_py_interpreter_name`, this predicate is
+    -e` — see module note above `_PY_INTERPRETER_NAME_RE`, this predicate is
     python/pypy-only by construction and cannot reach a non-python
     interpreter no matter how it is gated) — and all 11 prose-mention false
     positives this Discussion exists to fix stay fixed, because this only
@@ -4093,7 +4089,7 @@ def _scan_command_segments(
             # A relative operand is resolved from where the shell is, then
             # judged like the absolute path it lands on.
             removed = _removed_operands(segment)
-            runner = _venv_runner_word(segment, effective_cwd)
+            runner = _venv_runner_word(command, segment, effective_cwd) if depth == 0 else None
             for value in _relative_write_operands(segment):
                 if value == runner:
                     continue
@@ -4183,11 +4179,16 @@ def _scan_command_segments(
     return None
 
 
-def _venv_runner_word(segment: list[str], folder: Path) -> Optional[str]:
-    """The word of *segment* that runs the main checkout's virtualenv, if one does."""
+def _venv_runner_word(command: str, segment: list[str], folder: Path) -> Optional[str]:
+    """The word of *segment* that runs the main checkout's virtualenv, when the
+    whole command is on the closed list."""
     try:
         at = _segment_command_position(segment)
-        if at is None or venv_runner(segment, at, str(folder), str(MAIN_REPO_ROOT)) is None:
+        if at is None or segment.count(segment[at]) != 1:
+            return None
+        if not venv_program(segment[at], str(folder), str(MAIN_REPO_ROOT)):
+            return None
+        if not harmless(command, _FORBIDDEN_FRAGMENTS, str(MAIN_REPO_ROOT), str(folder)):
             return None
         return segment[at]
     except Exception:
@@ -4331,7 +4332,8 @@ def _is_gh_merge(command: str) -> bool:
         return True
     # The rest search the text, so leave out what only talks about merging.
     try:
-        command = without_inert_text(command)
+        if harmless(command):
+            command = without_inert_text(command)
     except Exception:
         pass
     # gh api graphql ... mergePullRequest

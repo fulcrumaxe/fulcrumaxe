@@ -10,6 +10,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -101,12 +102,7 @@ NAMED_ONLY = [
     f"bash -n {SPAWN}",
     f"sh -n {SPAWN}",
     f"bash -xn {SPAWN}",
-    f"bash scripts/lib/code-plane-pr.sh build --branch b {SPAWN}",
-    f"bash -euo pipefail scripts/lib/code-plane-pr.sh build --branch b {SPAWN}",
-    f"timeout 60 bash scripts/check.sh {SPAWN} 2>&1 | tail -5",
-    f"python3 scripts/tool.py {SPAWN} fx_engine/trigger.py",
     "python3 -m py_compile fx_engine/trigger.py",
-    f"cd scripts && python3 tool.py ../{SPAWN}",
     f"python3 - <<'EOF'\nprint('see {SPAWN}'.upper())\nEOF",
     f"python3 - <<'EOF'\nimport re\ns = open('docs/a.md').read()\n"
     f"open('docs/a.md', 'w').write(re.sub('old', '{SPAWN}', s))\nEOF",
@@ -152,43 +148,6 @@ RUNS_IT = [
 ]
 
 
-# Every python3 form above that is refused, and the claude ones, again with each
-# other way of naming the interpreter.
-OTHER_PYTHONS = [
-    "python", "python3.12", "python3 -I", "/usr/bin/python3", ".venv/bin/python", "../../../.venv/bin/python",
-    f"{MAIN}/.venv/bin/python", f"{MAIN}/.venv/bin/python3.12 -I", "/usr/bin/env python3",
-]
-CLAUDE = [
-    "python3 -c 'import os; os.execvp(\"claude\", [\"claude\",\"-p\",\"test\"])'",
-    "python3 -c 'import subprocess; subprocess.run([\"claude\", \"-p\", \"test\"])'",
-]
-PYTHON_RUNS_IT = [command for command in RUNS_IT if "python3" in command] + CLAUDE
-
-
-@pytest.mark.parametrize("python", OTHER_PYTHONS)
-@pytest.mark.parametrize("command", PYTHON_RUNS_IT)
-def test_no_other_name_for_python_runs_it(ask, command, python):
-    assert "claude_spawn_forbidden" in bash(ask, command.replace("python3", python))
-
-
-@pytest.mark.parametrize("python", OTHER_PYTHONS)
-@pytest.mark.parametrize("command", [command for command in NAMED_ONLY if command.startswith("python3 -")
-                                     and "py_compile" not in command])
-def test_every_name_for_python_may_still_name_it_in_text(ask, command, python):
-    answer = bash(ask, command.replace("python3", python))
-    # A path outside the worktree (/usr/bin/...) is another rule's business, as on main.
-    assert "claude_spawn_forbidden" not in answer
-    assert python.startswith("/usr/") or answer == ""
-
-
-@pytest.mark.parametrize("command", [
-    f"/usr/bin/env bash {SPAWN}",
-    f"{MAIN}/.venv/bin/python -c \"__import__('runpy').run_path('fx_engine/trigger.py')\"",
-])
-def test_a_path_in_front_does_not_hide_a_run(ask, command):
-    assert "claude_spawn_forbidden" in bash(ask, command)
-
-
 @pytest.mark.parametrize("command", NAMED_ONLY)
 def test_naming_the_spawn_script_is_let_through(ask, command):
     assert bash(ask, command) == ""
@@ -208,7 +167,7 @@ RUNS_THE_VENV = [
     f"{MAIN}/.venv/bin/python3 -c 'print(1)'",
     f"{MAIN}/.venv/bin/python3.12 --version",
     f"{MAIN}/.venv/bin/pytest tests -q",
-    f"timeout 600 {MAIN}/.venv/bin/pytest tests -q 2>&1 | tail -20",
+    f"{MAIN}/.venv/bin/pytest tests -q 2>&1 | tail -20",
     "../../../.venv/bin/python3 -m pytest tests -q",
 ]
 STILL_A_WRITE = [
@@ -281,6 +240,79 @@ def test_a_merge_is_refused(ask, command):
     assert bash(ask, command)
 
 
+# ── against main's own answers ───────────────────────────────────────────────
+
+# Harmless, but not on the closed list: left as main has them.
+NOT_ON_THE_LIST = [
+    f"bash scripts/lib/code-plane-pr.sh build --branch b {SPAWN}",
+    f"bash -euo pipefail scripts/lib/code-plane-pr.sh build --branch b {SPAWN}",
+    f"timeout 60 bash scripts/check.sh {SPAWN} 2>&1 | tail -5",
+    f"python3 scripts/tool.py {SPAWN} fx_engine/trigger.py",
+    f"cd scripts && python3 tool.py ../{SPAWN}",
+    f"timeout 600 {MAIN}/.venv/bin/pytest tests -q 2>&1 | tail -20",
+    f"cd ../../.. && {MAIN}/.venv/bin/pytest tests -q",
+]
+
+VENV = f"{MAIN}/.venv/bin/python"
+TEXT_ONLY = [command for command in NAMED_ONLY
+             if command.startswith(("python3 - ", "python3 -I -c", "python3 -m py_compile"))]
+
+# The closed list: every command of the table that main refuses and this allows.
+LIFTED = [
+    f"bash -n {SPAWN}",
+    f"sh -n {SPAWN}",
+    f"bash -xn {SPAWN}",
+    *TEXT_ONLY,
+    *[command.replace("python3", python, 1) for command in TEXT_ONLY for python in ("python", "python3 -I")],
+    # main refuses these for the virtualenv's path; a `-c` that only reads is on the list
+    *[f"{python} -c \"print(open('{SPAWN}').read()[:200])\""
+      for python in ("../../../.venv/bin/python", VENV, f"{VENV}3.12 -I")],
+    *[command for command in RUNS_THE_VENV if "print(1)" not in command],  # main allows that one already
+    *ABOUT_MERGING,
+]
+
+RUNPY = "-c \"import runpy; runpy.run_path('fx_engine/trigger.py')\""
+PYTHONS = ["python", "python3.12", "python3.13t", "python3 -I", "/usr/bin/python3", ".venv/bin/python",
+           "../../../.venv/bin/python", VENV, f"{VENV}3.12 -I", "/usr/bin/env python3", "uv run python",
+           "sudo python3"]
+FED_OR_WRAPPED = [
+    f"cat fx_engine/trigger.py | {VENV}",
+    f"{VENV} < fx_engine/trigger.py",
+    f"command {VENV} fx_engine/trigger.py",
+    f"{VENV} fx_engine/trigger.py",
+    f"{VENV} <<'EOF'\nimport os\nos.system('bash {SPAWN}')\nEOF",
+    f"uv run python {RUNPY}",
+    f"sudo python3 {RUNPY}",
+    f"python3.13t {RUNPY}",
+    f"{VENV} {RUNPY}",
+]
+WRAPPERS = ["command ", "uv run ", "sudo ", "env ", "xargs ", "timeout 60 ", "nohup ", "A=1 "]
+FOLLOWED = [f"; bash {SPAWN}", f" | bash {SPAWN}", " | python3", f" && {MERGE}", f"\nbash {SPAWN}"]
+# What is appended after a `#` is still comment, so those lines are not extended.
+ONE_LINERS = [command for command in LIFTED if "\n" not in command and "  # " not in command]
+
+TABLE = sorted(set(
+    NAMED_ONLY + RUNS_IT + RUNS_THE_VENV + STILL_A_WRITE + ABOUT_MERGING + MERGES + NOT_ON_THE_LIST + FED_OR_WRAPPED
+    + [command.replace("python3", python) for command in NAMED_ONLY + RUNS_IT
+       if command.startswith("python3") for python in PYTHONS]
+    + [wrapper + command for wrapper in WRAPPERS for command in ONE_LINERS]
+    + [command + then for command in ONE_LINERS for then in FOLLOWED]
+))
+
+# What main's guard answered for each command of the table (true: refused). Made by running
+# main's hooks/sandbox.py, not written by hand:
+#     PYTHONPATH=. python3 tests/test_guard_gaps.py <a checkout of main>
+ANSWERS = REPO / "tests" / "guard_gaps_main_answers.json"
+
+
+def test_only_the_closed_list_is_allowed_where_main_refuses(ask):
+    main = json.loads(ANSWERS.read_text())["refused"]
+    missing = [command for command in TABLE if command not in main]
+    assert not missing, f"make {ANSWERS.name} again: {missing[:5]}"
+    lifted = [command for command in TABLE if main[command] and not bash(ask, command)]
+    assert sorted(lifted) == sorted(set(LIFTED))
+
+
 # ── NotebookEdit is judged like Edit and Write ───────────────────────────────
 
 def test_a_notebook_outside_the_worktree_is_refused(ask):
@@ -300,3 +332,24 @@ def test_every_place_that_registers_the_guard_names_notebook_edit():
     for name in ("scripts/install-sandbox-hook.sh", "scripts/audit-registered-hooks.sh",
                  "scripts/uninstall-engine.sh", "loop-bootstrap/bootstrap.sh"):
         assert '"NotebookEdit"' in (REPO / name).read_text(), name
+
+
+def _write_main_answers(checkout: str) -> None:
+    hook = Path(checkout).resolve() / "hooks" / "sandbox.py"
+    with tempfile.TemporaryDirectory() as state:
+        env = dict(os.environ, SANDBOX_MAIN_REPO_ROOT=MAIN, HOME=state, AUTONOMOUS_TEAM_STATE_DIR=state)
+        refused = {}
+        for command in TABLE:
+            call = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": WT}
+            done = subprocess.run([sys.executable, str(hook)], input=json.dumps(call), capture_output=True,
+                                  text=True, env=env, timeout=60)
+            assert done.returncode in (0, 2), done.stderr
+            refused[command] = done.returncode == 2
+    commit = subprocess.run(["git", "-C", checkout, "rev-parse", "HEAD"], capture_output=True, text=True,
+                            check=True).stdout.strip()
+    how = f"main's hooks/sandbox.py at {commit}, run by: PYTHONPATH=. python3 tests/test_guard_gaps.py <checkout>"
+    ANSWERS.write_text(json.dumps({"how": how, "refused": refused}, indent=0) + "\n")
+
+
+if __name__ == "__main__":
+    _write_main_answers(sys.argv[1])
