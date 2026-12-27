@@ -58,7 +58,9 @@ def ownership(text: str) -> str:
     script = os.path.join(str(ENGINE), SCRIPT)
     if re.search(rf"(?<![^\s\"'=]){re.escape(script)}(?![^\s\"'])", text):
         return "mine"
-    other = re.search(rf"(?<![^\s\"'=])(/[^\"'\n]*?)/{re.escape(SCRIPT)}", text)
+    # What ran it comes first on the line: `/usr/bin/env bash <folder>/...`.
+    other = re.search(rf"^ExecStart=(?:\S*/env +)?(?:\S*bash +)?[\"']?(/[^\"'\n]*?)/{re.escape(SCRIPT)}",
+                      text, re.MULTILINE)
     return "other" if other and os.path.isdir(other.group(1)) else "unknown"
 
 

@@ -5,6 +5,7 @@ Everything runs in scratch folders with their own HOME; systemctl and crontab ar
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import signal
 import socket
@@ -19,8 +20,10 @@ NAMES = "loop-snapshot-refresh"
 
 
 def git(cwd: Path, *args: str) -> None:
+    # No global config (a signing prompt would wait for ever) and a limit of its own.
     subprocess.run(["git", "-C", str(cwd), "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
-                   check=True, capture_output=True)
+                   check=True, capture_output=True, timeout=60,
+                   env={**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"})
 
 
 def make(base: Path, name: str, layout: int) -> tuple[Path, Path]:
@@ -160,6 +163,25 @@ def test_a_timer_nothing_can_place_is_left_with_one_sentence(world):
     said = a.timer()
     assert f"left {NAMES}.timer alone" in said
     assert f"{NAMES}.service" in world.installed()
+
+
+def test_another_projects_old_timer_is_left_without_a_word(world):
+    a, b = world.project("alpha", 1), world.project("beta", 1)
+    old_unit(world, b.engine / "scripts" / "refresh-loop-snapshot.sh")
+    said = a.timer()
+    assert f"{NAMES}.timer" not in said
+    assert f"{NAMES}.service" in world.installed()
+
+
+def test_every_command_the_start_of_day_prints_is_there_in_an_installed_project(world):
+    engine = world.project("alpha", 2).engine
+    printed = [line for line in (engine / "scripts" / "start-the-day.sh").read_text().splitlines()
+               if line.lstrip().startswith(("echo ", "printf "))]
+    named = [path for line in printed for path in re.findall(r"""\bbash ([^\s'"\\);]+)""", line)]
+    assert len(named) >= 7, named
+    missing = [path for path in named
+               if not path.startswith("$SCRIPT_DIR/") or not Path(path.replace("$SCRIPT_DIR", str(engine / "scripts"))).is_file()]
+    assert not missing, missing
 
 
 def test_a_moved_project_replaces_its_old_timer_only_once_the_state_folder_says_so(world):

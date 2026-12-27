@@ -54,6 +54,15 @@ python3 -I "$E/scripts/lib/browser_check.py" on "$A" >"$W/browser.log" 2>&1 \
   && grep -q chrome-devtools "$A/.mcp.json" || { echo "FAIL: browser checks on"; cat "$W/browser.log"; exit 1; }
 B_BEFORE="$(tree "$B")"; HOME_BEFORE="$(tree "$HOME")"
 
+# each project has a snapshot timer; systemctl is a stand-in that only writes down its calls
+printf '#!/bin/sh\necho "$@" >> "%s"\n' "$W/systemctl.log" > "$W/bin/systemctl"; chmod +x "$W/bin/systemctl"
+export XDG_CONFIG_HOME="$W/config"; U="$XDG_CONFIG_HOME/systemd/user"; mkdir -p "$U"
+for p in a b; do
+  printf '# fx-project=%s\n[Service]\n' "$W/$p" > "$U/loop-snapshot-refresh-$p.service"
+  echo '[Timer]' > "$U/loop-snapshot-refresh-$p.timer"
+done
+UNITS_BEFORE="$(tree "$U")"
+
 # 1. a plain call, run from the installed copy while standing in the other project
 A_BEFORE="$(tree "$A")"
 (cd "$B" && bash "$E/scripts/uninstall-engine.sh" --engine-root "$SRC") > "$W/preview.log" 2>&1; rc=$?
@@ -122,8 +131,12 @@ echo x > "$SV"; check "the saved folder as a plain file stops it" blocked "unins
 mkfifo "$SV"; check "and as a pipe" blocked "uninstall-saved is not a folder"; rm "$SV"
 mkdir "$SV"; chmod a-w "$SV"; check "and read-only" blocked "uninstall-saved cannot be written to"; chmod u+w "$SV"; rmdir "$SV"
 
+check "no preview or stopped run touched a timer" test "$(tree "$U")" = "$UNITS_BEFORE" -a ! -e "$W/systemctl.log"
+
 (cd "$B" && bash "$E/scripts/uninstall-engine.sh" --engine-root "$SRC" --apply) > "$W/apply.log" 2>&1; rc=$?
 check "the run finishes (exit 0)" test "$rc" = 0
+check "this project's timer is stopped and its units are gone" bash -c 'grep -qx -- "--user disable --now loop-snapshot-refresh-a.timer" "$1" && ! ls "$2"/loop-snapshot-refresh-a.* && grep -q "loop-snapshot-refresh-a.timer: removed" "$3"' _ "$W/systemctl.log" "$U" "$W/apply.log"
+check "the other project's timer is left alone" bash -c 'test -f "$2"/loop-snapshot-refresh-b.service && test -f "$2"/loop-snapshot-refresh-b.timer && ! grep -q refresh-b "$1"' _ "$W/systemctl.log" "$U"
 check "no hook of the engine is left" bash -c '! grep -q "\.fulcrumaxe/engine" "$1"' _ "$S"
 check "the hook with your matcher and timeout is printed as removed" grep -q 'settings.json: removed PreToolUse "Read": .*"timeout": 7' "$W/apply.log"
 check "a copy of the settings was saved as they were" bash -c 'cmp -s "$1" "$2"/.autonomous-team/uninstall-saved/*/.claude/settings.json' _ "$W/settings.good" "$A"
