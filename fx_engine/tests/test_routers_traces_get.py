@@ -269,11 +269,9 @@ def test_traces_routes_are_registered_natively():
     from fx_engine.asgi_app import app
     from fastapi.routing import APIRoute
 
-    native_paths = {
-        route.path
-        for route in app.routes
-        if isinstance(route, APIRoute)
-    }
+    from fx_engine.tests._envelope import served_routes
+
+    native_paths = {path for route, path, _ in served_routes(app) if isinstance(route, APIRoute)}
     assert "/traces" in native_paths, (
         "GET /traces is not registered natively — it will be proxied instead of served "
         "by fx_engine/routers/traces_get.py"
@@ -288,10 +286,12 @@ def test_traces_stats_not_duplicated():
     from fx_engine.asgi_app import app
     from fastapi.routing import APIRoute
 
+    from fx_engine.tests._envelope import served_routes
+
     traces_stats_routes = [
         route
-        for route in app.routes
-        if isinstance(route, APIRoute) and route.path == "/traces/stats"
+        for route, path, _ in served_routes(app)
+        if isinstance(route, APIRoute) and path == "/traces/stats"
     ]
     # Exactly one: the one in stats.py
     assert len(traces_stats_routes) == 1, (

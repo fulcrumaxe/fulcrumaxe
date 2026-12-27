@@ -315,7 +315,9 @@ class TestRouteRegistration:
         from fx_engine.asgi_app import app
         from fastapi.routing import APIRoute
 
-        return {r.path for r in app.routes if isinstance(r, APIRoute)}
+        from fx_engine.tests._envelope import served_routes
+
+        return {path for route, path, _ in served_routes(app) if isinstance(route, APIRoute)}
 
     def test_spawn_queue_registered(self):
         assert "/spawn-queue" in self._get_fastapi_paths()

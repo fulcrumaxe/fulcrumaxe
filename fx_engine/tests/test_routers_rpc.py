@@ -40,6 +40,15 @@ def _disable_rate_limit(monkeypatch):
     monkeypatch.setenv("AF_RATE_LIMIT_DISABLED", "1")
 
 
+@pytest.fixture(autouse=True)
+def _classify_stand_in_methods(monkeypatch):
+    """Dispatch refuses a method with no project-scope class; class the made-up ones."""
+    from fx_engine import rpc_project_scope as scope
+
+    for name in ("test.method", "test.bad", "test.coded"):
+        monkeypatch.setitem(scope._CLASSIFICATIONS, name, (scope.GLOBAL, "stand-in"))
+
+
 def _make_client(
     *,
     rpc_token: str | None = "test-rpc-token",
@@ -490,5 +499,7 @@ def test_rpc_route_registered():
     """POST /rpc must appear in the app's route table."""
     from fx_engine.asgi_app import app
 
-    routes = {r.path for r in app.routes}  # type: ignore[union-attr]
+    from fx_engine.tests._envelope import served_routes
+
+    routes = {path for _, path, _ in served_routes(app)}
     assert "/rpc" in routes

@@ -224,7 +224,7 @@ class TestSpawnCap:
             f.write_text("")
 
         glob_pattern = str(fake_dir / "agent-*.jsonl")
-        monkeypatch.setattr(tt, "_SUBAGENT_GLOB_PATTERN", glob_pattern)
+        monkeypatch.setattr(tt, "_subagent_glob_pattern", lambda: glob_pattern)
 
         result = tt.discover_active_spawns(max_spawns=20)
         assert len(result) <= 20
@@ -243,14 +243,14 @@ class TestSpawnCap:
             os.utime(str(f), (atime, mtime))
             paths.append(str(f))
 
-        monkeypatch.setattr(tt, "_SUBAGENT_GLOB_PATTERN", str(fake_dir / "agent-*.jsonl"))
+        monkeypatch.setattr(tt, "_subagent_glob_pattern", lambda: str(fake_dir / "agent-*.jsonl"))
 
         result = tt.discover_active_spawns(max_spawns=5)
         # Newest (agent-0004) should be first
         assert "agent-0004" in result[0]
 
     def test_empty_when_no_files(self, monkeypatch):
-        monkeypatch.setattr(tt, "_SUBAGENT_GLOB_PATTERN", "/tmp/nonexistent_path_xyz/agent-*.jsonl")
+        monkeypatch.setattr(tt, "_subagent_glob_pattern", lambda: "/tmp/nonexistent_path_xyz/agent-*.jsonl")
         result = tt.discover_active_spawns()
         assert result == []
 
@@ -259,7 +259,7 @@ class TestSpawnCap:
         fake_dir.mkdir()
         for i in range(10):
             (fake_dir / f"agent-{i:04d}.jsonl").write_text("")
-        monkeypatch.setattr(tt, "_SUBAGENT_GLOB_PATTERN", str(fake_dir / "agent-*.jsonl"))
+        monkeypatch.setattr(tt, "_subagent_glob_pattern", lambda: str(fake_dir / "agent-*.jsonl"))
 
         result = tt.discover_active_spawns(max_spawns=3)
         assert len(result) == 3
