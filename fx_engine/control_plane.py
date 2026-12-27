@@ -308,7 +308,8 @@ class DialKeyRefused(ValueError):
 
     def __init__(self) -> None:
         super().__init__("a dial is not changed by set: use the dashboard's dial tile, "
-                         "or the cloud's set_dial command (engine inbox). Nothing was changed.")
+                         "or the cloud's set_dial command (engine inbox), or see \"Changing a dial "
+                         "yourself\" in the engine's README. Nothing was changed.")
 
 
 class ConfigUnreadable(ValueError):

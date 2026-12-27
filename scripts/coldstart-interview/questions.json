@@ -168,28 +168,28 @@
           "id": "agent_spawn_level",
           "prompt": "Autonomy level for spawning sub-agents (1=manual approval each time, 5=fully autonomous)?",
           "tier": "core",
-          "default": 3,
+          "default": null,
           "choices": [1, 2, 3, 4, 5]
         },
         {
           "id": "merge_fast_path_level",
           "prompt": "Autonomy level for fast-path merges of small/low-risk PRs (1-5)?",
           "tier": "core",
-          "default": 2,
+          "default": null,
           "choices": [1, 2, 3, 4, 5]
         },
         {
           "id": "external_system_level",
           "prompt": "Autonomy level for touching external systems (APIs, deploys, third-party services) (1-5)?",
           "tier": "core",
-          "default": 1,
+          "default": null,
           "choices": [1, 2, 3, 4, 5]
         },
         {
           "id": "intent_generate_level",
           "prompt": "Autonomy level for self-generated work/idea intake (1-5)?",
           "tier": "core",
-          "default": 1,
+          "default": null,
           "choices": [1, 2, 3, 4, 5]
         },
         {

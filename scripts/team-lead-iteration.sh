@@ -778,8 +778,16 @@ print(len(spikes))
 
     if [ "${SPIKE_COUNT:-0}" -ge 3 ]; then
       log "ERROR: 3 cost spikes in 1h (count=$SPIKE_COUNT) — tripping gates.budget_check=true"
-      python3 "$REPO_ROOT/fx_engine/control_plane.py" set gates.budget_check true 2>/dev/null \
-        && bash "$SCRIPT_DIR/rotate-team-log.sh" comment "[$(date +%H:%M)] team-lead: ALERT cost-spike-auto-trip — 3 spikes in 1h; gates.budget_check=true (defensive throttle)" 2>/dev/null || true
+      if TRIP_ERR=$(python3 "$REPO_ROOT/fx_engine/control_plane.py" set gates.budget_check true 2>&1 >/dev/null); then
+        TRIP="gates.budget_check=true (defensive throttle)"
+      else
+        # The reason's last line, without this machine's folders.
+        TRIP_ERR=$(printf '%s\n' "$TRIP_ERR" | tail -n 1)
+        TRIP_ERR=${TRIP_ERR//"$REPO_ROOT/"/}
+        TRIP="could not switch the budget check on: ${TRIP_ERR//"$HOME"/\~}"
+        log "ERROR: $TRIP"
+      fi
+      bash "$SCRIPT_DIR/rotate-team-log.sh" comment "[$(date +%H:%M)] team-lead: ALERT cost-spike-auto-trip — 3 spikes in 1h; ${TRIP:0:300}" 2>/dev/null || true
     fi
   else
     log "Cost spike check: iter_cost=\$${ITER_COST} — no spike"

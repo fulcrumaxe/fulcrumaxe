@@ -12,10 +12,10 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1979 |
+| engine | 2065 |
 | project | 421 |
-| unclear | 1307 |
-| files | 699 |
+| unclear | 1316 |
+| files | 700 |
 
 | File | engine | project | unclear |
 |---|---|---|---|
@@ -341,7 +341,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/spec-context-oracle.py | 1 | 0 | 1 |
 | scripts/start-dashboard.sh | 6 | 0 | 3 |
 | scripts/start-live-analyst.sh | 3 | 0 | 0 |
-| scripts/start-the-day.sh | 41 | 0 | 4 |
+| scripts/start-the-day.sh | 126 | 0 | 12 |
 | scripts/stop-dashboard.sh | 1 | 0 | 0 |
 | scripts/stop-live-analyst.sh | 1 | 0 | 0 |
 | scripts/subagent-stop-hook.sh | 0 | 0 | 5 |
@@ -356,7 +356,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/sweep-stuck-prs.sh | 1 | 0 | 1 |
 | scripts/tail-agents.sh | 1 | 0 | 1 |
 | scripts/task-inventory.py | 1 | 0 | 1 |
-| scripts/team-lead-iteration.sh | 19 | 0 | 5 |
+| scripts/team-lead-iteration.sh | 19 | 0 | 6 |
 | scripts/telemetry-erase.sh | 4 | 0 | 1 |
 | scripts/test-auto-plan.sh | 3 | 0 | 0 |
 | scripts/test-spawn-agent-exit-trap.sh | 7 | 0 | 1 |
@@ -415,6 +415,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_bootstrap_paths_generated.sh | 4 | 0 | 0 |
 | tests/test_bootstrap_runtime_paths.py | 1 | 0 | 0 |
 | tests/test_browser_check.py | 0 | 0 | 2 |
+| tests/test_budget_trip_alert.py | 1 | 0 | 0 |
 | tests/test_build_public_seed.sh | 5 | 42 | 0 |
 | tests/test_card_code_plane_pins.py | 1 | 2 | 1 |
 | tests/test_card_repo_identity_extraction.py | 2 | 2 | 1 |

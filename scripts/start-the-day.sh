@@ -1015,6 +1015,9 @@ fi
 # the ritual's exit code.
 bash "$REPO_ROOT/scripts/lib/telemetry.sh" || true
 
+# A lower dial chosen in config.json that the spawn check does not use.
+python3 -I "$REPO_ROOT/scripts/lib/dial_config_line.py" || true
+
 # The engine's own checkout only: the last run of the Python tests on main.
 if [ -f "$OWN_ROOT/engine/manifest.json" ]; then
   python3 -I "$REPO_ROOT/scripts/lib/full_suite_line.py" \

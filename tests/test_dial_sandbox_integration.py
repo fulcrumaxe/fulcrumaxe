@@ -106,6 +106,7 @@ class TestClassifyPathWriteDialBlocking:
 
     @pytest.mark.parametrize("relative_path", [
         "dial-registry.json",
+        "dial-registry.lock",
         "dial-directive-allowlist.json",
         "audit.jsonl",
     ])

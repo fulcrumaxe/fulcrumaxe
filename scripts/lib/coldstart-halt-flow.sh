@@ -164,7 +164,7 @@ as a coverage checklist, not a script -- every core topic needs an answer, but o
 phrasing, and depth are yours to choose. Persist every answer via --record-topic as you
 go, confirm --coverage-check comes back empty, then --finish-session and put the answers into
 config.json (other settings there are kept):
-  python3 $_GENERATE --answers "$state_dir/coldstart/$session/answers.json" --out "$repo_path/.autonomous-team"
+  $(_coldstart_halt_apply_command "$state_dir" "$state_dir/coldstart/$session/answers.json" "$repo_path/.autonomous-team")
 It keeps any protection already set and prints a command with --allow-looser for
 each. Such a command switches a protection off: run it only with the person's own yes.
 
@@ -271,13 +271,19 @@ def known():
 
 
 real = known() if topic == "identity" else {}
+if topic == "autonomy":
+    # A dial question offers the level in use, not a number of its own.
+    sys.path.insert(0, os.path.dirname(manifest_path))
+    import apply_dials
+    import generate
+    real = apply_dials.offered(generate.AUTONOMY_QUESTION_TO_DIAL)
 for q in t["questions"]:
     if q["id"] in json.loads(answered):
         continue
     # A separator that is not white space: read would run two tabs together and
     # an empty "why" would move the default into its place.
     print("\x1f".join([q["id"], q.get("prompt", q["id"]), q.get("why", ""),
-                       real.get(q["id"], str(q.get("default", "")))]))
+                       real.get(q["id"], str(q.get("default") or ""))]))
 PYEOF
 )"
     # The rows come in on descriptor 3, so the question itself reads the terminal.
@@ -292,6 +298,8 @@ PYEOF
         COLDSTART_INTERVIEW_STOPPED=1
         break
       fi
+      # A dial left at the offered level is no answer: nothing is changed.
+      if [[ "$topic" == autonomy && "$qid" == *_level && "$ans" == "$qdefault" ]]; then ans=""; fi
       built="$(python3 -c "import json,sys; d=json.loads(sys.argv[1]); d[sys.argv[2]]=sys.argv[3]; print(json.dumps(d))" "$built" "$qid" "$ans")"
     done 3<<< "$qrows"
 
@@ -333,7 +341,7 @@ merged PR — it's a lot easier to follow anchored to something you just saw
 happen, rather than up front. Not launched automatically; it's opt-in, on
 your schedule:
 
-    bash scripts/coldstart-tutorial/tutor.sh --start --session $session
+    $(_coldstart_halt_state_prefix "${AUTONOMOUS_TEAM_STATE_DIR:-$HOME/.autonomous-forever-state}") bash scripts/coldstart-tutorial/tutor.sh --start --session $session
 EOF
   fi
 }
@@ -378,9 +386,13 @@ except Exception:
 print(d.get('topics', {}).get('backlog', {}).get('seed_backlog', 'no'))
 " "$ans_path" 2>/dev/null || echo "no")"
 
+  local seed_command
+  seed_command="$(printf '%s python3 %q --answers %q' \
+    "$(_coldstart_halt_state_prefix "${AUTONOMOUS_TEAM_STATE_DIR:-.autonomous-team}")" "$_SEED_BACKLOG" "$ans_path")"
+
   if [[ "$seed_backlog_answer" != "yes" ]]; then
     echo "[coldstart] backlog seeding not requested (answer: $seed_backlog_answer). Run it yourself later if you change your mind:"
-    echo "    python3 $_SEED_BACKLOG --answers $ans_path"
+    echo "    $seed_command"
     return 0
   fi
 
@@ -388,7 +400,7 @@ print(d.get('topics', {}).get('backlog', {}).get('seed_backlog', 'no'))
 [coldstart] backlog seeding requested. Once this project's config.json holds
 your answers (see above), seed its starter Discussion backlog with:
 
-    python3 $_SEED_BACKLOG --answers $ans_path
+    $seed_command
 
 This is never auto-launched here -- it makes real GitHub API calls against
 the project's own repo (resolved from the identity.repo_owner /
@@ -399,6 +411,18 @@ EOF
 
 # --- the answers into the config ------------------------------------------
 
+# A printed command is run from another shell, which does not have our exported
+# state folder: without it the dials of another project would be lowered.
+_coldstart_halt_state_prefix() {
+  printf 'AUTONOMOUS_TEAM_STATE_DIR=%q' "$1"
+}
+
+_coldstart_halt_apply_command() {
+  local state_dir="$1" answers="$2" out="$3"
+  printf '%s python3 %q --answers %q --out %q --apply-dials' \
+    "$(_coldstart_halt_state_prefix "$state_dir")" "$_GENERATE" "$answers" "$out"
+}
+
 # Run after an interview a person answered. generate.py merges, so the keys the
 # install wrote stay; when it refuses, say the one command that does it later.
 _coldstart_halt_apply() {
@@ -406,12 +430,12 @@ _coldstart_halt_apply() {
   local answers="${AUTONOMOUS_TEAM_STATE_DIR:-$HOME/.autonomous-forever-state}/coldstart/$session/answers.json"
   local out="$repo_path/.autonomous-team"
   [[ -f "$answers" && -d "$out" ]] || return 0
-  if python3 -I "$_GENERATE" --answers "$answers" --out "$out"; then
+  if python3 -I "$_GENERATE" --answers "$answers" --out "$out" --apply-dials; then
     echo "[coldstart] your answers are now in $out/config.json (other settings there are kept); commit it with your files."
   else
     echo "[coldstart] your answers are stored but NOT yet in $out/config.json. Fix what is named above" >&2
     echo "            (for the login: add \"boss_github_username\": \"<login>\" to that file), then run:" >&2
-    echo "    python3 $_GENERATE --answers $answers --out $out" >&2
+    echo "    $(_coldstart_halt_apply_command "${AUTONOMOUS_TEAM_STATE_DIR:-$HOME/.autonomous-forever-state}" "$answers" "$out")" >&2
     echo "            Then run the same coldstart command again." >&2
     return 1
   fi
