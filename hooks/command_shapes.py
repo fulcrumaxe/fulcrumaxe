@@ -155,7 +155,15 @@ _ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 _WRAPPERS = frozenset(["timeout", "nohup", "nice", "stdbuf", "setsid", "time", "ionice"])
 _DURATION = re.compile(r"^[0-9]+[smhd]?$")
 _SHELLS = frozenset(["bash", "sh", "zsh"])
-_PYTHONS = frozenset(["python", "python3"])
+_PY_NAME = re.compile(r"^(?:python|pypy)(?:[23](?:\.\d+)?)?$")
+
+
+def is_python(word: str) -> bool:
+    """The one rule for every check: *word* is a python interpreter, told by its
+    basename, so with or without a path in front."""
+    return bool(_PY_NAME.match(os.path.basename(word)))
+
+
 _PY_PLAIN_FLAGS = frozenset(["-u", "-B", "-I", "-E", "-O", "-s"])
 _SHELL_PLAIN_FLAGS = re.compile(r"^-[euxvn]+$")
 _SHELL_SET_FLAG = re.compile(r"^-[euxv]*o$")
@@ -171,6 +179,10 @@ def _command_index(texts: list[str]) -> Optional[int]:
             wrapped = True
             continue
         if wrapped and (text.startswith("-") or _DURATION.match(text)):
+            continue
+        # `env X=1 prog` and `/usr/bin/env prog` run prog; with options of its own, env stays the command.
+        following = texts[index + 1] if index + 1 < len(texts) else "-"
+        if os.path.basename(text) == "env" and not following.startswith("-"):
             continue
         return index
     return None
@@ -197,7 +209,7 @@ def _without_python_heredocs(command: str) -> Optional[str]:
             return None
         texts = [word.text for word in list(_segments(lexed_head[0]))[-1]]
         at = _command_index(texts)
-        if at is None or texts[at] not in _PYTHONS:
+        if at is None or not is_python(texts[at]):
             return None
         rest = texts[at + 1:]
         while rest and rest[0] in _PY_PLAIN_FLAGS:
@@ -283,9 +295,9 @@ def _segment_only_names(segment: list[Word], named) -> bool:
         return False
     program, rest = texts[at], texts[at + 1:]
     # xargs, command, env and exec run what follows them.
-    if named(program) or program in ("source", ".", "env", "exec", "xargs", "command"):
+    if named(program) or os.path.basename(program) in ("source", ".", "env", "exec", "xargs", "command"):
         return False
-    if program not in _SHELLS and program not in _PYTHONS:
+    if program not in _SHELLS and not is_python(program):
         return True
     if reads_input:
         return False
@@ -293,7 +305,7 @@ def _segment_only_names(segment: list[Word], named) -> bool:
     def runs_a_file(path: str, ending: str) -> bool:
         return path.endswith(ending) and "$" not in path and not named(path)
 
-    if program in _PYTHONS:
+    if is_python(program):
         while rest and rest[0] in _PY_PLAIN_FLAGS:
             rest = rest[1:]
         if not rest:

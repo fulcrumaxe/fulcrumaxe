@@ -152,6 +152,43 @@ RUNS_IT = [
 ]
 
 
+# Every python3 form above that is refused, and the claude ones, again with each
+# other way of naming the interpreter.
+OTHER_PYTHONS = [
+    "python", "python3.12", "python3 -I", "/usr/bin/python3", ".venv/bin/python", "../../../.venv/bin/python",
+    f"{MAIN}/.venv/bin/python", f"{MAIN}/.venv/bin/python3.12 -I", "/usr/bin/env python3",
+]
+CLAUDE = [
+    "python3 -c 'import os; os.execvp(\"claude\", [\"claude\",\"-p\",\"test\"])'",
+    "python3 -c 'import subprocess; subprocess.run([\"claude\", \"-p\", \"test\"])'",
+]
+PYTHON_RUNS_IT = [command for command in RUNS_IT if "python3" in command] + CLAUDE
+
+
+@pytest.mark.parametrize("python", OTHER_PYTHONS)
+@pytest.mark.parametrize("command", PYTHON_RUNS_IT)
+def test_no_other_name_for_python_runs_it(ask, command, python):
+    assert "claude_spawn_forbidden" in bash(ask, command.replace("python3", python))
+
+
+@pytest.mark.parametrize("python", OTHER_PYTHONS)
+@pytest.mark.parametrize("command", [command for command in NAMED_ONLY if command.startswith("python3 -")
+                                     and "py_compile" not in command])
+def test_every_name_for_python_may_still_name_it_in_text(ask, command, python):
+    answer = bash(ask, command.replace("python3", python))
+    # A path outside the worktree (/usr/bin/...) is another rule's business, as on main.
+    assert "claude_spawn_forbidden" not in answer
+    assert python.startswith("/usr/") or answer == ""
+
+
+@pytest.mark.parametrize("command", [
+    f"/usr/bin/env bash {SPAWN}",
+    f"{MAIN}/.venv/bin/python -c \"__import__('runpy').run_path('fx_engine/trigger.py')\"",
+])
+def test_a_path_in_front_does_not_hide_a_run(ask, command):
+    assert "claude_spawn_forbidden" in bash(ask, command)
+
+
 @pytest.mark.parametrize("command", NAMED_ONLY)
 def test_naming_the_spawn_script_is_let_through(ask, command):
     assert bash(ask, command) == ""
