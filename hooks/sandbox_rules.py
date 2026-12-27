@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
 
+from hooks.gh_api_words import lines_as_commands, read_gh_api
 from hooks.repo_root import (
     derive_main_repo_root,
     is_main_repo_root_confident,
@@ -4810,6 +4811,29 @@ def _is_actions_variable_mutation(command: str) -> bool:
     return bool(_GH_API_IMPLICIT_POST.search(command))
 
 
+def _gh_api_sends_more(command: str) -> bool:
+    """A change sent by a `gh api` call in a way the older checks do not read: a
+    method flag written another way, a field with no method (gh then sends POST),
+    or a graphql mutation with flags before the word `graphql`."""
+    for tokens, start, end in _gh_api_command_segments(lines_as_commands(command)):
+        call = read_gh_api(tokens[start + 2:end])
+        if any(method in _MUTATING_HTTP_METHODS for method in call.methods):
+            return True
+        if call.endpoint != "graphql":
+            if call.has_fields and not call.methods:
+                return True
+            continue
+        for value in _extract_all_gh_query_values(command):
+            if _GH_QUERY_FILE_REF_RE.match(value):
+                return True
+            if not re.search(r"\bmutation\b", _strip_graphql_comments(value), re.IGNORECASE):
+                continue
+            names = _extract_graphql_mutation_names(value)
+            if names is None or not all(name in _GH_API_GRAPHQL_MUTATION_ALLOWLIST for name in names):
+                return True
+    return False
+
+
 def _is_gh_api_mutation(command: str) -> bool:
     """Return True if *command* contains a gh api call with a mutating HTTP method,
     a graphql mutation operation, or a common gh mutation alias.
@@ -4833,6 +4857,10 @@ def _is_gh_api_mutation(command: str) -> bool:
     mutation name like `# mutation { closeDiscussion }` is not mis-classified as real.
     """
     if _gh_api_mutation_method_in_command_position(command):
+        return True
+    # What the check above and the graphql one below miss. It only ever adds a
+    # refusal: everything they refuse stays theirs.
+    if _gh_api_sends_more(command):
         return True
 
     if re.search(r"\bgh\s+api\s+graphql\b", command, re.IGNORECASE):

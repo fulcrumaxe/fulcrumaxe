@@ -117,7 +117,7 @@ print(len(cmds))
 PYEOF
 }
 
-# Seeds a settings.json with the legacy absolute-path form for all five
+# Seeds a settings.json with the legacy absolute-path form for all six
 # matchers plus one SubagentStop entry.
 seed_legacy_settings() {
   local settings_path="$1" hook_abs="$2" stop_abs="$3"
@@ -130,7 +130,7 @@ settings = {
     "hooks": {
         "PreToolUse": [
             {"matcher": m, "hooks": [{"type": "command", "command": hook_cmd}]}
-            for m in ["Agent", "Bash", "Edit", "EnterWorktree", "Write"]
+            for m in ["Agent", "Bash", "Edit", "EnterWorktree", "NotebookEdit", "Write"]
         ],
         "SubagentStop": [
             {"matcher": "", "hooks": [{"type": "command", "command": stop_cmd}]}
@@ -158,16 +158,16 @@ else
   fail_test "settings files exist" "projA=$T/projA/.claude/settings.json projB=$T/projB/.claude/settings.json"
 fi
 
-# 2. Each has exactly five PreToolUse entries with matchers Agent Bash Edit
-#    EnterWorktree Write, and one SubagentStop entry.
+# 2. Each has exactly six PreToolUse entries with matchers Agent Bash Edit
+#    EnterWorktree NotebookEdit Write, and one SubagentStop entry.
 for proj in projA projB; do
   RESULT=$(inspect_settings "$T/$proj/.claude/settings.json")
   COUNT=$(echo "$RESULT" | sed -n '1p')
   MATCHERS=$(echo "$RESULT" | sed -n '2p')
   STOP_COUNT=$(echo "$RESULT" | sed -n '3p')
 
-  if [[ "$COUNT" == "5" && "$MATCHERS" == "Agent Bash Edit EnterWorktree Write" ]]; then
-    ok "$proj: exactly five PreToolUse entries, matchers Agent Bash Edit EnterWorktree Write"
+  if [[ "$COUNT" == "6" && "$MATCHERS" == "Agent Bash Edit EnterWorktree NotebookEdit Write" ]]; then
+    ok "$proj: exactly six PreToolUse entries, matchers Agent Bash Edit EnterWorktree NotebookEdit Write"
   else
     fail_test "$proj: PreToolUse matcher set" "count=$COUNT matchers='$MATCHERS'"
   fi
@@ -225,7 +225,7 @@ fi
 
 # 7. A run where a project's settings.json is pre-seeded with the legacy
 #    absolute-path command upgrades it in place to the $CLAUDE_PROJECT_DIR
-#    form and still ends with exactly five PreToolUse entries — not ten.
+#    form and still ends with exactly six PreToolUse entries — not twelve.
 LEGACY_PROJ="$T/projC"
 mkdir -p "$LEGACY_PROJ/scripts" "$LEGACY_PROJ/hooks" "$LEGACY_PROJ/.claude"
 cp "$INSTALLER_SRC" "$LEGACY_PROJ/scripts/install-sandbox-hook.sh"
@@ -244,10 +244,10 @@ LEGACY_RESULT=$(inspect_pretooluse_commands "$LEGACY_PROJ/.claude/settings.json"
 LEGACY_COUNT=$(echo "$LEGACY_RESULT" | sed -n '1p')
 LEGACY_UNIQ_CMDS=$(echo "$LEGACY_RESULT" | sed -n '2p')
 
-if [[ "$LEGACY_COUNT" == "5" ]]; then
-  ok "legacy pre-seeded settings.json ends with exactly five PreToolUse entries (not ten)"
+if [[ "$LEGACY_COUNT" == "6" ]]; then
+  ok "legacy pre-seeded settings.json ends with exactly six PreToolUse entries (not twelve)"
 else
-  fail_test "legacy upgrade entry count" "expected 5, got $LEGACY_COUNT"
+  fail_test "legacy upgrade entry count" "expected 6, got $LEGACY_COUNT"
 fi
 
 if [[ "$LEGACY_UNIQ_CMDS" == "1" ]]; then
@@ -336,7 +336,7 @@ fi
 
 # 9. Committed-registration regression test (the security-review blocking
 #    finding): this repo's own COMMITTED .claude/settings.json must already
-#    have all five PreToolUse matchers -- a fresh clone or `git worktree
+#    have all six PreToolUse matchers -- a fresh clone or `git worktree
 #    add` from this branch is sandboxed WITHOUT anyone running the
 #    installer. Checks the git-tracked blob via `git show` (a read-only
 #    verb) rather than the working tree, because the bug this guards
@@ -366,8 +366,8 @@ matchers = sorted(set(e.get('matcher', '') for e in pre if isinstance(e, dict)
 print(' '.join(matchers))
 ")
 
-  if [[ "$COMMITTED_MATCHERS" == "Agent Bash Edit EnterWorktree Write" ]]; then
-    ok "committed .claude/settings.json at HEAD already has all five PreToolUse matchers -- a fresh clone/worktree is sandboxed without running the installer"
+  if [[ "$COMMITTED_MATCHERS" == "Agent Bash Edit EnterWorktree NotebookEdit Write" ]]; then
+    ok "committed .claude/settings.json at HEAD already has all six PreToolUse matchers -- a fresh clone/worktree is sandboxed without running the installer"
   else
     fail_test "committed registration present at HEAD" "matchers='$COMMITTED_MATCHERS' -- this change must be committed, not left as a working-tree-only edit"
   fi

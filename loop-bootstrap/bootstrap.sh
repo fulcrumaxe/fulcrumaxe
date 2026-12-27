@@ -2083,7 +2083,7 @@ def _has(event, matcher, command):
                 return True
     return False
 
-wanted = [("PreToolUse", tool, sandbox) for tool in ("Bash", "Edit", "Write", "Agent", "EnterWorktree")]
+wanted = [("PreToolUse", tool, sandbox) for tool in ("Bash", "Edit", "Write", "NotebookEdit", "Agent", "EnterWorktree")]
 wanted.append(("SubagentStop", ".*", outbox))
 added = [w for w in wanted if not _has(w[0], w[1] if w[0] == "PreToolUse" else None, w[2])]
 if dry_run == "true":

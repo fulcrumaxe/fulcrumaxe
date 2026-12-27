@@ -4,7 +4,7 @@
 PreToolUse hook — sub-agent filesystem and merge-action sandbox.
 
 Reads a JSON tool-call object from stdin:
-  {"tool_name": "Bash"|"Edit"|"Write", "tool_input": {...}, "cwd": "..."}
+  {"tool_name": "Bash"|"Edit"|"Write"|"NotebookEdit", "tool_input": {...}, "cwd": "..."}
 
 Exits 0 (allow) or 2 (block, Claude Code surfaces stderr as the rejection message).
 
@@ -745,14 +745,16 @@ def main() -> None:
                     )
             _allow(tool_name, cwd, command, worktree_id)
 
-    elif tool_name in ("Edit", "Write"):
+    elif tool_name in ("Edit", "Write", "NotebookEdit"):
+        # NotebookEdit writes a file too; it only names it differently.
+        path_key = "notebook_path" if tool_name == "NotebookEdit" else "file_path"
         # For untrusted CWD, block all Edit/Write (classify_path_write only checks
         # worktree-relative paths; untrusted paths have no worktree root to compare).
         if cwd_tier == "untrusted":
-            _block(tool_name, cwd, tool_input.get("file_path", ""), worktree_id,
+            _block(tool_name, cwd, tool_input.get(path_key, ""), worktree_id,
                    "untrusted cwd: all mutations are blocked outside repo and worktree paths")
             return
-        file_path = tool_input.get("file_path", "")
+        file_path = tool_input.get(path_key, "")
         decision = classify_path_write(file_path, cwd)
         if not decision.allow:
             _block(tool_name, cwd, file_path, worktree_id, decision.reason)
@@ -782,7 +784,7 @@ def main() -> None:
 
     else:
         # Unknown tool — allow (hook is registered only for
-        # Bash/Edit/Write/Agent/EnterWorktree)
+        # Bash/Edit/Write/NotebookEdit/Agent/EnterWorktree)
         _allow(tool_name, cwd, logged, worktree_id)
 
 

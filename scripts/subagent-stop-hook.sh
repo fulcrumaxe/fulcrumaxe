@@ -61,7 +61,7 @@ REPO_ROOT="${SUBAGENT_STOP_REPO_ROOT_OVERRIDE:-$(fx_own_project_root)}"
 [ -n "$PROJECT_ROOT" ] || PROJECT_ROOT="$(fx_project_root)" || exit 1
 
 # A log filter must never stop the work: without it, read the rest and write nothing.
-_filtered() { python3 "$SCRIPT_DIR/../hooks/log_redaction.py" 2>/dev/null || cat >/dev/null; }
+_filtered() { python3 "$SCRIPT_DIR/../hooks/log_redaction.py" 2>/dev/null || true; cat >/dev/null; }
 
 # ── 1. Parse stdin JSON ────────────────────────────────────────────────────────
 STDIN_JSON=$(cat)
