@@ -1015,6 +1015,12 @@ fi
 # the ritual's exit code.
 bash "$REPO_ROOT/scripts/lib/telemetry.sh" || true
 
+# The engine's own checkout only: the last test run on main (tests/, fx_engine/tests/).
+if [ -f "$OWN_ROOT/engine/manifest.json" ]; then
+  python3 -I "$REPO_ROOT/scripts/lib/full_suite_line.py" \
+    "$(source "$REPO_ROOT/scripts/lib/repo-resolve.sh" && _resolve_code_repo 2>/dev/null)" || true
+fi
+
 # No tests, or a command the gate cannot read: say it in the morning, not at merge.
 python3 -I "$REPO_ROOT/scripts/lib/project_test_command.py" "$OWN_ROOT" check || true
 # Two repositories: one line when the plans repository's copy of the code is behind.

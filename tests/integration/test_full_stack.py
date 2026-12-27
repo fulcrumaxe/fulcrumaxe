@@ -97,7 +97,7 @@ def _post(url: str, body: dict, timeout: int = 10) -> tuple[int, dict | str]:
 # ---------------------------------------------------------------------------
 
 @pytest.fixture(scope="module")
-def api_server() -> Generator[str, None, None]:
+def api_server(tmp_path_factory) -> Generator[str, None, None]:
     """Start the API server on a free port. Yield base URL. Stop on teardown."""
     port = _find_free_port()
 
@@ -116,6 +116,14 @@ def api_server() -> Generator[str, None, None]:
     # Disable auth for integration tests
     env.pop("AF_API_TOKEN", None)
     env.pop("AF_API_KEY", None)
+    # Its own config and state. The gate has to be named for the server to
+    # start; it stays off, and CLAUDE_BIN cannot run anything either.
+    home = tmp_path_factory.mktemp("full-stack")
+    config = home / "config.json"
+    config.write_text(json.dumps({"gates": {"allow_claude_spawn": False}}))
+    env["AF_CONTROL_PLANE_CONFIG"] = str(config)
+    env["AUTONOMOUS_TEAM_STATE_DIR"] = str(home)
+    env["CLAUDE_BIN"] = env["AF_CLAUDE_BIN"] = "/bin/false"  # api.py reads the second
 
     proc = subprocess.Popen(
         [sys.executable, api_script, "--port", str(port)],
@@ -132,9 +140,9 @@ def api_server() -> Generator[str, None, None]:
         proc.wait(timeout=5)
         stdout = proc.stdout.read().decode() if proc.stdout else ""
         stderr = proc.stderr.read().decode() if proc.stderr else ""
-        pytest.skip(
+        pytest.fail(
             f"API server did not start within 20s on port {port}.\n"
-            f"stdout: {stdout[:500]}\nstderr: {stderr[:500]}"
+            f"stdout: {stdout[:500]}\nstderr: {stderr[-500:]}"
         )
 
     yield base_url
@@ -156,10 +164,10 @@ def api_server() -> Generator[str, None, None]:
 # budget, not just the request the test makes. pytest-timeout bounds
 # setup + call + teardown together, and when the server does not come up the
 # fixture spends up to 20s in _wait_for_health plus up to 5s in proc.wait()
-# before it reaches its pytest.skip(). These were written as timeout(10),
+# before it reaches its pytest.fail(). These were written as timeout(10),
 # which is less than that 25s worst case — so on any host where the server
-# fails to start, the bound fires during setup and the test ERRORs instead of
-# skipping. That contradiction was invisible while the marker was inert: the
+# fails to start, the bound fires during setup and hides
+# its message. That contradiction was invisible while the marker was inert: the
 # plugin providing it was never declared (D#2441).
 
 @pytest.mark.timeout(30)
