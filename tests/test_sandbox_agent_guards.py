@@ -52,6 +52,8 @@ def project():
     (wt / "node_modules").symlink_to(main / "node_modules")
     (main / "to-tmp").symlink_to("/tmp")
     (main / "to-worktree").symlink_to(wt / "src")
+    (wt / ".env").symlink_to(main / ".autonomous-team" / "config.json")
+    (wt / "data").symlink_to(main / "scripts")
     yield main, wt, base
     shutil.rmtree(base, ignore_errors=True)
 
@@ -220,6 +222,103 @@ _REFUSED_COMMANDS = [
 def test_a_link_in_the_main_checkout_is_judged_where_it_stands(project, command):
     code, err = _bash(project, command.format(main=project[0]))
     assert code == 2, err
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["rm .env", "rm -f {wt}/.env", "rm data", "rm -rf data", "unlink .env", "mv data kept", "mv {wt}/data {wt}/kept"],
+)
+def test_taking_a_link_away_in_the_worktree_stays_allowed(project, command):
+    code, err = _bash(project, command.format(wt=project[1]))
+    assert code == 0, err
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "rm -rf data/",
+        "rm -rf {wt}/data/",
+        "rm data/shared.sh",
+        "rm data/*",
+        "mv data/ kept",
+        "echo x > .env",
+        "sed -i s/a/b/ .env",
+        "cp src/a.txt data",
+    ],
+)
+def test_reaching_through_a_link_in_the_worktree_is_refused(project, command):
+    code, err = _bash(project, command.format(wt=project[1]))
+    assert code == 2, err
+
+
+@pytest.mark.parametrize("name", ["to-tmp", "to-worktree"])
+def test_the_file_tool_on_a_link_in_the_main_checkout_is_refused(project, name):
+    main, wt, _ = project
+    code, err = _hook(project, "Write", {"file_path": f"{main}/{name}", "content": "x"}, wt)
+    assert code == 2, err
+
+
+_ABS_WRITE = "open('{main}/x.txt', 'w').write('y')"
+_HEREDOC = "python3 - <<'EOF'\n{body}\nEOF"
+
+
+@pytest.mark.parametrize(
+    "around",
+    [
+        "# don't\n{heredoc}",
+        "echo \"it's\" && {heredoc}",
+        "echo 'a \" b'\n{heredoc}",
+        "python3 - <<'EOF' # don't\n{body}\nEOF",
+        "echo \"one\n{heredoc}\ntwo\"",
+    ],
+    ids=["comment", "apostrophe", "quote", "marker-line", "quote-closing-after"],
+)
+def test_a_quote_near_a_heredoc_does_not_end_the_check(project, around):
+    body = _ABS_WRITE.format(main=project[0])
+    code, err = _bash(project, around.format(heredoc=_HEREDOC.format(body=body), body=body))
+    assert code == 2, err
+
+
+def test_a_very_long_payload_does_not_end_the_check(project):
+    body = "p = Path('x')" + " / 'y'" * 4000 + "\n" + _ABS_WRITE.format(main=project[0])
+    code, err = _bash(project, _HEREDOC.format(body=body))
+    assert code == 2, err
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "cd src\ngh api graphql --input q.json",
+        "if true; then gh api graphql --input q.json; fi",
+        "for n in 1; do gh discussion comment $n --body x; done",
+        "if gh discussion edit 5 --body x; then echo ok; fi",
+    ],
+)
+def test_discussion_commands_on_later_lines_and_in_blocks(project, command):
+    code, err = _bash(project, command)
+    assert code == 2, err
+
+
+def test_an_error_in_the_added_checks_leaves_the_older_ones_standing(monkeypatch):
+    from hooks import sandbox_rules as rules
+
+    def boom(*_args, **_kwargs):
+        raise RuntimeError("forced")
+
+    for name in ("_shell_lines", "_cwd_after", "_drop_quoted_comments", "_tokenize_shell_command_missing"):
+        monkeypatch.setattr(rules, name, boom, raising=False)
+    monkeypatch.setattr(os.path, "islink", boom)
+    monkeypatch.setattr(os.path, "lexists", boom)
+    main = str(rules.MAIN_REPO_ROOT)
+    wt = rules._WORKTREE_PREFIXES[0] + "guard-error-test"
+    for command in (
+        f"echo x > {main}/notes.txt",
+        f"rm {main}/notes.txt",
+        "gh pr merge 5",
+        _HEREDOC.format(body=_ABS_WRITE.format(main=main)),
+    ):
+        assert not rules.classify_bash(command, wt).allow, command
+    assert not rules.classify_path_write(f"{main}/notes.txt", wt).allow
 
 
 # Edits whose text holds `..` without writing there.

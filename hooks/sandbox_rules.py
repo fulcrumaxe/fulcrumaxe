@@ -17,6 +17,7 @@ under any worktree root.
 from __future__ import annotations
 
 import ast
+import functools
 import os
 import re
 import shlex
@@ -2230,6 +2231,24 @@ def _is_ephemeral_tmp_path(path: str) -> bool:
     )
 
 
+def _on_error(value):
+    """For a judgement that may only add refusals: an error in it gives
+    *value*, which leaves the other judgements to answer, and never ends the
+    hook (a hook that dies lets the whole call through)."""
+
+    def wrap(fn):
+        @functools.wraps(fn)
+        def guarded(*args, **kwargs):
+            try:
+                return fn(*args, **kwargs)
+            except Exception:
+                return value
+
+        return guarded
+
+    return wrap
+
+
 def _real_path(path: str) -> str:
     """Return where a write to the absolute *path* really lands.
 
@@ -2245,7 +2264,7 @@ def _real_path(path: str) -> str:
     lexical = os.path.normpath(path)
     try:
         real = os.path.realpath(path)
-    except (OSError, ValueError):
+    except Exception:
         return lexical
     if "node_modules" in lexical.split("/") and "node_modules" in real.split("/"):
         return lexical
@@ -2256,6 +2275,29 @@ def _real_path(path: str) -> str:
     return real
 
 
+@_on_error(frozenset())
+def _removed_operands(segment: list[str]) -> set[str]:
+    """The operands of rm, unlink or mv that name an entry to take away.
+
+    For a link that is the link itself, not what it points to. A trailing
+    slash or a glob reaches through it, so those are left out.
+    """
+    pos = _segment_command_position(segment)
+    if pos is None:
+        return set()
+    name = os.path.basename(segment[pos])
+    if name not in ("rm", "unlink", "mv"):
+        return set()
+    operands = [t for t in segment[pos + 1 :] if not t.startswith("-") and ">" not in t and "<" not in t]
+    if name == "mv" and not any(t in ("-t", "--target-directory") or t.startswith("--target-directory=") for t in segment):
+        operands = operands[:-1]
+    return {
+        t for t in operands
+        if not t.endswith(("/", "/.", "/..")) and not set(t) & set("*?[{")
+    }
+
+
+@_on_error([])
 def _relative_write_operands(segment: list[str]) -> list[str]:
     """The relative operands of one write-candidate segment that it may write.
 
@@ -2303,31 +2345,39 @@ def _relative_write_operands(segment: list[str]) -> list[str]:
     return found
 
 
+@_on_error(None)
 def _evaluate_relative_candidate(
-    value: str, base: Path, worktree_resolved: Path
+    value: str, base: Path, worktree_resolved: Path, *, removed: bool = False
 ) -> Optional["Decision"]:
     """Judge a relative operand, from *base*, the way an absolute one is judged."""
     first = value.split("/", 1)[0]
     # A token that names nothing here and does not walk up is not treated as a path.
     if first not in ("..", ".") and not os.path.lexists(os.path.join(str(base), first)):
         return None
-    return _evaluate_unenumerated_candidate(os.path.join(str(base), value), worktree_resolved)
+    return _evaluate_unenumerated_candidate(
+        os.path.join(str(base), value), worktree_resolved, removed=removed
+    )
 
 
-def _places(path: str) -> list[str]:
+def _places(path: str, *, removed: bool = False) -> list[str]:
     """Every place a write to *path* touches.
 
-    Where it lands, and, when the last name is a link, the link itself: rm, mv
-    and `ln -sfn` act on the link, not on what it points to.
+    Where it lands, and, when the last name is a link, where the link itself
+    stands. With *removed* (rm, mv of the entry) only the link is touched.
+    On an error: the path as written.
     """
-    found = [_real_path(path)]
-    bare = path.rstrip("/")
-    if bare and os.path.islink(bare):
-        parent, name = os.path.split(bare)
-        place = os.path.join(_real_path(parent or "."), name)
-        if place not in found:
-            found.append(place)
-    return found
+    try:
+        bare = path.rstrip("/")
+        if bare and os.path.islink(bare):
+            parent, name = os.path.split(bare)
+            place = os.path.join(_real_path(parent or "."), name)
+            if removed and bare == path:
+                return [place]
+            real = _real_path(path)
+            return [real] if place == real else [real, place]
+        return [_real_path(path)]
+    except Exception:
+        return [os.path.normpath(path)]
 
 
 # Python calls that write, by the positions of the arguments they write to.
@@ -2346,6 +2396,7 @@ _PY_PATH_WRITE_METHODS = frozenset(
 )
 
 
+@_on_error([])
 def _python_write_targets(payload: str) -> list[str]:
     """The literal paths a python payload writes to.
 
@@ -2435,10 +2486,11 @@ def _python_write_targets(payload: str) -> list[str]:
     return [t for t in targets if t and not t.startswith(("/", "~", "$"))]
 
 
-def _cwd_after(command: str, cwd: str) -> Path:
+@_on_error(None)
+def _cwd_after(command: str, cwd: str) -> Optional[Path]:
     """The folder the shell is in after the `cd`s written in *command*."""
     effective = Path(cwd)
-    tokens = _tokenize_punctuation_aware(command)
+    tokens = _tokenize_shell_command(command)
     for i, tok in enumerate(tokens[:-1]):
         if tok == "cd" and not tokens[i + 1].startswith("-"):
             target = Path(_expand_home_prefix(tokens[i + 1]))
@@ -2510,15 +2562,33 @@ def _shell_lines(command: str) -> str:
     return "".join(out)
 
 
+def _run_segments(command: str):
+    """The words of each command *command* runs, shell keywords and leading
+    `NAME=value` taken off: `if gh ...`, `then bash x.sh`."""
+    stops = _SHELL_SEPARATORS | _SUBSHELL_BRACE_SEPARATORS
+    lead = ("if", "then", "elif", "else", "while", "until", "do", "!", "time")
+    for tokens, start, end in _find_real_command_segments(_shell_lines(command), lambda _tok: True):
+        segment: list[str] = []
+        for tok in tokens[start:end]:
+            if tok in stops:
+                break
+            if not segment and (tok in lead or ("=" in tok and _ENV_PREFIX_RE.match(tok))):
+                continue
+            segment.append(tok)
+        if segment:
+            yield segment
+
+
+@_on_error(False)
 def _gh_discussion_change(command: str) -> bool:
     """True if *command* runs `gh discussion` with anything but view or list."""
-    lines = _shell_lines(command)
-    stops = _SHELL_SEPARATORS | _SUBSHELL_BRACE_SEPARATORS
-    for tokens, start, end in _find_real_command_segments(lines, _is_gh_token):
+    for segment in _run_segments(command):
+        if not _is_gh_token(segment[0]):
+            continue
         words: list[str] = []
         skip = False
-        for tok in tokens[start + 1 : end]:
-            if tok in stops or ">" in tok:
+        for tok in segment[1:]:
+            if ">" in tok:
                 break
             if skip:
                 skip = False
@@ -2534,11 +2604,16 @@ def _gh_discussion_change(command: str) -> bool:
     return False
 
 
+@_on_error(False)
 def _gh_graphql_from_file(command: str) -> bool:
     """True for `gh api graphql --input`: the query is in a file nothing here reads."""
-    for tokens, start, end in _gh_api_command_segments(command):
-        segment = tokens[start:end]
-        if "graphql" in segment and any(t == "--input" or t.startswith("--input=") for t in segment):
+    for segment in _run_segments(command):
+        if (
+            _is_gh_token(segment[0])
+            and segment[1:2] == ["api"]
+            and "graphql" in segment
+            and any(t == "--input" or t.startswith("--input=") for t in segment)
+        ):
             return True
     return False
 
@@ -2551,6 +2626,7 @@ _TEAM_LEAD_SCRIPTS: dict[str, Optional[frozenset[str]]] = {
 }
 
 
+@_on_error(None)
 def _team_lead_script_call(command: str) -> Optional[str]:
     """Return the name of a Team-Lead-only script that *command* runs, or None.
 
@@ -2558,18 +2634,7 @@ def _team_lead_script_call(command: str) -> Optional[str]:
     counts, the worktree's own copy too. `bash -n`, reading and `git add` are
     not runs.
     """
-    lines = _shell_lines(command)
-    stops = _SHELL_SEPARATORS | _SUBSHELL_BRACE_SEPARATORS
-    for tokens, start, end in _find_real_command_segments(lines, lambda _tok: True):
-        segment = []
-        for tok in tokens[start:end]:
-            if tok in stops:
-                break
-            if not segment and tok in ("if", "then", "elif", "else", "while", "until", "do", "!"):
-                continue
-            segment.append(tok)
-        if not segment:
-            continue
+    for segment in _run_segments(command):
         name = os.path.basename(segment[0])
         index = 0
         is_shell = name in _SHELL_DASH_C_INTERPRETERS
@@ -3244,7 +3309,9 @@ def _looks_like_real_fs_path(candidate: str, worktree_resolved: Path) -> bool:
         return False
 
 
-def _evaluate_unenumerated_candidate(candidate: str, worktree_resolved: Path) -> Optional["Decision"]:
+def _evaluate_unenumerated_candidate(
+    candidate: str, worktree_resolved: Path, *, removed: bool = False
+) -> Optional["Decision"]:
     """Judge one path candidate found by `_classify_unenumerated_write`'s
     token scan. Returns a block Decision, or None to keep looking.
 
@@ -3265,7 +3332,7 @@ def _evaluate_unenumerated_candidate(candidate: str, worktree_resolved: Path) ->
     # Asked of the name as written: /dev/stderr is a link to a terminal or pipe.
     if _is_kernel_device(spelled) or _is_input_only_device(spelled):
         return None
-    for literal in _places(spelled):
+    for literal in _places(spelled, removed=removed and spelled == candidate):
         if _is_kernel_device(literal) or _is_input_only_device(literal):
             continue
         if _is_ephemeral_tmp_path(literal):
@@ -3789,6 +3856,7 @@ def _strip_heredoc_bodies_capturing(command: str) -> tuple[str, list[tuple[str, 
     return "\n".join(out_lines), captured
 
 
+@_on_error(())
 def _heredoc_cwds(command: str, cwd: str) -> list[Path]:
     """For each heredoc `_strip_heredoc_bodies_capturing` captures, the folder
     the shell is in where it starts."""
@@ -3804,7 +3872,7 @@ def _heredoc_cwds(command: str, cwd: str) -> list[Path]:
         if match is None:
             continue
         if _heredoc_feeding_kind(line[: match.start()]) is not None:
-            found.append(_cwd_after("\n".join(shell), cwd))
+            found.append(_cwd_after("\n".join(shell), cwd) or Path(cwd))
         while i < len(lines):
             body = lines[i]
             i += 1
@@ -4005,8 +4073,11 @@ def _scan_command_segments(
 
             # A relative operand is resolved from where the shell is, then
             # judged like the absolute path it lands on.
+            removed = _removed_operands(segment)
             for value in _relative_write_operands(segment):
-                decision = _evaluate_relative_candidate(value, effective_cwd, worktree_resolved)
+                decision = _evaluate_relative_candidate(
+                    value, effective_cwd, worktree_resolved, removed=value in removed
+                )
                 if decision is not None:
                     return decision
 
@@ -4022,7 +4093,9 @@ def _scan_command_segments(
                 if match is None:
                     continue
                 candidate = os.path.normpath(match.group(1))
-                decision = _evaluate_unenumerated_candidate(candidate, worktree_resolved)
+                decision = _evaluate_unenumerated_candidate(
+                    candidate, worktree_resolved, removed=tok in removed
+                )
                 if decision is not None:
                     return decision
 
@@ -4054,7 +4127,10 @@ def _scan_command_segments(
                             return decision
 
     if depth < _MAX_HEREDOC_RECURSION_DEPTH:
-        for (kind, payload), here in zip(heredoc_payloads, _heredoc_cwds(command, cwd)):
+        cwds = _heredoc_cwds(command, cwd)
+        for index, (kind, payload) in enumerate(heredoc_payloads):
+            # Every captured body is judged, whether or not its folder is known.
+            here = cwds[index] if index < len(cwds) else Path(cwd)
             if kind == "python":
                 # Same gate as the `-c` payload above: deep-scan only when
                 # the body itself demonstrates write intent.
@@ -4887,11 +4963,14 @@ def classify_bash(command: str, cwd: str) -> Decision:
     decision = _classify_bash_text(command, cwd)
     if not decision.allow or has_unvettable_span(command):
         return decision
-    bare = _drop_quoted_comments(command)
-    if bare != command:
-        second = _classify_bash_text(bare, cwd)
-        if not second.allow:
-            return second
+    try:
+        bare = _drop_quoted_comments(command)
+        if bare != command:
+            second = _classify_bash_text(bare, cwd)
+            if not second.allow:
+                return second
+    except Exception:
+        pass  # the first reading stands
     return decision
 
 
@@ -5189,10 +5268,10 @@ def classify_path_write(file_path: str, cwd: str) -> Decision:
     # (source, not live state), even though the same basename stays refused
     # as a Bash operand via _protected_basename_operand() (step 1d), which
     # still checks the full union and is unchanged by this split.
-    landed = _real_path(os.path.join(cwd, file_path))
+    places = _places(os.path.join(cwd, file_path))
 
     # Dial-registry files are protected regardless of their location.
-    for spelled in (file_path, landed):
+    for spelled in (file_path, *places):
         if _is_dial_protected_path(spelled, suffixes=_DIAL_WRITE_PROTECTED_SUFFIXES):
             return Decision(
                 allow=False,
@@ -5203,12 +5282,13 @@ def classify_path_write(file_path: str, cwd: str) -> Decision:
     # same exemption classify_bash's `sed -i /tmp/x` already gets via
     # `_is_ephemeral_tmp_path`. Before this, `Write /tmp/x` and `sed -i
     # /tmp/x` gave different answers for the identical operation.
-    if _is_ephemeral_tmp_path(landed):
-        return Decision(allow=True, reason="")
-
     worktree_root = _worktree_root_from_cwd(cwd)
     try:
-        if Path(landed).is_relative_to(Path(worktree_root).resolve()):
+        if all(
+            _is_ephemeral_tmp_path(landed)
+            or Path(landed).is_relative_to(Path(worktree_root).resolve())
+            for landed in places
+        ):
             return Decision(allow=True, reason="")
     except Exception:
         pass
