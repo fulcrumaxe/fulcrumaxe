@@ -277,7 +277,7 @@
     "scripts/loop-watchdog.sh": "5a345f1692fedb66cde93d89ff5b8f4c658605f57c8544b60af47dab6e4e677f",
     "scripts/mark-memories-hardwired.sh": "9cc5e335146c3fb9004a4e047ee4a82a4fd262f6c4705441f493f6115c979b78",
     "scripts/measure-cache-hit.sh": "1be81af33da75f5a91f3361705558917bd1b35352460d914ecbb7a389934408b",
-    "scripts/measure-pytest-baseline.sh": "5ee1c287a08575f685c28177d318f7c47f32f0062ef240c82f3e8f7e23395b2f",
+    "scripts/measure-pytest-baseline.sh": "22c34fc6fed8be3bab1e99e955a93a8492c1fa22462de477c62780192695acfb",
     "scripts/measure-spawn-context.sh": "0a3508460a4fc2e0b822d5260257a1f80aeedc185c6f623637c04f86e2328de1",
     "scripts/memory-triage.sh": "7a7cfe4025deb25ec14379d7a7ed9865a4d7f6138260992e91b2c7cc04272876",
     "scripts/memory-triage/apply-tiers.sh": "3affc2fe4433f58acd6256af4857c95c74e0951581fd6053b854f9362eef48c2",

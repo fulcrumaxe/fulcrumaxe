@@ -115,6 +115,26 @@ PYEOF
   assert_exit "killed run's record has complete:false" 0 "$?"
 fi
 
+echo "-- a killed run, or one without junit-xml, is not a result --"
+for stub in "exit 137" "kill -9 \$\$" "exit 0"; do
+  NR_DIR="$(mktemp -d -p "$SCRATCH")"
+  PYTEST_BASELINE_TEST_ARGV="$stub" \
+  PYTEST_BASELINE_TEST_CAP_SECONDS=30 \
+  PYTEST_BASELINE_SKIP_SERIALIZE_GUARD=1 \
+    timeout 30 bash "$HARNESS" --arm idle --out "$NR_DIR" >/dev/null 2>&1
+  python3 - "$NR_DIR" <<'PYEOF'
+import json, pathlib, sys
+record = json.load(open(next(pathlib.Path(sys.argv[1]).glob("*.json"))))
+sys.exit(0 if record["complete"] is False and record["timed_out"] is False else 1)
+PYEOF
+  assert_exit "'$stub' with no junit-xml is complete:false" 0 "$?"
+done
+python3 "$LIB" manifest --junit-xml "$SCRATCH/no-such.xml" >/dev/null 2>&1
+assert_exit "manifest refuses a missing junit-xml" 1 "$?"
+: > "$SCRATCH/empty.xml"
+python3 "$LIB" check --manifest "$FIXTURES_PR3/manifest-valid.json" --junit-xml "$SCRATCH/empty.xml" >/dev/null 2>&1
+assert_exit "check refuses an empty junit-xml" 1 "$?"
+
 # ── Item 6: state_dir is never production state ────────────────────────────
 echo "-- item 6: state_dir never points at ~/.autonomous-forever-state --"
 if [ -n "$KILLED_RECORD" ]; then
