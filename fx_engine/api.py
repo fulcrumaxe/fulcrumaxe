@@ -95,7 +95,7 @@ from fx_engine.plugin_loader import PluginLoader  # noqa: E402
 from fx_engine.budget import BudgetTracker  # noqa: E402
 from fx_engine.cost_tracker import CostTracker  # noqa: E402
 from fx_engine.config_watcher import ConfigWatcher  # noqa: E402
-from fx_engine.control_plane import ControlPlane  # noqa: E402
+from fx_engine.control_plane import _DEFAULT_GATES, ControlPlane  # noqa: E402
 from fx_engine.dashboard import get_dashboard_html  # noqa: E402
 from fx_engine.event_bus import (  # noqa: E402
     AgentOutputEvent,
@@ -3725,7 +3725,11 @@ class _Handler(BaseHTTPRequestHandler):
                     return
                 cp = ControlPlane()
                 cp.load()
-                cp.set(key, value)
+                try:
+                    cp.set(key, value)
+                except ValueError as exc:  # a dial key, or a config that does not parse
+                    self._err(400, str(exc))
+                    return
                 self._ok({"ok": True, "key": key, "value": value}, remaining=remaining, extra_headers=dep)
 
             elif path == "/sessions/start":
@@ -4183,8 +4187,8 @@ def main(argv: list[str] | None = None) -> None:
         new_gates = new.get("gates", {})
         all_gate_keys = set(old_gates) | set(new_gates)
         for gate_key in sorted(all_gate_keys):
-            old_val = old_gates.get(gate_key)
-            new_val = new_gates.get(gate_key)
+            old_val = old_gates.get(gate_key, _DEFAULT_GATES.get(gate_key))
+            new_val = new_gates.get(gate_key, _DEFAULT_GATES.get(gate_key))
             if old_val != new_val:
                 _api_logger.info("gate change: %s: %s -> %s", gate_key, old_val, new_val)
                 get_bus().publish(GateChangeEvent(

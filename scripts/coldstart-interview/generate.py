@@ -93,6 +93,17 @@ AUTONOMY_QUESTION_TO_DIAL = {
     "intent_generate_level": "intent.generate",
 }
 
+# What the engine does when a config says nothing: what an absent gate or dial
+# level is compared with. Mirrors control_plane.py, like the ceilings above.
+BUILTIN_DEFAULTS = {
+    "gates.human_approval_before_merge": False,
+    "gates.security_review": True,
+    "dials.agent.spawn": 4,
+    "dials.merge.fast-path": 2,
+    "dials.external.system": 1,
+    "dials.intent.generate": 1,
+}
+
 DEFAULT_MANIFEST = Path(__file__).parent / "questions.json"
 
 # Sibling data table driving active_roles derivation (Spec item 2, D#1622 Batch
@@ -457,11 +468,28 @@ def merge_config(existing: dict, new: dict, unanswered: set = frozenset(), allow
         written.append((key, value))
         return True
 
+    # Set up or changed since install. The installed config already carries a
+    # gates section, so that alone says nothing about the dials.
+    changed = any(k in existing for k in ("dials", "audit_log"))
+
+    def loosens_the_default(key, value) -> bool:
+        """For a gate or dial the file does not name: true when the answer must
+        not be written, because it allows more than the built-in default."""
+        default = BUILTIN_DEFAULTS.get(key)
+        in_use = changed or (key.startswith("gates.") and "gates" in existing)
+        if not in_use or default is None or key in allow or not _looser(key, default, value):
+            return False
+        if key not in unanswered and key not in unreached:
+            kept.append((key, default, value))
+        return True
+
     for key, value in new.items():
         old = existing.get(key)
         if key in ("project", "gates"):
             section = dict(old) if isinstance(old, dict) else {}
             for name, item in value.items():
+                if name not in section and loosens_the_default(f"{key}.{name}", item):
+                    continue
                 if settle(f"{key}.{name}", name in section, section.get(name), item):
                     section[name] = item
             merged[key] = section
@@ -472,6 +500,8 @@ def merge_config(existing: dict, new: dict, unanswered: set = frozenset(), allow
                 if existing and f"dials.{name}" in unreached:
                     continue
                 if not isinstance(have, dict):
+                    if loosens_the_default(f"dials.{name}", dial["level"]):
+                        continue
                     dials[name] = dial
                     written.append((f"dials.{name}", dial["level"]))
                     continue
