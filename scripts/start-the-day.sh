@@ -736,7 +736,7 @@ else
   echo ""
   echo "  Subscription:"
   python3 "$REPO_ROOT/fx_engine/subscription_usage.py" 2>/dev/null | sed 's/^/    /' || echo "    (subscription_usage.py failed)"
-  python3 "$REPO_ROOT/fx_engine/subscription_usage.py" --weekly 2>/dev/null | head -3 | sed 's/^/    /' || true
+  python3 "$REPO_ROOT/fx_engine/subscription_usage.py" --weekly 2>/dev/null | head -4 | sed 's/^/    /' || true
 
   echo ""
   echo "  Self-observe gate:"
@@ -1017,6 +1017,12 @@ bash "$REPO_ROOT/scripts/lib/telemetry.sh" || true
 
 # A lower dial chosen in config.json that the spawn check does not use.
 python3 -I "$REPO_ROOT/scripts/lib/dial_config_line.py" || true
+
+# The engine's own checkout only: the last test run on main (tests/, fx_engine/tests/).
+if [ -f "$OWN_ROOT/engine/manifest.json" ]; then
+  python3 -I "$REPO_ROOT/scripts/lib/full_suite_line.py" \
+    "$(source "$REPO_ROOT/scripts/lib/repo-resolve.sh" && _resolve_code_repo 2>/dev/null)" || true
+fi
 
 # No tests, or a command the gate cannot read: say it in the morning, not at merge.
 python3 -I "$REPO_ROOT/scripts/lib/project_test_command.py" "$OWN_ROOT" check || true

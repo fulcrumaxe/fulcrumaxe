@@ -12,10 +12,10 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1976 |
-| project | 432 |
-| unclear | 1304 |
-| files | 699 |
+| engine | 1980 |
+| project | 421 |
+| unclear | 1306 |
+| files | 700 |
 
 | File | engine | project | unclear |
 |---|---|---|---|
@@ -120,7 +120,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | fx_engine/tests/test_run_analyst.py | 0 | 1 | 8 |
 | fx_engine/tests/test_scheduled_jobs_status.py | 1 | 0 | 1 |
 | fx_engine/tests/test_spawn_activity.py | 4 | 0 | 1 |
-| fx_engine/tests/test_spawn_anchoring.py | 3 | 5 | 8 |
+| fx_engine/tests/test_spawn_anchoring.py | 3 | 2 | 8 |
 | fx_engine/tests/test_spawn_diff.py | 3 | 0 | 18 |
 | fx_engine/tests/test_spawn_inspect.py | 1 | 0 | 2 |
 | fx_engine/tests/test_spawn_payload.py | 1 | 0 | 2 |
@@ -341,7 +341,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/spec-context-oracle.py | 1 | 0 | 1 |
 | scripts/start-dashboard.sh | 6 | 0 | 3 |
 | scripts/start-live-analyst.sh | 3 | 0 | 0 |
-| scripts/start-the-day.sh | 40 | 0 | 4 |
+| scripts/start-the-day.sh | 42 | 0 | 4 |
 | scripts/stop-dashboard.sh | 1 | 0 | 0 |
 | scripts/stop-live-analyst.sh | 1 | 0 | 0 |
 | scripts/subagent-stop-hook.sh | 0 | 0 | 5 |
@@ -379,7 +379,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/backend/test_repo_root.py | 0 | 0 | 1 |
 | tests/conftest.py | 0 | 0 | 1 |
 | tests/integration/test_full_stack.py | 2 | 1 | 1 |
-| tests/integration/test_tui_screenshot_infra.py | 4 | 8 | 3 |
+| tests/integration/test_tui_screenshot_infra.py | 4 | 8 | 4 |
 | tests/lib/pre-spawn-check-fixture.sh | 1 | 0 | 0 |
 | tests/lib/repo-root-fixture.sh | 0 | 0 | 1 |
 | tests/orchestrator/test_auto_routed_marker.py | 1 | 0 | 2 |
@@ -394,7 +394,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_api_smoke.py | 1 | 1 | 0 |
 | tests/test_append_loop_metrics.sh | 4 | 0 | 0 |
 | tests/test_assert_not_contains_dash_needle.sh | 1 | 1 | 0 |
-| tests/test_audit_dashboard_tiles.py | 3 | 0 | 10 |
+| tests/test_audit_dashboard_tiles.py | 3 | 0 | 11 |
 | tests/test_audit_registered_hooks.sh | 2 | 0 | 0 |
 | tests/test_audit_replay.py | 2 | 0 | 0 |
 | tests/test_audit_repo_plane.py | 3 | 0 | 22 |
@@ -459,7 +459,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_discussion_close_guard.sh | 2 | 0 | 0 |
 | tests/test_discussion_merge_count.sh | 7 | 0 | 1 |
 | tests/test_dispatcher_manifest_change.sh | 2 | 0 | 0 |
-| tests/test_docs_writer.py | 3 | 9 | 1 |
+| tests/test_docs_writer.py | 3 | 7 | 1 |
 | tests/test_docs_writer_push_plane.sh | 2 | 2 | 0 |
 | tests/test_drain_pending_prs.sh | 2 | 0 | 6 |
 | tests/test_echo_site_sanitization.sh | 6 | 0 | 3 |
@@ -491,7 +491,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_identifier_gate_allowlist_anchor.sh | 2 | 0 | 0 |
 | tests/test_identifier_rewrite_project_name.sh | 8 | 0 | 0 |
 | tests/test_identifier_rules_resolve.sh | 6 | 0 | 0 |
-| tests/test_incident_commander.py | 9 | 11 | 1 |
+| tests/test_incident_commander.py | 9 | 9 | 1 |
 | tests/test_install_both_layouts.sh | 3 | 0 | 1 |
 | tests/test_install_ignore.sh | 2 | 0 | 0 |
 | tests/test_install_sandbox_hook.sh | 2 | 0 | 0 |
@@ -520,7 +520,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_metrics.py | 1 | 2 | 0 |
 | tests/test_muse_spawn_prompt.sh | 3 | 1 | 2 |
 | tests/test_no_dead_role_refs.py | 2 | 4 | 3 |
-| tests/test_no_dead_team_lead_address.py | 3 | 6 | 3 |
+| tests/test_no_dead_team_lead_address.py | 3 | 4 | 3 |
 | tests/test_no_duplicate_test_basenames.py | 1 | 0 | 1 |
 | tests/test_no_hardcoded_checkout_paths_guard.sh | 5 | 0 | 1 |
 | tests/test_no_hardcoded_repo_refs.py | 2 | 0 | 10 |
@@ -607,7 +607,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_repo_divergence.py | 5 | 0 | 1 |
 | tests/test_repo_plane_cutover_gate.py | 3 | 0 | 2 |
 | tests/test_repo_plane_fail_loud.py | 2 | 0 | 0 |
-| tests/test_repo_plane_ledger.py | 4 | 4 | 11 |
+| tests/test_repo_plane_ledger.py | 6 | 4 | 11 |
 | tests/test_repo_resolve.py | 2 | 0 | 4 |
 | tests/test_repo_resolve.sh | 2 | 0 | 0 |
 | tests/test_repo_resolve_planes.py | 2 | 0 | 0 |
@@ -626,7 +626,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_run_pr_tests_routing.sh | 4 | 0 | 1 |
 | tests/test_run_pr_tests_tree_guard.sh | 4 | 0 | 0 |
 | tests/test_run_scenarios_dry_run.sh | 3 | 0 | 0 |
-| tests/test_runbook_writer.py | 11 | 8 | 0 |
+| tests/test_runbook_writer.py | 11 | 6 | 0 |
 | tests/test_sandbox_agent_guards.py | 0 | 0 | 2 |
 | tests/test_sandbox_head_flip_warn.sh | 2 | 0 | 1 |
 | tests/test_sandbox_hook.sh | 2 | 0 | 1 |
@@ -660,7 +660,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_spawn_pr_number_plumbing.py | 1 | 0 | 2 |
 | tests/test_spawn_template_repo_plane.sh | 2 | 0 | 3 |
 | tests/test_spawn_templates_repo_var.py | 1 | 0 | 1 |
-| tests/test_spec_context_oracle.py | 4 | 1 | 1 |
+| tests/test_spec_context_oracle.py | 3 | 0 | 1 |
 | tests/test_spec_external_docs_first_party.py | 3 | 1 | 5 |
 | tests/test_spec_file_list.py | 1 | 0 | 1 |
 | tests/test_spec_frontmatter_placement.py | 2 | 0 | 1 |
@@ -673,6 +673,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_start_the_day_selfheal.sh | 16 | 1 | 0 |
 | tests/test_start_the_day_sync_block.sh | 3 | 0 | 9 |
 | tests/test_state_dir_helper.sh | 2 | 0 | 0 |
+| tests/test_state_dir_is_the_runs_own.py | 1 | 1 | 0 |
 | tests/test_state_dir_resolver_guard.sh | 2 | 0 | 0 |
 | tests/test_state_paths.py | 2 | 4 | 3 |
 | tests/test_state_symlinks_in_worktree.sh | 2 | 1 | 9 |

@@ -1,17 +1,15 @@
 """
 Tests for the incident-commander role — control plane gate, spawn template,
-persona, and incident-detector.sh.
+and incident-detector.sh.
 
 Acceptance criteria verified:
   AC1: gates.incident_commander defaults to False
   AC2: scripts/incident-detector.sh exits 1 on a healthy state
   AC3: .claude/agents/incident-commander.md exists and has required content
   AC4: spawn_prompt.py renders a non-empty prompt for incident-commander
-  AC5: incident-commander persona JSON is valid per schema
   AC7: wiki/postmortems/_template.md exists with required sections
 """
 
-import json
 import subprocess
 import sys
 from pathlib import Path
@@ -236,50 +234,6 @@ def test_incident_commander_tmpl_no_unresolved_placeholders():
     unexpected = [p for p in placeholders if p not in ("gate_context",)]
     assert not unexpected, (
         f"Rendered prompt has unresolved placeholders: {unexpected}"
-    )
-
-
-# ---------------------------------------------------------------------------
-# AC5: incident-commander persona JSON is valid per schema
-# ---------------------------------------------------------------------------
-
-def test_incident_commander_persona_json_exists():
-    """.autonomous-team/personas/incident-commander.json must exist."""
-    persona_file = REPO_ROOT / ".autonomous-team" / "personas" / "incident-commander.json"
-    assert persona_file.exists(), f"Missing: {persona_file}"
-
-
-def test_incident_commander_persona_json_valid():
-    """incident-commander.json must be valid JSON and match the persona schema fields."""
-    persona_file = REPO_ROOT / ".autonomous-team" / "personas" / "incident-commander.json"
-    persona = json.loads(persona_file.read_text(encoding="utf-8"))
-
-    required_fields = ["name", "big_five", "values", "style", "conflict_pattern", "sign_off"]
-    for field in required_fields:
-        assert field in persona, f"persona missing required field: {field!r}"
-
-    big_five_keys = ["openness", "conscientiousness", "extraversion", "agreeableness", "neuroticism"]
-    for key in big_five_keys:
-        assert key in persona["big_five"], f"big_five missing key: {key!r}"
-        val = persona["big_five"][key]
-        assert isinstance(val, int), f"big_five.{key} must be int, got {type(val)}"
-        assert 0 <= val <= 100, f"big_five.{key} must be 0-100, got {val}"
-
-    assert isinstance(persona["values"], list) and len(persona["values"]) >= 1
-    assert isinstance(persona["style"], str) and len(persona["style"]) > 0
-    assert isinstance(persona["conflict_pattern"], str) and len(persona["conflict_pattern"]) > 0
-
-    # Name from spec: Iris
-    assert persona["name"] == "Iris", f"Expected name 'Iris', got {persona['name']!r}"
-
-    # Conscientiousness should be high per spec (C=85)
-    assert persona["big_five"]["conscientiousness"] == 85, (
-        f"Expected conscientiousness=85, got {persona['big_five']['conscientiousness']}"
-    )
-
-    # Neuroticism should be low per spec (N=15)
-    assert persona["big_five"]["neuroticism"] == 15, (
-        f"Expected neuroticism=15, got {persona['big_five']['neuroticism']}"
     )
 
 

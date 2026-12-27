@@ -165,10 +165,9 @@ fi
 # via explicit --ignore; --continue-on-collection-errors is deliberately NOT
 # used (it would convert "the suite did not run" into "the suite ran with
 # more errors", erasing the distinction this measurement exists to preserve).
-# tests/test_next_work.py is ignored because pytest-timeout is not installed
-# on this host (verified: ModuleNotFoundError), so there is no per-test bound
-# available for it — without the ignore every run dies on the outer timeout
-# and produces no record at all.
+# No file is at tests/test_next_work.py any more, so the ignore of it hides
+# nothing (fx_engine/tests/test_next_work.py runs). It stays because records are
+# only comparable when this argv is the same.
 PATH_SCOPE_ARGV="python3 -m pytest tests/ fx_engine/tests/ --ignore=archive/ --ignore=tests/test_next_work.py -q --tb=no -p no:cacheprovider"
 
 T0=$(date +%s)

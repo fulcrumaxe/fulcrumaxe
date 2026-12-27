@@ -394,6 +394,22 @@ class TestAuditTilesIntegration:
             f"Scoped tiles without RPC method: {[r.tile_path for r in unknown]}"
         )
 
+    def test_an_error_component_is_not_counted_as_a_tile(self):
+        names = [Path(r.tile_path).name for r in _mod.audit_tiles()]
+        assert "TileFetchError.tsx" not in names
+
+    def test_another_error_named_file_with_an_unknown_source_is_reported(self, tmp_path, monkeypatch):
+        stats = tmp_path / "dashboard" / "src" / "pages" / "stats"
+        stats.mkdir(parents=True)
+        (stats / "BuildError.tsx").write_text("export default () => fetch('/x')\n")
+        (stats / "TileFetchError.tsx").write_text("export default () => null\n")
+        monkeypatch.setattr(_mod, "REPO_ROOT", tmp_path)
+        monkeypatch.setattr(_mod, "TILE_DIRS", [stats])
+
+        found = {Path(r.tile_path).name: r.rpc_method for r in _mod.audit_tiles()}
+
+        assert found == {"BuildError.tsx": "(unknown)"}
+
     def test_generate_report_produces_markdown(self):
         results = _mod.audit_tiles()
         report = _mod.generate_report(results)

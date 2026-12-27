@@ -844,10 +844,12 @@ def _human_output(data: dict, stale_message: str | None) -> str:
         # Append weekly numbers if present (gates.subscription_throttle_weekly)
         weekly = sub.get("weekly")
         if weekly and isinstance(weekly, dict):
-            spct = weekly.get("weekly_pct_sonnet", 0.0)
-            opct = weekly.get("weekly_pct_opus", 0.0)
+            spct, opct = (
+                "not known" if pct is None else f"{pct:.1f}%"
+                for pct in (weekly.get("weekly_pct_sonnet"), weekly.get("weekly_pct_opus"))
+            )
             ttr = weekly.get("time_to_reset", "?")
-            sub_line += f"  |  weekly sonnet={spct:.1f}%  opus={opct:.1f}%  reset_in={ttr}"
+            sub_line += f"  |  weekly sonnet={spct}  opus={opct}  reset_in={ttr}"
         lines.append(sub_line)
         lines.append("")
 

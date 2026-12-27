@@ -1,0 +1,82 @@
+name: test suite (tests, fx_engine/tests)
+
+# The Python tests under tests/ and fx_engine/tests/, once for every push to
+# main. Test files elsewhere in the tree are not run here. It is not a
+# pull-request check: it takes about 25 minutes. The last result is shown at
+# the start of the day in the engine's own checkout
+# (scripts/lib/full_suite_line.py).
+#
+# No concurrency group, on purpose: a burst of merges must not cancel runs.
+
+on:
+  push:
+    branches: [main]
+  # By hand, to accept a lower test count after tests were removed on purpose.
+  workflow_dispatch:
+    inputs:
+      accept_count_drop:
+        description: Accept fewer collected tests than the last green run
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read # reads the last green run's report
+
+jobs:
+  suite:
+    name: pytest tests/ and fx_engine/tests/
+    runs-on: ubuntu-latest
+    if: vars.CI_DISABLED != 'true'
+    # The suite's own cap is 3600s; this leaves room for checkout and install.
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # some tests read history and origin/main
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python3 -m pip install --upgrade pip
+          python3 -m pip install -r requirements.txt aiohttp
+
+      - name: Run the suite
+        run: |
+          bash scripts/measure-pytest-baseline.sh \
+            --arm idle \
+            --out "$RUNNER_TEMP/suite/records" \
+            --junit-out "$RUNNER_TEMP/suite/junit.xml" \
+            --cap-seconds 3600
+
+      - name: Fetch the last green run's report
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Only a run of main's own code counts, not a fork's branch named main.
+          last="$(python3 scripts/lib/full_suite_line.py --last-green "$GITHUB_REPOSITORY" || true)"
+          if [ -n "$last" ]; then
+            gh run download "$last" --repo "$GITHUB_REPOSITORY" --name full-suite \
+              --dir "$RUNNER_TEMP/last" || echo "no report from run $last"
+          fi
+
+      - name: Verdict
+        if: always()
+        env:
+          ACCEPT_DROP: ${{ inputs.accept_count_drop }}
+        run: |
+          python3 scripts/full_suite_verdict.py "$RUNNER_TEMP/suite" \
+            --last "$RUNNER_TEMP/last/junit.xml"
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: full-suite
+          overwrite: true # a re-run of the failed job uploads again
+          path: ${{ runner.temp }}/suite/
+          retention-days: 90

@@ -491,6 +491,7 @@ class TestPreSpawnCheckScriptRegistersWithClaudePid:
         root = tmp_path / "psc-sandbox"
         shutil.copytree(_REPO / "scripts", root / "scripts")
         shutil.copytree(_REPO / "fx_engine", root / "fx_engine")
+        shutil.copytree(_REPO / "schemas", root / "schemas")  # the spawn gate reads the event schema
         (root / ".autonomous-team").mkdir()
         (root / ".autonomous-team" / "config.json").write_text(
             json.dumps({"project_name": _PROJECT_NAME})
@@ -572,7 +573,8 @@ class TestPreSpawnCheckScriptRegistersWithClaudePid:
 
         agent_ids = {r["agent_id"] for r in fleet.list_agents()}
         assert "psc-test-evt-1" in agent_ids
-        assert len(fleet.active_agents(_PROJECT_NAME)) >= 1
+        # The script registers under the name of the checkout it runs in.
+        assert len(fleet.active_agents(matching[0]["project_name"])) >= 1
 
     def test_falls_back_to_pid_zero_when_claude_pid_unset(self, fleet, sandbox, tmp_path):
         """No harness process identity available — the honest fallback is
