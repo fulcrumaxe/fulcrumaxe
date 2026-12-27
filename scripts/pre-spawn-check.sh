@@ -1183,8 +1183,16 @@ _load_context() {
     # by design) until this script's caller supplies a real pid — the same
     # honest "no live pid available" posture the legacy rows always had,
     # rather than a fabricated pid that merely looks more plausible.
-    if ! PYTHONPATH="$REPO_ROOT" python3 -m fx_engine.fleet.concurrency register "$_PROJECT_NAME" "$_AGENT_ID" "$ROLE" "${CLAUDE_PID:-0}" 2>/dev/null; then
-      echo "ERROR: blocked_reason=fleet_cap_exceeded — fleet agent cap reached, spawn of $ROLE blocked." >&2
+    # The project's limit goes along: the count above can be passed by two starts
+    # at once, so register() counts again while it holds the write lock.
+    _REGISTER_RC=0
+    PYTHONPATH="$REPO_ROOT" python3 -m fx_engine.fleet.concurrency register "$_PROJECT_NAME" "$_AGENT_ID" "$ROLE" "${CLAUDE_PID:-0}" "${_PER_PROJECT_CAP:-}" 2>/dev/null || _REGISTER_RC=$?
+    if [[ "$_REGISTER_RC" -ne 0 ]]; then
+      if [[ "$_REGISTER_RC" -eq 3 ]]; then
+        echo "ERROR: blocked_reason=per_project_cap_exceeded — per-project agent cap (${_PER_PROJECT_CAP}) reached, spawn of $ROLE blocked." >&2
+      else
+        echo "ERROR: blocked_reason=fleet_cap_exceeded — fleet agent cap reached, spawn of $ROLE blocked." >&2
+      fi
       _engine_spawn_blocked other
       exit 1
     fi

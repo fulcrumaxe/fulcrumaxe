@@ -8,8 +8,8 @@
 # two different paths, or two different projects on one machine, never
 # clobber each other's registration.
 #
-# PreToolUse hooks (hooks/sandbox.py) — matchers: Bash, Edit, Write, Agent,
-#   EnterWorktree.
+# PreToolUse hooks (hooks/sandbox.py) — matchers: Bash, Edit, Write,
+#   NotebookEdit, Agent, EnterWorktree.
 #   Blocks sub-agents from writing outside worktrees, merging PRs, posting gh
 #   api mutations, spawning child agents, and (D#2050) entering a different
 #   worktree-pinned agent's worktree.
@@ -101,7 +101,7 @@ with open(settings_path, "r") as f:
     settings = json.load(f)
 
 # -----------------------------------------------------------------------
-# Part 1: PreToolUse entries (Bash, Edit, Write, Agent)
+# Part 1: PreToolUse entries, one per matcher below
 # -----------------------------------------------------------------------
 
 # Claude Code's PreToolUse schema:
@@ -122,12 +122,12 @@ def _command(script):
 hook_command, _HOOK_FORMS = _command("hooks/sandbox.py")
 _HOOK_LEGACY_SUFFIX = "/hooks/sandbox.py"
 
-# Agent was added in D#1136; EnterWorktree in D#2050. Existing installs may
-# be missing either. This is also the allowlist of matchers we are ever
+# Agent was added in D#1136; EnterWorktree in D#2050; NotebookEdit later.
+# Existing installs may be missing any of them. This is also the allowlist of matchers we are ever
 # willing to rewrite or upgrade in place — an entry for any other matcher
 # (e.g. "Read") is never ours to touch, even if its command happens to end
 # in /hooks/sandbox.py.
-required_matchers = {"Bash", "Edit", "Write", "Agent", "EnterWorktree"}
+required_matchers = {"Bash", "Edit", "Write", "NotebookEdit", "Agent", "EnterWorktree"}
 
 def _legacy_path_is_ours(cmd):
     """True only for the old absolute-path form THIS repo's installer used
@@ -160,7 +160,7 @@ def _entry_has_our_hook(entry):
     # Legacy flat schema (pre-fix) — count as installed so we can rewrite later
     return _is_our_hook_command(entry.get("command"))
 
-# Check which matchers already have our hook (Bash, Edit, Write, Agent)
+# Check which matchers already have our hook
 installed_matchers = set()
 for entry in pre_tool_use:
     if not isinstance(entry, dict):

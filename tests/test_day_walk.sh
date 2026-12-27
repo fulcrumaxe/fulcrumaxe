@@ -287,7 +287,7 @@ script = "$CLAUDE_PROJECT_DIR/%shooks/sandbox.py" % (".fulcrumaxe/engine/" if sy
 forms = ("python3 " + script, 'python3 "%s"' % script)
 have = {e.get("matcher") for e in json.load(open(sys.argv[1]))["hooks"]["PreToolUse"]
         for h in e.get("hooks", []) if h.get("command") in forms}
-missing = {"Bash", "Edit", "Write", "Agent", "EnterWorktree"} - have
+missing = {"Bash", "Edit", "Write", "NotebookEdit", "Agent", "EnterWorktree"} - have
 sys.exit("sandbox hook missing for: " + ", ".join(sorted(missing)) if missing else 0)
 PY
 }

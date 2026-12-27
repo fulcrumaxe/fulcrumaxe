@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
 
+from hooks.command_shapes import only_names, read_gh_api, venv_runner, without_inert_text
 from hooks.repo_root import (
     derive_main_repo_root,
     is_main_repo_root_confident,
@@ -985,6 +986,14 @@ def check_claude_spawn(argv: list[str], cmd_str: str) -> Decision:
 
     # 1. Forbidden path fragments — position-aware, not a raw substring test.
     matched_fragment = _check_forbidden_fragment_positions(tokens)
+    if matched_fragment is not None:
+        # Let through only when the script can be shown to be named, not run.
+        try:
+            named_only = only_names(cmd_str, _FORBIDDEN_FRAGMENTS)
+        except Exception:
+            named_only = False
+        if named_only:
+            matched_fragment = None
     if matched_fragment is not None:
         return Decision(
             allow=False,
@@ -4080,7 +4089,10 @@ def _scan_command_segments(
             # A relative operand is resolved from where the shell is, then
             # judged like the absolute path it lands on.
             removed = _removed_operands(segment)
+            runner = _venv_runner_word(segment, effective_cwd)
             for value in _relative_write_operands(segment):
+                if value == runner:
+                    continue
                 decision = _evaluate_relative_candidate(
                     value, effective_cwd, worktree_resolved, removed=value in removed
                 )
@@ -4094,6 +4106,8 @@ def _scan_command_segments(
             # a real path-shaped argument from one merely mentioned inside a
             # longer string.
             for tok in segment:
+                if tok == runner:
+                    continue
                 collapsed_tok = _COLLAPSE_MULTISLASH_RE.sub("/", tok)
                 match = _WHOLE_TOKEN_PATH_RE.search(collapsed_tok)
                 if match is None:
@@ -4163,6 +4177,17 @@ def _scan_command_segments(
                     return decision
 
     return None
+
+
+def _venv_runner_word(segment: list[str], folder: Path) -> Optional[str]:
+    """The word of *segment* that runs the main checkout's virtualenv, if one does."""
+    try:
+        at = _segment_command_position(segment)
+        if at is None or venv_runner(segment, at, str(folder), str(MAIN_REPO_ROOT)) is None:
+            return None
+        return segment[at]
+    except Exception:
+        return None
 
 
 def _classify_unenumerated_write(command: str, cwd: str, worktree_root: str) -> Optional[Decision]:
@@ -4300,6 +4325,11 @@ def _is_gh_merge(command: str) -> bool:
     # implementation with.
     if _gh_pr_merge_in_command_position(command):
         return True
+    # The rest search the text, so leave out what only talks about merging.
+    try:
+        command = without_inert_text(command)
+    except Exception:
+        pass
     # gh api graphql ... mergePullRequest
     if re.search(r"\bgh\s+api\b", command) and _GRAPHQL_MERGE_PATTERN.search(command):
         return True
@@ -4485,25 +4515,16 @@ def _gh_pr_merge_in_command_position(command: str) -> bool:
 
 
 def _segment_has_mutating_method_flag(tokens: list[str], start: int, end: int) -> bool:
-    """Return True if the `-X`/`--method` flag inside tokens[start:end] names
-    a mutating HTTP verb (POST/PATCH/PUT/DELETE).
+    """Return True if the `gh api` call in tokens[start:end] sends a change.
 
-    Matches both the space-separated form (`-X PATCH`, `--method PATCH`) and
-    the `=`-joined long form (`--method=PATCH`) — the same coverage the
-    original regex had, just scoped to one already-verified `gh api`
-    invocation instead of the whole raw command string.
+    Either its method is POST/PATCH/PUT/DELETE, however the flag is written, or
+    it names no method and gives a field: gh then sends POST. graphql always
+    posts and is judged by its query instead.
     """
-    i = start
-    while i < end:
-        tok = tokens[i]
-        if tok in ("-X", "--method"):
-            if i + 1 < end and tokens[i + 1].upper() in _MUTATING_HTTP_METHODS:
-                return True
-        elif tok.startswith("--method="):
-            if tok[len("--method="):].upper() in _MUTATING_HTTP_METHODS:
-                return True
-        i += 1
-    return False
+    call = read_gh_api(tokens[start + 2:end])
+    if call.methods:
+        return any(method in _MUTATING_HTTP_METHODS for method in call.methods)
+    return call.has_fields and call.endpoint != "graphql"
 
 
 def _gh_api_mutation_method_in_command_position(command: str) -> bool:
@@ -4835,7 +4856,10 @@ def _is_gh_api_mutation(command: str) -> bool:
     if _gh_api_mutation_method_in_command_position(command):
         return True
 
-    if re.search(r"\bgh\s+api\s+graphql\b", command, re.IGNORECASE):
+    if re.search(r"\bgh\s+api\s+graphql\b", command, re.IGNORECASE) or any(
+        read_gh_api(tokens[start + 2:end]).endpoint == "graphql"  # flags may come first
+        for tokens, start, end in _gh_api_command_segments(command)
+    ):
         # Extract every -f/-F/--field/--raw-field query= value from the command.
         # We check ALL query values for @file references and non-allowlisted mutations.
         query_values = _extract_all_gh_query_values(command)
@@ -4847,7 +4871,10 @@ def _is_gh_api_mutation(command: str) -> bool:
                 return True
 
         # If no mutation keyword appears anywhere in the command, it's a safe query.
-        if not _GH_API_GRAPHQL_MUTATION.search(command):
+        # The pattern wants "graphql" first; the values cover flags before it.
+        if not _GH_API_GRAPHQL_MUTATION.search(command) and not any(
+            re.search(r"\bmutation\b", _strip_graphql_comments(value), re.IGNORECASE) for value in query_values
+        ):
             return False
 
         # Mutation keyword is present — inspect each query value.

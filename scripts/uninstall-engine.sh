@@ -148,6 +148,7 @@ HOOK_ENTRIES = (
     ("PreToolUse", "Bash", 'python3 "$CLAUDE_PROJECT_DIR/hooks/sandbox.py"'),
     ("PreToolUse", "Edit", 'python3 "$CLAUDE_PROJECT_DIR/hooks/sandbox.py"'),
     ("PreToolUse", "Write", 'python3 "$CLAUDE_PROJECT_DIR/hooks/sandbox.py"'),
+    ("PreToolUse", "NotebookEdit", 'python3 "$CLAUDE_PROJECT_DIR/hooks/sandbox.py"'),
     ("SubagentStop", ".*", 'bash "$CLAUDE_PROJECT_DIR/scripts/subagent-stop-hook.sh"'),
     ("SubagentStop", ".*", 'python3 "$CLAUDE_PROJECT_DIR/hooks/discussion_outbox_stop.py"'),
     ("PreToolUse", "Agent", 'python3 "$CLAUDE_PROJECT_DIR/hooks/sandbox.py"'),

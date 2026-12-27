@@ -672,11 +672,17 @@ def test_the_watchdog_filters_a_command_line_before_it_prints_or_posts_it():
     "script,function",
     [("scripts/subagent-stop-hook.sh", "_filtered"), ("scripts/schedule/dispatcher.sh", "scrub_secrets")],
 )
-def test_a_shell_writer_without_the_filter_reads_on_and_writes_nothing(tmp_path, script, function):
+# no filter at all, or one that ends well without reading what it is given
+@pytest.mark.parametrize("broken", [None, "raise SystemExit(0)\n"], ids=["missing", "ends-without-reading"])
+def test_a_shell_writer_without_the_filter_reads_on_and_writes_nothing(tmp_path, script, function, broken):
+    if broken:
+        for folder in (tmp_path / "a" / "hooks", tmp_path / "hooks"):
+            folder.mkdir(parents=True)
+            (folder / "log_redaction.py").write_text(broken)
     lines = (_REPO / script).read_text().splitlines()
     start = next(i for i, line in enumerate(lines) if line.startswith(function + "()"))
     end = start if lines[start].endswith("}") else lines.index("}", start)
-    run = "set -o pipefail\nSCRIPT_DIR=" + str(tmp_path / "a" / "b") + "\n" + "\n".join(lines[start:end + 1])
+    run = "set -e -o pipefail\nSCRIPT_DIR=" + str(tmp_path / "a" / "b") + "\n" + "\n".join(lines[start:end + 1])
     run += f"\nhead -c 2000000 /dev/zero | {function}\necho \"rc=${{PIPESTATUS[0]}},$?\""
     done = subprocess.run(["bash", "-c", run], capture_output=True, text=True, timeout=60)
     assert done.stdout == "rc=0,0\n", done.stderr

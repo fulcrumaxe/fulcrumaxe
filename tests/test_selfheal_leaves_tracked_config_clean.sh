@@ -104,9 +104,9 @@ if echo "$OUT3" | grep -q 'Sandbox hook installed' && python3 - "$P3/.claude/set
 import json, sys
 s = json.load(open(sys.argv[1]))
 have = {e["matcher"] for e in s["hooks"]["PreToolUse"] for h in e["hooks"] if h["command"].endswith("hooks/sandbox.py")}
-sys.exit(0 if {"Agent", "Bash", "Edit", "Write", "EnterWorktree"} <= have else 1)
+sys.exit(0 if {"Agent", "Bash", "Edit", "Write", "NotebookEdit", "EnterWorktree"} <= have else 1)
 PY
-then ok "empty tracked file plus enforcement hooks: sandbox hook is installed for all five tools"
+then ok "empty tracked file plus enforcement hooks: sandbox hook is installed for all six tools"
 else bad "enforcement hooks masked a missing sandbox hook" "$OUT3"; fi
 if [[ -z "$(git -C "$P3" status --porcelain -- .claude/settings.json)" ]]; then ok "...and the tracked settings.json is still unmodified"
 else bad "tracked settings.json modified in enforcement case"; fi
@@ -123,7 +123,7 @@ else bad "missing-script entry did not trigger reinstall" "$OUT4"; fi
 P5="$T/proj5"; reset_proj "$P5"
 python3 - "$P5/.claude/settings.json" <<'PY'
 import json, sys
-json.dump({"hooks": {"PreToolUse": [{"matcher": m, "hooks": [{"type": "command", "command": "python3 $CLAUDE_PROJECT_DIR/hooks/sandbox.py"}]} for m in ("Agent", "Bash", "Edit", "Write", "EnterWorktree")]}}, open(sys.argv[1], "w"))
+json.dump({"hooks": {"PreToolUse": [{"matcher": m, "hooks": [{"type": "command", "command": "python3 $CLAUDE_PROJECT_DIR/hooks/sandbox.py"}]} for m in ("Agent", "Bash", "Edit", "Write", "NotebookEdit", "EnterWorktree")]}}, open(sys.argv[1], "w"))
 PY
 OUT5="$(run_in "$P5")"
 if echo "$OUT5" | grep -q 'Sandbox hook entry present' && [[ ! -e "$P5/.claude/settings.local.json" ]]; then ok "fully registered tracked file: nothing installed, no overlay created"
@@ -155,9 +155,9 @@ else bad "disableAllHooks not surfaced" "$OUT8"; fi
 for NAME in regex echo ortrue; do
   MATCHER=""; CMD=""
   case "$NAME" in
-    regex) MATCHER='Agent|Bash|Edit|Write|EnterWorktree|['; CMD='python3 $CLAUDE_PROJECT_DIR/hooks/sandbox.py' ;;
-    echo) MATCHER='Agent|Bash|Edit|Write|EnterWorktree'; CMD='echo $CLAUDE_PROJECT_DIR/hooks/sandbox.py' ;;
-    ortrue) MATCHER='Agent|Bash|Edit|Write|EnterWorktree'; CMD='python3 $CLAUDE_PROJECT_DIR/hooks/sandbox.py || true' ;;
+    regex) MATCHER='Agent|Bash|Edit|Write|NotebookEdit|EnterWorktree|['; CMD='python3 $CLAUDE_PROJECT_DIR/hooks/sandbox.py' ;;
+    echo) MATCHER='Agent|Bash|Edit|Write|NotebookEdit|EnterWorktree'; CMD='echo $CLAUDE_PROJECT_DIR/hooks/sandbox.py' ;;
+    ortrue) MATCHER='Agent|Bash|Edit|Write|NotebookEdit|EnterWorktree'; CMD='python3 $CLAUDE_PROJECT_DIR/hooks/sandbox.py || true' ;;
   esac
   PX="$T/proj_r3_$NAME"; reset_proj "$PX"
   python3 - "$PX/.claude/settings.json" "$MATCHER" "$CMD" <<'PY'
@@ -171,7 +171,7 @@ PY
 import json, sys
 s = json.load(open(sys.argv[1]))
 have = {e["matcher"] for e in s["hooks"]["PreToolUse"] for h in e["hooks"] if h["command"] == "python3 $CLAUDE_PROJECT_DIR/hooks/sandbox.py"}
-sys.exit(0 if {"Agent", "Bash", "Edit", "Write", "EnterWorktree"} <= have else 1)
+sys.exit(0 if {"Agent", "Bash", "Edit", "Write", "NotebookEdit", "EnterWorktree"} <= have else 1)
 PY
   then ok "tracked '$NAME' registration never runs the sandbox: it is installed locally"
   else bad "tracked '$NAME' registration suppressed the install" "$OUTX"; fi
@@ -181,7 +181,7 @@ done
 PC="$T/proj_r3_comma"; reset_proj "$PC"
 python3 - "$PC/.claude/settings.json" <<'PY'
 import json, sys
-json.dump({"hooks": {"PreToolUse": [{"matcher": "Agent, Bash,Edit | Write,EnterWorktree", "hooks": [{"type": "command", "command": "python3 $CLAUDE_PROJECT_DIR/hooks/sandbox.py"}]}]}}, open(sys.argv[1], "w"))
+json.dump({"hooks": {"PreToolUse": [{"matcher": "Agent, Bash,Edit | Write,NotebookEdit,EnterWorktree", "hooks": [{"type": "command", "command": "python3 $CLAUDE_PROJECT_DIR/hooks/sandbox.py"}]}]}}, open(sys.argv[1], "w"))
 PY
 OUTC="$(run_in "$PC")"
 if echo "$OUTC" | grep -q 'Sandbox hook entry present' && [[ ! -e "$PC/.claude/settings.local.json" ]]; then ok "a comma list in the tracked file counts: nothing installed"

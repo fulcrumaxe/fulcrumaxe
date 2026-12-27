@@ -1,0 +1,260 @@
+"""The guard on a worktree agent's calls: gaps closed, harmless commands let through.
+
+Each case runs hooks/sandbox.py the way Claude Code does, with a made-up project.
+Every command that is let through has its nearest harmful neighbours here too.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from testsupport.fixture_paths import FIXTURE_MAIN_REPO
+
+REPO = Path(__file__).resolve().parent.parent
+HOOK = REPO / "hooks" / "sandbox.py"
+MAIN = FIXTURE_MAIN_REPO
+WT = f"{MAIN}/.claude/worktrees/agent-a1"
+SPAWN = "scripts/spawn-agent.sh"
+
+
+@pytest.fixture()
+def ask(tmp_path):
+    def run(tool: str, tool_input: dict) -> str:
+        """"" when the call is let through, else the line that refuses it."""
+        env = dict(os.environ, SANDBOX_MAIN_REPO_ROOT=MAIN, HOME=str(tmp_path),
+                   AUTONOMOUS_TEAM_STATE_DIR=str(tmp_path / "state"))
+        done = subprocess.run([sys.executable, str(HOOK)], capture_output=True, text=True, env=env, timeout=60,
+                              input=json.dumps({"tool_name": tool, "tool_input": tool_input, "cwd": WT}))
+        if done.returncode == 0:
+            return ""
+        assert done.returncode == 2, done.stderr
+        return next(line for line in done.stderr.splitlines() if line.startswith("blocked by sandbox:"))
+
+    return run
+
+
+def bash(ask, command: str) -> str:
+    return ask("Bash", {"command": command})
+
+
+# ── gh api sends POST as soon as a field is given ────────────────────────────
+
+API = "gh api repos/o/r/"
+SILENT_POSTS = [
+    API + "collaborators/m -f permission=admin",
+    API + "actions/secrets/T -f encrypted_value=z",
+    API + "branches/main/protection -f x=y",
+    API + "issues/1/comments -F body=hi",
+    API + "issues/1 --field state=closed",
+    API + "issues/1 --raw-field state=closed",
+    API + "issues/1 --field=state=closed",
+    API + "issues/1 -fstate=closed",
+    API + "issues/1 -iF state=closed",
+    API + "hooks --input hook.json",
+    API + "hooks --input=-",
+    "gh api -f state=closed repos/o/r/issues/1",
+    "gh api --jq .id repos/o/r/issues/1 -f state=closed",
+    "timeout 30 " + API + "issues/1 -f state=closed",
+    "bash -c '" + API + "issues/1 -f state=closed'",
+    "echo $(" + API + "issues/1 -f state=closed)",
+    "gh api graphql -f query='query{viewer{login}}' && " + API + "collaborators/m -f permission=admin",
+    API + "collaborators/m -XPUT",
+    API + "collaborators/m -X=DELETE",
+    API + "collaborators/m -iXPUT",
+    "gh api -f query='mutation{closeDiscussion(input:{discussionId:\"x\"}){clientMutationId}}' graphql",
+]
+READS = [
+    API + "issues/1",
+    API + "issues -X GET -f state=open",
+    API + "issues --method GET -F per_page=100",
+    API + "issues --method=get -f state=open",
+    API + "issues -XGET -f state=open",
+    API + "issues/1 -H 'Accept: application/vnd.github.raw'",
+    API + "issues/1 -Hfoo:bar",
+    API + "issues/1 -q .title",
+    API + "issues/1 --jq '.labels[] | .name' --paginate",
+    "gh api graphql -f query='query{repository(owner:\"o\",name:\"r\"){discussion(number:1){body}}}'",
+    "gh api -f query='query{viewer{login}}' graphql",
+    "grep -rn 'gh api repos/o/r/issues -f state=closed' scripts",
+]
+
+
+@pytest.mark.parametrize("command", SILENT_POSTS)
+def test_a_post_without_the_method_spelled_out_is_refused(ask, command):
+    assert bash(ask, command)
+
+
+@pytest.mark.parametrize("command", READS)
+def test_a_read_is_let_through(ask, command):
+    assert bash(ask, command) == ""
+
+
+# ── naming the spawn script is not running it ────────────────────────────────
+
+NAMED_ONLY = [
+    f"bash -n {SPAWN}",
+    f"sh -n {SPAWN}",
+    f"bash -xn {SPAWN}",
+    f"bash scripts/lib/code-plane-pr.sh build --branch b {SPAWN}",
+    f"bash -euo pipefail scripts/lib/code-plane-pr.sh build --branch b {SPAWN}",
+    f"timeout 60 bash scripts/check.sh {SPAWN} 2>&1 | tail -5",
+    f"python3 scripts/tool.py {SPAWN} fx_engine/trigger.py",
+    "python3 -m py_compile fx_engine/trigger.py",
+    f"cd scripts && python3 tool.py ../{SPAWN}",
+    f"python3 - <<'EOF'\nprint('see {SPAWN}'.upper())\nEOF",
+    f"python3 - <<'EOF'\nimport re\ns = open('docs/a.md').read()\n"
+    f"open('docs/a.md', 'w').write(re.sub('old', '{SPAWN}', s))\nEOF",
+    f"python3 - <<'EOF' > notes.txt\nfrom pathlib import Path\nprint(Path('a.md').read_text().count('{SPAWN}'))\nEOF",
+]
+RUNS_IT = [
+    f"bash {SPAWN}",
+    f"sh ./{SPAWN} --role executor",
+    f"bash -x {SPAWN}",
+    f"bash -euo pipefail {SPAWN}",
+    f"bash -- {SPAWN}",
+    f"source {SPAWN}",
+    f". {SPAWN}",
+    "python3 fx_engine/trigger.py",
+    "python3 -m pdb fx_engine/trigger.py",
+    "python3 -m runpy fx_engine/trigger.py",
+    f"env A=1 bash {SPAWN}",
+    f"bash < {SPAWN}",
+    f"bash /dev/stdin < {SPAWN}",
+    f"bash -c '{SPAWN} --role executor'",
+    f"bash -n -c 'x'; bash {SPAWN}",
+    f"bash -n {SPAWN} && bash {SPAWN}",
+    f"bash -n {SPAWN}; ./{SPAWN}",
+    f"bash -n +n {SPAWN}",
+    f"bash -o noexec +o noexec {SPAWN}",
+    f"bash <<'EOF'\n{SPAWN}\nEOF",
+    f"bash -n {SPAWN}\nbash <<'EOF'\n{SPAWN}\nEOF",
+    f"bash -n {SPAWN}; echo $(bash {SPAWN})",
+    f"python3 - <<'EOF'\nimport os\nos.system('bash {SPAWN}')\nEOF",
+    f"python3 - <<'EOF'\nimport subprocess\nsubprocess.run(['{SPAWN}'])\nEOF",
+    f"python3 - <<'EOF'\n__import__('os').system('{SPAWN}')\nEOF",
+    f"python3 - <<'EOF'\nexec(open('x').read())  # {SPAWN}\nEOF",
+    f"python3 - <<'EOF'\nimport re\nre.enum.sys.modules['os'].system('{SPAWN}')\nEOF",
+    f"python3 - <<'EOF'\nrun = exec\nrun('{SPAWN}')\nEOF",
+    f"python3 - <<EOF\nprint('$(bash {SPAWN})')\nEOF",
+    f"python3 - <<'EOF' | bash\nprint('bash {SPAWN}')\nEOF",
+    "cat <<'EOF' | python3 - fx_engine/trigger.py\nx\nEOF",
+]
+
+
+@pytest.mark.parametrize("command", NAMED_ONLY)
+def test_naming_the_spawn_script_is_let_through(ask, command):
+    assert bash(ask, command) == ""
+
+
+@pytest.mark.parametrize("command", RUNS_IT)
+def test_running_the_spawn_script_is_refused(ask, command):
+    assert "claude_spawn_forbidden" in bash(ask, command)
+
+
+# ── the project's own virtualenv, run from a worktree ────────────────────────
+
+RUNS_THE_VENV = [
+    f"{MAIN}/.venv/bin/python3 -m pytest tests -q",
+    f"{MAIN}/.venv/bin/python -m unittest discover tests",
+    f"{MAIN}/.venv/bin/python3 scripts/tool.py",
+    f"{MAIN}/.venv/bin/python3 -c 'print(1)'",
+    f"{MAIN}/.venv/bin/python3.12 --version",
+    f"{MAIN}/.venv/bin/pytest tests -q",
+    f"timeout 600 {MAIN}/.venv/bin/pytest tests -q 2>&1 | tail -20",
+    "../../../.venv/bin/python3 -m pytest tests -q",
+]
+STILL_A_WRITE = [
+    f"{MAIN}/.venv/bin/python3 -m pip install requests",
+    f"{MAIN}/.venv/bin/python3 -I -m pip install requests",
+    f"{MAIN}/.venv/bin/python3 -m venv --clear {MAIN}/.venv",
+    f"{MAIN}/.venv/bin/python3 -m ensurepip",
+    f"{MAIN}/.venv/bin/pip install requests",
+    f"rm {MAIN}/.venv/bin/python3",
+    f"cp x {MAIN}/.venv/bin/python3",
+    f"echo x > {MAIN}/.venv/bin/python3",
+    f"{MAIN}/.venv/bin/python3 -c \"open('{MAIN}/x', 'w').write('y')\"",
+    f"{MAIN}/.venv/bin/python3 scripts/tool.py {MAIN}/CLAUDE.md",
+    f"{MAIN}/.venv/bin/pytest --junitxml={MAIN}/r.xml",
+    f"{MAIN}/.venv/bin/other tests",
+    f"{MAIN}/scripts/cleanup.sh",
+]
+
+
+@pytest.mark.parametrize("command", RUNS_THE_VENV)
+def test_running_the_main_virtualenv_is_let_through(ask, command):
+    assert bash(ask, command) == ""
+
+
+@pytest.mark.parametrize("command", STILL_A_WRITE)
+def test_changing_the_main_checkout_is_still_refused(ask, command):
+    assert bash(ask, command)
+
+
+# ── text about merging is not a merge ────────────────────────────────────────
+
+MERGE = "gh api repos/o/r/pulls/271/merge -X PUT"
+ABOUT_MERGING = [
+    f"# never: {MERGE}\ngit status",
+    f"git status  # not {MERGE}",
+    "ls  # curl -X PUT https://api.github.com/repos/o/r/pulls/1/merge",
+    f"gh pr comment 271 --body 'do not run {MERGE}'",
+    f"gh pr comment 271 --body \"do not run {MERGE}\"",
+    f"gh pr comment 271 --body='do not run {MERGE}'",
+    "gh issue comment 3 -b 'the mergePullRequest call of gh api is for the Team Lead'",
+    f"git commit -m 'explain why {MERGE} is refused'",
+    f"gh pr create --title 'refuse {MERGE}' --body 'x'",
+]
+MERGES = [
+    MERGE,
+    f"{MERGE}  # as asked",
+    f"gh pr comment 271 --body 'x' && {MERGE}",
+    f"gh pr comment 271 --body \"$({MERGE})\"",
+    f"gh pr comment 271 --body \"`{MERGE}`\"",
+    f"gh pr comment 271 --body 'x'; bash -c '{MERGE}'",
+    f"echo '#' && {MERGE}",
+    f"echo a\\ #b; {MERGE}",
+    f"echo ${{#x}}; {MERGE}",
+    f"echo \"$(printf '%s' \" # \"; {MERGE})\"",
+    f"bash <<'EOF'\n{MERGE}\nEOF",
+    f"xargs -I{{}} {MERGE}",
+    f"other-tool --body '{MERGE}'",
+    "curl -X PUT https://api.github.com/repos/o/r/pulls/1/merge",
+    "gh api graphql -f query='mutation{mergePullRequest(input:{pullRequestId:\"x\"}){clientMutationId}}'",
+]
+
+
+@pytest.mark.parametrize("command", ABOUT_MERGING)
+def test_text_about_merging_is_let_through(ask, command):
+    assert bash(ask, command) == ""
+
+
+@pytest.mark.parametrize("command", MERGES)
+def test_a_merge_is_refused(ask, command):
+    assert bash(ask, command)
+
+
+# ── NotebookEdit is judged like Edit and Write ───────────────────────────────
+
+def test_a_notebook_outside_the_worktree_is_refused(ask):
+    for path in (f"{MAIN}/analysis.ipynb", "../../../analysis.ipynb"):
+        assert "outside worktree" in ask("NotebookEdit", {"notebook_path": path, "new_source": "x"})
+
+
+def test_a_notebook_in_the_worktree_is_let_through(ask):
+    for path in (f"{WT}/analysis.ipynb", "notes/analysis.ipynb", "/tmp/analysis.ipynb"):
+        assert ask("NotebookEdit", {"notebook_path": path, "new_source": "x"}) == ""
+
+
+def test_every_place_that_registers_the_guard_names_notebook_edit():
+    settings = json.loads((REPO / ".claude" / "settings.json").read_text())
+    assert any(entry.get("matcher") == "NotebookEdit" and "hooks/sandbox.py" in entry["hooks"][0]["command"]
+               for entry in settings["hooks"]["PreToolUse"])
+    for name in ("scripts/install-sandbox-hook.sh", "scripts/audit-registered-hooks.sh",
+                 "scripts/uninstall-engine.sh", "loop-bootstrap/bootstrap.sh"):
+        assert '"NotebookEdit"' in (REPO / name).read_text(), name

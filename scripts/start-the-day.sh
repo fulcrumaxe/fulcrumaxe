@@ -427,8 +427,8 @@ echo "$HOOK_AUDIT_OUTPUT" | sed 's/^/    /'
 # in the live checkout left an uncommitted change that the next morning's
 # divergence check (1b) halts on, and that a later pull can conflict with.
 # The audit's "sandbox-hook:" line says whether THIS repo's hooks/sandbox.py is
-# registered (script present) for each of Agent, Bash, Edit, Write and
-# EnterWorktree across the tracked file and the local overlay together. Any
+# registered (script present) for each of Agent, Bash, Edit, Write, NotebookEdit
+# and EnterWorktree across the tracked file and the local overlay together. Any
 # other in-repo PreToolUse hook does not count.
 if ! echo "$HOOK_AUDIT_OUTPUT" | grep -q '^sandbox-hook: REGISTERED'; then
   echo "  [FIX] Sandbox hook missing for some tools or its script is absent — installing into .claude/settings.local.json..."
