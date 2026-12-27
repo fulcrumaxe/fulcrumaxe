@@ -140,6 +140,7 @@ STUB
 cp "$REPO_ROOT/scripts/lib/repo-resolve.sh" "$SCRIPTS_DIR/lib/repo-resolve.sh"
 cp "$REPO_ROOT/scripts/lib/worktree-claims.sh" "$SCRIPTS_DIR/lib/worktree-claims.sh"
 cp "$REPO_ROOT/scripts/lib/role-capabilities.sh" "$SCRIPTS_DIR/lib/role-capabilities.sh"
+cp "$REPO_ROOT/scripts/lib/role-card.sh" "$REPO_ROOT/scripts/lib/pr-plane.sh" "$SCRIPTS_DIR/lib/"
 [[ -f "$REPO_ROOT/scripts/lib/state-dir.sh" ]] && cp "$REPO_ROOT/scripts/lib/state-dir.sh" "$SCRIPTS_DIR/lib/state-dir.sh"
 
 # Stub pre-spawn-check.sh (always allows). Also logs the args it received to

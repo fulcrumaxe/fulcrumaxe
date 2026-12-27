@@ -39,7 +39,7 @@ def unit_dir() -> Path:
 
 def _recorded(text: str, field: str) -> str:
     found = re.search(rf"^# {field}=(.*)$", text, re.MULTILINE)
-    return found.group(1).strip() if found else ""
+    return found.group(1) if found else ""  # a path may end in a space
 
 
 def ownership(text: str) -> str:

@@ -888,6 +888,9 @@ chmod +x "$GH_SHIM_DIR/gh"
   source "$WTC_LIB"
   export PATH="$GH_SHIM_DIR:$PATH"
   unset WTC_SKIP_GH WTC_MERGED_HEADS_OVERRIDE WTC_ALL_HEADS_OVERRIDE
+  # Without a configured repo no gh call is made at all, so name one here
+  # rather than relying on the checkout's own settings.
+  export AUTONOMOUS_TEAM_REPO="acme/widget"
   # Each pair must actually be old enough to reach the ABANDONED check (the
   # age_hours > threshold guard short-circuits before wtc_branch_ever_had_pr
   # is ever called) — reuse the already-aged fixtures from earlier tests
@@ -1033,7 +1036,128 @@ git -C "$MAIN" worktree add --quiet -b feature-memo-clean "$FIXTURE_ROOT/wt-memo
 assert_contains "WC-P: a clean worktree's dirty count is 0, not 1 (empty-memo guard)" "DIRTY_COUNT=0" "$(cat "$FIXTURE_ROOT/wcp-clean.out")"
 
 # -----------------------------------------------------------------------
+echo ""
+echo "=== WC-F: a finished agent lets go; uncommitted work left behind expires ==="
+# -----------------------------------------------------------------------
+WT_F="$MAIN/.claude/worktrees/agent-f"
+git -C "$MAIN" worktree add --quiet -b agent-f "$WT_F" main
+mkdir -p "$WT_F/src"
+echo "committed" > "$WT_F/src/done.txt"
+git -C "$WT_F" add src/done.txt
+_commit "$WT_F" "work"
+echo "uncommitted" > "$WT_F/src/half.txt"
+git -C "$WT_F" add src/half.txt
+
+_claims() { # <worktree> <branch> [days from now]
+  (
+    source "$WTC_LIB"
+    export WTC_MERGED_HEADS_OVERRIDE="" WTC_ALL_PR_HEADS_OVERRIDE="agent-f"
+    export WTC_NOW_EPOCH=$(( $(date +%s) + ${3:-0} * 86400 ))
+    wtc_claimed_files "$1" "$2" wt-f 2>/dev/null | sort | tr '\n' ' '
+  )
+}
+
+printf '{"type":"mode"}\n{"type":"user","cwd":"%s"}\n' "$WT_F/src" > "$FIXTURE_ROOT/agent.jsonl"
+
+BEFORE="$(_claims "$WT_F" agent-f)"
+assert_contains "WC-F1: before the agent stops, its committed file is claimed" "src/done.txt" "$BEFORE"
+assert_contains "WC-F1: and its uncommitted one" "src/half.txt" "$BEFORE"
+
+bash "$WTC_LIB" mark-finished "$FIXTURE_ROOT/agent.jsonl" "$FIXTURE_ROOT/elsewhere" f
+assert_contains "WC-F2: another project's worktree is not marked" "src/half.txt" "$(_claims "$WT_F" agent-f)"
+
+_marked() { [[ -f "$(git -C "$WT_F" rev-parse --absolute-git-dir)/fx-agent-finished" ]] && echo yes || echo no; }
+bash "$WTC_LIB" mark-finished "$FIXTURE_ROOT/agent.jsonl" "$MAIN" g
+assert_eq "WC-F2: a second agent that stops in the live one's worktree marks nothing" "no" "$(_marked)"
+bash "$WTC_LIB" mark-finished "$FIXTURE_ROOT/agent.jsonl" "$MAIN" ""
+assert_eq "WC-F2: an agent without an id marks nothing" "no" "$(_marked)"
+
+RUNNING="$(
+  source "$WTC_LIB"
+  _WTC_REPO_ROOT="$MAIN"
+  export WTC_MERGED_HEADS_OVERRIDE="none" WTC_ALL_PR_HEADS_OVERRIDE="agent-f"
+  wtc_describe agent-f
+)"
+assert_contains "WC-F2: a running agent's files: wait or pick another task" "wait for it to finish, or pick another task" "$RUNNING"
+assert_eq "WC-F2: and no release command" "0" "$(grep -c 'release' <<< "$RUNNING")"
+
+sleep 1
+bash "$WTC_LIB" mark-finished "$FIXTURE_ROOT/agent.jsonl" "$MAIN" f
+AFTER="$(_claims "$WT_F" agent-f)"
+assert_contains "WC-F3: stopped with an unpushed commit: still claimed" "src/done.txt" "$AFTER"
+assert_contains "WC-F3: and its uncommitted file too" "src/half.txt" "$AFTER"
+
+REFUSAL="$(
+  source "$WTC_LIB"
+  _WTC_REPO_ROOT="$MAIN"
+  export WTC_MERGED_HEADS_OVERRIDE="none" WTC_ALL_PR_HEADS_OVERRIDE="agent-f"
+  export WTC_NOW_EPOCH=$(( $(date +%s) + 3 * 3600 ))
+  wtc_describe agent-f
+)"
+assert_contains "WC-F4: the refusal says who and since when" "WT:agent-f (stopped 3 h ago" "$REFUSAL"
+assert_contains "WC-F4: and why" "1 commit not pushed, 1 file not committed" "$REFUSAL"
+assert_contains "WC-F4: and until when" "; free at " "$REFUSAL"
+assert_contains "WC-F4: and how to release it" "worktree-claims.sh release " "$REFUSAL"
+
+assert_empty "WC-F5: more than 24 hours after it stopped, it lets go" "$(_claims "$WT_F" agent-f 2)"
+assert_eq "WC-F5: the files are all still there" "committed uncommitted" \
+  "$(cat "$WT_F/src/done.txt" "$WT_F/src/half.txt" | tr '\n' ' ' | sed 's/ $//')"
+
+sleep 1
+echo "resumed" >> "$WT_F/src/half.txt"
+assert_contains "WC-F6: a resumed agent that edits again claims again" "src/half.txt" "$(_claims "$WT_F" agent-f 2)"
+
+sleep 1
+git -C "$WT_F" add src/half.txt
+_commit "$WT_F" "finish"
+git -C "$WT_F" push --quiet origin agent-f
+sleep 1
+bash "$WTC_LIB" mark-finished "$FIXTURE_ROOT/agent.jsonl" "$MAIN" f
+assert_empty "WC-F7: stopped with everything pushed: nothing is held" "$(_claims "$WT_F" agent-f)"
+
+# a git that cannot count the unpushed commits
+mkdir -p "$FIXTURE_ROOT/brokengit"
+printf '#!/usr/bin/env bash\n[[ " $* " == *" rev-list --count HEAD --not --remotes "* ]] && exit 128\nexec %q "$@"\n' \
+  "$(command -v git)" > "$FIXTURE_ROOT/brokengit/git"
+chmod +x "$FIXTURE_ROOT/brokengit/git"
+assert_contains "WC-F7: git does not say what is pushed: the claim holds" "src/done.txt" \
+  "$(PATH="$FIXTURE_ROOT/brokengit:$PATH" _claims "$WT_F" agent-f)"
+assert_empty "WC-F7: and only for a day" "$(PATH="$FIXTURE_ROOT/brokengit:$PATH" _claims "$WT_F" agent-f 2)"
+
+sleep 1
+echo "more" > "$WT_F/src/next.txt"
+git -C "$WT_F" add src/next.txt
+_commit "$WT_F" "more work"
+assert_contains "WC-F8: one that commits again claims again" "src/next.txt" "$(_claims "$WT_F" agent-f)"
+
+sleep 1
+bash "$WTC_LIB" mark-finished "$FIXTURE_ROOT/agent.jsonl" "$MAIN" f
+(
+  source "$WTC_LIB"
+  _WTC_REPO_ROOT="$MAIN"
+  wtc_release "$WT_F" >/dev/null
+)
+assert_empty "WC-F9: released by hand, it claims nothing" "$(_claims "$WT_F" agent-f)"
+
+sleep 1
+echo "crashed here" >> "$WT_F/src/done.txt"
+assert_contains "WC-F10: no stop seen, recently changed: still claimed" "src/done.txt" "$(_claims "$WT_F" agent-f 3)"
+assert_empty "WC-F11: no stop seen, untouched past the stale threshold: let go" "$(_claims "$WT_F" agent-f 30)"
+
+# -----------------------------------------------------------------------
 # Summary
+# A resumed agent that only deletes or renames: no file is newer than the mark.
+for change in "rm src/done.txt" "mv src/next.txt src/moved.txt"; do
+  git -C "$WT_F" add -A
+  git -C "$WT_F" diff --cached --quiet || _commit "$WT_F" "tidy"
+  git -C "$WT_F" push --quiet -f origin agent-f
+  sleep 1
+  bash "$WTC_LIB" mark-finished "$FIXTURE_ROOT/agent.jsonl" "$MAIN" f
+  assert_empty "WC-F12: stopped with everything pushed, before: $change" "$(_claims "$WT_F" agent-f)"
+  (cd "$WT_F" && $change)
+  assert_contains "WC-F12: after $change it claims again, days later too" "src/" "$(_claims "$WT_F" agent-f 2)"
+done
+
 # -----------------------------------------------------------------------
 echo ""
 echo "================================"

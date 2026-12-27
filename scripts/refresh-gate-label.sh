@@ -115,10 +115,19 @@ if [[ ! "$REVIEWED_HEAD" =~ ^[0-9a-f]{40}$ ]]; then
   exit 1
 fi
 _rgl_head_is_reviewed() {
-  local head
-  head="$(gh pr view "$PR" --repo "$CODE_REPO" --json headRefOid --jq .headRefOid 2>/dev/null || true)"
+  local head try
+  for try in 1 2; do  # one failed read says nothing about the head
+    head="$(gh pr view "$PR" --repo "$CODE_REPO" --json headRefOid --jq .headRefOid 2>/dev/null)" || head=""
+    [[ -n "$head" ]] && break
+  done
   [[ "$head" == "$REVIEWED_HEAD" ]] && return 0
-  echo "refresh-gate-label: PR #$PR is at ${head:-<unreadable>}, not at the reviewed $REVIEWED_HEAD" >&2
+  if [[ -n "$head" ]]; then
+    _RGL_WHY="the head moved"
+    echo "refresh-gate-label: PR #$PR is at $head, not at the reviewed $REVIEWED_HEAD" >&2
+  else
+    _RGL_WHY="could not read the head"
+    echo "refresh-gate-label: could not read the head of PR #$PR" >&2
+  fi
   return 1
 }
 _rgl_head_is_reviewed || { echo "refresh-gate-label: no label set; review the new head first" >&2; exit 1; }
@@ -173,8 +182,8 @@ if [[ "$_rgl_added" -eq 1 ]]; then
   # A push can land between the check and the add.
   if ! _rgl_head_is_reviewed; then
     remove_label "$PR" "$LABEL" \
-      && echo "refresh-gate-label: the head moved while labelling, '$LABEL' taken off again" >&2 \
-      || echo "refresh-gate-label: CRITICAL — the head moved and '$LABEL' could not be removed: gh pr edit $PR --repo $CODE_REPO --remove-label $LABEL" >&2
+      && echo "refresh-gate-label: $_RGL_WHY while labelling, '$LABEL' taken off again" >&2 \
+      || echo "refresh-gate-label: CRITICAL — $_RGL_WHY and '$LABEL' could not be removed: gh pr edit $PR --repo $CODE_REPO --remove-label $LABEL" >&2
     exit 1
   fi
   echo "refresh-gate-label: '$LABEL' applied fresh on PR #$PR."
