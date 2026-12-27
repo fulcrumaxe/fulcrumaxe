@@ -27,6 +27,7 @@ import httpx
 from fastapi import Depends, FastAPI, Request, Response
 from fastapi.responses import StreamingResponse
 
+from fx_engine import request_origin
 from fx_engine.deps.auth import DefaultDenyMiddleware, PUBLIC_ROUTES, require_auth
 from fx_engine.deps.origin_guard import SpawnOriginBlocked, spawn_origin_blocked_handler
 from fx_engine.deps.shared_limiter import get_shared_limiter
@@ -190,6 +191,9 @@ app.add_middleware(DefaultDenyMiddleware)
 # last to see each response).  We register it here, after DefaultDenyMiddleware,
 # so it wraps everything including the auth and rate-limit layers.
 app.add_middleware(LegacyEnvelopeMiddleware)
+
+# Origin and Host, HTTP and WebSocket: added last, so it runs first.
+app.add_middleware(request_origin.OriginGate, keyed=lambda: bool(os.environ.get("AF_API_AUTH_KEY")))
 
 # Register spawn-origin guard exception handler.
 # Returns the byte-equivalent legacy 403 body: {"error": "spawn_blocked_test_origin"}
@@ -492,7 +496,8 @@ async def _strangler_proxy(path: str, request: Request) -> Response:
         for k, v in request.headers.items()
         if k.lower() not in _HOP_BY_HOP
         and not k.lower().startswith("x-forwarded-")
-        and k.lower() != "host"
+        # Checked above; the legacy server would not know this app's own origin.
+        and k.lower() not in ("host", "origin", "sec-fetch-site")
     }
 
     body = await request.body()

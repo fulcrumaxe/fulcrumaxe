@@ -38,6 +38,9 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from typing import Any
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from fx_engine import request_origin  # noqa: E402
+
 # ---------------------------------------------------------------------------
 # Logging
 # ---------------------------------------------------------------------------
@@ -51,6 +54,7 @@ log = logging.getLogger("a2a_broker")
 # Configuration
 # ---------------------------------------------------------------------------
 BROKER_HOST = "127.0.0.1"
+_ADMIN_TOKEN_GIVEN = False  # set by run_broker when a person chose the admin token
 BROKER_PORT = int(os.environ.get("A2A_PORT", "8830"))
 ADMIN_PORT = int(os.environ.get("A2A_ADMIN_PORT", "8831"))
 
@@ -312,6 +316,9 @@ def _notify_sse(agent_id: str, msg: dict) -> None:
 # ---------------------------------------------------------------------------
 
 class A2AHandler(BaseHTTPRequestHandler):
+
+    def parse_request(self) -> bool:  # Origin and Host, before any method runs
+        return super().parse_request() and request_origin.guard(self, keyed=_ADMIN_TOKEN_GIVEN)
 
     def log_message(self, fmt: str, *args: Any) -> None:  # type: ignore[override]
         log.debug(fmt, *args)
@@ -670,7 +677,10 @@ def run_broker(
     admin_token: str = "",
 ) -> None:
     """Start the A2A broker (blocking)."""
-    global _ADMIN_TOKEN
+    global _ADMIN_TOKEN, _ADMIN_TOKEN_GIVEN
+    _ADMIN_TOKEN_GIVEN = bool(admin_token)
+    if not admin_token and host not in request_origin.LOOPBACK_BINDS:
+        raise SystemExit(f"--host {host} is not this machine only: give --admin-token, or leave --host out.")
     if admin_token:
         _ADMIN_TOKEN = admin_token
     elif not _ADMIN_TOKEN:

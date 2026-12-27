@@ -121,8 +121,6 @@ class TestApiConfig:
         """
         monkeypatch.delenv("AF_API_AUTH_KEY", raising=False)
 
-        from fx_engine.routers.api_config import _MSG_CROSS_ORIGIN
-
         dummy_config = {"rpcBaseUrl": "http://localhost:8765", "rpcToken": "", "dashboardVersion": "0.0.1"}
 
         with patch("fx_engine.routers.api_config._is_loopback", return_value=True), \
@@ -132,10 +130,10 @@ class TestApiConfig:
 
         assert resp.status_code == 403
         body = resp.json()
-        assert body["error"] == _MSG_CROSS_ORIGIN
+        assert body["error"] == "origin not accepted"
 
     def test_localhost_origin_allowed(self, monkeypatch):
-        """Origin: http://localhost:3000 is allowed (same-origin SPA)."""
+        """The dashboard's own dev origin is allowed."""
         monkeypatch.delenv("AF_API_AUTH_KEY", raising=False)
 
         dummy_config = {"rpcBaseUrl": "http://localhost:8765", "rpcToken": "", "dashboardVersion": "0.0.1"}
@@ -143,7 +141,7 @@ class TestApiConfig:
         with patch("fx_engine.routers.api_config._is_loopback", return_value=True), \
              patch("fx_engine.routers.api_config._get_dashboard_config", return_value=dummy_config):
             client = _make_client()
-            resp = client.get("/api/config", headers={"Origin": "http://localhost:3000"})
+            resp = client.get("/api/config", headers={"Origin": "http://localhost:5173"})
 
         assert resp.status_code == 200
 

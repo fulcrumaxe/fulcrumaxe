@@ -1,0 +1,213 @@
+"""Origin and Host on the local listeners, through real servers on invented state."""
+
+import asyncio
+import http.client
+import json
+import os
+import socket
+import subprocess
+import sys
+import threading
+from contextlib import contextmanager
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+import pytest
+
+from fx_engine import request_origin
+
+ROOT = Path(__file__).resolve().parents[2]
+ELSEWHERE = "https://site.invalid"
+DEV = "http://localhost:5199"  # a dashboard dev port named in the runtime file
+
+
+@pytest.fixture(autouse=True)
+def invented(tmp_path, monkeypatch):
+    from fx_engine import dashboard_origins
+
+    config = tmp_path / "config.json"
+    config.write_text(json.dumps({"gates": {"auto_merge": False, "allow_claude_spawn": False}}))
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / "dashboard-runtime.json").write_text(json.dumps({"ports": {"vite": 5199}}))
+    monkeypatch.setenv("AF_CONTROL_PLANE_CONFIG", str(config))
+    monkeypatch.setenv("AUTONOMOUS_TEAM_STATE_DIR", str(state))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("AF_API_AUTH_KEY", raising=False)
+    monkeypatch.setattr(dashboard_origins, "_origins_cache", None)
+    return config
+
+
+@contextmanager
+def serving(handler):
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield server.server_address[1]
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def send(port, method, path, headers=None, body=None):
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    conn.request(method, path, body=body, headers=headers or {})
+    response = conn.getresponse()
+    status = response.status
+    response.close()
+    conn.close()
+    return status
+
+
+def auto_merge(config):
+    return json.loads(config.read_text())["gates"]["auto_merge"]
+
+
+def change(port, headers):
+    body = json.dumps({"key": "gates.auto_merge", "value": True})
+    return send(port, "POST", "/control/set", {"Content-Type": "text/plain", **headers}, body)
+
+
+@pytest.fixture
+def api(monkeypatch):
+    from fx_engine.api import _Handler
+
+    monkeypatch.setattr(_Handler, "auth_key", None)
+    with serving(_Handler) as port:
+        yield port
+
+
+@pytest.mark.parametrize("headers", [
+    {"Origin": ELSEWHERE},
+    {"Origin": "null"},
+    {"Origin": "http://localhost.site.invalid:5173"},
+    {"Origin": "http://localhost:5174"},
+    {"Origin": "https://localhost:5173"},
+    {"Sec-Fetch-Site": "cross-site"},
+    {"Sec-Fetch-Site": "same-site"},
+    {"Host": "site.invalid"},
+    {"Host": "site.invalid", "Origin": "http://site.invalid"},  # a name pointed at this machine
+])
+def test_a_change_from_elsewhere_is_refused(api, invented, headers):
+    assert change(api, headers) == 403
+    assert auto_merge(invented) is False
+
+
+@pytest.mark.parametrize("headers", [
+    {},  # curl and scripts
+    {"Origin": "http://localhost:5173"},
+    {"Origin": "http://127.0.0.1:5173", "Sec-Fetch-Site": "same-site"},
+    {"Origin": DEV},
+    {"Origin": "http://127.0.0.1:{port}"},  # the page this server serves
+])
+def test_the_dashboard_and_scripts_still_work(api, invented, headers):
+    headers = {name: value.format(port=api) for name, value in headers.items()}
+    assert change(api, headers) == 200
+    assert auto_merge(invented) is True
+
+
+def test_reads_are_checked_too(api):
+    assert send(api, "GET", "/control/gates", {"Host": "site.invalid"}) == 403
+    assert send(api, "GET", "/control/gates", {"Host": f"127.0.0.1:{api + 1}"}) == 403
+    assert send(api, "GET", "/control/gates", {"Origin": ELSEWHERE}) == 403
+    for host in (f"localhost:{api}", f"[::1]:{api}"):
+        assert send(api, "GET", "/control/gates", {"Host": host}) == 200
+    # Following a link to the dashboard from another site is a read without an Origin.
+    assert send(api, "GET", "/control/gates", {"Sec-Fetch-Site": "cross-site"}) == 200
+
+
+def test_a_websocket_from_elsewhere_is_refused_before_the_upgrade(api):
+    upgrade = {"Upgrade": "websocket", "Connection": "Upgrade",
+               "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==", "Sec-WebSocket-Version": "13"}
+    assert send(api, "GET", "/ws", {**upgrade, "Origin": ELSEWHERE}) == 403
+
+
+def test_with_a_key_the_key_decides_the_host(monkeypatch, invented):
+    from fx_engine.api import _Handler
+
+    monkeypatch.setattr(_Handler, "auth_key", "k" * 8)
+    with serving(_Handler) as port:
+        named = {"Host": "dash.invalid", "Authorization": "Bearer " + "k" * 8}
+        assert change(port, {**named, "Origin": ELSEWHERE}) == 403
+        assert change(port, {**named, "Origin": "https://dash.invalid"}) == 200
+        # The one route that answers without the key keeps the Host rule.
+        assert send(port, "GET", "/api/config", {"Host": "dash.invalid"}) == 403
+        assert send(port, "GET", "/api/config", {"Host": f"127.0.0.1:{port}"}) == 200
+
+
+def test_the_rpc_adapter_checks_both(monkeypatch):
+    from fx_engine import server
+
+    monkeypatch.setattr(server._HttpHandler, "_bearer_token", "")
+    with serving(server._HttpHandler) as port:
+        assert send(port, "POST", "/rpc", {"Host": "site.invalid"}, "{}") == 403
+        assert send(port, "POST", "/rpc", {"Origin": ELSEWHERE}, "{}") == 403
+        assert send(port, "POST", "/rpc", {"Origin": DEV}, "{}") != 403
+
+
+def test_the_message_broker_checks_both():
+    from fx_engine import a2a_broker
+
+    with serving(a2a_broker.A2AHandler) as port:
+        assert send(port, "GET", "/a2a/health", {"Host": "site.invalid"}) == 403
+        assert send(port, "POST", "/a2a/register", {"Origin": ELSEWHERE}, "{}") == 403
+        assert send(port, "GET", "/a2a/health") == 200
+
+
+def test_the_sandbox_server_checks_both():
+    from fx_engine import sandbox_server
+
+    async def run():
+        task = asyncio.ensure_future(sandbox_server._serve("127.0.0.1", port))
+        await asyncio.sleep(0.3)
+        try:
+            return [await asyncio.to_thread(send, port, "GET", "/health", headers)
+                    for headers in ({}, {"Host": "site.invalid"}, {"Origin": ELSEWHERE})]
+        finally:
+            task.cancel()
+
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    assert asyncio.run(run()) == [200, 403, 403]
+
+
+def test_the_asgi_app_checks_http_and_websocket():
+    from starlette.testclient import TestClient
+    from starlette.websockets import WebSocketDisconnect
+
+    from fx_engine.asgi_app import app
+
+    client = TestClient(app)
+    assert client.get("/health", headers={"Host": "site.invalid"}).status_code == 403
+    assert client.post("/control/set", headers={"Origin": ELSEWHERE}, content="{}").status_code == 403
+    assert client.get("/health", headers={"Origin": DEV}).status_code == 200
+    with pytest.raises(WebSocketDisconnect) as refused:
+        with client.websocket_connect("/ws", headers={"Origin": ELSEWHERE}):
+            pass
+    assert refused.value.code == 4403
+
+
+@pytest.mark.parametrize("command", [
+    ["fx_engine/api.py", "--host", "0.0.0.0", "--port", "0"],
+    ["fx_engine/sandbox_server.py", "--host", "0.0.0.0", "--port", "0"],
+])
+def test_another_address_without_a_key_does_not_start(command):
+    run = subprocess.run([sys.executable, *command], cwd=ROOT, capture_output=True, text=True,
+                         timeout=60, env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"))
+
+    assert run.returncode != 0 and "not this machine only" in run.stderr, run.stderr
+
+
+def test_the_broker_needs_a_chosen_token_for_another_address():
+    from fx_engine import a2a_broker
+
+    with pytest.raises(SystemExit, match="--admin-token"):
+        a2a_broker.run_broker(host="0.0.0.0", port=0)
+
+
+def test_the_default_address_is_this_machine():
+    source = (ROOT / "fx_engine" / "api.py").read_text()
+    assert '"--host", default="127.0.0.1"' in source
+    assert request_origin.LOOPBACK_BINDS[0] == "127.0.0.1"
