@@ -168,11 +168,12 @@ class ConfigWatcher:
         # Publish gate change events to the bus (best-effort).
         try:
             from fx_engine.event_bus import GateChangeEvent, get_bus  # noqa: PLC0415
+            from fx_engine.control_plane import _DEFAULT_GATES  # noqa: PLC0415
             old_gates = old_config.get("gates", {})
             new_gates = new_config.get("gates", {})
             for gate_key in sorted(set(old_gates) | set(new_gates)):
-                old_val = old_gates.get(gate_key)
-                new_val = new_gates.get(gate_key)
+                old_val = old_gates.get(gate_key, _DEFAULT_GATES.get(gate_key))
+                new_val = new_gates.get(gate_key, _DEFAULT_GATES.get(gate_key))
                 if old_val != new_val:
                     get_bus().publish_async(GateChangeEvent(
                         source="config_watcher",

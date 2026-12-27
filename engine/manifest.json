@@ -336,7 +336,7 @@
     "scripts/sweep-stuck-prs.sh": "f56ca2d186cef8762eae6f5aa7004c9fdbb22f4a168d6e25e0393df4c391cced",
     "scripts/sync-wiki.sh": "02870ce375b1196cf8c27b4b95fee5e0b8f83fb7b133daf7875d8572b6f54ed7",
     "scripts/tail-agents.sh": "9be2bea506d77f1fe9a67e3603691d48b68316e00bc5cf714c6b8aedcdae757f",
-    "scripts/team-lead-iteration.sh": "fc342be5bed69402598cf0f2fc153002f98c9ab85941b33d15d753e113240252",
+    "scripts/team-lead-iteration.sh": "7f10c11e3329edc5c84f74ab63782cb1c178ce81e0c62e9c5b71fc72dde43ea3",
     "scripts/telemetry-erase.sh": "a321ba54007f705e55451c5a83e09ec569e636f99d1ce411528120e3eeca53e8",
     "scripts/test-auto-plan.sh": "bf8e7b1ba1e13121c4fa8e0f44f406db43b3a71eb3a44fb6119290c1fe280be1",
     "scripts/test-post-merge-hook-autoclose.sh": "fa223d2fb2f770c616b5f703a2c4420b4129427d287a8615a0de0e9e4a71d96b",

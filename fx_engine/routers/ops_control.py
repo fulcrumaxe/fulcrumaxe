@@ -61,7 +61,10 @@ async def ops_control_set(request: Request) -> Any:
     value = body.get("value")
     cp = ControlPlane()
     cp.load()
-    cp.set(key, value)
+    try:
+        cp.set(key, value)
+    except ValueError as exc:  # a dial key, or a config that does not parse
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {"ok": True, "key": key, "value": value}
 
 
