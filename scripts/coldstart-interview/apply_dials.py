@@ -47,7 +47,8 @@ def apply(answers: dict, asked: list) -> None:
                     print(f"ERROR: {dial} was NOT lowered to {level} ({exc}). Lower it on the "
                           "dashboard.", file=sys.stderr)
         if higher:
-            print(f"Not raised: {', '.join(higher)}. A level is raised on the dashboard.")
+            print(f"Not raised: {', '.join(higher)}. A level is raised on the dashboard, "
+                  "or see \"Changing a dial yourself\" in the engine's README.")
         print("Dial levels the spawn check uses: "
               + ", ".join(f"{dial} {in_use(check, dial)}" for dial in asked))
     except Exception as exc:  # noqa: BLE001

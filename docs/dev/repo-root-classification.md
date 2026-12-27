@@ -12,10 +12,10 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1975 |
+| engine | 1976 |
 | project | 432 |
-| unclear | 1303 |
-| files | 698 |
+| unclear | 1304 |
+| files | 699 |
 
 | File | engine | project | unclear |
 |---|---|---|---|
@@ -356,7 +356,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/sweep-stuck-prs.sh | 1 | 0 | 1 |
 | scripts/tail-agents.sh | 1 | 0 | 1 |
 | scripts/task-inventory.py | 1 | 0 | 1 |
-| scripts/team-lead-iteration.sh | 19 | 0 | 5 |
+| scripts/team-lead-iteration.sh | 19 | 0 | 6 |
 | scripts/telemetry-erase.sh | 4 | 0 | 1 |
 | scripts/test-auto-plan.sh | 3 | 0 | 0 |
 | scripts/test-spawn-agent-exit-trap.sh | 7 | 0 | 1 |
@@ -415,6 +415,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_bootstrap_paths_generated.sh | 4 | 0 | 0 |
 | tests/test_bootstrap_runtime_paths.py | 1 | 0 | 0 |
 | tests/test_browser_check.py | 0 | 0 | 2 |
+| tests/test_budget_trip_alert.py | 1 | 0 | 0 |
 | tests/test_build_public_seed.sh | 5 | 42 | 0 |
 | tests/test_card_code_plane_pins.py | 1 | 2 | 1 |
 | tests/test_card_repo_identity_extraction.py | 2 | 2 | 1 |

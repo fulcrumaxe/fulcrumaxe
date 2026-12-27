@@ -37,7 +37,8 @@ def line(config_path: Path) -> str:
     if not differ:
         return ""
     return (f"Dials: config.json says {', '.join(differ)}. Nothing was changed. "
-            "Lower the dial on the dashboard, or remove the entry from config.json.")
+            "Lower the dial on the dashboard (or see \"Changing a dial yourself\" in the "
+            "engine's README), or remove the entry from config.json.")
 
 
 def main() -> int:

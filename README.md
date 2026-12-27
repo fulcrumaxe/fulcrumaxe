@@ -320,6 +320,16 @@ Separately, an **autonomy dial system** governs how much the team is allowed to 
 
 - Some classes have a hardcoded **ceiling** below 5 that no directive can raise: `sandbox.modify` ships with ceiling 1, meaning it can never be turned up at all.
 
+### Changing a dial yourself
+
+A plain install has no dashboard. You can change a dial in your own terminal; this is for a person to do, not for an agent.
+
+1. Point at the right state folder: set `AUTONOMOUS_TEAM_STATE_DIR` to the state folder your team runs with (`.autonomous-team/project.json` names it). Without it the command works on `~/.autonomous-forever-state/`, which may not be your project's.
+2. Open `dial-directive-allowlist.json` in that folder in an editor and add the entry `{"kind": "system", "reason": "cli"}` to the list (create the file with that one-entry list if it is not there).
+3. In the engine's folder (`.fulcrumaxe/engine/` in an installed project) run `python3 fx_engine/dial_registry.py set` with the class, the level and `--source` set to the same entry, then `python3 fx_engine/dial_registry.py list` to check the result.
+
+Remove the entry from the allowlist afterwards if you do not want that route to stay open.
+
 ## Architecture at a glance
 
 ```

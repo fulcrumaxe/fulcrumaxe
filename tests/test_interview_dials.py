@@ -100,3 +100,15 @@ def test_the_start_of_the_day_names_a_chosen_level_that_is_not_in_use(tmp_path):
     assert says({"agent.spawn": {"level": 2}}) == ""  # in use
     assert says({"agent.spawn": {"level": 3}}) == ""  # the config allows more than is used
     assert day.line(tmp_path / "none.json") == ""
+
+
+def test_the_steps_in_the_readme_change_a_dial(tmp_path):
+    state_dir = tmp_path / "state"
+    state_dir.mkdir()
+    source = {"kind": "system", "reason": "cli"}
+    dial_registry.lower_dial_from_interview("agent.spawn", 2)
+    (state_dir / "dial-directive-allowlist.json").write_text(json.dumps([source]))
+
+    assert dial_registry.main(["set", "agent.spawn", "4", "--source", json.dumps(source)]) == 0
+
+    assert level() == 4
