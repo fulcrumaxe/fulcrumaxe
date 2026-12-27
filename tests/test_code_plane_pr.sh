@@ -1760,6 +1760,93 @@ for CASE in "on-the-tip:$TIP" "on-a-stale-parent:$OLD"; do
 done
 
 GOOD="$(_commit "one more" "$TIP")"
+
+# The default branch by name, with and without --force and with no prefix.
+for FLAG in "" --force; do
+  (cd "$W" && code_plane_pr push --remote code-plane --branch main --commit "$GOOD" $FLAG --skip-guards test) \
+    >"$TEST_SCRATCH/pp.out" 2>&1
+  RC=$?
+  if [[ "$RC" -eq 5 ]] && grep -q "default branch" "$TEST_SCRATCH/pp.out" \
+     && [[ "$(git -C "$PUB" rev-parse refs/heads/main)" == "$TIP" ]]; then
+    _pass "push refuses the default branch ${FLAG:-without --force}"
+  else
+    _fail "push to main $FLAG: rc=$RC $(cat "$TEST_SCRATCH/pp.out")"
+  fi
+done
+printf '{"code_repo": "example-owner/product", "code_default_branch": "trunk"}\n' > "$TEST_SCRATCH/cfg-push.json"
+(cd "$W" && code_plane_pr push --remote code-plane --branch trunk --commit "$GOOD" --skip-guards test) \
+  >"$TEST_SCRATCH/pp.out" 2>&1
+RC=$?
+if [[ "$RC" -eq 5 ]] && grep -q "default branch" "$TEST_SCRATCH/pp.out"; then
+  _pass "push refuses a configured default branch"
+else
+  _fail "push to the configured default: rc=$RC $(cat "$TEST_SCRATCH/pp.out")"
+fi
+printf '{"code_repo": "example-owner/product"}\n' > "$TEST_SCRATCH/cfg-push.json"
+
+for NAME in --mirror -d +z .x a:b 'a b' a..b; do
+  (cd "$W" && code_plane_pr push --remote code-plane --branch "$NAME" --commit "$GOOD" --skip-guards test) \
+    >"$TEST_SCRATCH/pp.out" 2>&1
+  RC=$?
+  if [[ "$RC" -eq 5 ]] && grep -q "plain branch name" "$TEST_SCRATCH/pp.out"; then
+    _pass "push refuses the branch name '$NAME'"
+  else
+    _fail "push with branch '$NAME': rc=$RC $(cat "$TEST_SCRATCH/pp.out")"
+  fi
+done
+
+# The overlay list holds for a commit that build never saw.
+_tree_commit() { # <parent> <path>...
+  local parent="$1" p idx="$TEST_SCRATCH/push-case/index"; shift
+  rm -f "$idx"
+  GIT_INDEX_FILE="$idx" git -C "$W" read-tree "$parent"
+  for p in "$@"; do
+    if [[ "$p" == -* ]]; then
+      GIT_INDEX_FILE="$idx" git -C "$W" update-index --force-remove "${p#-}"
+    else
+      GIT_INDEX_FILE="$idx" git -C "$W" update-index --add --cacheinfo \
+        "100644,$(printf 'same content\n' | git -C "$W" hash-object -w --stdin),$p"
+    fi
+  done
+  git -C "$W" commit-tree "$(GIT_INDEX_FILE="$idx" git -C "$W" write-tree)" -p "$parent" -m change
+}
+mkdir -p "$W/.autonomous-team"
+printf 'private/**\n' > "$W/.autonomous-team/plane-overlay.txt"
+_refused "a commit that adds an overlay path" "$(_tree_commit "$TIP" private/plan.md)" 5 "overlay list"
+WITH="$(_tree_commit "$TIP" private/plan.md)"
+git -C "$W" push -q code-plane "$WITH:refs/heads/main"
+_refused "a rename out of an overlay path" "$(_tree_commit "$WITH" -private/plan.md public.md)" 5 "overlay list"
+git -C "$W" push -q --force code-plane "$TIP:refs/heads/main"
+rm "$W/.autonomous-team/plane-overlay.txt"
+mkdir "$W/.autonomous-team/plane-overlay.txt"
+_refused "with an overlay list that cannot be read" "$GOOD" 5 "cannot be read"
+rmdir "$W/.autonomous-team/plane-overlay.txt"
+
+# Replace refs and grafts must not make private history look like one commit.
+LEAK="$(_commit "leak" "$PRIVATE")"
+git -C "$W" replace --graft "$LEAK" "$TIP"
+_refused "a commit behind a replace ref" "$LEAK" 1 "private history"
+git -C "$W" replace -d "$LEAK" >/dev/null
+mkdir -p "$W/.git/info"
+printf '%s %s\n' "$LEAK" "$TIP" > "$W/.git/info/grafts"
+_refused "a commit behind a graft" "$LEAK" 1 "private history"
+rm "$W/.git/info/grafts"
+
+# push.followTags must not send a tag of the person's along.
+TAGGED="$(_commit "tagged" "$TIP")"
+git -C "$W" tag -a private-note -m "private note" "$TAGGED"
+git -C "$W" config push.followTags true
+for FLAG in "" --force; do
+  (cd "$W" && code_plane_pr push --remote code-plane --branch "tags${FLAG}" --commit "$TAGGED" $FLAG --skip-guards test) \
+    >"$TEST_SCRATCH/pp.out" 2>&1
+  RC=$?
+  if [[ "$RC" -eq 0 && -z "$(git -C "$PUB" tag)" ]]; then
+    _pass "push sends no tag ${FLAG:-without --force}"
+  else
+    _fail "push ${FLAG}: rc=$RC tags=$(git -C "$PUB" tag) $(cat "$TEST_SCRATCH/pp.out")"
+  fi
+done
+
 git -C "$W" remote set-url --push code-plane "$TEST_SCRATCH/push-case/example-owner/plans.git"
 _refused "to an address that is not the code repository" "$GOOD" 1 "is not the code repository"
 git -C "$W" config --unset-all remote.code-plane.pushurl
