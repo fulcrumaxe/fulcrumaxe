@@ -163,6 +163,166 @@ wtc_abandoned_hours_threshold() {
   printf '%s' "$v"
 }
 
+# ── a finished agent lets go ─────────────────────────────────────────────────
+# The SubagentStop hook leaves a mark in the worktree's git folder when its
+# agent stops. With nothing uncommitted and no commit missing from the remotes,
+# the worktree claims nothing from then on. Otherwise it keeps its files for
+# claim_gate_abandoned_hours (24), so a resumed agent finds them still its own.
+# Working in it again (a commit, a changed file newer than the mark, or a tracked
+# file deleted or renamed since) starts over. Nothing in it is touched, and an
+# open PR keeps its own claim.
+#
+# The mark's first line says who left it, `stopped` or `released`; below it is
+# git's status of the tracked files at that moment.
+_wtc_tracked_status() {
+  git -C "$1" status --porcelain --untracked-files=no 2>/dev/null
+}
+
+_wtc_write_mark() { # <mark> <stopped|released> <worktree>
+  local status
+  status=$(_wtc_tracked_status "$3") || return 1
+  printf '%s\n%s\n' "$2" "$status" > "$1"
+}
+
+_wtc_finished_mark() {
+  local git_dir
+  git_dir=$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null) || return 1
+  printf '%s/fx-agent-finished' "$git_dir"
+}
+
+# $1 = the stopped agent's own transcript, $2 = the project root, $3 = its id.
+# Marks the directory the agent worked in, if it is a linked worktree of this
+# project made for that agent (agent-<id>). A helper or reviewer that only
+# started in another agent's worktree releases nothing, and neither does an
+# agent whose id is not known.
+wtc_mark_finished_from_transcript() {
+  local wt_path mark ours theirs
+  wt_path=$(python3 -c '
+import json, sys
+with open(sys.argv[1], encoding="utf-8", errors="replace") as transcript:
+    for line in transcript:
+        try:
+            cwd = json.loads(line).get("cwd")
+        except (ValueError, AttributeError):
+            continue
+        if cwd:
+            print(cwd)
+            break
+' "$1" 2>/dev/null) || return 0
+  [[ -n "$wt_path" && -d "$wt_path" && -n "$2" ]] || return 0
+  # the worktree itself, not a folder the agent happened to start below it
+  wt_path=$(git -C "$wt_path" rev-parse --show-toplevel 2>/dev/null) || return 0
+  [[ -n "${3:-}" && "${wt_path##*/}" == "agent-$3" ]] || return 0
+  ours=$(git -C "$2" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0
+  theirs=$(git -C "$wt_path" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0
+  mark=$(_wtc_finished_mark "$wt_path") || return 0
+  # same repository, and not its main checkout
+  [[ "$ours" == "$theirs" && "${mark%/*}" != "$theirs" ]] || return 0
+  _wtc_write_mark "$mark" stopped "$wt_path" || return 0
+}
+
+# When the agent here stopped, if nothing was done in the worktree since.
+_wtc_stopped_at() {
+  local wt_path="$1" mark f status
+  mark=$(_wtc_finished_mark "$wt_path") || return 1
+  [[ -f "$mark" ]] || return 1
+  # no answer from git changes nothing: the mark and its 24 hours stand
+  if status=$(_wtc_tracked_status "$wt_path"); then
+    [[ "$status" == "$(tail -n +2 "$mark")" ]] || return 1
+  fi
+  [[ "${mark%/*}/logs/HEAD" -nt "$mark" ]] && return 1
+  _wtc_dirty_memo "$wt_path"
+  while IFS= read -r f; do
+    [[ -n "$f" && "$wt_path/$f" -nt "$mark" ]] && return 1
+  done <<< "$WTC_DIRTY_MEMO_VALUE"
+  stat -c %Y "$mark" 2>/dev/null || stat -f %m "$mark" 2>/dev/null
+}
+
+# Commits that are on no remote branch. Prints nothing and fails when git does
+# not answer: unknown is not zero.
+_wtc_unpushed() {
+  git -C "$1" rev-list --count HEAD --not --remotes 2>/dev/null
+}
+
+# True only when git says there is neither uncommitted nor unpushed work.
+_wtc_nothing_to_hold() { # <worktree> <number of uncommitted files>
+  (( $2 == 0 )) && git -C "$1" status --porcelain >/dev/null 2>&1 \
+    && [[ "$(_wtc_unpushed "$1")" == "0" ]]
+}
+
+_wtc_released_by_hand() {
+  local mark
+  mark=$(_wtc_finished_mark "$1") || return 1
+  [[ "$(head -n 1 "$mark" 2>/dev/null)" == "released" ]]
+}
+
+_wtc_worktree_named() { # <id or path> -> "<path><tab><branch>"
+  local wt_path wt_branch
+  while IFS=$'\t' read -r wt_path wt_branch; do
+    if [[ "$wt_path" == "$1" || "${wt_path##*/}" == "$1" ]]; then
+      printf '%s\t%s\n' "$wt_path" "$wt_branch"
+      return 0
+    fi
+  done < <(wtc_list_worktrees)
+  return 1
+}
+
+_wtc_count() { printf '%s %s%s' "$1" "$2" "$([[ "$1" == 1 ]] || printf s)"; }
+
+# One line for a refusal: who holds the files, since when, why, how long, and
+# what to do. Only a stopped agent's files are offered for release.
+wtc_describe() {
+  local found wt_path wt_branch line stopped seconds unpushed todo
+  found=$(_wtc_worktree_named "$1") || { printf 'WT:%s' "$1"; return 0; }
+  IFS=$'\t' read -r wt_path wt_branch <<< "$found"
+  wtc_classify "$wt_path" "$wt_branch"
+  if stopped=$(_wtc_stopped_at "$wt_path"); then
+    seconds=$(( $(_wtc_now_epoch) - stopped ))
+    line="stopped"
+    todo=$(printf 'to release by hand: bash %q release %q' "$_WTC_LIB_DIR/worktree-claims.sh" "$wt_path")
+  else
+    todo="wait for it to finish, or pick another task"
+    seconds=$(_wtc_last_activity_age_seconds "$wt_path")
+    line="last active"
+  fi
+  if (( seconds < 3600 )); then
+    line="$line $(( seconds / 60 )) min ago"
+  elif (( seconds < 172800 )); then
+    line="$line $(( seconds / 3600 )) h ago"
+  else
+    line="$line $(( seconds / 86400 )) days ago"
+  fi
+  unpushed=$(_wtc_unpushed "$wt_path") || unpushed=""
+  if [[ -z "$unpushed" ]]; then
+    line="$line, git does not say what is pushed"
+  elif (( unpushed > 0 )); then
+    line="$line, $(_wtc_count "$unpushed" commit) not pushed"
+  fi
+  (( WTC_DIRTY_COUNT > 0 )) && line="$line, $(_wtc_count "$WTC_DIRTY_COUNT" file) not committed"
+  if [[ "$WTC_CLASS" == "STOPPED" ]]; then
+    line="$line; free at $(date -d "@$WTC_FREE_AT" '+%a %H:%M' 2>/dev/null || date -r "$WTC_FREE_AT" '+%a %H:%M')"
+  fi
+  printf 'WT:%s (%s; %s)' "${wt_path##*/}" "$line" "$todo"
+}
+
+# A person gives up a worktree's claim. Its files and commits stay as they are.
+wtc_release() {
+  local found wt_path wt_branch mark
+  found=$(_wtc_worktree_named "$(cd "$1" 2>/dev/null && pwd || echo "$1")") \
+    || { echo "no such worktree: $1" >&2; return 1; }
+  IFS=$'\t' read -r wt_path wt_branch <<< "$found"
+  mark=$(_wtc_finished_mark "$wt_path") || return 1
+  _wtc_write_mark "$mark" released "$wt_path" || return 1
+  echo "released: $wt_path claims nothing until it is worked in again; no file or commit was changed"
+}
+
+# Uncommitted work nobody has touched for the stale-days threshold.
+_wtc_left_behind() {
+  local file="$1" changed
+  changed=$(stat -c %Y "$file" 2>/dev/null || stat -f %m "$file" 2>/dev/null) || return 1
+  [[ $(( $(_wtc_now_epoch) - changed )) -gt $(( $2 * 86400 )) ]]
+}
+
 # ── merged head-ref set: one batched gh call, cached per-process ────────────
 wtc_load_merged_heads() {
   [[ "$_WTC_MERGED_HEADS_LOADED" -eq 1 ]] && { [[ "$_WTC_MERGED_HEADS_AVAILABLE" -eq 1 ]] && return 0 || return 1; }
@@ -561,6 +721,20 @@ wtc_classify() {
     return 0
   fi
 
+  local stopped_at hold=$(( abandoned_hours_threshold * 3600 ))
+  if stopped_at=$(_wtc_stopped_at "$wt_path"); then
+    WTC_FREE_AT=$(( stopped_at + hold ))
+    if _wtc_released_by_hand "$wt_path" || (( $(_wtc_now_epoch) >= WTC_FREE_AT )) \
+        || _wtc_nothing_to_hold "$wt_path" "$dirty_count"; then
+      WTC_CLASS="FINISHED"
+      WTC_REASON="its agent has stopped and nothing is being held"
+    else
+      WTC_CLASS="STOPPED"
+      WTC_REASON="its agent stopped with work that is on no remote; held for ${abandoned_hours_threshold}h"
+    fi
+    return 0
+  fi
+
   # ABANDONED (D#2155, PR-a) — ahead of STALE: a worktree can be well under
   # both STALE thresholds (day-scale) yet still be abandoned hour-scale, if
   # it never produced a PR for MERGED to match against. wtc_branch_ever_had_pr
@@ -612,9 +786,14 @@ wtc_filter_merged_stale_dirty() {
   wtc_differs_from_main "$wt_path" differs_set
   WTC_ORIGIN_MAIN_OK=$?
 
-  local f
+  local f days
+  days=$(wtc_stale_days_threshold)
   while IFS= read -r f; do
     [[ -z "$f" ]] && continue
+    if _wtc_left_behind "$wt_path/$f" "$days"; then
+      echo "NOTE: $wt_path/$f is uncommitted and untouched for over ${days} days — no longer claimed; the file is left as it is" >&2
+      continue
+    fi
     # origin/main resolved AND this path's content matches it exactly ->
     # drop the claim. Any other case (unresolvable ref, or a real content
     # difference) keeps the file claimed — fail closed.
@@ -633,7 +812,9 @@ wtc_claimed_files() {
   local wt_path="$1" branch="$2" wt_id="$3"
   wtc_classify "$wt_path" "$branch"
 
-  if [[ "$WTC_CLASS" == "ACTIVE" ]]; then
+  [[ "$WTC_CLASS" == "FINISHED" ]] && return 0
+
+  if [[ "$WTC_CLASS" == "ACTIVE" || "$WTC_CLASS" == "STOPPED" ]]; then
     # -z, and read straight from a process substitution rather than through
     # a `changed=$(...)` capture. Two reasons, both D#1951:
     #   - `git diff --name-only` C-quotes non-ASCII paths just like porcelain
@@ -761,7 +942,7 @@ wtc_cmd_explain() {
     local dirty
     _wtc_dirty_memo "$wt_path"
     dirty="$WTC_DIRTY_MEMO_VALUE"
-    if [[ "$WTC_CLASS" == "ACTIVE" ]]; then
+    if [[ "$WTC_CLASS" == "ACTIVE" || "$WTC_CLASS" == "STOPPED" ]]; then
       if [[ -n "$dirty" ]]; then
         echo "dirty tracked files (still claimed regardless of class):"
         while IFS= read -r f; do
@@ -771,6 +952,8 @@ wtc_cmd_explain() {
       else
         echo "dirty tracked files: none"
       fi
+    elif [[ "$WTC_CLASS" == "FINISHED" ]]; then
+      echo "claims: none (its agent has stopped and nothing is being held)"
     else
       # MERGED/ABANDONED/STALE: only files that actually differ from
       # origin/main are claimed (D#2090) — same filter wtc_claimed_files
@@ -805,8 +988,10 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
     list) wtc_cmd_list ;;
     census) wtc_cmd_census ;;
     explain) shift; wtc_cmd_explain "${1:-}" ;;
+    mark-finished) shift; wtc_mark_finished_from_transcript "${1:-}" "${2:-}" "${3:-}" ;;
+    release) shift; wtc_release "${1:-}" ;;
     *)
-      echo "usage: worktree-claims.sh {list|census|explain <path>}" >&2
+      echo "usage: worktree-claims.sh {list|census|explain <path>|release <path>}" >&2
       exit 1
       ;;
   esac

@@ -110,12 +110,20 @@ _verdict_label_apply() {
 
   if apply_label "$pr" "$label" "$reviewed"; then
     # A push can land between the check above and the add.
-    if [[ -n "$reviewed" && "$(gh api "$head_path" --jq .head.sha 2>/dev/null)" != "$reviewed" ]]; then
+    local after="$reviewed" why
+    if [[ -n "$reviewed" ]]; then
+      after=$(gh api "$head_path" --jq .head.sha 2>/dev/null) || after=""
+      # One failed read says nothing about the head: ask once more.
+      [[ -n "$after" ]] || after=$(gh api "$head_path" --jq .head.sha 2>/dev/null) || after=""
+    fi
+    if [[ "$after" != "$reviewed" ]]; then
+      why="the head of #${pr} moved"
+      [[ -n "$after" ]] || why="could not read the head of #${pr}"
       if remove_label "$pr" "$label"; then
-        echo "[verdict-label] the head of #${pr} moved while labelling, '${label}' taken off again"
+        echo "[verdict-label] ${why} while labelling, '${label}' taken off again"
         return 0
       fi
-      echo "[verdict-label] CRITICAL: the head of #${pr} moved and '${label}' could not be removed; remove it by hand"
+      echo "[verdict-label] CRITICAL: ${why} and '${label}' could not be removed; remove it by hand"
       return 1
     fi
     echo "[verdict-label] applied '${label}' to #${pr} (${role}:${verdict})"
