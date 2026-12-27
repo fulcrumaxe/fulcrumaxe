@@ -20,6 +20,11 @@ preflight_installed_project() {
     fi
 
     echo "=== Pre-flight (project tests) ==="
+    # Two repositories: the copy of the code has no workflow files; tests may read them.
+    if ! python3 -I "$scripts/lib/code_copy.py" "$own" --workflows "$tree"; then
+        echo "PRESUM: fail step=workflow-files exit=1 checks=0 duration=$((SECONDS-start))s"
+        exit 1
+    fi
     AUTONOMOUS_TEAM_STATE_DIR="$(mktemp -d)" \
         timeout --kill-after=5s "${PREFLIGHT_PROJECT_TIMEOUT:-900}" \
         python3 "$scripts/lib/project_test_command.py" "$tree" run || rc=$?

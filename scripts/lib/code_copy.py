@@ -7,6 +7,9 @@ it has to follow every merge in the code repository.
 
     python3 -I code_copy.py [PROJECT]            copy the code and push
     python3 -I code_copy.py [PROJECT] --behind   only say so when the copy is behind
+    python3 -I code_copy.py PROJECT --workflows TREE
+        put the code repository's workflow files into a tree of the plans
+        repository, ignored by git there (preflight does this before the tests)
 
 Without PROJECT it is the project this engine is installed in.
 
@@ -303,6 +306,112 @@ def copy_once(root, code_branch, plans_branch):
     print(f"code copy: the project folder gets it with `git pull` on {plans_branch}")
 
 
+def inside(tree_dir, path):
+    """The file `path` names in the tree; refused when a link would take it elsewhere."""
+    current = tree_dir
+    for part in os.fsdecode(path).split("/"):
+        current = os.path.join(current, part)
+        if os.path.islink(current):
+            raise CopyError(f"{current} is a link; the workflow files are not written through it. Remove it.")
+    return current
+
+
+def blob_of(root, filename):
+    """The blob id of a plain file's bytes, None when there is nothing there."""
+    if not os.path.lexists(filename):
+        return None
+    with open(filename, "rb") as handle:
+        return git(root, "hash-object", "--stdin", data=handle.read()).decode().strip()
+
+
+def ignore_in_clone(tree_dir, path):
+    """Name one file in the clone's own exclude list, so it is never added to the plans repository."""
+    common = git(tree_dir, "rev-parse", "--git-common-dir").decode().strip()
+    exclude = os.path.join(tree_dir, common, "info", "exclude")
+    line = b"/" + re.sub(rb"([\\*?\[])", rb"\\\1", path)
+    os.makedirs(os.path.dirname(exclude), exist_ok=True)
+    text = b""
+    if os.path.exists(exclude):
+        with open(exclude, "rb") as handle:
+            text = handle.read()
+    if line not in text.splitlines():
+        with open(exclude, "ab") as handle:
+            handle.write((b"" if text.endswith(b"\n") or not text else b"\n") + line + b"\n")
+
+
+def put_workflows(root, tree_dir, code_branch):
+    """Give a tree of the plans repository the code repository's workflow files.
+
+    The project's own tests may read them. The copy leaves them out so they do not
+    run a second time; here they are only files in a folder, which git ignores.
+    A file the agent changed is kept. What was put there is remembered per tree,
+    so that an unchanged file follows the code repository."""
+    check_addresses(root)
+    code = fetch(root, "code-plane", code_branch)
+    wanted = {
+        p: v.split() for p, v in tree(root, code).items()
+        if p.startswith(b".github/workflows/") and v.startswith(FILE_MODES)
+    }
+    listed = git(tree_dir, "ls-files", "-z", "--", ".github/workflows")
+    tracked = set(listed.split(b"\0"))  # the plans repository's own: never touched
+    record_file = os.path.join(git(tree_dir, "rev-parse", "--absolute-git-dir").decode().strip(),
+                               "fulcrumaxe-workflows.json")
+    record = {}
+    if os.path.exists(record_file):
+        try:
+            with open(record_file, encoding="utf-8") as handle:
+                record = json.load(handle)
+        except ValueError:
+            record = {}  # every file that differs is then kept, and named below
+    written, kept = 0, []
+    for path in sorted(wanted):
+        if path in tracked:
+            continue
+        name, sha = os.fsdecode(path), wanted[path][1].decode()
+        target = inside(tree_dir, path)
+        have = blob_of(root, target)
+        if have not in (None, sha, record.get(name)):
+            kept.append(name)
+            continue
+        ignore_in_clone(tree_dir, path)
+        if have != sha:
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            with open(target, "wb") as handle:
+                handle.write(git(root, "cat-file", "blob", sha))
+            written += 1
+        record[name] = sha
+    # Gone from the code repository: take away what is still as it was put there.
+    for name in [n for n in record if os.fsencode(n) not in wanted]:
+        target = inside(tree_dir, os.fsencode(name))
+        if os.fsencode(name) not in tracked and blob_of(root, target) == record[name]:
+            os.remove(target)
+        del record[name]
+    with open(record_file, "w", encoding="utf-8") as handle:
+        json.dump(record, handle)
+    if written:
+        print(f"workflow files: put {written} of the code repository's ({code[:12]}) into {tree_dir}; "
+              "git ignores them there. To change one, edit it and publish it with "
+              f"code-plane-pr.sh like any other file, with --base-ref {code}")
+    for name in kept:
+        print(f"workflow files: {name!r} differs from the code repository ({code[:12]}) and is "
+              "tested as it is here; delete it to get the code repository's")
+
+
+def workflows(root, tree_dir):
+    repeat = f"python3 -I {os.path.abspath(__file__)} {root} --workflows {tree_dir}"
+    try:
+        found = settings(root)
+        # A tree of the code repository has no install stamp, and has its own files.
+        if found and os.path.isfile(os.path.join(tree_dir, ".autonomous-team", "engine-install.json")):
+            put_workflows(root, tree_dir, found[0])
+    except (CopyError, OSError) as error:
+        print("workflow files: the project's tests need the code repository's workflow files, and they "
+              f"could not be put into {tree_dir}: {error}\nCheck that `git -C {root} fetch code-plane` "
+              f"works, then repeat: {repeat}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def installed_in():
     """The project this engine is installed in, told by where its files are."""
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
@@ -312,6 +421,8 @@ def installed_in():
 
 
 def main(argv):
+    if len(argv) == 4 and argv[2] == "--workflows":
+        return workflows(os.path.abspath(argv[1]), os.path.abspath(argv[3]))
     behind = "--behind" in argv[1:]
     rest = [a for a in argv[1:] if a != "--behind"]
     if len(rest) > 1 or any(a.startswith("-") for a in rest):

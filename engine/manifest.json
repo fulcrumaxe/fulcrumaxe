@@ -237,7 +237,7 @@
     "scripts/lib/pr-tree.sh": "e3ca0618ca6f5a47aee58efcc11bee20117dde9577ff0c65ab3e1fc20646939e",
     "scripts/lib/pre-code-checklist.sh": "69051a1c5d3b503fc5cdd0da27663c63e2cd6662a106573328c91b8aee520e68",
     "scripts/lib/preflight-common.sh": "5df7f0a806ade8779f9fcd73b1f63276073756636a434852d513ef2884b27f10",
-    "scripts/lib/preflight-project.sh": "e3e03d094239ef994e989678806b201e8e3fd68dece9506259fe627e1ddad8e1",
+    "scripts/lib/preflight-project.sh": "e1d5ccff80c33c1eb168e35f6e22ec41091b948f1ab427683301a27a059e4369",
     "scripts/lib/product-item-skip.sh": "0d01cae9a8eb329e783940307c9f18253c5fa073cc093dc218ca36c72577698a",
     "scripts/lib/project-key.sh": "092deca1371919785102026ce88dce40999eb13953f6e0dd238f09d530aa7aed",
     "scripts/lib/project-root.sh": "183012462d06421097fc6c3180825d9b61bd6062dfed6f6ed6b58b56f57118da",
