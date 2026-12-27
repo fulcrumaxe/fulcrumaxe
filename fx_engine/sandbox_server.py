@@ -23,9 +23,13 @@ import sys
 from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import urlparse
+from pathlib import Path
 
-from fx_engine.sandbox_session import SessionManager
-from fx_engine.permission_policy import evaluate as policy_evaluate
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from fx_engine import request_origin  # noqa: E402
+from fx_engine.sandbox_session import SessionManager  # noqa: E402
+from fx_engine.permission_policy import evaluate as policy_evaluate  # noqa: E402
 
 
 def _now_iso() -> str:
@@ -383,8 +387,8 @@ class SandboxServer:
 
 async def _read_request(
     reader: asyncio.StreamReader,
-) -> tuple[str, str, bytes] | None:
-    """Return (method, path, body) or None on connection close."""
+) -> tuple[str, str, dict[str, str], bytes] | None:
+    """Return (method, path, headers, body) or None on connection close."""
     try:
         request_line = await reader.readline()
     except Exception:
@@ -407,7 +411,9 @@ async def _read_request(
         if line in (b"\r\n", b"\n", b""):
             break
         name, _, value = line.decode().partition(":")
-        headers[name.strip().lower()] = value.strip()
+        name, value = name.strip().lower(), value.strip()
+        # A repeated Host or Origin must not let the later one hide the earlier.
+        headers[name] = f"{headers[name]},{value}" if name in headers else value
 
     # Read body if Content-Length specified
     body = b""
@@ -415,7 +421,7 @@ async def _read_request(
     if content_length > 0:
         body = await reader.read(content_length)
 
-    return method, path, body
+    return method, path, headers, body
 
 
 # ---------------------------------------------------------------------------
@@ -423,6 +429,8 @@ async def _read_request(
 # ---------------------------------------------------------------------------
 
 async def _serve(host: str, port: int) -> None:
+    if host not in request_origin.LOOPBACK_BINDS:  # it has no key at all
+        raise SystemExit(f"--host {host} is not this machine only: this server takes no key, so it is refused.")
     sm = SessionManager()
     handler = SandboxServer(sm)
 
@@ -434,7 +442,13 @@ async def _serve(host: str, port: int) -> None:
             result = await _read_request(reader)
             if result is None:
                 return
-            method, path, body = result
+            method, path, headers, body = result
+            reason = request_origin.refusal(
+                method, headers.get("host", ""), headers.get("origin"), headers.get("sec-fetch-site"),
+                port=writer.get_extra_info("sockname")[1], authorized=False)
+            if reason:
+                await handler._send_response(writer, _Response.json({"error": reason}, status=403))
+                return
             await handler.handle(method, path, body, writer)
         except Exception as exc:
             print(f"[sandbox-server] error: {exc}", file=sys.stderr)

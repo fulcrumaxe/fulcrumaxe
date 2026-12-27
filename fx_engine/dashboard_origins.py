@@ -31,6 +31,7 @@ from __future__ import annotations
 import glob as _glob
 import json
 import logging
+import os
 import time
 from pathlib import Path
 
@@ -47,16 +48,24 @@ _ORIGINS_CACHE_TTL = 60.0  # seconds
 _STATIC_ORIGINS: set[str] = {
     "http://localhost:5173",
     "http://127.0.0.1:5173",
+    "http://[::1]:5173",
     "http://localhost:4173",  # vite preview default
     "http://127.0.0.1:4173",
+    "http://[::1]:4173",
 }
 
 # Origins already WARN-logged this cache period — cleared whenever the
 # origins cache is recomputed, so a repeatedly-rejected origin logs at most
 # once per TTL window instead of once per preflight.
 _warned_origins: set[str] = set()
+# A sender chooses the refused value, so the lines and the set have a limit.
+_MAX_WARNED = 20
+_more_noted = False
 
 _MAX_LOGGED_ORIGIN_LEN = 200
+
+# The runtime files that named a port at the last look.
+_port_files: list[str] = []
 
 
 def _add_ports_from_runtime_file(path_str: str, origins: set[str]) -> None:
@@ -80,6 +89,14 @@ def _add_ports_from_runtime_file(path_str: str, origins: set[str]) -> None:
             return
         origins.add(f"http://localhost:{vite_port}")
         origins.add(f"http://127.0.0.1:{vite_port}")
+        origins.add(f"http://[::1]:{vite_port}")
+        if path_str not in _port_files:
+            _port_files.append(path_str)
+
+
+def port_files() -> list[str]:
+    """The runtime files that named the dashboard's ports, as of the last look."""
+    return list(_port_files)
 
 
 def _state_dir_runtime_file() -> Path | None:
@@ -96,12 +113,14 @@ def _state_dir_runtime_file() -> Path | None:
 def compute_allowed_origins() -> set[str]:
     """Return the full set of allowed CORS origins.
 
-    Starts from the static defaults (ports 5173/4173) for backward compat,
-    then adds per-project origins discovered from:
+    The static defaults (ports 5173/4173) count only when no runtime file
+    names a port. Per-project origins are discovered from:
       - every ~/.*-state/dashboard-runtime.json file (written by start-dashboard.sh)
       - <state_paths.STATE_DIR>/dashboard-runtime.json — the state dir this
         server process is actually configured to serve, which may be outside
         $HOME.
+      - the file in AF_DASHBOARD_RUNTIME_FILE, which start-dashboard.sh passes
+        to its servers: a state dir named only in project.json is found so.
 
     Each runtime file contributes:
       http://localhost:<vite_port>   and   http://127.0.0.1:<vite_port>
@@ -114,13 +133,14 @@ def compute_allowed_origins() -> set[str]:
     the other found. The result is cached for 60 seconds so preflight
     requests don't hit the filesystem on every OPTIONS call.
     """
-    global _origins_cache
+    global _origins_cache, _more_noted
 
     now = time.monotonic()
     if _origins_cache is not None and (now - _origins_cache[1]) < _ORIGINS_CACHE_TTL:
         return _origins_cache[0]
 
-    origins = set(_STATIC_ORIGINS)
+    origins: set[str] = set()
+    _port_files.clear()
 
     pattern = str(Path.home() / ".*-state" / "dashboard-runtime.json")
     for path_str in _glob.glob(pattern):
@@ -130,8 +150,14 @@ def compute_allowed_origins() -> set[str]:
     if state_runtime is not None:
         _add_ports_from_runtime_file(str(state_runtime), origins)
 
+    given = os.environ.get("AF_DASHBOARD_RUNTIME_FILE")
+    if given:
+        _add_ports_from_runtime_file(given, origins)
+
+    origins = origins or set(_STATIC_ORIGINS)
     _origins_cache = (origins, now)
     _warned_origins.clear()
+    _more_noted = False
     return origins
 
 
@@ -140,9 +166,10 @@ def reset_cache() -> None:
 
     Exists for tests that need a fresh scan without re-importing the module.
     """
-    global _origins_cache
+    global _origins_cache, _more_noted
     _origins_cache = None
     _warned_origins.clear()
+    _more_noted = False
 
 
 def _sanitize_for_log(origin: str) -> str:
@@ -160,14 +187,18 @@ def log_rejected_origin(origin: str, allowed: set[str]) -> None:
     header and must not generate noise). Sanitises the origin (CR/LF
     stripped, length-capped) before it reaches the log line.
     """
-    if not origin:
+    global _more_noted
+    if not origin or origin in _warned_origins:
         return
-    if origin in _warned_origins:
+    if len(_warned_origins) >= _MAX_WARNED:
+        if not _more_noted:
+            _more_noted = True
+            logger.warning("dashboard: more refused, not shown")
         return
     _warned_origins.add(origin)
     safe_origin = _sanitize_for_log(origin)
     logger.warning(
-        "dashboard CORS: rejected origin %s — allowed origins: %s",
+        "dashboard: refused %s — allowed origins: %s",
         safe_origin,
         sorted(allowed),
     )

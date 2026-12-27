@@ -33,6 +33,8 @@ structlog>=25.5.0
 # dependency — same ambient-only gap as duckdb/sqlalchemy/structlog above.
 pyyaml>=6.0.3
 # FastAPI strangler-fig stack (P1 — pinned to installed versions; bump acceptable)
+# dashboard/server.py, the dashboard's event server, is an aiohttp app.
+aiohttp>=3.14
 fastapi>=0.135.3
 uvicorn[standard]>=0.44.0
 pydantic>=2.12.5

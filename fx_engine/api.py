@@ -114,6 +114,7 @@ from fx_engine.dep_graph import get_cached_dep_graph  # noqa: E402
 from fx_engine.metrics import generate_prometheus_metrics  # noqa: E402
 from fx_engine.rate_limiter import RateLimiter, SSEConnectionTracker  # noqa: E402
 from fx_engine import project_paths  # noqa: E402
+from fx_engine import request_origin  # noqa: E402
 from fx_engine.rbac import LazyRBACManager  # noqa: E402
 from fx_engine.registry import DiscussionRegistry  # noqa: E402
 from fx_engine.loop_metrics_counters import compute_counters as _compute_loop_counters  # noqa: E402
@@ -1970,6 +1971,10 @@ class _Handler(BaseHTTPRequestHandler):
     )
     # Shared SSE connection tracker: 5 concurrent SSE connections per IP.
     _sse_tracker: SSEConnectionTracker = SSEConnectionTracker(max_per_ip=5)
+
+    def parse_request(self) -> bool:  # Origin and Host, before any method runs
+        return super().parse_request() and request_origin.guard(self, authorized=request_origin.has_key(
+            self.__class__.auth_key, self.headers.get("Authorization"), self.path))
 
     # Suppress default "200 OK" log lines to keep output clean.
     def log_request(self, code="-", size="-") -> None:  # type: ignore[override]
@@ -3982,7 +3987,8 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="REST API gateway for autonomous-forever backend modules"
     )
-    parser.add_argument("--host", default="0.0.0.0", help="Bind address (default: 0.0.0.0)")
+    parser.add_argument("--host", default="127.0.0.1", help="Bind address (default: 127.0.0.1; "
+                        "another address needs AF_API_AUTH_KEY)")
     parser.add_argument("--port", type=int, default=18099, help="Port (default: 18099)")
     parser.add_argument(
         "--enable-sse",
@@ -4118,6 +4124,11 @@ def main(argv: list[str] | None = None) -> None:
     if args.require_auth and not auth_key:
         _api_logger.error(
             "--require-auth is set but AF_API_AUTH_KEY is not defined in the environment."
+        )
+        sys.exit(1)
+    if not auth_key and args.host not in request_origin.LOOPBACK_BINDS:
+        _api_logger.error(
+            "--host %s is not this machine only: set AF_API_AUTH_KEY first, or leave --host out.", args.host
         )
         sys.exit(1)
     _Handler.auth_key = auth_key
