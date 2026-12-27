@@ -216,7 +216,8 @@ class TestApiProjects:
         monkeypatch.delenv("AF_API_AUTH_KEY", raising=False)
 
         client = _make_client()
-        resp = client.get("/api/projects/../etc")
+        # encoded: the client would resolve a plain ".." away before sending
+        resp = client.get("/api/projects/%2E%2E")
 
         assert resp.status_code in (400, 404, 422)  # path normalised or rejected
 
