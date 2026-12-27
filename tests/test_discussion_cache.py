@@ -270,13 +270,18 @@ def test_load_repo_falls_back_to_env(tmp_path, monkeypatch):
 
 def test_load_repo_fallback_default(tmp_path, monkeypatch):
     """When no env var and no state-dir project.json, _load_repo falls through
-    to the repo-root .autonomous-team/project.json this repo commits — not a
-    hard-coded slug (see fx_engine/_repo.py's module docstring, D#1870)."""
+    to the repo-root .autonomous-team/project.json — not a hard-coded slug
+    (see fx_engine/_repo.py's module docstring, D#1870). The engine's checkout
+    commits none, so a stand-in answers for that one path."""
     monkeypatch.delenv("AUTONOMOUS_TEAM_REPO", raising=False)
     monkeypatch.setenv("AUTONOMOUS_TEAM_STATE_DIR", str(tmp_path))  # empty dir, no project.json
 
     import fx_engine._repo as repo_mod
     importlib.reload(repo_mod)
 
-    repo = repo_mod._load_repo()
-    assert repo == "autonomous-agent-7/fulcrumaxe"
+    real = repo_mod._read_project_json
+    path = Path(repo_mod.__file__).resolve().parent.parent / ".autonomous-team" / "project.json"
+    monkeypatch.setattr(repo_mod, "_read_project_json",
+                        lambda p: "org/from-repo-root" if p == path else real(p))
+
+    assert repo_mod._load_repo() == "org/from-repo-root"

@@ -57,6 +57,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from hooks.log_redaction import clean as _clean  # noqa: E402
 from hooks.repo_root import resolve_main_repo_root  # noqa: E402
 from hooks.spawn_tag_redaction import redact_spawn_tags  # noqa: E402
 
@@ -261,7 +262,7 @@ def main() -> None:
             "source": "subagent_stop_dial_audit",
             "cwd": cwd,
             "tool_use_id": entry["tool_use_id"],
-            "attempted_target": str(entry["input"].get("prompt", ""))[:200],
+            "attempted_target": _clean(str(entry["input"].get("prompt", "")), 200),
             "transcript_path": transcript_path,
             "note": (
                 "Agent() tool_use detected in post-stop transcript scan — "

@@ -295,7 +295,7 @@ def test_subagent_stop_dial_audit_scrubs_spawn_tag(tmp_path, monkeypatch):
     payload = json.dumps(
         {
             "cwd": "/srv/example-checkout/.claude/worktrees/agent-x",
-            "transcript_path": str(transcript_path),
+            "agent_transcript_path": str(transcript_path),  # the hook never reads the parent's
         }
     )
     monkeypatch.setattr(sys, "stdin", io.StringIO(payload))
@@ -319,3 +319,32 @@ def test_subagent_stop_dial_audit_scrubs_spawn_tag(tmp_path, monkeypatch):
 
     transcript = _transcript_of_agent_reading(line, tmp_path / "post.jsonl")
     assert extractor.extract_event_id(str(transcript)) == ""
+
+
+def test_subagent_stop_dial_audit_keeps_secrets_out(tmp_path, monkeypatch):
+    """A secret in an attempted spawn prompt, also one lying across the cut."""
+    import io
+
+    monkeypatch.setattr(subagent_stop_dial_audit, "_HOOK_EVENTS_DIR", tmp_path)
+    monkeypatch.setattr(subagent_stop_dial_audit, "_WORKTREE_PREFIXES", ["/srv/example-checkout/.claude/worktrees/"])
+
+    early = "ghp_" + "A1b2" * 9  # built from parts: no key-shaped text in this file
+    across = "ghp_" + "Z9y8" * 9
+    prompt = f"Use {early} to push. " + "x" * 120 + f" then {across}"
+    assert prompt.index(across) < 200 < prompt.index(across) + len(across)
+    call = {"type": "tool_use", "id": "toolu_1", "name": "Agent", "input": {"prompt": prompt}}
+    transcript_path = tmp_path / "subagent-transcript.jsonl"
+    transcript_path.write_text(json.dumps({"content": [call]}) + "\n", encoding="utf-8")
+
+    payload = {"cwd": "/srv/example-checkout/.claude/worktrees/agent-x", "agent_transcript_path": str(transcript_path)}
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(payload)))
+    monkeypatch.delenv("CLAUDE_HOOK_CWD", raising=False)
+    monkeypatch.delenv("CLAUDE_SUBAGENT_TRANSCRIPT_PATH", raising=False)
+    try:
+        subagent_stop_dial_audit.main()
+    except SystemExit as done:
+        assert done.code == 0
+
+    line = _only_log_line(tmp_path, "blocks-*.jsonl")
+    assert "A1b2" not in line and "Z9y8" not in line and "ghp_" not in line
+    assert "to push." in json.loads(line)["attempted_target"]
