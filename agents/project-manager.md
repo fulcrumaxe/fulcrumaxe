@@ -111,33 +111,27 @@ a comment) waits for the Team Lead to tell you.
 
 ### Changing an existing Discussion
 
-First check whether this install posts your outbox for you:
+You do not change a Discussion yourself; the sandbox refuses it from a worktree.
+Write the text to a file:
+
+- `.discussion-outbox/comment.md` — the complete text of one Discussion comment.
+- `.discussion-outbox/body.md` — the complete new Discussion body, keeping the
+  first line's `BLOCKED-BY:` if it has one.
+
+Then check whether this install posts your outbox for you:
 
     grep -qs discussion_outbox_stop .claude/settings.json .claude/settings.local.json && echo "outbox is posted"
 
-**If it prints `outbox is posted`,** write the text to a file and do not post it
-yourself:
+**If it prints `outbox is posted`,** the SubagentStop hook posts the file after
+you stop, using the role and Discussion the Team Lead registered for this spawn.
+A refused file (a bad phase, a dropped `BLOCKED-BY:`, an oversized file) is left
+in place, and the reason goes to the audit log, not back to you.
 
-- `.discussion-outbox/comment.md` — the complete text of one Discussion comment.
-- `.discussion-outbox/body.md` — the complete new Discussion body.
+**If it prints nothing,** nothing will post it: report the file's full path to
+the Team Lead, who posts it with
+`python3 scripts/publish-discussions.py post <N> <file>`.
 
-The SubagentStop hook posts the file after you stop, using the role and
-Discussion the Team Lead registered for this spawn. A refused file (a bad
-phase, a dropped `BLOCKED-BY:`, an oversized file) is left in place, and the
-reason goes to the audit log, not back to you.
-
-**If it prints nothing,** nothing will post the outbox. Post it yourself with
-the `addDiscussionComment` or `updateDiscussion` mutation, the text passed as
-`-f body="$(cat <file>)"`, keeping the first line's `BLOCKED-BY:` if it has one.
-When the call succeeded, move the file out of the way at once, or it is listed
-as not posted and gets posted a second time:
-
-    mkdir -p .discussion-outbox/sent && mv .discussion-outbox/comment.md .discussion-outbox/sent/comment-$(date +%s).md
-    mkdir -p .discussion-outbox/sent && mv .discussion-outbox/body.md .discussion-outbox/sent/body-$(date +%s).md
-
-(the line for the file you posted). If the call failed, leave the file where it is.
-
-**Never mark a Spec `SPEC_READY` this way.** Post it with the status
+**Never mark a Spec `SPEC_READY` yourself.** Write it with the status
 `DISCUSSING`. After the person's yes the Team Lead marks it ready with
 `python3 scripts/publish-discussions.py ready <N>`.
 

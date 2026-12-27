@@ -894,7 +894,7 @@ assert_allowed "D#2248: quoted URL & inside a gh api call is not mistaken for ba
 # worktree id as role) only shows up under the real shape the harness
 # actually assigns.
 WT_D2550="$MAIN_REPO/.claude/worktrees/agent-deadbeef01234567"
-D2550_CMD="gh api graphql -f query='mutation { addDiscussionComment(input:{body:1}) { comment { id } } }'"
+D2550_CMD="gh api graphql -f query='mutation { addLabelsToLabelable(input:{labelableId:1}) { clientMutationId } }'"
 D2550_JSON="{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"$D2550_CMD\"},\"cwd\":\"$WT_D2550\"}"
 D2550_BLOCKS_FILE="$MAIN_REPO/.autonomous-team/hook-events/blocks-$(date +%F).jsonl"
 

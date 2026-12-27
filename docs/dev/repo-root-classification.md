@@ -14,8 +14,8 @@ or mixes both). Rules are in the script. `--list` prints every use.
 |---|---|
 | engine | 1966 |
 | project | 437 |
-| unclear | 1293 |
-| files | 695 |
+| unclear | 1294 |
+| files | 696 |
 
 | File | engine | project | unclear |
 |---|---|---|---|
@@ -624,6 +624,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_run_pr_tests_tree_guard.sh | 4 | 0 | 0 |
 | tests/test_run_scenarios_dry_run.sh | 3 | 0 | 0 |
 | tests/test_runbook_writer.py | 11 | 8 | 0 |
+| tests/test_sandbox_agent_guards.py | 0 | 0 | 1 |
 | tests/test_sandbox_head_flip_warn.sh | 2 | 0 | 1 |
 | tests/test_sandbox_hook.sh | 2 | 0 | 1 |
 | tests/test_sandbox_path_token_scope.py | 0 | 0 | 3 |

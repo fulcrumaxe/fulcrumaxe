@@ -84,14 +84,11 @@ Scan the codebase for quality issues the team hasn't noticed. File actionable [S
    `createDiscussion` stays blocked from a worktree (deliberate — creating a
    top-level Discussion has a wider blast radius than a comment). Do NOT call it.
    Instead:
-   - Post your findings as a comment on the Discussion you were spawned against,
-     via the allowlisted `addDiscussionComment` GraphQL mutation (this works from
-     a worktree — D#2031):
-
-       gh api graphql -f query='mutation($id:ID!, $body:String!) {
-         addDiscussionComment(input:{discussionId:$id, body:$body}) { comment { id } }
-       }' -f id="{discussion_node_id}" -f body="{findings}"
-
+   - Write your findings, as one comment for the Discussion you were spawned
+     against, to `.discussion-outbox/comment.md`, and the current time and that
+     Discussion's number to `.discussion-outbox/waiting`. Report the file's full
+     path; the Team Lead posts it. The sandbox refuses a Discussion change from
+     a sub-agent.
    - Emit each finding in your AGENT_OUTPUT envelope's `proposed_discussions` array
      (title + one-line rationale) for the Team Lead to create as real Discussions.
 

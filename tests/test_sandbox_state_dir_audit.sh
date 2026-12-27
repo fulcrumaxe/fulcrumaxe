@@ -134,7 +134,7 @@ with open(sys.argv[1]) as fh:
 # site1: allowlisted gh api graphql mutation, worktree cwd.
 # First call in this fixture, so record_payload_shape (site 5) also fires.
 # ---------------------------------------------------------------------------
-MUTATION_CMD="gh api graphql -f query='mutation { addDiscussionComment(input: {discussionId: \"D_x\", body: \"hi\"}) { comment { id } } }'"
+MUTATION_CMD="gh api graphql -f query='mutation { addLabelsToLabelable(input: {labelableId: \"PR_x\", labelIds: [\"l\"]}) { clientMutationId } }'"
 run_and_check "site1 (gh mutation)" "$(build_payload "$MUTATION_CMD" "$WT_CLAUDE")" \
   "sandbox_allow_graphql_mutation,payload_shape"
 

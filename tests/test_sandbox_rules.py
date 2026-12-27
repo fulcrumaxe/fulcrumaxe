@@ -1422,15 +1422,16 @@ class TestGraphqlMutationBlock:
 
     # --- D#1148: allowlist tests ---
 
-    def test_add_discussion_comment_alone_allowed(self) -> None:
-        """addDiscussionComment alone from worktree — ALLOWED (allowlisted)."""
+    def test_add_discussion_comment_alone_blocked(self) -> None:
+        """addDiscussionComment from worktree — BLOCKED: the text goes to the outbox."""
         cmd = "gh api graphql -f query='mutation { addDiscussionComment(input:{discussionId:\"foo\",body:\"test\"}) { clientMutationId } }'"
         d = classify_bash(cmd, _WT_CLAUDE)
-        assert d.allow, f"Expected ALLOW for addDiscussionComment, got reason={d.reason!r}"
+        assert not d.allow
+        assert ".discussion-outbox/" in d.reason
 
     def test_multi_allowlisted_mutations_allowed(self) -> None:
         """addDiscussionComment + addLabelsToLabelable (both allowlisted) — ALLOWED."""
-        cmd = "gh api graphql -f query='mutation { addDiscussionComment(input:{discussionId:\"foo\",body:\"x\"}) { clientMutationId } addLabelsToLabelable(input:{labelableId:\"bar\",labelIds:[\"baz\"]}) { clientMutationId } }'"
+        cmd = "gh api graphql -f query='mutation { addLabelsToLabelable(input:{labelableId:\"foo\",labelIds:[\"x\"]}) { clientMutationId } addLabelsToLabelable(input:{labelableId:\"bar\",labelIds:[\"baz\"]}) { clientMutationId } }'"
         d = classify_bash(cmd, _WT_CLAUDE)
         assert d.allow, f"Expected ALLOW for multi-allowlisted mutation, got reason={d.reason!r}"
 
@@ -1448,15 +1449,16 @@ class TestGraphqlMutationBlock:
 
     def test_mixed_allowlisted_and_non_allowlisted_blocked(self) -> None:
         """addDiscussionComment + mergePullRequest (mixed) — BLOCKED (fail-closed)."""
-        cmd = "gh api graphql -f query='mutation { addDiscussionComment(input:{discussionId:\"foo\",body:\"x\"}) { clientMutationId } mergePullRequest(input:{pullRequestId:\"bar\"}) { pullRequest { merged } } }'"
+        cmd = "gh api graphql -f query='mutation { addLabelsToLabelable(input:{labelableId:\"foo\",labelIds:[\"x\"]}) { clientMutationId } mergePullRequest(input:{pullRequestId:\"bar\"}) { pullRequest { merged } } }'"
         d = classify_bash(cmd, _WT_CLAUDE)
         assert not d.allow, f"Expected BLOCK for mixed allowlisted+non-allowlisted mutation, got allow=True"
 
-    def test_update_discussion_allowed(self) -> None:
-        """updateDiscussion from worktree — ALLOWED (allowlisted)."""
+    def test_update_discussion_blocked(self) -> None:
+        """updateDiscussion from worktree — BLOCKED: the text goes to the outbox."""
         cmd = "gh api graphql -f query='mutation { updateDiscussion(input:{discussionId:\"foo\",body:\"new body\"}) { discussion { id } } }'"
         d = classify_bash(cmd, _WT_CLAUDE)
-        assert d.allow, f"Expected ALLOW for updateDiscussion, got reason={d.reason!r}"
+        assert not d.allow
+        assert ".discussion-outbox/" in d.reason
 
     def test_remove_labels_from_labelable_allowed(self) -> None:
         """removeLabelsFromLabelable from worktree — ALLOWED (allowlisted)."""
@@ -1504,12 +1506,10 @@ class TestGraphqlMutationBlock:
         assert names is not None
         assert set(names) == {"addDiscussionComment", "addLabelsToLabelable"}
 
-    def test_allowlist_constant_has_exactly_four_entries(self) -> None:
-        """The allowlist must contain exactly the 4 approved mutation names."""
+    def test_allowlist_constant_has_exactly_two_entries(self) -> None:
+        """The allowlist must contain exactly the 2 approved mutation names."""
         assert _GH_API_GRAPHQL_MUTATION_ALLOWLIST == frozenset(
             {
-                "addDiscussionComment",
-                "updateDiscussion",
                 "addLabelsToLabelable",
                 "removeLabelsFromLabelable",
             }
@@ -1526,7 +1526,7 @@ class TestGraphqlMutationBlock:
         """
         cmd = (
             "gh api graphql"
-            " -f query='mutation { addDiscussionComment(input:{discussionId:\"foo\",body:\"x\"}) { clientMutationId } }'"
+            " -f query='mutation { addLabelsToLabelable(input:{labelableId:\"foo\",labelIds:[\"x\"]}) { clientMutationId } }'"
             " -f query='mutation { closeDiscussion(input:{discussionId:\"foo\"}) { clientMutationId } }'"
         )
         d = classify_bash(cmd, _WT_CLAUDE)
@@ -1536,7 +1536,7 @@ class TestGraphqlMutationBlock:
         """Mixed -f and -F flags: first allowlisted, second non-allowlisted — BLOCKED."""
         cmd = (
             "gh api graphql"
-            " -f query='mutation { addDiscussionComment(input:{discussionId:\"foo\",body:\"x\"}) { clientMutationId } }'"
+            " -f query='mutation { addLabelsToLabelable(input:{labelableId:\"foo\",labelIds:[\"x\"]}) { clientMutationId } }'"
             " -F query='mutation { mergePullRequest(input:{pullRequestId:\"bar\"}) { pullRequest { merged } } }'"
         )
         d = classify_bash(cmd, _WT_CLAUDE)
@@ -1546,7 +1546,7 @@ class TestGraphqlMutationBlock:
         """--field query= flag with non-allowlisted mutation after allowlisted -f — BLOCKED."""
         cmd = (
             "gh api graphql"
-            " -f query='mutation { addDiscussionComment(input:{discussionId:\"foo\",body:\"x\"}) { clientMutationId } }'"
+            " -f query='mutation { addLabelsToLabelable(input:{labelableId:\"foo\",labelIds:[\"x\"]}) { clientMutationId } }'"
             " --field query='mutation { closeDiscussion(input:{discussionId:\"foo\"}) { clientMutationId } }'"
         )
         d = classify_bash(cmd, _WT_CLAUDE)
@@ -1567,7 +1567,7 @@ class TestGraphqlMutationBlock:
         cmd = (
             "gh api graphql"
             r" -f query='# mutation { closeDiscussion(input:{discussionId:\"foo\"}) }"
-            "\nmutation { addDiscussionComment(input:{discussionId:\"foo\",body:\"x\"}) { clientMutationId } }'"
+            "\nmutation { addLabelsToLabelable(input:{labelableId:\"foo\",labelIds:[\"x\"]}) { clientMutationId } }'"
         )
         d = classify_bash(cmd, _WT_CLAUDE)
         assert d.allow, (
@@ -1578,7 +1578,7 @@ class TestGraphqlMutationBlock:
         """Two -f query= flags, both with allowlisted mutations — ALLOWED."""
         cmd = (
             "gh api graphql"
-            " -f query='mutation { addDiscussionComment(input:{discussionId:\"foo\",body:\"x\"}) { clientMutationId } }'"
+            " -f query='mutation { addLabelsToLabelable(input:{labelableId:\"foo\",labelIds:[\"x\"]}) { clientMutationId } }'"
             " -f query='mutation { addLabelsToLabelable(input:{labelableId:\"bar\",labelIds:[\"baz\"]}) { clientMutationId } }'"
         )
         d = classify_bash(cmd, _WT_CLAUDE)
@@ -1589,19 +1589,19 @@ class TestGraphqlMutationBlock:
     # --- D#1161: parametrized mutation declaration tests ---
 
     def test_anonymous_parametrized_mutation_allowed(self) -> None:
-        """mutation($id: ID!, $body: String!) { addDiscussionComment(...) } — ALLOWED.
+        """mutation($id: ID!, $label: ID!) { addLabelsToLabelable(...) } — ALLOWED.
 
-        PM-style parametrized mutation using -f for variable bindings; the mutation
-        field is allowlisted so it must pass through.
+        Parametrized mutation using -f for variable bindings; the mutation field
+        is allowlisted so it must pass through.
         """
         cmd = (
             "gh api graphql"
-            " -f query='mutation($id: ID!, $body: String!) { addDiscussionComment(input: {discussionId: $id, body: $body}) { id } }'"
-            " -f id='D_xyz'"
-            " -f body='test'"
+            " -f query='mutation($id: ID!, $label: ID!) { addLabelsToLabelable(input: {labelableId: $id, labelIds: [$label]}) { clientMutationId } }'"
+            " -f id='PR_kwDOabc123'"
+            " -f label='LA_abc'"
         )
         d = classify_bash(cmd, _WT_CLAUDE)
-        assert d.allow, f"Expected ALLOW for parametrized addDiscussionComment, got reason={d.reason!r}"
+        assert d.allow, f"Expected ALLOW for parametrized label mutation, got reason={d.reason!r}"
 
     def test_named_parametrized_mutation_blocked(self) -> None:
         """mutation Foo($id: ID!) { closeDiscussion(...) } — BLOCKED (non-allowlisted)."""
@@ -1615,7 +1615,7 @@ class TestGraphqlMutationBlock:
 
     def test_bare_mutation_still_works(self) -> None:
         """mutation { ... } (bare, no name or params) — still recognised (regression guard)."""
-        cmd = "gh api graphql -f query='mutation { addDiscussionComment(input:{discussionId:\"foo\",body:\"x\"}) { clientMutationId } }'"
+        cmd = "gh api graphql -f query='mutation { addLabelsToLabelable(input:{labelableId:\"foo\",labelIds:[\"x\"]}) { clientMutationId } }'"
         d = classify_bash(cmd, _WT_CLAUDE)
         assert d.allow, f"Expected ALLOW for bare mutation addDiscussionComment, got reason={d.reason!r}"
 
