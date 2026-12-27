@@ -1581,12 +1581,19 @@ for OK_PATH in "src/app.txt" "notes/sub/todo.md" "docs/public.md" "secrets.env.e
     _fail "overlay wrongly refused '$OK_PATH'"
   fi
 done
-(cd "$FX4" && code_plane_pr build --base-ref "$COMMIT_BASE_4" --target-ref "$COMMIT_TARGET_4" --overlay-file "$TEST_SCRATCH/no-such-overlay.txt" \
+(cd "$FX4" && code_plane_pr build --base-ref "$COMMIT_BASE_4" --target-ref "$COMMIT_TARGET_4" \
   --branch engine/ovl --message "m" "src/app.txt=$TEST_SCRATCH/ovl-local.txt" >/dev/null 2>&1)
 if [[ $? -eq 0 ]]; then
-  _pass "an absent overlay file refuses nothing"
+  _pass "an absent default overlay file refuses nothing"
 else
-  _fail "an absent overlay file blocked a build"
+  _fail "an absent default overlay file blocked a build"
+fi
+(cd "$FX4" && code_plane_pr build --base-ref "$COMMIT_BASE_4" --target-ref "$COMMIT_TARGET_4" --overlay-file "$TEST_SCRATCH/no-such-overlay.txt" \
+  --branch engine/ovl --message "m" "src/app.txt=$TEST_SCRATCH/ovl-local.txt" >/dev/null 2>&1)
+if [[ $? -eq 5 ]]; then
+  _pass "a named overlay file that is missing refuses"
+else
+  _fail "a missing named overlay file let a build through"
 fi
 # The default location is the caller's checkout: <toplevel>/.autonomous-team/plane-overlay.txt
 mkdir -p "$FX4/.autonomous-team"
@@ -1598,6 +1605,16 @@ if [[ $? -eq 5 ]]; then
 else
   _fail "default overlay location not honoured: $(cat "$TEST_SCRATCH/ovl-def.err")"
 fi
+printf 'elsewhere/**\n' > "$TEST_SCRATCH/further-overlay.txt"
+for BLOCKED in blocked/x.txt elsewhere/x.txt; do
+  (cd "$FX4" && code_plane_pr build --base-ref "$COMMIT_BASE_4" --target-ref "$COMMIT_TARGET_4" --overlay-file "$TEST_SCRATCH/further-overlay.txt" \
+    --branch engine/ovl --message "m" "$BLOCKED=$TEST_SCRATCH/ovl-local.txt" >/dev/null 2>&1)
+  if [[ $? -eq 5 ]]; then
+    _pass "a named overlay list adds to the default one: $BLOCKED refused"
+  else
+    _fail "with a named list, $BLOCKED was built"
+  fi
+done
 rm -rf "$FX4/.autonomous-team"
 
 echo ""
@@ -1863,19 +1880,19 @@ if [[ "$RC" -eq 1 ]] && grep -q "could not list" "$TEST_SCRATCH/pp.out" \
 else
   _fail "push with a failing diff-tree: rc=$RC $(cat "$TEST_SCRATCH/pp.out")"
 fi
-printf 'f\n' > "$TEST_SCRATCH/other-overlay.txt"
 (cd "$W" && code_plane_pr push --remote code-plane --branch other-list --commit "$GOOD" \
-  --overlay-file "$TEST_SCRATCH/other-overlay.txt" --skip-guards test) >"$TEST_SCRATCH/pp.out" 2>&1
+  --overlay-file /dev/null --skip-guards test) >"$TEST_SCRATCH/pp.out" 2>&1
 RC=$?
-if [[ "$RC" -eq 5 ]] && grep -q "overlay list" "$TEST_SCRATCH/pp.out"; then
-  _pass "push reads the overlay list given by --overlay-file"
+if [[ "$RC" -eq 2 ]] && grep -q "unknown flag" "$TEST_SCRATCH/pp.out"; then
+  _pass "push takes no other overlay list"
 else
   _fail "push --overlay-file: rc=$RC $(cat "$TEST_SCRATCH/pp.out")"
 fi
 
 # A pull request and a review fix, as the executor card says.
-_build() { # <repo-path=local-file>...; prints the commit
-  (cd "$W" && code_plane_pr build --target-ref code-plane/main --base-ref "$TIP" --branch fix-round \
+_build() { # <base-ref> <repo-path=local-file>...; prints the commit
+  local base="$1"; shift
+  (cd "$W" && code_plane_pr build --target-ref code-plane/main --base-ref "$base" --branch fix-round \
     --message change --skip-guards test "$@" 2>"$TEST_SCRATCH/build.err")
 }
 _send() { # <commit> [--force]; sets RC
@@ -1885,7 +1902,7 @@ _send() { # <commit> [--force]; sets RC
 }
 printf 'first\n' > "$TEST_SCRATCH/a.txt"
 printf 'kept\n' > "$TEST_SCRATCH/b.txt"
-FIRST="$(_build "a.txt=$TEST_SCRATCH/a.txt" "b.txt=$TEST_SCRATCH/b.txt")"
+FIRST="$(_build "$TIP" "a.txt=$TEST_SCRATCH/a.txt" "b.txt=$TEST_SCRATCH/b.txt")"
 _send "$FIRST"
 FIRST_RC=$RC
 _send "$(_commit "on the pull request head" "$FIRST")"
@@ -1895,9 +1912,15 @@ else
   _fail "push on the head: rc=$RC $(cat "$TEST_SCRATCH/pp.out")"
 fi
 printf 'fixed\n' > "$TEST_SCRATCH/a.txt"
-SECOND="$(_build "a.txt=$TEST_SCRATCH/a.txt" "b.txt=$TEST_SCRATCH/b.txt")"
+git -C "$W" fetch -q code-plane fix-round
+SECOND="$(_build "code-plane/fix-round^" "a.txt=$TEST_SCRATCH/a.txt" "b.txt=$TEST_SCRATCH/b.txt")"
 _send "$SECOND"
 PLAIN_RC=$RC
+if grep -q "push --force" "$TEST_SCRATCH/pp.out"; then
+  _pass "a rejected plain push says how a review fix goes"
+else
+  _fail "rejected plain push: $(cat "$TEST_SCRATCH/pp.out")"
+fi
 _send "$SECOND" --force
 if [[ "$FIRST_RC" -eq 0 && "$PLAIN_RC" -ne 0 && "$RC" -eq 0 \
       && "$(git -C "$PUB" rev-list --count "$TIP..refs/heads/fix-round")" == 1 \
@@ -1910,12 +1933,35 @@ fi
 THEIRS="$(_commit "somebody else" "$TIP")"
 git -C "$PUB" fetch -q "$W" "$THEIRS"
 git -C "$PUB" update-ref refs/heads/fix-round "$THEIRS"
+# Any fetch in the clone moves the tracking ref onto their commit.
+git -C "$W" fetch -q code-plane
 _send "$SECOND" --force
-if [[ "$RC" -ne 0 ]] && grep -q "nothing was overwritten" "$TEST_SCRATCH/pp.out" \
+if [[ "$(git -C "$W" rev-parse refs/remotes/code-plane/fix-round)" == "$THEIRS" && "$RC" -eq 1 ]] \
+   && grep -q "at $THEIRS by t, " "$TEST_SCRATCH/pp.out" && grep -q -- "--expect $THEIRS" "$TEST_SCRATCH/pp.out" \
+   && grep -q "build and push --force again" "$TEST_SCRATCH/pp.out" \
    && [[ "$(git -C "$PUB" rev-parse refs/heads/fix-round)" == "$THEIRS" ]]; then
-  _pass "push --force leaves somebody else's newer push and says what to do"
+  _pass "push --force after a fetch leaves somebody else's push and says what to do"
 else
   _fail "forced push over another push: rc=$RC $(cat "$TEST_SCRATCH/pp.out")"
+fi
+_send "$SECOND" --force --expect "$TIP"
+if [[ "$RC" -eq 1 && "$(git -C "$PUB" rev-parse refs/heads/fix-round)" == "$THEIRS" ]]; then
+  _pass "push --force --expect with another sha overwrites nothing"
+else
+  _fail "wrong --expect: rc=$RC $(cat "$TEST_SCRATCH/pp.out")"
+fi
+_send "$SECOND" --force --expect "$THEIRS"
+if [[ "$RC" -eq 0 && "$(git -C "$PUB" rev-parse refs/heads/fix-round)" == "$SECOND" ]]; then
+  _pass "push --force --expect with their sha goes out"
+else
+  _fail "right --expect: rc=$RC $(cat "$TEST_SCRATCH/pp.out")"
+fi
+git -C "$W" update-ref -d refs/code-plane-pr/pushed/fix-round
+_send "$FIRST" --force
+if [[ "$RC" -eq 1 && "$(git -C "$PUB" rev-parse refs/heads/fix-round)" == "$SECOND" ]]; then
+  _pass "push --force without a recorded push refuses"
+else
+  _fail "no record: rc=$RC $(cat "$TEST_SCRATCH/pp.out")"
 fi
 
 git -C "$W" remote set-url --push code-plane "$TEST_SCRATCH/push-case/example-owner/plans.git"

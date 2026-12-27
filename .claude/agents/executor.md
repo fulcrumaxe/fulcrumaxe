@@ -261,11 +261,15 @@ worktree. In a project that only has the engine installed there is nothing to re
    `bash scripts/lib/code-plane-pr.sh build --target-ref <default-ref> --base-ref <sha extract printed> --branch fx/<name> --message "<what and why>" <repo-path>=<local-file>`
    `bash scripts/lib/code-plane-pr.sh push --remote code-plane --branch fx/<name> --commit <sha>`
    then `gh pr create` on the code plane as below, with `--head fx/<name>`.
-   A review fix: run `build` again with `--target-ref <default-ref>` (never the PR
-   head) and the same `--base-ref`, list EVERY file the PR changes, not only the
-   fixed one, then `push --force`; the open PR follows. If the forced push is
-   refused, somebody else pushed to the branch: `git fetch code-plane fx/<name>`,
-   take their changes into your files, then build and push again.
+   A review fix: `git fetch code-plane fx/<name>`, then run `build` again with
+   `--target-ref <default-ref>` (never the PR head) and
+   `--base-ref code-plane/fx/<name>^` (the parent of the PR head), list EVERY file
+   the PR changes, not only the fixed one, then `push --force`; the open PR
+   follows. If `build` says a file diverged, the default branch changed it since:
+   redo your change on its current version.
+   `push --force` overwrites only what this checkout last pushed. Otherwise it
+   refuses and shows the sha and author on the branch: take what is there into
+   your files, then build and push again with `--expect <that sha>`.
    The commit message, title and body are public there: no Discussion text, plans
    or private links in them.
    Not: "feature/discussion-42-url-detection"
