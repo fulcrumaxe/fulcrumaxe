@@ -4013,12 +4013,13 @@ def collect_run_derived_findings(
     independent of the feed/loop-log/audit corpus runs_analyzed counts, and
     could carry data of their own even when zero runs were analysed. With no
     runs analysed there is nothing to derive a run-based finding from --
-    honest behaviour is to run none of these classifiers, say so on stdout,
+    honest behaviour is to run none of these classifiers, say so on stderr
+    (stdout carries the JSON report and nothing else),
     and return no findings, never a findings list that looks derived from
     runs no one read.
     """
     if runs_analyzed == 0:
-        print("0 runs analysed — no run-derived findings possible")
+        print("0 runs analysed — no run-derived findings possible", file=sys.stderr)
         return []
 
     findings: list[dict] = []
