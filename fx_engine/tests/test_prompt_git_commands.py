@@ -137,7 +137,7 @@ def test_no_role_card_writes_a_title_or_branch_name_into_a_command(path):
 def test_a_pr_from_a_fork_is_not_pushed_to(path):
     # A fork's branch name (say `main`) names one of our own branches here.
     text = path.read_text(encoding="utf-8")
-    reads = [line for line in text.splitlines() if "PR_BRANCH=\"$(gh pr view" in line]
+    reads = [line for line in text.splitlines() if "PR_BRANCH=\"$(" in line and "gh pr view" in line]
     assert reads and all("isCrossRepository == false" in line for line in reads)
     assert "HEAD:refs/heads/${PR_BRANCH:?" in text
 
