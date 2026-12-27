@@ -1323,15 +1323,33 @@ def test_disabled_result_is_reported_not_silently_skipped(engine, state_dir):
 
 
 def _two_gate(body: str) -> tuple[int, str]:
-    """Drive the real scripts/lib/two-gate-check.sh over a body."""
+    """Drive the real scripts/lib/two-gate-check.sh over a body.
+
+    The check also wants a Gate 1 receipt for the PR's head. These tests are
+    about the text of the body, so the receipt is an invented one that fits.
+    """
     script = _THIS_DIR.parent.parent / "lib" / "two-gate-check.sh"
+    sha = "dead" * 10
+    caller = {
+        "pr": 99999, "repo": "test-owner/test-repo", "pr_head_sha": sha, "tree_root": "/tmp/pr-head-tree",
+        "gate1_runner_copy": "/tmp/operator-checkout/scripts/run-pr-tests.sh",
+        "gate1_containment": "NONE (same-uid)", "containment_verdict": "UNCONTAINED",
+        "containment_probes": {name: "NOT-DENIED" for name in (
+            "gh-credential", "state-dir", "operator-checkout-write", "network")},
+        "env": {"AUTONOMOUS_TEAM_REPO": "test-owner/test-repo", "AUTONOMOUS_TEAM_STATE_DIR": "/tmp/x",
+                "seed_files": {".autonomous-team/config.json": False, ".autonomous-team/project.json": False}},
+        "written_at": "2026-01-01T00:00:00Z", "receipt_path": "/tmp/fixture-receipt.json",
+    }
+    receipt = {"schema": 1, "caller": caller,
+               "head_reported": {"routing": [], "tests_run": [], "partial": False, "measured_tree": {}}}
     proc = subprocess.run(
-        ["bash", "-c", f'source "{script}"; check_two_gate_markers 99999 ""; rc=$?; '
+        ["bash", "-c", f'source "{script}"; check_two_gate_markers 99999 "test-owner/test-repo"; rc=$?; '
                        'echo "REASON:$TWO_GATE_FAIL_REASON"; exit $rc'],
         capture_output=True,
         text=True,
         timeout=60,
-        env={**os.environ, "TWO_GATE_PR_BODY_99999": body.replace("\n", "\\n")},
+        env={**os.environ, "MERGE_GATE_TEST_MODE": "1", "TWO_GATE_PR_BODY_99999": body.replace("\n", "\\n"),
+             "GATE1_RECEIPT_HEAD_SHA_99999": sha, "GATE1_RECEIPT_JSON_99999": json.dumps(receipt)},
     )
     return proc.returncode, proc.stdout
 

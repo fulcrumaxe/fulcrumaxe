@@ -10,6 +10,7 @@ from __future__ import annotations
 import io
 import json
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -23,7 +24,8 @@ import pytest
 # Helpers
 # ---------------------------------------------------------------------------
 
-_NOW_ISO = "2026-05-10T08:00:00+00:00"
+# The reports look back a number of days from now, so the records are of now.
+_NOW_ISO = datetime.now(timezone.utc).isoformat()
 
 
 def _make_bb(agent_records: list[dict], memory_records: list[dict] | None = None) -> MagicMock:
