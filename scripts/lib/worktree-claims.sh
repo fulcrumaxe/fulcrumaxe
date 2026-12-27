@@ -165,9 +165,11 @@ wtc_abandoned_hours_threshold() {
 
 # ── a finished agent lets go ─────────────────────────────────────────────────
 # The SubagentStop hook leaves a mark in the worktree's git folder when its
-# agent stops. A marked worktree claims nothing until it is worked in again: a
-# commit, or a changed file newer than the mark. Nothing in it is touched, and
-# an open PR keeps its own claim on its files.
+# agent stops. With nothing uncommitted and no commit missing from the remotes,
+# the worktree claims nothing from then on. Otherwise it keeps its files for
+# claim_gate_abandoned_hours (24), so a resumed agent finds them still its own.
+# Working in it again (a commit, or a changed file newer than the mark) starts
+# over. Nothing in it is touched, and an open PR keeps its own claim.
 _wtc_finished_mark() {
   local git_dir
   git_dir=$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null) || return 1
@@ -201,7 +203,8 @@ with open(sys.argv[1], encoding="utf-8", errors="replace") as transcript:
   : > "$mark"
 }
 
-wtc_is_finished() {
+# When the agent here stopped, if nothing was done in the worktree since.
+_wtc_stopped_at() {
   local wt_path="$1" mark f
   mark=$(_wtc_finished_mark "$wt_path") || return 1
   [[ -f "$mark" ]] || return 1
@@ -210,7 +213,73 @@ wtc_is_finished() {
   while IFS= read -r f; do
     [[ -n "$f" && "$wt_path/$f" -nt "$mark" ]] && return 1
   done <<< "$WTC_DIRTY_MEMO_VALUE"
-  return 0
+  stat -c %Y "$mark" 2>/dev/null || stat -f %m "$mark" 2>/dev/null
+}
+
+# Commits that are on no remote branch.
+_wtc_unpushed() {
+  git -C "$1" rev-list --count HEAD --not --remotes 2>/dev/null || echo 0
+}
+
+_wtc_released_by_hand() {
+  local mark
+  mark=$(_wtc_finished_mark "$1") || return 1
+  [[ "$(cat "$mark" 2>/dev/null)" == "released" ]]
+}
+
+_wtc_worktree_named() { # <id or path> -> "<path><tab><branch>"
+  local wt_path wt_branch
+  while IFS=$'\t' read -r wt_path wt_branch; do
+    if [[ "$wt_path" == "$1" || "${wt_path##*/}" == "$1" ]]; then
+      printf '%s\t%s\n' "$wt_path" "$wt_branch"
+      return 0
+    fi
+  done < <(wtc_list_worktrees)
+  return 1
+}
+
+_wtc_count() { printf '%s %s%s' "$1" "$2" "$([[ "$1" == 1 ]] || printf s)"; }
+
+# One line for a refusal: who holds the files, since when, why, how long, and
+# how to release them by hand.
+wtc_describe() {
+  local found wt_path wt_branch line stopped seconds unpushed
+  found=$(_wtc_worktree_named "$1") || { printf 'WT:%s' "$1"; return 0; }
+  IFS=$'\t' read -r wt_path wt_branch <<< "$found"
+  wtc_classify "$wt_path" "$wt_branch"
+  if stopped=$(_wtc_stopped_at "$wt_path"); then
+    seconds=$(( $(_wtc_now_epoch) - stopped ))
+    line="stopped"
+  else
+    seconds=$(_wtc_last_activity_age_seconds "$wt_path")
+    line="last active"
+  fi
+  if (( seconds < 3600 )); then
+    line="$line $(( seconds / 60 )) min ago"
+  elif (( seconds < 172800 )); then
+    line="$line $(( seconds / 3600 )) h ago"
+  else
+    line="$line $(( seconds / 86400 )) days ago"
+  fi
+  unpushed=$(_wtc_unpushed "$wt_path")
+  (( unpushed > 0 )) && line="$line, $(_wtc_count "$unpushed" commit) not pushed"
+  (( WTC_DIRTY_COUNT > 0 )) && line="$line, $(_wtc_count "$WTC_DIRTY_COUNT" file) not committed"
+  if [[ "$WTC_CLASS" == "STOPPED" ]]; then
+    line="$line; free at $(date -d "@$WTC_FREE_AT" '+%a %H:%M' 2>/dev/null || date -r "$WTC_FREE_AT" '+%a %H:%M')"
+  fi
+  printf 'WT:%s (%s; to release by hand: bash %q release %q)' \
+    "${wt_path##*/}" "$line" "$_WTC_LIB_DIR/worktree-claims.sh" "$wt_path"
+}
+
+# A person gives up a worktree's claim. Its files and commits stay as they are.
+wtc_release() {
+  local found wt_path wt_branch mark
+  found=$(_wtc_worktree_named "$(cd "$1" 2>/dev/null && pwd || echo "$1")") \
+    || { echo "no such worktree: $1" >&2; return 1; }
+  IFS=$'\t' read -r wt_path wt_branch <<< "$found"
+  mark=$(_wtc_finished_mark "$wt_path") || return 1
+  echo released > "$mark"
+  echo "released: $wt_path claims nothing until it is worked in again; no file or commit was changed"
 }
 
 # Uncommitted work nobody has touched for the stale-days threshold.
@@ -618,9 +687,17 @@ wtc_classify() {
     return 0
   fi
 
-  if wtc_is_finished "$wt_path"; then
-    WTC_CLASS="FINISHED"
-    WTC_REASON="its agent has stopped and nothing has changed since"
+  local stopped_at hold=$(( abandoned_hours_threshold * 3600 ))
+  if stopped_at=$(_wtc_stopped_at "$wt_path"); then
+    WTC_FREE_AT=$(( stopped_at + hold ))
+    if _wtc_released_by_hand "$wt_path" || (( $(_wtc_now_epoch) >= WTC_FREE_AT )) \
+        || { (( dirty_count == 0 )) && (( $(_wtc_unpushed "$wt_path") == 0 )); }; then
+      WTC_CLASS="FINISHED"
+      WTC_REASON="its agent has stopped and nothing is being held"
+    else
+      WTC_CLASS="STOPPED"
+      WTC_REASON="its agent stopped with work that is on no remote; held for ${abandoned_hours_threshold}h"
+    fi
     return 0
   fi
 
@@ -703,7 +780,7 @@ wtc_claimed_files() {
 
   [[ "$WTC_CLASS" == "FINISHED" ]] && return 0
 
-  if [[ "$WTC_CLASS" == "ACTIVE" ]]; then
+  if [[ "$WTC_CLASS" == "ACTIVE" || "$WTC_CLASS" == "STOPPED" ]]; then
     # -z, and read straight from a process substitution rather than through
     # a `changed=$(...)` capture. Two reasons, both D#1951:
     #   - `git diff --name-only` C-quotes non-ASCII paths just like porcelain
@@ -831,7 +908,7 @@ wtc_cmd_explain() {
     local dirty
     _wtc_dirty_memo "$wt_path"
     dirty="$WTC_DIRTY_MEMO_VALUE"
-    if [[ "$WTC_CLASS" == "ACTIVE" ]]; then
+    if [[ "$WTC_CLASS" == "ACTIVE" || "$WTC_CLASS" == "STOPPED" ]]; then
       if [[ -n "$dirty" ]]; then
         echo "dirty tracked files (still claimed regardless of class):"
         while IFS= read -r f; do
@@ -842,7 +919,7 @@ wtc_cmd_explain() {
         echo "dirty tracked files: none"
       fi
     elif [[ "$WTC_CLASS" == "FINISHED" ]]; then
-      echo "claims: none (the agent here has finished)"
+      echo "claims: none (its agent has stopped and nothing is being held)"
     else
       # MERGED/ABANDONED/STALE: only files that actually differ from
       # origin/main are claimed (D#2090) — same filter wtc_claimed_files
@@ -878,8 +955,9 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
     census) wtc_cmd_census ;;
     explain) shift; wtc_cmd_explain "${1:-}" ;;
     mark-finished) shift; wtc_mark_finished_from_transcript "${1:-}" "${2:-}" ;;
+    release) shift; wtc_release "${1:-}" ;;
     *)
-      echo "usage: worktree-claims.sh {list|census|explain <path>}" >&2
+      echo "usage: worktree-claims.sh {list|census|explain <path>|release <path>}" >&2
       exit 1
       ;;
   esac
