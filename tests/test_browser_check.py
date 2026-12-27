@@ -149,6 +149,11 @@ class Card(unittest.TestCase):
                 text = handle.read()
                 self.assertIn("git show refs/fulcrumaxe/main-head:.autonomous-team/config.json", text, path)
                 self.assertNotIn("FETCH_HEAD", text, path)  # one per directory, any fetch moves it
+            if path.endswith(".md"):
+                # The PR ref outlives a run: a failed fetch must not serve the old head.
+                self.assertIn('git rev-parse --verify "refs/fulcrumaxe/pr/{pr_number}^{commit}") &&', text, path)
+                self.assertIn('git archive "$sha"', text, path)
+                self.assertIn("--json headRefOid", text, path)
 
 
 class Install(unittest.TestCase):
