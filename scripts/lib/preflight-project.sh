@@ -21,21 +21,26 @@ preflight_installed_project() {
 
     echo "=== Pre-flight (project tests) ==="
     # Two repositories: the copy of the code has no workflow files; tests may read them.
-    if ! python3 -I "$scripts/lib/code_copy.py" "$own" --workflows "$tree"; then
+    local said kept
+    if ! said="$(python3 -I "$scripts/lib/code_copy.py" "$own" --workflows "$tree")"; then
+        printf '%s\n' "$said"
         echo "PRESUM: fail step=workflow-files exit=1 checks=0 duration=$((SECONDS-start))s"
         exit 1
     fi
+    [ -z "$said" ] || printf '%s\n' "$said"
+    # git status does not show a changed one, so the last line names it.
+    kept="$(sed -n 's/^workflow files: kept: / workflow-kept=/p' <<<"$said")"
     AUTONOMOUS_TEAM_STATE_DIR="$(mktemp -d)" \
         timeout --kill-after=5s "${PREFLIGHT_PROJECT_TIMEOUT:-900}" \
         python3 "$scripts/lib/project_test_command.py" "$tree" run || rc=$?
     if [ "$rc" -ne 0 ]; then
         echo "[FAIL] the project's tests (exit $rc) in $tree"
-        echo "PRESUM: fail step=project-tests exit=$rc checks=1 duration=$((SECONDS-start))s"
+        echo "PRESUM: fail step=project-tests exit=$rc checks=1 duration=$((SECONDS-start))s$kept"
         exit 1
     fi
     echo ""
     echo "=== All checks passed ==="
-    echo "PRESUM: pass checks=1 duration=$((SECONDS-start))s"
+    echo "PRESUM: pass checks=1 duration=$((SECONDS-start))s$kept"
     exit 0
 }
 

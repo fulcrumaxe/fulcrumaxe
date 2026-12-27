@@ -168,6 +168,81 @@ check "the copy still succeeds" 0 "$RC"
 [[ "$RC" == 0 ]] || cat "$T/out.log"
 check "and the plans repository has no workflow file" "" "$(plans ls-tree -r --name-only main -- .github/workflows)"
 
+grep -q "name it when you publish (.github/workflows/ci.yml=" "$T/pre.log" \
+  && ok "the builder is told to name it" || bad "not told: $(cat "$T/pre.log")"
+check "and the last line names it" 1 "$(tail -1 "$T/pre.log" | grep -c 'workflow-kept=.github/workflows/ci.yml')"
+
+# What the cleaners ask before they remove a worktree.
+extras() { bash -c 'source "$1"; own_folder_ignored_extras "$2"' _ "$REPO_ROOT/scripts/lib/own-folder.sh" "$1"; }
+out="$(extras "$W")"; rc=$?
+check "a changed workflow keeps the worktree" "1 .github/workflows/ci.yml" "$rc $out"
+rm "$W/.github/workflows/ci.yml"
+preflight
+out="$(extras "$W")"; rc=$?
+check "the files as put there do not" "0 " "$rc $out"
+
+# A second worktree that has something there before its first preflight.
+W2="$T/builder2"
+git -C "$P" worktree add -q --detach "$W2"
+preflight2() { (cd "$W2" && timeout -k 3 25 bash "$P/.fulcrumaxe/engine/scripts/preflight-fast.sh") >"$T/pre.log" 2>&1; RC=$?; }
+echo "on: release" >"$T/code/.github/workflows/release.yml" # a name no preflight has seen
+code_commit release
+mkdir -p "$W2/.github/workflows"
+echo "on: mine" >"$W2/.github/workflows/release.yml"
+echo "on: new" >"$W2/.github/workflows/new.yml"
+preflight2
+git -C "$W2" add -A
+check "one there before preflight is not taken by git add -A; a new one stays visible" \
+  ".github/workflows/new.yml" "$(git -C "$W2" diff --cached --name-only)"
+grep -q "'.github/workflows/new.yml' is not in the code repository" "$T/pre.log" \
+  && ok "and that is said" || bad "no word: $(cat "$T/pre.log")"
+git -C "$W2" reset -q; rm "$W2/.github/workflows/new.yml"
+
+records="$(git -C "$W2" rev-parse --absolute-git-dir)/fulcrumaxe-workflows.json"
+echo '[1]' >"$records"
+preflight2
+check "a record that is not an object is as good as none" "0 0" "$RC $(grep -c Traceback "$T/pre.log")"
+echo precious >"$T/outside"
+up="$(realpath --relative-to="$W2/.github/workflows" "$T/outside")"
+printf '{".github/workflows/%s": "%s"}' "$up" "$(git hash-object "$T/outside")" >"$records"
+preflight2
+check "a recorded name that leads elsewhere is not followed" precious "$(cat "$T/outside" 2>/dev/null)"
+
+mkdir -p "$T/code/.github/workflows/sub"
+echo x >"$T/code/.github/workflows/sub/inner.yml"
+echo x >"$T/code/.github/workflows/spaced.yml "
+code_commit odd-names
+preflight2
+check "only plain names directly under the folder are written" "ci.yml release.yml" \
+  "$(ls -A "$W2/.github/workflows" | tr '\n' ' ' | sed 's/ $//')"
+
+check "the worktree has no .gitignore of its own yet" "" "$(ls "$W2/.gitignore" 2>/dev/null)"
+echo '!*.yml' >"$W2/.gitignore"
+rm "$W2/.github/workflows/ci.yml"
+preflight2
+check "a rule that un-ignores them stops preflight" 1 "$RC"
+grep -q "git would not ignore" "$T/pre.log" && ok "saying why" || bad "no sentence: $(cat "$T/pre.log")"
+check "and nothing is written" "<none>" "$(cat "$W2/.github/workflows/ci.yml" 2>/dev/null || echo "<none>")"
+rm "$W2/.gitignore"
+
+rm -f "$W2/.github/workflows/ci.yml"
+mkfifo "$W2/.github/workflows/ci.yml"
+preflight2
+check "a named pipe is refused, not read" 1 "$RC"
+grep -q "is not a plain file" "$T/pre.log" && ok "saying so" || bad "rc=$RC $(cat "$T/pre.log")"
+rm "$W2/.github/workflows/ci.yml"
+
+# Another fetch holds the ref's lock for a moment, just as the code has moved.
+echo "on: later" >"$T/code/.github/workflows/ci.yml"
+code_commit later
+lock="$P/.git/refs/remotes/code-plane/main.lock"
+: >"$lock"
+(sleep 2; rm -f "$lock") &
+preflight2
+wait
+check "a moment's ref lock is waited out" "0 on: later" "$RC $(cat "$W2/.github/workflows/ci.yml")"
+git -C "$P" worktree remove --force "$W2"
+
 git -C "$P" config remote.code-plane.url "$T/nowhere/acme/code.git"
 preflight
 check "files that cannot be fetched fail preflight" 1 "$RC"
