@@ -251,7 +251,7 @@ local ref, branch, index, or working tree.
 
   push    --remote <name> --branch <name> --commit <sha>
           [--skip-guards <reason>] [--force [--expect <sha>]]
-          --force overwrites only the commit this checkout last pushed to
+          --force overwrites only the commit this worktree last pushed to
           <branch>, or the one --expect names.
           Re-verifies <sha>'s tree against the three derived-file guards
           before pushing, and refuses (exit 5, "push: REFUSED") if one
@@ -1318,10 +1318,11 @@ code_plane_pr_push() {
   # fast-forward on a second round. --force is opt-in and only ever moves
   # the caller's own PR branch, never a shared branch like main.
   #
-  # The lease names the commit it expects: what this checkout last pushed
-  # there (recorded below), or --expect. A bare --force-with-lease trusts the
+  # The lease names the commit it expects: what this worktree last pushed
+  # there (recorded below; refs/worktree/ is separate in each worktree of a
+  # clone), or --expect. A bare --force-with-lease trusts the
   # tracking ref, which any fetch in this clone moves onto somebody else's push.
-  local record="refs/code-plane-pr/pushed/${branch}" rc=0
+  local record="refs/worktree/code-plane-pr/pushed/${branch}" rc=0
   if [[ "$force" == true ]]; then
     local heads theirs author
     [[ -n "$expect" ]] || expect="$(git rev-parse -q --verify "$record" 2>/dev/null || true)"
@@ -1335,7 +1336,7 @@ code_plane_pr_push() {
     elif [[ "$theirs" != "$expect" ]]; then
       git fetch --quiet --no-tags "$remote" "refs/heads/${branch}" 2>/dev/null || true
       author="$(git log -1 --format=%an "$theirs" 2>/dev/null | tr -d '[:cntrl:]' | cut -c1-60 || true)"
-      _cpp_err "push: '$branch' on the code repository is at $theirs by ${author:-an unknown author}, which this checkout did not push — nothing was overwritten. git fetch $remote $branch, take what is there into your files, add --expect $theirs to the push, then build and push --force again"
+      _cpp_err "push: '$branch' on the code repository is at $theirs by ${author:-an unknown author}, which this worktree did not push — nothing was overwritten. git fetch $remote $branch, take what is there into your files, add --expect $theirs to the push, then build and push --force again"
       return 1
     fi
     git push --no-follow-tags --force-with-lease="refs/heads/${branch}:${expect}" "$remote" "${commit}:refs/heads/${branch}" || {

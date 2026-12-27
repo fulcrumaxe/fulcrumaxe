@@ -1956,13 +1956,46 @@ if [[ "$RC" -eq 0 && "$(git -C "$PUB" rev-parse refs/heads/fix-round)" == "$SECO
 else
   _fail "right --expect: rc=$RC $(cat "$TEST_SCRATCH/pp.out")"
 fi
-git -C "$W" update-ref -d refs/code-plane-pr/pushed/fix-round
+git -C "$W" update-ref -d refs/worktree/code-plane-pr/pushed/fix-round
 _send "$FIRST" --force
 if [[ "$RC" -eq 1 && "$(git -C "$PUB" rev-parse refs/heads/fix-round)" == "$SECOND" ]]; then
   _pass "push --force without a recorded push refuses"
 else
   _fail "no record: rc=$RC $(cat "$TEST_SCRATCH/pp.out")"
 fi
+
+# Two worktrees of one clone, as two agents have them: each has its own record.
+W2="$TEST_SCRATCH/push-case/second-worktree"
+git -C "$W" worktree add -q --detach --no-checkout "$W2" "$TIP"
+_from() { # <worktree> <commit> [flags]; pushes to two-wt and sets RC
+  local dir="$1"; shift
+  (cd "$dir" && code_plane_pr push --remote code-plane --branch two-wt --commit "$@" --skip-guards test) \
+    >"$TEST_SCRATCH/pp.out" 2>&1
+  RC=$?
+}
+_head_is() { [[ "$(git -C "$PUB" rev-parse refs/heads/two-wt)" == "$1" ]]; }
+BY_A="$(_commit "from a" "$TIP")"
+BY_B="$(_commit "from b" "$TIP")"
+_from "$W" "$BY_A"
+_from "$W2" "$BY_B" --force
+if [[ "$RC" -eq 1 ]] && _head_is "$BY_A" && grep -q -- "--expect $BY_A" "$TEST_SCRATCH/pp.out"; then
+  _pass "another worktree's forced push is refused"
+else
+  _fail "second worktree forced: rc=$RC $(cat "$TEST_SCRATCH/pp.out")"
+fi
+_from "$W2" "$BY_B" --force --expect "$BY_A"
+if [[ "$RC" -eq 0 ]] && _head_is "$BY_B"; then
+  _pass "it goes through with --expect of the head it read"
+else
+  _fail "second worktree with --expect: rc=$RC $(cat "$TEST_SCRATCH/pp.out")"
+fi
+_from "$W" "$(_commit "from a again" "$TIP")" --force
+if [[ "$RC" -eq 1 ]] && _head_is "$BY_B"; then
+  _pass "the first worktree's record does not cover the other's push"
+else
+  _fail "first worktree forced over the second: rc=$RC $(cat "$TEST_SCRATCH/pp.out")"
+fi
+git -C "$W" worktree remove --force "$W2"
 
 git -C "$W" remote set-url --push code-plane "$TEST_SCRATCH/push-case/example-owner/plans.git"
 _refused "to an address that is not the code repository" "$GOOD" 1 "is not the code repository"

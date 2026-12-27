@@ -167,21 +167,38 @@ is `fx/` and that one case is allowed). `code-plane-pr.sh build` and `push` refu
 an `fx/` branch unless that prefix is configured.
 In two-repo mode the commit message, PR title and PR body are public: no Discussion text,
 plans or private links in them.
-A review fix on such a PR: fetch the branch, `code-plane-pr.sh build` again with
-`--target-ref <default-ref>` (never the PR head) and `--base-ref` the parent of the PR head
-(`code-plane/<branch>^`), list every file the PR changes, then `push --force`. The forced
-push overwrites only what this checkout last pushed; otherwise it shows the sha and author
-on the branch: take what is there into your files, then push with `--expect <that sha>`.
+A review fix on such a PR: `git fetch code-plane <branch>`, read the PR head with
+`git rev-parse code-plane/<branch>`, `code-plane-pr.sh build` again with
+`--target-ref <default-ref>` (never the PR head) and `--base-ref <that sha>^`, list every
+file the PR changes, then `push --force --expect <that sha>`. Without `--expect` a forced
+push overwrites only what this worktree last pushed. If the head has moved, the push shows
+the new sha and author: take what is there into your files and build again.
 
 ### Repo Invariant
 
-Every `gh` CLI call must be scoped to the project repo:
+Every `gh` CLI call names its repo. A project has one repo, or two: with `code_repo` set in
+`project.json`, pull requests and CI are there, and Discussions, Issues and the team log stay
+in `repo`.
 
 ```bash
-# Read repo from project.json
+# Both from project.json; code_repo is only set where there are two repos
 REPO=$(python3 -c "import json; print(json.load(open('.autonomous-team/project.json'))['repo'])")
-gh pr list --repo "$REPO" --state open
-gh pr create --base main --repo "$REPO" ...
+CODE=$(python3 -c "import json; d=json.load(open('.autonomous-team/project.json')); print(d.get('code_repo') or d['repo'])")
+gh pr list --repo "${CODE:?code repository unresolved}" --state open
+gh issue list --repo "${REPO:?repository unresolved}" --state open
+```
+
+With two repos the current branch never becomes the pull request: its commit is built on the
+code repository's default branch, pushed to the `code-plane` remote, and then opened there.
+The executor card has the details.
+
+```bash
+bash scripts/lib/code-plane-pr.sh default-ref
+bash scripts/lib/code-plane-pr.sh extract --ref <default-ref>   # before editing; prints a folder and a sha
+bash scripts/lib/code-plane-pr.sh build --target-ref <default-ref> --base-ref <sha extract printed> --branch fx/<name> --message "<what and why>" <repo-path>=<local-file>
+bash scripts/lib/code-plane-pr.sh push --remote code-plane --branch fx/<name> --commit <sha build printed>
+CODE=$(python3 -c "import json; print(json.load(open('.autonomous-team/project.json'))['code_repo'])")
+gh pr create --repo "${CODE:?code repository unresolved}" --base <code default branch> --head fx/<name> --title "<plain title>" --body-file <file>
 ```
 
 Never hardcode a repo slug. Never post to repos you don't own.
