@@ -156,6 +156,54 @@ else
   _fail "a new executable path was not written 100755: '$MODE_LINE_5B'"
 fi
 
+# ── Case: the target added or deleted a listed path since --base-ref ─────────
+echo ""
+echo "=== Case: a path the target added or deleted since the base is a divergence ==="
+FXA="$(_fixture_repo)"
+_fxa_commit() { # <path=content>...; prints a parentless commit holding these
+  local p
+  for p in "$@"; do
+    printf '100644 blob %s\t%s\n' "$(printf '%s\n' "${p#*=}" | git -C "$FXA" hash-object -w --stdin)" "${p%%=*}"
+  done | git -C "$FXA" mktree \
+    | { read -r t; GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t \
+        GIT_COMMITTER_EMAIL=t@example.invalid git -C "$FXA" commit-tree "$t" -m c; }
+}
+A_BASE="$(_fxa_commit kept=same gone=old)"
+A_TARGET="$(_fxa_commit kept=same added=theirs)"
+_fxa_build() { # <repo-path> <content>; sets RC and writes $TEST_SCRATCH/fxa.err
+  printf '%s\n' "$2" > "$TEST_SCRATCH/fxa.local"
+  (cd "$FXA" && code_plane_pr build --base-ref "$A_BASE" --target-ref "$A_TARGET" --branch test-branch \
+    --message m --skip-guards test "$1=$TEST_SCRATCH/fxa.local" >/dev/null 2>"$TEST_SCRATCH/fxa.err")
+  RC=$?
+}
+_fxa_build added mine
+if [[ "$RC" -eq 3 ]] && grep -q "diverged: added base=absent" "$TEST_SCRATCH/fxa.err"; then
+  _pass "a path both sides added with other content is refused"
+else
+  _fail "add/add: rc=$RC $(cat "$TEST_SCRATCH/fxa.err")"
+fi
+_fxa_build added theirs
+if [[ "$RC" -ne 3 ]] && ! grep -q diverged "$TEST_SCRATCH/fxa.err"; then
+  _pass "the same content on both sides is no divergence"
+else
+  _fail "add/add, same content: rc=$RC $(cat "$TEST_SCRATCH/fxa.err")"
+fi
+for CONTENT in changed old; do
+  _fxa_build gone "$CONTENT"
+  if [[ "$RC" -eq 3 ]] && grep -q "diverged: gone base=.* target=absent" "$TEST_SCRATCH/fxa.err"; then
+    _pass "a path the target deleted is not brought back (content: $CONTENT)"
+  else
+    _fail "deleted path ($CONTENT): rc=$RC $(cat "$TEST_SCRATCH/fxa.err")"
+  fi
+done
+_fxa_build fresh mine
+if [[ "$RC" -eq 0 ]]; then
+  _pass "a path on neither side is still a new file"
+else
+  _fail "new path: rc=$RC $(cat "$TEST_SCRATCH/fxa.err")"
+fi
+rm -rf "$FXA"
+
 # ── Case: mode is read from ls-tree, never guessed (item 6) ──────────────────
 echo ""
 echo "=== Case: file mode is read from git ls-tree, not guessed ==="

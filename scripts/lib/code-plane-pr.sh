@@ -41,8 +41,9 @@
 #      compared by hash against the blob recorded at the same path on
 #      --base-ref. If they differ, the path moved on the target between the
 #      caller's base and now, and `build` refuses (exit 3) rather than
-#      silently discarding whichever side lost. A path absent on --target-ref
-#      is a new file, not a divergence, and is accepted unconditionally.
+#      silently discarding whichever side lost. The same for a path the target
+#      added since --base-ref (refused unless the content is the same) and one
+#      it deleted since. A path on neither is a new file, not a divergence.
 #
 #   2. The file mode is read, never guessed. `build` reads the mode for an
 #      existing path from `git ls-tree` on --target-ref. A brand-new path (not
@@ -996,9 +997,25 @@ code_plane_pr_build() {
             rm -rf "$scratch"
             return 3
           fi
+        elif [[ "$(git hash-object "$local_file" 2>/dev/null)" != "$target_blob" ]]; then
+          # The target added this path since --base-ref, with other content.
+          _cpp_err "build: diverged: $repo_path base=absent target=${target_blob:0:7}"
+          rm -rf "$scratch"
+          return 3
         fi
       fi
     else
+      if [[ "$base_sha" != "$target_sha" ]]; then
+        base_line="$(git ls-tree "$base_sha" -- "$repo_path")"
+        if [[ -n "$base_line" ]]; then
+          # The target deleted this path since --base-ref: writing it would
+          # bring it back.
+          read -r _bmode _btype base_blob _brest <<<"$base_line"
+          _cpp_err "build: diverged: $repo_path base=${base_blob:0:7} target=absent"
+          rm -rf "$scratch"
+          return 3
+        fi
+      fi
       # New path — nothing to read from --target-ref. Not a guess: read the
       # one piece of real information available, the local source file's own
       # executable bit, rather than defaulting blind.
