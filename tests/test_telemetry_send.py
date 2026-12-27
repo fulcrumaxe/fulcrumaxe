@@ -108,7 +108,7 @@ def env(tmp_path, server):
     config = tmp_path / "config.json"
     config.write_text("{}\n")
     e = {k: v for k, v in os.environ.items() if k not in
-         ("STATS_DB_PATH", "PYTEST_CURRENT_TEST", "COLDSTART_AGENT_DRIVEN",
+         ("STATS_DB_PATH", "PYTEST_CURRENT_TEST", "COLDSTART_AGENT_DRIVEN", "CLAUDECODE",
           "COLDSTART_HALT_NONINTERACTIVE", "CURL_HOME")}
     e.update(
         AF_CONTROL_PLANE_CONFIG=str(config),
@@ -209,6 +209,8 @@ def test_opt_in_then_the_start_of_day_sends_the_true_counts_once(env, server):
     assert "not merge gates" in disclosure
     erase_script = shlex.split(telemetry_install_id.ERASE_COMMAND)[1]
     assert erase_script in disclosure and Path(erase_script).is_file()
+    assert disclosure.count("counts.spawns") == 1  # the list is shown once
+    assert disclosure.rstrip().endswith(f"It is on. Stop and erase: {telemetry_install_id.ERASE_COMMAND}")
     fill_store(env)
 
     first = send(env)
@@ -252,7 +254,8 @@ def test_a_day_with_nothing_to_report_sends_nothing_and_is_not_used_up(env, serv
     assert len(server.requests) == 1
 
 
-@pytest.mark.parametrize("driven_by", [None, "COLDSTART_AGENT_DRIVEN", "COLDSTART_HALT_NONINTERACTIVE"])
+@pytest.mark.parametrize(
+    "driven_by", [None, "CLAUDECODE", "COLDSTART_AGENT_DRIVEN", "COLDSTART_HALT_NONINTERACTIVE"])
 def test_opt_in_refuses_without_a_person_at_a_terminal(env, server, driven_by):
     if driven_by:
         env[driven_by] = "1"
