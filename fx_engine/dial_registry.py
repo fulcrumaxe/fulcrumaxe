@@ -47,9 +47,12 @@ import contextlib
 import fcntl
 import hashlib
 import json
+import os
+import stat
 import sys
 from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
+from time import monotonic, sleep
 
 # Allow running as a script from repo root
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -314,14 +317,35 @@ def _load_registry() -> dict[str, dict]:
     return _init_defaults()
 
 
+LOCK_WAIT_SECONDS = 5.0
+
+
 @contextlib.contextmanager
-def _registry_lock():
-    """One writer at a time from read to write. Not re-entrant."""
+def _registry_lock(wait: float | None = None):
+    """One writer at a time from read to write. Not re-entrant.
+
+    Never hangs: raises OSError (TimeoutError after *wait* seconds) when the
+    lock cannot be had or is not a plain file.
+    """
+    wait = LOCK_WAIT_SECONDS if wait is None else wait
     path = _state_dir() / "dial-registry.lock"
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as fh:
-        fcntl.flock(fh, fcntl.LOCK_EX)
+    fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o644)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError(f"the dial lock {path} is not a plain file")
+        deadline = monotonic() + wait
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if monotonic() >= deadline:
+                    raise TimeoutError(f"the dial lock {path} is still held after {wait:g} s") from None
+                sleep(0.05)
         yield
+    finally:
+        os.close(fd)
 
 
 def _init_defaults() -> dict[str, dict]:
@@ -522,52 +546,36 @@ def revert_expired() -> int:
     list differs" has to be tracked on its own, not inferred from `reverted`.
     """
     # Look first without the lock: a check with nothing to prune writes nothing.
-    if not any(_is_expired(d.get("ttl_until"))
-               for state in _load_registry().values() for d in state.get("directives", [])):
-        return 0
-    with _registry_lock():
-        return _revert_expired_locked()
-
-
-def _revert_expired_locked() -> int:
     registry = _load_registry()
-    reverted = 0
-    changed = False
+    if all(_without_expired(name, state) is state for name, state in registry.items()):
+        return 0
+    # Only tidying: readers ignore expired entries themselves, so when the lock
+    # or the folder is not available it is left for later.
+    try:
+        with _registry_lock(wait=0):
+            registry = _load_registry()
+            pruned = {name: _without_expired(name, state) for name, state in registry.items()}
+            changes = [(name, registry[name]["level"], state["level"])
+                       for name, state in pruned.items() if state["level"] != registry[name]["level"]]
+            _save_registry(pruned)
+            for name, old_level, new_level in changes:
+                _emit_dial_change(name, old_level, new_level, None, None)
+    except OSError:
+        return 0
+    return len(changes)
 
-    for class_name, state in registry.items():
-        directives = state.get("directives", [])
-        if not directives:
-            continue
 
-        live = [d for d in directives if not _is_expired(d.get("ttl_until"))]
-        expired = [d for d in directives if _is_expired(d.get("ttl_until"))]
+def _without_expired(class_name: str, state: dict) -> dict:
+    """*state* as it counts now; the same object when nothing in it has expired.
 
-        if not expired:
-            continue
-
-        # Recompute level: use the highest non-expired directive, or fall back
-        # to the default level for this class.
-        if live:
-            new_level = max(d["level"] for d in live)
-        else:
-            # Restore default level for this class
-            default_entry = next(
-                (e for e in _DEFAULT_DIALS if e["class"] == class_name), None
-            )
-            new_level = default_entry["level"] if default_entry else 1
-
-        old_level = state["level"]
-        state["directives"] = live
-        state["level"] = new_level
-        changed = True
-
-        if new_level != old_level:
-            _emit_dial_change(class_name, old_level, new_level, None, None)
-            reverted += 1
-
-    if changed:
-        _save_registry(registry)
-    return reverted
+    The level is then the highest directive still running, or the default.
+    """
+    directives = state.get("directives", [])
+    live = [d for d in directives if not _is_expired(d.get("ttl_until"))]
+    if len(live) == len(directives):
+        return state
+    default = next((e["level"] for e in _DEFAULT_DIALS if e["class"] == class_name), 1)
+    return {**state, "directives": live, "level": max((d["level"] for d in live), default=default)}
 
 
 def check(class_name: str, requested_level: int = 1) -> tuple[bool, str]:
@@ -587,7 +595,7 @@ def check(class_name: str, requested_level: int = 1) -> tuple[bool, str]:
             return (True, f"unknown class {class_name!r} — default allow at level 1")
         return (False, f"unknown class {class_name!r} — requested level {requested_level} > default 1")
 
-    state = registry[class_name]
+    state = _without_expired(class_name, registry[class_name])
     current = state["level"]
     ceiling = state["ceiling"]
     # With cloud_bridge.operate true the cloud's ceiling can only lower the level (EB-10c).
@@ -704,23 +712,11 @@ def set_dial(
     return dict(state)
 
 
-def normal_level(class_name: str, directives: list[dict]) -> int:
-    """The level a dial returns to once every directive with an end time has run out."""
-    lasting = [d["level"] for d in directives if not d.get("ttl_until")]
-    default = next((e["level"] for e in _DEFAULT_DIALS if e["class"] == class_name), 1)
-    return max(lasting) if lasting else default
-
-
-def temporary(entry: dict) -> tuple[int, str] | None:
-    """(normal level, end of the last raise) while a dial is raised for a time only.
-
-    *entry* is one item of list_directives().
-    """
-    normal = normal_level(entry["class"], entry["directives"])
-    ends = [d["ttl_until"] for d in entry["directives"] if d.get("ttl_until") and d["level"] > normal]
-    if not ends or entry["level"] <= normal:
-        return None
-    return normal, max(ends)
+def temporary_until(state: dict) -> str | None:
+    """When the last temporary level of a dial runs out; None when none is running."""
+    ends = [d["ttl_until"] for d in state["directives"]
+            if d.get("ttl_until") and not _is_expired(d["ttl_until"])]
+    return max(ends, default=None)
 
 
 def lower_dial_from_interview(class_name: str, level: int) -> dict:
@@ -730,9 +726,8 @@ def lower_dial_from_interview(class_name: str, level: int) -> dict:
     interview asks about, and only a level below the present one. The audit row
     names the interview, and no caller can name another source.
 
-    During a temporary raise, an answer above the normal level holds until the
-    raise ends and not longer. No level is ever higher than it would have been
-    without the interview.
+    While a temporary level is running for the dial, nothing is changed: any
+    change here could outlast it.
 
     Raises ValueError when refused. An OSError after the change means the level
     was lowered and the audit row could not be written.
@@ -751,29 +746,22 @@ def lower_dial_from_interview(class_name: str, level: int) -> dict:
     revert_expired()
     with _registry_lock():
         registry = _load_registry()
-        state = registry[class_name]
+        state = registry[class_name] = _without_expired(class_name, registry[class_name])
+        until = temporary_until(state)
+        if until:
+            refuse("temporary_level_running", f"a temporary level of {class_name!r} runs until {until}")
         prev_level = state["level"]
         if not 1 <= level < prev_level:
             refuse("not_a_lower_level", f"{class_name!r} is at {prev_level}: the interview can only lower it")
 
-        directives = state["directives"]
-        now = _now_iso()
-        raised = [d for d in directives if d.get("ttl_until") and d["level"] > level]
-        until = None
-        if raised and level > normal_level(class_name, directives):
-            # Cap each part of the raise and keep its end time.
-            state["directives"] = [
-                {**d, "level": level, "source": source, "set_at": now} if d in raised else d
-                for d in directives
-            ]
-            until = max(d["ttl_until"] for d in raised)
-        else:
-            # Higher directives go, or an expiring one would bring their level back.
-            state["directives"] = [d for d in directives if d["level"] <= level]
-            state["directives"].append({"level": level, "source": source, "set_at": now, "ttl_until": None})
+        # Higher directives go, or they would bring their level back later.
+        state["directives"] = [d for d in state["directives"] if d["level"] <= level]
+        state["directives"].append(
+            {"level": level, "source": source, "set_at": _now_iso(), "ttl_until": None}
+        )
         state["level"] = level
         _save_registry(registry)
-        _emit_dial_change(class_name, prev_level, level, source, until)
+        _emit_dial_change(class_name, prev_level, level, source, None)
     return dict(state)
 
 
@@ -787,6 +775,7 @@ def list_directives() -> list[dict]:
     registry = _load_registry()
     result = []
     for class_name, state in sorted(registry.items()):
+        state = _without_expired(class_name, state)
         result.append({
             "class": class_name,
             "level": state["level"],

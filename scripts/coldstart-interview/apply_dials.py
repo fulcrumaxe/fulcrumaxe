@@ -5,6 +5,7 @@ Answers can only lower a level. Raising one is done on the dashboard.
 
 from __future__ import annotations
 
+import contextlib
 import sys
 from pathlib import Path
 
@@ -17,36 +18,25 @@ def in_use(check, dial: str) -> int:
 
 
 def offered(question_to_dial: dict) -> dict:
-    """{question id: the level to offer}: what the spawn check uses now.
-
-    While a dial is raised for a time only, the normal level is offered and that
-    is said on stderr.
-    """
+    """{question id: the level to offer}: what the spawn check uses now."""
     try:
-        from fx_engine.dial_registry import check, list_directives, temporary
+        from fx_engine.dial_registry import check
 
-        state = {entry["class"]: entry for entry in list_directives()}
-        levels = {}
-        for question, dial in question_to_dial.items():
-            used = in_use(check, dial)
-            raised = temporary(state[dial])
-            if raised and raised[0] < used:
-                print(f"  {dial} is at {used} only until {raised[1]} at the latest; its normal level "
-                      f"{raised[0]} is offered. Leaving it changes nothing: the raise ends by itself.",
-                      file=sys.stderr)
-                used = raised[0]
-            levels[question] = str(used)
-        return levels
+        return {question: str(in_use(check, dial)) for question, dial in question_to_dial.items()}
     except Exception:  # noqa: BLE001 - offer nothing rather than a guess
         return {}
 
 
 def in_force(dials) -> dict:
-    """{dial: the level in use}; empty when it cannot be read."""
-    try:
-        from fx_engine.dial_registry import check
+    """{dial: the highest level config.json may record}; empty when it cannot be read.
 
-        return {dial: in_use(check, dial) for dial in dials}
+    That is the level in use, and nothing while a temporary level is running.
+    """
+    try:
+        from fx_engine.dial_registry import check, list_directives, temporary_until
+
+        state = {entry["class"]: entry for entry in list_directives()}
+        return {dial: 0 if temporary_until(state[dial]) else in_use(check, dial) for dial in dials}
     except Exception:  # noqa: BLE001 - apply() says what is wrong
         return {}
 
@@ -58,12 +48,15 @@ def apply(answers: dict, asked: list) -> None:
     said, never passed over: the person must not think the lower level applies.
     """
     try:
-        from fx_engine.dial_registry import check, list_directives, lower_dial_from_interview, temporary
+        from fx_engine.dial_registry import check, list_directives, lower_dial_from_interview, temporary_until
 
         state = {entry["class"]: entry for entry in list_directives()}
         stays = []
         for dial, level in answers.items():
-            if level > state[dial]["level"]:
+            if temporary_until(state[dial]):
+                with contextlib.suppress(Exception):  # refused, which leaves the audit row
+                    lower_dial_from_interview(dial, level)
+            elif level > state[dial]["level"]:
                 stays.append(f"{dial} {in_use(check, dial)} (you answered {level})")
             elif level < state[dial]["level"]:
                 try:
@@ -82,10 +75,10 @@ def apply(answers: dict, asked: list) -> None:
         print("Dial levels the spawn check uses: "
               + ", ".join(f"{dial} {in_use(check, dial)}" for dial in asked))
         for entry in list_directives():
-            raised = temporary(entry) if entry["class"] in asked else None
-            if raised:
-                print(f"{entry['class']} is at {entry['level']} only until {raised[1]} at the latest; "
-                      f"then {raised[0]}.")
+            until = temporary_until(entry) if entry["class"] in asked else None
+            if until:
+                print(f"{entry['class']}: a temporary level runs until {until}, so nothing was changed for "
+                      "it; answer again afterwards or use the dashboard.")
     except Exception as exc:  # noqa: BLE001
         print(f"ERROR: your dial answers are NOT in force ({exc}). The spawn check may allow "
               "more than you chose: lower the dials on the dashboard.", file=sys.stderr)

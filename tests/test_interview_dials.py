@@ -1,5 +1,6 @@
 """The interview's dial answers reach the spawn check, and can only lower it."""
 
+import fcntl
 import importlib.util
 import json
 import os
@@ -159,45 +160,79 @@ def used(name):
     return apply_dials.in_use(dial_registry.check, name)
 
 
-@pytest.mark.parametrize("name,before,raise_to,answer,during,after", [
-    ("merge.fast-path", None, 5, 4, 4, 2),
-    ("merge.fast-path", None, 5, 2, 2, 2),
-    ("intent.generate", None, 4, 3, 3, 1),
-    ("intent.generate", None, 4, 1, 1, 1),
-    ("agent.spawn", 2, 5, 3, 3, 2),
-    ("agent.spawn", 3, 5, 2, 2, 2),
+def registry_text():
+    return dial_registry._registry_path().read_text()
+
+
+@pytest.mark.parametrize("name,levels,answer", [
+    ("merge.fast-path", [5], 4),
+    ("intent.generate", [4], 1),
+    ("agent.spawn", [1, 4], 3),  # below the default for longer, raised on top for a while
 ])
-def test_the_interview_during_a_raise_never_outlasts_it(operator, name, before, raise_to, answer, during, after):
-    if before:
-        operator(name, before)
-    operator(name, raise_to, day=10)
+def test_nothing_changes_while_a_temporary_level_runs(operator, tmp_path, capsys, name, levels, answer):
+    for value, day in zip(levels, (20, 10) if len(levels) > 1 else (10,)):
+        operator(name, value, day=day)
+    before = registry_text()
 
-    apply_dials.apply({name: answer}, [name])
+    qid = next(q for q, dial in generate.AUTONOMY_QUESTION_TO_DIAL.items() if dial == name)
+    path = tmp_path / "answers.json"
+    path.write_text(json.dumps({"topics": {"autonomy": {qid: str(answer)},
+                                           "identity": {"boss_github_username": "octo-person"}}}))
+    assert generate.main(["--answers", str(path), "--out", str(tmp_path / "out"), "--apply-dials"]) == 0
 
-    assert used(name) == during
-    operator.to_day(11)
-    assert used(name) == after
+    until = f"2030-01-{20 if len(levels) > 1 else 10}T00:00:00+00:00"
+    assert f"{name}: a temporary level runs until {until}, so nothing was changed" in capsys.readouterr().out
+    assert registry_text() == before
+    assert name not in json.loads((tmp_path / "out" / "config.json").read_text()).get("dials", {})
+    row = json.loads(dial_registry._audit_path().read_text().splitlines()[-1])
+    assert (row["kind"], row["reason"]) == ("dial_directive_rejected", "temporary_level_running")
 
 
-def test_two_raises_with_different_ends_are_each_capped(operator):
-    operator("merge.fast-path", 4, day=20)
-    operator("merge.fast-path", 5, day=10)
+def test_each_temporary_level_ends_as_it_would_have(operator):
+    operator("agent.spawn", 1, day=20)
+    operator("agent.spawn", 4, day=10)
 
-    dial_registry.lower_dial_from_interview("merge.fast-path", 3)
+    apply_dials.apply({"agent.spawn": 3}, ["agent.spawn"])
 
-    for day, expected in ((5, 3), (11, 3), (21, 2)):
+    for day, expected in ((5, 4), (11, 1), (21, 4)):
         operator.to_day(day)
-        assert used("merge.fast-path") == expected
+        assert used("agent.spawn") == expected
 
 
-def test_a_raise_is_said_and_the_normal_level_offered(operator, capsys):
-    operator("merge.fast-path", 5, day=10)
-
-    assert apply_dials.offered({"q": "merge.fast-path"}) == {"q": "2"}
-    assert "at 5 only until 2030-01-10" in capsys.readouterr().err
-    apply_dials.apply({"merge.fast-path": 4}, ["merge.fast-path"])
-    assert "merge.fast-path is at 4 only until 2030-01-10T00:00:00+00:00 at the latest; then 2." in capsys.readouterr().out
-    assert used("merge.fast-path") == 4
+@pytest.mark.parametrize("trouble", ["held", "fifo", "folder", "link", "read-only", "read-only, no lock file"])
+def test_check_needs_no_lock_and_no_writer_hangs(operator, monkeypatch, tmp_path, trouble):
+    monkeypatch.setattr(dial_registry, "LOCK_WAIT_SECONDS", 0.2)
+    operator("agent.spawn", 5, day=10)
+    operator.to_day(11)  # one expired entry is waiting to be tidied
+    before = registry_text()
+    state = tmp_path / "state"
+    lock = state / "dial-registry.lock"
+    holder = None
+    if trouble == "held":
+        holder = lock.open("a")
+        fcntl.flock(holder, fcntl.LOCK_EX)
+    elif trouble == "read-only":
+        state.chmod(0o500)
+    else:
+        lock.unlink()
+        if trouble == "fifo":
+            os.mkfifo(lock)
+        elif trouble == "folder":
+            lock.mkdir()
+        elif trouble == "link":
+            lock.symlink_to(tmp_path / "elsewhere")
+        else:
+            state.chmod(0o500)
+    try:
+        assert dial_registry.check("agent.spawn", 4)[0] and not dial_registry.check("agent.spawn", 5)[0]
+        assert used("agent.spawn") == 4
+        with pytest.raises(OSError):
+            dial_registry.lower_dial_from_interview("agent.spawn", 2)
+        assert registry_text() == before and not (tmp_path / "elsewhere").exists()
+    finally:
+        state.chmod(0o700)
+        if holder:
+            holder.close()
 
 
 @pytest.mark.parametrize("name,answer,reason", [

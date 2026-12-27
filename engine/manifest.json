@@ -45,7 +45,7 @@
     "hooks/repo_scope_warn.py": "940627ed481b50b18a161e6cf35006f312e7256c51b157ee80b07d7c10e54a42",
     "hooks/runaway_loop_guard.py": "4edb05c0ce81ad43c5b629a164e2643feaf8955bf6fed945c0a878a5d829896c",
     "hooks/sandbox.py": "55d28d29ab8a6e86cdc3e0f26d481b4e7440e0fb880f1af12ddfc8ca01ae6e03",
-    "hooks/sandbox_rules.py": "c4dcead75980e8eebb048233ae200f772041ddb66d57c31c8d67f4423ce34fa8",
+    "hooks/sandbox_rules.py": "8c85f2688f8b3401130e64c4942e7fd0379503e0f9f889db6b2d3123561d2056",
     "hooks/spawn_tag_redaction.py": "7d688969ae0343b46ffb3449349d5e79a87911ffb5170049c9e424f0d5064558",
     "hooks/subagent_stop_dial_audit.py": "d8a7c11027be242e5300b188274b4247a2f0eb58fa0bab9868535d9505aff0e8",
     "scripts/a11y-ui-files.sh": "110a73758f4a38babe5e4cb654ede77cbde4d81c917251d96978aa13cbd473eb",
