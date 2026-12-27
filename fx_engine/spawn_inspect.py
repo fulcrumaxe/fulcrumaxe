@@ -26,7 +26,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from fx_engine.spawn_templates import KNOWN_ROLES, render  # noqa: E402
-from fx_engine._repo import REPO as _GH_REPO  # noqa: E402
+from fx_engine._repo import CODE_REPO as _CODE_REPO, REPO as _GH_REPO  # noqa: E402
 
 
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -142,8 +142,9 @@ def _build_render_vars(
     }
     if pr is not None:
         vars_["pr_number"] = str(pr)
-        vars_["pr_url"] = f"https://github.com/{_GH_REPO}/pull/{pr}"
+        vars_["pr_url"] = f"https://github.com/{_CODE_REPO}/pull/{pr}"
         vars_["pr_branch"] = pr_branch
+        vars_["pr_repo"] = _CODE_REPO
     return vars_
 
 
@@ -195,7 +196,7 @@ def main(argv: list[str] | None = None) -> None:
     # Step 1b: fetch the PR's head branch when --pr is given (D#1788).
     pr_branch = ""
     if args.pr is not None:
-        pr_branch, pr_branch_error = _fetch_pr_branch(_GH_REPO, args.pr)
+        pr_branch, pr_branch_error = _fetch_pr_branch(_CODE_REPO, args.pr)
         if pr_branch_error is not None:
             print(
                 f"WARN: gh api failed to resolve head branch for PR #{args.pr}: {pr_branch_error}",
