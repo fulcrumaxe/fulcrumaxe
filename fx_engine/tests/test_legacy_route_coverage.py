@@ -177,10 +177,12 @@ def _collect_fastapi_paths() -> set[str]:
     from fastapi.routing import APIRoute
     from starlette.routing import Route, WebSocketRoute
 
+    from fx_engine.tests._envelope import served_routes
+
     paths: set[str] = set()
-    for route in app.routes:
+    for route, path, _ in served_routes(app):
         if isinstance(route, (APIRoute, Route, WebSocketRoute)):
-            paths.add(route.path)
+            paths.add(path)
     return paths
 
 
@@ -262,10 +264,12 @@ def _build_route_methods() -> dict[str, frozenset[str]]:
     from fx_engine.asgi_app import app
     from fastapi.routing import APIRoute
 
+    from fx_engine.tests._envelope import served_routes
+
     result: dict[str, frozenset[str]] = {}
-    for route in app.routes:
+    for route, path, methods in served_routes(app):
         if isinstance(route, APIRoute):
-            result[route.path] = frozenset(route.methods or ())
+            result[path] = frozenset(methods or ())
     return result
 
 

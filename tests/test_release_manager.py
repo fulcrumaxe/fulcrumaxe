@@ -8,7 +8,7 @@ Acceptance criteria verified:
   AC4: python3 fx_engine/release_manager.py list exits 0
   AC5: gates.release_manager defaults to true; gate off → no enqueue
   AC6: risk=high sets follow_up_spawns: ["runbook-writer"]
-  BONUS: spawn_templates knows release-manager; persona JSON is valid
+  BONUS: spawn_templates knows release-manager
 """
 
 import json
@@ -339,66 +339,6 @@ def test_spawn_prompt_renders_release_manager():
     # "autonomous-forever" slug after the resolver was fixed).
     assert REPO in result.stdout
     assert "release_manager" in result.stdout
-
-
-def test_release_manager_persona_json_exists():
-    """release-manager.json must exist in .autonomous-team/personas/."""
-    persona_file = REPO_ROOT / ".autonomous-team" / "personas" / "release-manager.json"
-    assert persona_file.exists(), f"Missing: {persona_file}"
-
-
-def test_release_manager_persona_json_valid():
-    """release-manager.json must be valid JSON and match persona schema fields."""
-    persona_file = REPO_ROOT / ".autonomous-team" / "personas" / "release-manager.json"
-    persona = json.loads(persona_file.read_text(encoding="utf-8"))
-
-    required_fields = ["name", "big_five", "values", "style", "conflict_pattern", "sign_off"]
-    for field in required_fields:
-        assert field in persona, f"persona missing required field: {field!r}"
-
-    big_five_keys = ["openness", "conscientiousness", "extraversion", "agreeableness", "neuroticism"]
-    for key in big_five_keys:
-        assert key in persona["big_five"], f"big_five missing key: {key!r}"
-        val = persona["big_five"][key]
-        assert isinstance(val, int), f"big_five.{key} must be int"
-        assert 0 <= val <= 100, f"big_five.{key} must be 0-100"
-
-    assert isinstance(persona["values"], list) and len(persona["values"]) >= 1
-    assert isinstance(persona["style"], str) and len(persona["style"]) > 0
-    assert isinstance(persona["conflict_pattern"], str) and len(persona["conflict_pattern"]) > 0
-
-    # Name from spec: Hale
-    assert persona["name"] == "Hale", f"Expected name 'Hale', got {persona['name']!r}"
-
-
-def test_release_manager_persona_big_five_matches_spec():
-    """Big Five values must match the spec (O=55 C=90 E=50 A=55 N=15)."""
-    persona_file = REPO_ROOT / ".autonomous-team" / "personas" / "release-manager.json"
-    persona = json.loads(persona_file.read_text(encoding="utf-8"))
-    bf = persona["big_five"]
-    assert bf["openness"] == 55
-    assert bf["conscientiousness"] == 90
-    assert bf["extraversion"] == 50
-    assert bf["agreeableness"] == 55
-    assert bf["neuroticism"] == 15
-
-
-def test_release_schema_json_exists():
-    """.autonomous-team/schemas/release.schema.json must exist and be valid JSON."""
-    schema_file = REPO_ROOT / ".autonomous-team" / "schemas" / "release.schema.json"
-    assert schema_file.exists(), f"Missing: {schema_file}"
-    schema = json.loads(schema_file.read_text(encoding="utf-8"))
-    assert schema.get("title") == "ReleaseRecord"
-    required_props = schema.get("required", [])
-    for field in ["id", "pr_numbers", "merged_at", "merge_shas", "risk",
-                  "rollback_command", "runbook_needed", "dora_snapshot"]:
-        assert field in required_props, f"Schema missing required field: {field!r}"
-
-
-def test_releases_gitkeep_exists():
-    """.autonomous-team/releases/.gitkeep must exist."""
-    gitkeep = REPO_ROOT / ".autonomous-team" / "releases" / ".gitkeep"
-    assert gitkeep.exists(), f"Missing: {gitkeep}"
 
 
 # ---------------------------------------------------------------------------

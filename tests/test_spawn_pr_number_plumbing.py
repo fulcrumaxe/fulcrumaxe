@@ -62,12 +62,13 @@ _LIVE_VARS = {
     "pr_number": "1786",
     "pr_url": "https://github.com/autonomous-agent-7/fulcrumaxe/pull/1786",
     "pr_branch": "feature/stub-branch",
+    "pr_repo": "example-org/code-repo",
 }
 
 # Names that resolve non-empty without being in _LIVE_VARS: render_body's own
 # module-level defaults (REPO/REPO_OWNER/REPO_NAME from project.json,
 # affected_pages_json defaulting to "[]").
-_LIVE_DEFAULTS = {"REPO", "REPO_OWNER", "REPO_NAME", "affected_pages_json"}
+_LIVE_DEFAULTS = {"REPO", "REPO_OWNER", "REPO_NAME", "CODE_REPO", "affected_pages_json"}
 
 
 def _render(role: str, vars_: dict | None = None) -> str:
