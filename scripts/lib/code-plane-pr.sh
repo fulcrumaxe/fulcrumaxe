@@ -363,6 +363,7 @@ _cpp_check_branch() {
 _cpp_check_overlay() {
   # _cpp_check_overlay <verb> <overlay-file-or-empty> <repo-path>...
   local verb="$1" overlay="$2"; shift 2
+  [[ "$verb" == build || "$verb" == push ]] || { _cpp_err "overlay check: '$verb' is not build or push — refusing"; return 2; }
   if [[ -z "$overlay" ]]; then
     local top
     top="$(git rev-parse --show-toplevel 2>/dev/null || true)"
