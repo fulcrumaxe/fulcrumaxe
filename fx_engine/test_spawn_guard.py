@@ -1,8 +1,9 @@
 """Tests for the test-origin spawn rejection guard in fx_engine/api.py.
 
 Verifies that _reject_test_origin_spawn() blocks requests from Puppeteer /
-HeadlessChrome user-agents and localhost:5173 origins before any state
-mutation occurs, regardless of the gates.idea_generation setting.
+HeadlessChrome user-agents before any state mutation occurs, regardless of
+the gates.idea_generation setting, and lets the dashboard's own origin
+through. Foreign origins are refused by the listener itself.
 """
 
 from __future__ import annotations
@@ -88,15 +89,15 @@ class TestRejectTestOriginSpawn(unittest.TestCase):
 
     # -- Localhost origin variants --
 
-    def test_localhost_5173_origin_is_rejected(self) -> None:
+    def test_localhost_5173_origin_is_allowed(self) -> None:
         rejected, status = self._call(origin="http://localhost:5173")
-        self.assertTrue(rejected)
-        self.assertEqual(status, 403)
+        self.assertFalse(rejected)
+        self.assertEqual(status, 0)
 
-    def test_127_0_0_1_5173_origin_is_rejected(self) -> None:
+    def test_127_0_0_1_5173_origin_is_allowed(self) -> None:
         rejected, status = self._call(origin="http://127.0.0.1:5173")
-        self.assertTrue(rejected)
-        self.assertEqual(status, 403)
+        self.assertFalse(rejected)
+        self.assertEqual(status, 0)
 
     def test_other_origin_is_allowed(self) -> None:
         rejected, status = self._call(origin="https://example.com")
@@ -186,9 +187,18 @@ class TestInnovateTickGuardIntegration(unittest.TestCase):
         data = json.loads(resp.read())
         self.assertEqual(data.get("error"), "spawn_blocked_test_origin")
 
-    def test_innovate_tick_blocked_by_localhost_origin(self) -> None:
+    def test_innovate_tick_from_the_dashboard_origin_is_not_refused(self) -> None:
         os.environ.pop("AF_ALLOW_TEST_ORIGIN_SPAWNS", None)
-        resp = self._post("/api/innovate/tick", origin="http://localhost:5173")
+        with patch("fx_engine.api._innovate_tick", return_value={}) as mock_tick:
+            resp = self._post("/api/innovate/tick", origin="http://localhost:5173")
+        self.assertNotEqual(resp.status, 403)
+        mock_tick.assert_called_once()
+
+    def test_innovate_tick_from_a_foreign_origin_is_refused(self) -> None:
+        os.environ.pop("AF_ALLOW_TEST_ORIGIN_SPAWNS", None)
+        with patch("fx_engine.api._innovate_tick") as mock_tick:
+            resp = self._post("/api/innovate/tick", origin="https://example.com")
+        mock_tick.assert_not_called()
         self.assertEqual(resp.status, 403)
 
     def test_innovate_tick_blocked_regardless_of_idea_generation_gate(self) -> None:
@@ -202,11 +212,12 @@ class TestInnovateTickGuardIntegration(unittest.TestCase):
 
     def test_innovate_tick_allowed_with_escape_hatch(self) -> None:
         """AF_ALLOW_TEST_ORIGIN_SPAWNS=1 must let the request past the guard."""
-        with patch.dict(os.environ, {"AF_ALLOW_TEST_ORIGIN_SPAWNS": "1"}):
-            # Will likely fail with 503 (no AF_API_AUTH_KEY set) — but NOT 403
+        with patch.dict(os.environ, {"AF_ALLOW_TEST_ORIGIN_SPAWNS": "1"}), \
+             patch("fx_engine.api._innovate_tick", return_value={}) as mock_tick:
             resp = self._post("/api/innovate/tick", ua="HeadlessChrome/120")
         # 403 would mean guard fired — any other status means guard was bypassed
         self.assertNotEqual(resp.status, 403)
+        mock_tick.assert_called_once()
 
     def test_loop_run_blocked_by_headless_ua(self) -> None:
         os.environ.pop("AF_ALLOW_TEST_ORIGIN_SPAWNS", None)

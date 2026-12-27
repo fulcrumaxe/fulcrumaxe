@@ -10,6 +10,7 @@ from __future__ import annotations
 import io
 import json
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -23,7 +24,16 @@ import pytest
 # Helpers
 # ---------------------------------------------------------------------------
 
-_NOW_ISO = "2026-05-10T08:00:00+00:00"
+# The reports look back a number of days from now, so the records are of now.
+_NOW_ISO = datetime.now(timezone.utc).isoformat()
+
+
+@pytest.fixture(autouse=True)
+def _report_file_in_tmp(monkeypatch, tmp_path):
+    """The by-role report is also written beside the engine's code: not in this checkout."""
+    import fx_engine.cost_tracker as ct_mod
+
+    monkeypatch.setattr(ct_mod, "__file__", str(tmp_path / "fx_engine" / "cost_tracker.py"))
 
 
 def _make_bb(agent_records: list[dict], memory_records: list[dict] | None = None) -> MagicMock:

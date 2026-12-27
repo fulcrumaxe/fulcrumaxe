@@ -169,8 +169,12 @@ def test_hostile_role_substituted_not_rejected(tmp_path, hostile_value):
     assert proc.returncode == 0, proc.stderr
     event_id = args.get("event_id", "")
     assert event_id.startswith(f"unknown-1803-{session_id}-"), f"got {event_id!r}"
-    # the original value must be visible to an operator, not silently dropped
-    assert f"'{hostile_value}'" in proc.stderr, proc.stderr
+    # the original value must be visible to an operator, not silently dropped.
+    # Control characters are removed when the envelope is read, and an empty
+    # role is the same as none: there is then nothing to show.
+    shown = hostile_value.replace("\n", "")
+    if shown:
+        assert f"'{shown}'" in proc.stderr, proc.stderr
     # nothing written outside tmp_path (dry-run never invokes hook_event_init)
     for p in tmp_path.rglob("*"):
         assert str(p.resolve()).startswith(str(tmp_path.resolve()))

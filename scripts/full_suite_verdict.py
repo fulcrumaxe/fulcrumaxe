@@ -17,7 +17,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 # Used when there is no earlier report (first run, or it has expired).
-FLOOR = 12000
+FLOOR = 12700
 # How many tests may disappear between two runs before somebody has to look.
 MAY_DROP = 100
 ANNOTATIONS = 10
