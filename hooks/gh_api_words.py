@@ -10,8 +10,13 @@ _GH_API_LONG_WITH_VALUE = frozenset(
     ["method", "header", "field", "raw-field", "input", "jq", "template", "preview", "hostname", "cache"])
 
 
-# A heredoc's opening, a quoted string, a comment, a continued line, a new line.
+# A `<<` in here shifts a number: it opens no heredoc.
+ARITHMETIC = r"\(\((?:[^()\n]|\([^()\n]*\))*\)\)"
+
+# Arithmetic, a heredoc's opening, a quoted string, a comment, a continued line,
+# a new line.
 _PIECE = re.compile(
+    rf"(?P<arithmetic>{ARITHMETIC})|"
     r"(?P<heredoc><<-?[ \t]*(?P<q>['\"]?)(?P<tag>\w+)(?P=q))"
     r"|(?P<quoted>\$'(?:\\.|[^'\\])*'|'[^']*'|\"(?:\\.|[^\"\\])*\")"
     r"|(?P<comment>(?<![^\s;|&(])#[^\n]*)"
@@ -26,6 +31,7 @@ def lines_as_commands(command: str) -> str:
     """*command* with each new line that ends a command written as `;`, and
     comments left out. New lines inside quotes and heredoc bodies stay."""
     out, at, tags = "", 0, []
+    nested = False  # a substitution inside double quotes: their ends are not certain
     while True:
         piece = _PIECE.search(command, at)
         if piece is None:
@@ -50,7 +56,13 @@ def lines_as_commands(command: str) -> str:
             out += piece[0]
         elif piece["continued"]:
             out += " "
-        elif not piece["comment"]:
+        elif piece["comment"]:
+            # Keep it, and read on, where the `#` may still be inside quotes.
+            if (nested and '"' in piece[0]) or command[:piece.start()].endswith("\\ "):
+                out, at = out + "#", piece.start() + 1
+        else:
+            quoted = piece["quoted"] or ""
+            nested = nested or (quoted.startswith('"') and ("$(" in quoted or "`" in quoted))
             out += piece[0]
 
 
