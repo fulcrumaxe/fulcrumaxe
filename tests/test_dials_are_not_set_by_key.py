@@ -108,12 +108,11 @@ LOOSER = {"gates": {"security_review": False},
 
 
 def test_an_absent_key_in_a_config_in_use_is_compared_with_the_default():
-    merged, written, kept = generate.merge_config(
-        {"gates": {"auto_merge": False}, "audit_log": []}, LOOSER)
+    merged, written, kept = generate.merge_config({"gates": {"auto_merge": False}}, LOOSER)
 
-    assert merged["gates"] == {"auto_merge": False} and merged["dials"] == {}
+    assert merged["gates"] == {"auto_merge": False} and "dials" not in merged
     assert written == []
-    assert kept == [("gates.security_review", True, False), ("dials.agent.spawn", 4, 5)]
+    assert kept == [("gates.security_review", True, False)]
 
 
 def test_the_persons_own_yes_still_writes_it():
@@ -125,13 +124,15 @@ def test_the_persons_own_yes_still_writes_it():
 def test_a_fresh_config_takes_the_answers():
     merged, _, kept = generate.merge_config({"repo": "owner/name"}, LOOSER)
 
-    assert merged["gates"] == {"security_review": False}
-    assert merged["dials"]["agent.spawn"]["level"] == 5 and kept == []
+    assert merged["gates"] == {"security_review": False} and kept == []
+    # a higher dial is not applied, so it is not written either
+    assert "dials" not in merged
 
 
-def test_the_installed_config_still_takes_a_dial_answer():
+def test_the_installed_config_takes_a_lower_dial_answer():
     installed = {"repo": "owner/name", "gates": {"security_review": True}}
+    lower = {"agent.spawn": {"level": 2, "ceiling": 5, "directives": []}}
 
-    merged, _, kept = generate.merge_config(installed, {"dials": LOOSER["dials"]})
+    merged, _, kept = generate.merge_config(installed, {"dials": lower})
 
-    assert merged["dials"]["agent.spawn"]["level"] == 5 and kept == []
+    assert merged["dials"]["agent.spawn"]["level"] == 2 and kept == []

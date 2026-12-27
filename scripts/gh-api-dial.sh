@@ -62,7 +62,7 @@ if is_mutation "$@"; then
   # dial_registry.py check prints "allowed" or "denied: <reason>"
   if [[ "$DIAL_RESULT" != "allowed" ]]; then
     echo "gh-api-dial: blocked — external.system dial check failed: $DIAL_RESULT" >&2
-    echo "Use: python3 fx_engine/dial_registry.py set external.system 2 --source '{\"kind\":\"operator\"}'" >&2
+    echo "Ask the operator: see \"Changing a dial yourself\" in the engine's README." >&2
     exit 1
   fi
 fi

@@ -132,11 +132,12 @@ def test_determinism_via_cli_subprocess(tmp_path):
 
 def test_config_has_valid_dial_defaults(tmp_path):
     out_dir = tmp_path / "out"
-    generate.generate(FIXTURE_CORE, out_dir)
+    generate.generate(FIXTURE_HEADLESS_NODEPLOY, out_dir)
     config = json.loads((out_dir / "config.json").read_text())
 
-    assert "dials" in config
-    assert config["dials"], "expected at least one dial entry from the fixture's autonomy answers"
+    # Only the answers below the built-in level are recorded.
+    assert {name: dial["level"] for name, dial in config["dials"].items()} == {
+        "agent.spawn": 2, "merge.fast-path": 1}
     for dial_name, dial_value in config["dials"].items():
         assert dial_name in CONTROL_PLANE_DIAL_NAMES, f"unknown dial name {dial_name!r}"
         assert "level" in dial_value and "ceiling" in dial_value and "directives" in dial_value
@@ -207,7 +208,7 @@ def test_core_only_answers_yield_runnable_config(tmp_path):
 
     assert config["project"]["name"] == "widgetforge"
     assert "widgetforge" in overlay
-    assert config["dials"]["agent.spawn"]["level"] == 4
+    assert "dials" not in config  # every answer is at or above the built-in level
 
 
 def test_missing_optional_answers_apply_manifest_defaults(tmp_path):
@@ -222,7 +223,7 @@ def test_missing_optional_answers_apply_manifest_defaults(tmp_path):
     # every value must come from the manifest defaults.
     assert config["project"]["primary_language"] == "python"
     assert config["project"]["deploy_target"] == "self-hosted"
-    assert config["dials"]["agent.spawn"]["level"] == 3
+    assert "dials" not in config  # an unanswered dial is left alone
 
 
 def test_partial_abandon_safety_no_crash_no_half_written_file(tmp_path):
@@ -236,7 +237,7 @@ def test_partial_abandon_safety_no_crash_no_half_written_file(tmp_path):
 
     # Both must be fully valid/parseable -- no half-written files.
     config = json.loads(config_path.read_text())
-    assert "dials" in config
+    assert "dials" not in config
     overlay_text = overlay_path.read_text()
     assert overlay_text.strip(), "overlay must not be empty"
     assert "onlyidentity" in overlay_text
@@ -247,7 +248,7 @@ def test_empty_answers_no_crash(tmp_path, empty_answers_fixture):
     generate.generate(empty_answers_fixture, out_dir)
 
     config = json.loads((out_dir / "config.json").read_text())
-    assert "dials" in config
+    assert "dials" not in config
     overlay_text = (out_dir / "CLAUDE.project.md").read_text()
     assert overlay_text.strip()
 
@@ -304,14 +305,8 @@ def test_dials_defaults_from_manifest_when_autonomy_topic_missing(tmp_path, empt
     generate.generate(empty_answers_fixture, out_dir)
     config = json.loads((out_dir / "config.json").read_text())
 
-    # All four dial-mapped questions have manifest defaults, so all four
-    # dials should still be present even with zero answers supplied.
-    assert set(config["dials"].keys()) == {
-        "agent.spawn",
-        "merge.fast-path",
-        "external.system",
-        "intent.generate",
-    }
+    # The dial questions have no number of their own: no answer, no entry.
+    assert "dials" not in config
 
 
 def test_mission_topic_exists_with_free_text_fields():

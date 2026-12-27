@@ -448,6 +448,8 @@ _EXTERNAL_INTAKE_BASELINES_FILENAME = "external-intake-baselines.json"
 # the protected file is spelled.
 _DIAL_PROTECTED_SUFFIXES: tuple[str, ...] = (
     "dial-registry.json",
+    # Whoever can replace or hold the lock can stop every dial change.
+    "dial-registry.lock",
     "dial-directive-allowlist.json",
     "audit.jsonl",
     # SEC-1 fix (D#1883 security review round 2): provision-dial-allowlist.sh
