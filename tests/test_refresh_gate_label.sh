@@ -84,6 +84,10 @@ STATE_DIR="${GH_STUB_STATE_DIR:?GH_STUB_STATE_DIR not set}"
 echo "CALL: $*" >> "$LOG"
 
 if [[ "${1:-}" == "pr" && "${2:-}" == "view" && "$*" == *headRefOid* && -n "${GH_STUB_HEAD:-}" ]]; then
+  # GH_STUB_UNREADABLE: the numbers of the reads that fail, such as "2 3".
+  echo x >> "$LOG.head-reads"
+  read_no="$(wc -l < "$LOG.head-reads")"
+  [[ " ${GH_STUB_UNREADABLE:-} " == *" ${read_no// /} "* ]] && exit 1
   # GH_STUB_HEAD_AFTER: what the head is once something has been added.
   if [[ -n "${GH_STUB_HEAD_AFTER:-}" ]] && grep -q addLabelsToLabelable "$MUT_LOG" 2>/dev/null; then
     echo "$GH_STUB_HEAD_AFTER"
@@ -475,7 +479,19 @@ if grep -rq "$HEAD_A" "$AUTONOMOUS_TEAM_STATE_DIR" 2>/dev/null; then
 else
   fail "test10: the receipt records the reviewed sha" "$(find "$AUTONOMOUS_TEAM_STATE_DIR" -type f | head)"
 fi
-unset GH_STUB_HEAD GH_STUB_HEAD_AFTER
+# The read after the add fails once, then twice.
+export GH_STUB_UNREADABLE="2"
+head_case 909 "$HEAD_A" "" "$HEAD_A"
+assert_eq "test10: read again, label kept" "$RC:$LABELS" "0:code-review-passed"
+export GH_STUB_UNREADABLE="2 3"
+head_case 910 "$HEAD_A" "" "$HEAD_A"
+if [[ "$RC:$LABELS" == "1:" ]] && grep -q "could not read the head while labelling" "$TEST_DIR/out910.txt" \
+    && ! grep -q moved "$TEST_DIR/out910.txt"; then
+  pass "test10: unreadable twice, label removed and said why"
+else
+  fail "test10: unreadable twice, label removed and said why" "$RC:$LABELS $(cat "$TEST_DIR/out910.txt")"
+fi
+unset GH_STUB_HEAD GH_STUB_HEAD_AFTER GH_STUB_UNREADABLE
 
 # ── Summary ───────────────────────────────────────────────────────────────────
 echo ""
