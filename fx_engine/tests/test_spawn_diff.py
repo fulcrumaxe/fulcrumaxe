@@ -729,6 +729,14 @@ class TestNoAutomatedCallers:
 # ---------------------------------------------------------------------------
 
 
+class TestDefaultExample:
+    def test_it_renders_the_reviewers(self):
+        from fx_engine import spawn_templates
+
+        for role in ("code-reviewer", "security-reviewer"):
+            assert spawn_templates.render(role, dict(spawn_diff._DEFAULT_FIXTURE))
+
+
 class TestExpiryConditionInDocstring:
     def test_docstring_carries_measured_count_scope_date_and_source(self):
         doc = spawn_diff.__doc__ or ""

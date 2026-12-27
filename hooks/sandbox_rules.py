@@ -25,7 +25,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
 
-from hooks.gh_api_words import lines_as_commands, read_gh_api
+from hooks.every_command import Budget, commands as commands_in, python_runs
+from hooks.gh_api_words import ARITHMETIC, lines_as_commands, read_gh_api
 from hooks.repo_root import (
     derive_main_repo_root,
     is_main_repo_root_confident,
@@ -4985,6 +4986,59 @@ def classify_git_rm(command: str) -> Decision:
     return Decision(allow=True, reason="")
 
 
+@_on_error(None)
+def _refused_in_one_command(command: str, depth: int = 0,
+                            budget: Optional[Budget] = None) -> Optional[Decision]:
+    """A refusal for one of the commands *command* runs, judged by itself (see
+    hooks/every_command.py): the spawn scripts, the Team Lead's scripts, a merge
+    and a `gh api` change. None when there is none, and when the text holds more
+    words than the budget reads: the other rules then answer alone."""
+    budget = budget or Budget()
+    stripped, fed = _strip_heredoc_bodies_capturing(re.sub(ARITHMETIC, " 0 ", command))
+    nested = [body for kind, body in fed if kind == "shell"]
+    programs = [body for kind, body in fed if kind == "python"]
+
+    for words in commands_in(stripped, _tokenize_shell_command, budget):
+        name, rest = os.path.basename(words[0]), words[1:]
+        if _is_py_interpreter_name(name):
+            payload, _saw = _python_c_payload(words)
+            if payload:
+                programs.append(payload)
+        shell = name in _SHELL_DASH_C_INTERPRETERS
+        only_checks = shell and any(w.startswith("-") and not w.startswith("--") and "n" in w for w in rest)
+        head = name if name in _INTERPRETER_TOKENS else words[0]
+        fragment = None if only_checks else _check_forbidden_fragment_positions([head, *rest])
+        if fragment is not None:
+            return Decision(allow=False, reason=f"claude_spawn_forbidden: matched pattern '{fragment}'")
+        script = _team_lead_script_call(shlex.join(words))
+        if script is not None:
+            return Decision(
+                allow=False,
+                reason=f"team_lead_only_script: {script} is the Team Lead's step, not a sub-agent's.",
+            )
+        if name != "gh":
+            continue
+        call = ["gh"]
+        for word in rest:  # `-fquery=...` is `-f query=...`
+            glued = word[:2] in ("-f", "-F") and len(word) > 2
+            call.extend([word[:2], word[2:].removeprefix("=")] if glued else [word])
+        line = shlex.join(call)
+        if call[1:3] == ["pr", "merge"] or (call[1:2] == ["api"] and _is_gh_merge(line)):
+            return Decision(allow=False, reason="sub-agents may not merge")
+        if call[1:2] == ["api"] and (_is_gh_api_mutation(line) or _gh_graphql_from_file(line)):
+            return Decision(
+                allow=False,
+                reason="sandbox_block_gh_api_mutation: gh api mutation calls are not allowed from a sub-agent",
+            )
+
+    if depth < 2:
+        for text in nested + [run for program in programs for run in python_runs(program)]:
+            found = _refused_in_one_command(text, depth + 1, budget)
+            if found is not None:
+                return found
+    return None
+
+
 def classify_bash(command: str, cwd: str) -> Decision:
     """Classify a Bash tool call from *cwd*.
 
@@ -5110,6 +5164,11 @@ def _classify_bash_text(command: str, cwd: str) -> Decision:
                 "sub-agent's. Report what needs doing in your final message."
             ),
         )
+
+    # 1f. The same questions for each command by itself.
+    alone = _refused_in_one_command(command)
+    if alone is not None:
+        return alone
 
     # 2. bash -c / sh -c wrapping a write-verb
     wrapped = _is_bash_wrapping_git_write(command, cwd)

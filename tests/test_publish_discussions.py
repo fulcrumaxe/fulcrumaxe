@@ -3,8 +3,10 @@
 scripts/publish-discussions.py runs against a gh stand-in in a throwaway project; the
 last tests read the agent cards and instructions as text.
 """
+import ast
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -325,6 +327,38 @@ def test_the_protocol_has_the_order_of_work_in_order():
     assert places == sorted(places)
     assert "python3 scripts/publish-discussions.py ready <N>" in section
     assert 'bash scripts/spawn-agent.sh --role executor --discussion <N> --task-prompt "<what to build>"' in section
+
+
+def test_every_script_and_subcommand_the_protocol_names_exists():
+    text = (ENGINE / "loop-bootstrap/team-lead-protocol.md").read_text(encoding="utf-8")
+    scripts = {p.name: p for p in (ENGINE / "scripts").rglob("*") if p.suffix in (".sh", ".py")}
+    code = "\n".join(re.findall(r"```[a-z]*\n(.*?)```", text, re.S)
+                     + re.findall(r"`([^`\n]+)`", re.sub(r"```.*?```", "", text, flags=re.S)))
+    for path in re.findall(r"\bscripts/[\w./-]+\.(?:sh|py)\b", code):
+        # A few scripts reach an install from loop-bootstrap/scripts/.
+        assert (ENGINE / path).is_file() or (ENGINE / "loop-bootstrap" / path).is_file(), path
+    named = set(re.findall(r"([\w-]+\.(?:sh|py))[ \t]+([a-z][a-z-]*)\b", code))
+    assert ("code-plane-pr.sh", "push") in named
+    for script, sub in sorted(named):
+        source = scripts[script].read_text(encoding="utf-8")
+        assert re.search(rf"""^\s*{sub}\)|["']{sub}["']""", source, re.M), f"{script} {sub}"
+
+
+def test_no_test_file_exits_while_it_is_imported():
+    """One such file stops the whole pytest run before any test."""
+    def exits(node):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            return False
+        if isinstance(node, ast.If) and "__main__" in ast.dump(node.test):
+            return False
+        if isinstance(node, ast.Call) and ast.unparse(node.func) in ("sys.exit", "os._exit", "exit"):
+            return True
+        if isinstance(node, ast.Raise) and "SystemExit" in ast.dump(node):
+            return True
+        return any(exits(child) for child in ast.iter_child_nodes(node))
+
+    files = [f for folder in ("tests", "fx_engine", "scripts") for f in (ENGINE / folder).rglob("test_*.py")]
+    assert not [str(f.relative_to(ENGINE)) for f in files if exits(ast.parse(f.read_bytes()))]
 
 
 WAITING = ("Whenever you write anything under `.discussion-outbox/`, also write the current time and the Discussion's number (if it has one) into "
