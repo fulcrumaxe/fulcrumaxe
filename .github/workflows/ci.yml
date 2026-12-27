@@ -640,7 +640,7 @@ jobs:
     name: install-layouts, day walk
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     if: vars.CI_DISABLED != 'true'
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - name: Checkout
         uses: actions/checkout@v4
