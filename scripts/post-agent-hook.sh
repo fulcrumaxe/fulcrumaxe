@@ -60,6 +60,9 @@ MODEL="claude-sonnet-4-20250514"
 FILES=""
 CONTENT=""
 EVENT_ID_ARG=""
+STOP_KEY=""
+SUBAGENT_ID=""
+REPORT_HEAD=""
 RESUME_FLAG=""
 BLOCKED_REASON=""
 # self-observe gate: caller passes --self-observed true when envelope contains self_observed:true
@@ -84,6 +87,9 @@ while [[ $# -gt 0 ]]; do
     --files)              FILES="$2";              shift 2 ;;
     --content)            CONTENT="$2";            shift 2 ;;
     --event-id)           EVENT_ID_ARG="$2";       shift 2 ;;
+    --stop-key)           STOP_KEY="$2";           shift 2 ;;
+    --agent-id)           SUBAGENT_ID="$2";        shift 2 ;;
+    --report-head)        REPORT_HEAD="$2";        shift 2 ;;
     --self-observed)      AGENT_SELF_OBSERVED="$2"; shift 2 ;;
     --blocked-reason)     BLOCKED_REASON="$2";     shift 2 ;;
     --resume)             RESUME_FLAG="--resume";  shift ;;
@@ -152,9 +158,25 @@ source "$SCRIPT_DIR/lib/hook-event.sh"
 # the raw ID for agent_run_tracker complete_run and write_task (so they match
 # the rows written at spawn time).
 TASK_EVENT_ID="${EVENT_ID_ARG}"  # raw: must match spawn-time task record + start_run row
+# A resumed agent keeps its event id and stops again. subagent-stop-hook.sh
+# names each stop (--stop-key): the first one is recorded under "-pah" as ever,
+# a later one under "-pah-<key>", so each stop is recorded once. What earlier
+# stops counted is noted in AGENT_SO_FAR.
+[[ "$STOP_KEY" =~ ^[A-Za-z0-9]{1,32}$ ]] || STOP_KEY=""
+AGENT_SO_FAR=""
+_PAH_SUFFIX="-pah"
+if [[ -n "$STOP_KEY" && -n "$EVENT_ID_ARG" ]]; then
+  _AGENT_NAME="$EVENT_ID_ARG"
+  [[ "$SUBAGENT_ID" =~ ^[A-Za-z0-9_-]{1,64}$ ]] && _AGENT_NAME="agent-$SUBAGENT_ID"
+  AGENT_SO_FAR="${HOOK_EVENT_DIR:-$(_hook_event_resolve_dir)}/done/${_AGENT_NAME}.stops.json"
+  if [[ -f "$AGENT_SO_FAR" ]]; then
+    _FIRST_KEY=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("first") or "" if isinstance(d, dict) else "")' "$AGENT_SO_FAR" 2>/dev/null || true)
+    [[ "$_FIRST_KEY" == "$STOP_KEY" ]] || _PAH_SUFFIX="-pah-$STOP_KEY"
+  fi
+fi
 INIT_ARGS=()
 if [[ -n "$EVENT_ID_ARG" ]]; then
-  INIT_ARGS+=(--event-id "${EVENT_ID_ARG}-pah")
+  INIT_ARGS+=(--event-id "${EVENT_ID_ARG}${_PAH_SUFFIX}")
 fi
 [[ -n "$RESUME_FLAG" ]]  && INIT_ARGS+=(--resume)
 
@@ -163,6 +185,33 @@ hook_event_init "post-agent-hook" \
   "${INIT_ARGS[@]:-}"
 
 echo "[post-agent-hook] event_id=${HOOK_EVENT_ID} role=$ROLE verdict=$VERDICT"
+
+# ── Earlier stops of this agent ──────────────────────────────────────────────
+# Token counts are totals over the agent's whole transcript: budget, feed and
+# cost summary add up, so they get only what is new since the last stop. The
+# run and task records are one row each and keep the totals and, when this stop
+# reports no verdict, the last one that did.
+TOTAL_INPUT_TOKENS="$INPUT_TOKENS"; TOTAL_OUTPUT_TOKENS="$OUTPUT_TOKENS"
+TOTAL_CACHE_READ_TOKENS="$CACHE_READ_TOKENS"; TOTAL_CACHE_WRITE_TOKENS="$CACHE_WRITE_TOKENS"
+RUN_VERDICT="$VERDICT"
+LATER_STOP=0
+[[ "$_PAH_SUFFIX" == "-pah" ]] || LATER_STOP=1
+if [[ -n "$AGENT_SO_FAR" && -f "$AGENT_SO_FAR" ]]; then
+  read -r _PREV_IN _PREV_OUT _PREV_CR _PREV_CW _PREV_VERDICT < <(python3 -c '
+import json, sys
+d = json.load(open(sys.argv[1]))
+if not isinstance(d, dict):  # [] or null: nothing was noted
+    sys.exit(1)
+print(*[int(d.get(k) or 0) for k in ("in", "out", "cache_read", "cache_write")], d.get("verdict") or "")
+' "$AGENT_SO_FAR" 2>/dev/null) && {
+    # A count below the earlier one is not a running total: take it as it is.
+    (( INPUT_TOKENS >= _PREV_IN ))       && INPUT_TOKENS=$(( INPUT_TOKENS - _PREV_IN ))
+    (( OUTPUT_TOKENS >= _PREV_OUT ))     && OUTPUT_TOKENS=$(( OUTPUT_TOKENS - _PREV_OUT ))
+    (( CACHE_READ_TOKENS >= _PREV_CR ))  && CACHE_READ_TOKENS=$(( CACHE_READ_TOKENS - _PREV_CR ))
+    (( CACHE_WRITE_TOKENS >= _PREV_CW )) && CACHE_WRITE_TOKENS=$(( CACHE_WRITE_TOKENS - _PREV_CW ))
+    [[ "$VERDICT" == "unknown" && -n "$_PREV_VERDICT" ]] && RUN_VERDICT="$_PREV_VERDICT"
+  }
+fi
 
 # ── 0. Agent feed — JSONL write FIRST (full event, sync, flocked) ─────────────
 if ! hook_event_has_step "agent_feed"; then
@@ -212,7 +261,7 @@ try:
     write_task(sys.argv[2], {"status": sys.argv[5], "discussion": disc, "pr": pr})
 except Exception as e:
     print(f"[post-agent-hook] WARN: write_task failed: {e}", file=sys.stderr)
-' "$REPO_ROOT" "$TASK_EVENT_ID" "$DISCUSSION" "$PR" "$VERDICT"
+' "$REPO_ROOT" "$TASK_EVENT_ID" "$DISCUSSION" "$PR" "$RUN_VERDICT"
   hook_event_mark_step "team_substrate"
 fi
 
@@ -229,6 +278,28 @@ if ! hook_event_has_step "budget"; then
   echo "[post-agent-hook] Recording agent result: role=$ROLE verdict=$VERDICT"
   bash "$SCRIPT_DIR/record-agent-result.sh" "${RECORD_ARGS[@]}" 2>/dev/null \
     || echo "[post-agent-hook] Warning: record-agent-result.sh failed (non-fatal)" >&2
+  if [[ -n "$AGENT_SO_FAR" ]]; then
+    python3 -c '
+import json, os, sys, tempfile
+path = sys.argv[1]
+d = dict(zip(("in", "out", "cache_read", "cache_write"), (int(v or 0) for v in sys.argv[2:6])), verdict=sys.argv[6])
+try:
+    old = json.load(open(path))
+except (OSError, ValueError):
+    old = {}
+if not isinstance(old, dict):
+    old = {}
+# A stop whose transcript could not be read reports 0: never count it down.
+for k in ("in", "out", "cache_read", "cache_write"):
+    d[k] = max(d[k], int(old.get(k) or 0))
+d["first"] = old.get("first") or sys.argv[7]
+fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), suffix=".tmp")
+with os.fdopen(fd, "w") as fh:
+    json.dump(d, fh)
+os.replace(tmp, path)
+' "$AGENT_SO_FAR" "$TOTAL_INPUT_TOKENS" "$TOTAL_OUTPUT_TOKENS" "$TOTAL_CACHE_READ_TOKENS" "$TOTAL_CACHE_WRITE_TOKENS" "$RUN_VERDICT" "$STOP_KEY" \
+      || echo "[post-agent-hook] Warning: could not note this stop (non-fatal)" >&2
+  fi
   hook_event_mark_step "budget"
 fi
 
@@ -322,9 +393,9 @@ if ! hook_event_has_step "complete_run"; then
   _CR_AGENT_ID="${TASK_EVENT_ID:-${HOOK_EVENT_ID}}"
   _CR_ARGS=(
     --agent-id "$_CR_AGENT_ID"
-    --verdict  "$VERDICT"
-    --input-tokens  "$INPUT_TOKENS"
-    --output-tokens "$OUTPUT_TOKENS"
+    --verdict  "$RUN_VERDICT"
+    --input-tokens  "$TOTAL_INPUT_TOKENS"
+    --output-tokens "$TOTAL_OUTPUT_TOKENS"
   )
   # D#2316 PR-b: pass the role/discussion already resolved by this point in the
   # hook (ROLE/DISCUSSION are in scope from step 0's arg parsing) so a run
@@ -336,8 +407,8 @@ if ! hook_event_has_step "complete_run"; then
   # complete_run() itself (no-guessing, item 10) — nothing is validated here.
   [[ -n "${ROLE:-}"       && "$ROLE" != "unknown" ]]        && _CR_ARGS+=(--role "$ROLE")
   [[ -n "${DISCUSSION:-}" ]]                                && _CR_ARGS+=(--discussion "$DISCUSSION")
-  [[ "${CACHE_READ_TOKENS:-0}"       -gt 0 ]] 2>/dev/null && _CR_ARGS+=(--cache-read  "$CACHE_READ_TOKENS")
-  [[ "${CACHE_WRITE_TOKENS:-0}"      -gt 0 ]] 2>/dev/null && _CR_ARGS+=(--cache-write "$CACHE_WRITE_TOKENS")
+  [[ "${TOTAL_CACHE_READ_TOKENS:-0}"  -gt 0 ]] 2>/dev/null && _CR_ARGS+=(--cache-read  "$TOTAL_CACHE_READ_TOKENS")
+  [[ "${TOTAL_CACHE_WRITE_TOKENS:-0}" -gt 0 ]] 2>/dev/null && _CR_ARGS+=(--cache-write "$TOTAL_CACHE_WRITE_TOKENS")
   [[ "${CACHE_CREATION_TOKENS:-0}"   -gt 0 ]] 2>/dev/null && _CR_ARGS+=(--cache-creation-tokens "$CACHE_CREATION_TOKENS")
   [[ -n "${BLOCKED_REASON:-}"  ]]                          && _CR_ARGS+=(--blocked-reason "$BLOCKED_REASON")
   [[ -n "${MODEL:-}"           ]]                          && _CR_ARGS+=(--model "$MODEL")
@@ -366,7 +437,7 @@ fi
 
 # ── 4c3. Verdict → label relay (D#2031) ──────────────────────────────────────
 if ! hook_event_has_step "verdict_label"; then
-  [ -f "$SCRIPT_DIR/hooks/post-agent.d/verdict-label.sh" ] && { export REPO_ROOT PR ROLE VERDICT; source "$SCRIPT_DIR/hooks/post-agent.d/verdict-label.sh" 2>/dev/null || true; }
+  [ -f "$SCRIPT_DIR/hooks/post-agent.d/verdict-label.sh" ] && { export _REPO REPO_ROOT PR ROLE VERDICT LATER_STOP REPORT_HEAD; source "$SCRIPT_DIR/hooks/post-agent.d/verdict-label.sh" 2>/dev/null || true; }
   hook_event_mark_step "verdict_label"
 fi
 
@@ -611,7 +682,9 @@ if ! hook_event_has_step "team_log"; then
   MSG="[$(date +%H:%M)] $ROLE: $VERDICT"
   [[ -n "$DISCUSSION" ]] && MSG="$MSG D#$DISCUSSION"
   [[ -n "$PR" ]]         && MSG="$MSG PR#$PR"
-  bash "$SCRIPT_DIR/rotate-team-log.sh" comment "$MSG" \
+  # A resumed agent that stops without a verdict has nothing new to announce.
+  [[ "$LATER_STOP" == "1" && "$VERDICT" == "unknown" ]] \
+    || bash "$SCRIPT_DIR/rotate-team-log.sh" comment "$MSG" \
     || echo "[post-agent-hook] Warning: team-log comment failed (non-fatal)" >&2
   hook_event_mark_step "team_log"
 fi

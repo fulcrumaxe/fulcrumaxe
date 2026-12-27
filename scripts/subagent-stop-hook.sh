@@ -338,6 +338,15 @@ POST_HOOK_ARGS=(
 [[ -n "$SOURCES_COUNT" ]] && POST_HOOK_ARGS+=(--sources-count "$SOURCES_COUNT")
 [[ -n "$CLAIMED_ARTIFACT" ]] && POST_HOOK_ARGS+=(--claimed-artifact "$CLAIMED_ARTIFACT")
 
+# A resumed agent stops again under the same event id. The stop key tells that
+# new result from the same stop delivered a second time.
+IFS='|' read -r STOP_KEY REPORT_HEAD <<<"$(timeout 10 python3 "$SCRIPT_DIR/lib/stop_key.py" "${OWN_TRANSCRIPT_PATH:-}" <<<"$STDIN_JSON" 2>/dev/null || true)"
+[[ -n "$STOP_KEY" ]] && POST_HOOK_ARGS+=(--stop-key "$STOP_KEY")
+[[ -n "$REPORT_HEAD" ]] && POST_HOOK_ARGS+=(--report-head "$REPORT_HEAD")
+# The event id can differ between stops of one agent (no spawn tag: it is built
+# from the report), so what was already counted is noted under the agent's id.
+[[ -n "$STOP_KEY" && -n "$AGENT_ID" ]] && POST_HOOK_ARGS+=(--agent-id "$AGENT_ID")
+
 # SUBAGENT_STOP_DRY_RUN=1 — test mode: write resolved args JSON to
 # SUBAGENT_STOP_ARGS_FILE instead of calling post-agent-hook.sh.
 if [[ "${SUBAGENT_STOP_DRY_RUN:-0}" == "1" && -n "${SUBAGENT_STOP_ARGS_FILE:-}" ]]; then
@@ -390,7 +399,7 @@ else
   # "Unknown argument: $1" arg-parsing exit) print a second, less useful
   # "Usage:" line after the actual cause. This mirrors merge-and-hook.sh:
   # 333-341's tee + PIPESTATUS[0] + named-warning shape.
-  _PAH_LOG="/tmp/post-agent-hook-${EVENT_ID}.err"
+  _PAH_LOG="${TMPDIR:-/tmp}/post-agent-hook-${EVENT_ID}.err"
   bash "$SCRIPT_DIR/post-agent-hook.sh" "${POST_HOOK_ARGS[@]}" 2>&1 | tee "$_PAH_LOG" >/dev/null
   _PAH_RC="${PIPESTATUS[0]}"
   if [[ "$_PAH_RC" -ne 0 ]]; then

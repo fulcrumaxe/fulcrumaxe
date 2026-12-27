@@ -14,8 +14,8 @@ or mixes both). Rules are in the script. `--list` prints every use.
 |---|---|
 | engine | 1966 |
 | project | 437 |
-| unclear | 1292 |
-| files | 694 |
+| unclear | 1293 |
+| files | 695 |
 
 | File | engine | project | unclear |
 |---|---|---|---|
@@ -613,6 +613,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_researcher_cache.py | 4 | 0 | 1 |
 | tests/test_resolve_pr_discussion.sh | 2 | 0 | 0 |
 | tests/test_resolve_spec_text.sh | 2 | 0 | 0 |
+| tests/test_resumed_agent_result.sh | 0 | 0 | 1 |
 | tests/test_review_role_tree_isolation.sh | 2 | 0 | 0 |
 | tests/test_role_card.py | 0 | 1 | 3 |
 | tests/test_role_surface_parity.py | 2 | 2 | 4 |
