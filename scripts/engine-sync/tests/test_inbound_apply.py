@@ -1349,7 +1349,8 @@ def _two_gate(body: str) -> tuple[int, str]:
         text=True,
         timeout=60,
         env={**os.environ, "MERGE_GATE_TEST_MODE": "1", "TWO_GATE_PR_BODY_99999": body.replace("\n", "\\n"),
-             "GATE1_RECEIPT_HEAD_SHA_99999": sha, "GATE1_RECEIPT_JSON_99999": json.dumps(receipt)},
+             "GATE1_RECEIPT_HEAD_SHA_99999": sha, "GATE1_RECEIPT_JSON_99999": json.dumps(receipt),
+             "GATE1_RECEIPT_PR_BODY_99999": body.replace("\n", "\\n")},
     )
     return proc.returncode, proc.stdout
 

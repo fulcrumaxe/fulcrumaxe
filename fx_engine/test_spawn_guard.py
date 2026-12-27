@@ -189,9 +189,10 @@ class TestInnovateTickGuardIntegration(unittest.TestCase):
 
     def test_innovate_tick_from_the_dashboard_origin_is_not_refused(self) -> None:
         os.environ.pop("AF_ALLOW_TEST_ORIGIN_SPAWNS", None)
-        with patch("fx_engine.api._innovate_tick", return_value={}):
+        with patch("fx_engine.api._innovate_tick", return_value={}) as mock_tick:
             resp = self._post("/api/innovate/tick", origin="http://localhost:5173")
         self.assertNotEqual(resp.status, 403)
+        mock_tick.assert_called_once()
 
     def test_innovate_tick_from_a_foreign_origin_is_refused(self) -> None:
         os.environ.pop("AF_ALLOW_TEST_ORIGIN_SPAWNS", None)
@@ -211,11 +212,12 @@ class TestInnovateTickGuardIntegration(unittest.TestCase):
 
     def test_innovate_tick_allowed_with_escape_hatch(self) -> None:
         """AF_ALLOW_TEST_ORIGIN_SPAWNS=1 must let the request past the guard."""
-        with patch.dict(os.environ, {"AF_ALLOW_TEST_ORIGIN_SPAWNS": "1"}):
-            # Will likely fail with 503 (no AF_API_AUTH_KEY set) — but NOT 403
+        with patch.dict(os.environ, {"AF_ALLOW_TEST_ORIGIN_SPAWNS": "1"}), \
+             patch("fx_engine.api._innovate_tick", return_value={}) as mock_tick:
             resp = self._post("/api/innovate/tick", ua="HeadlessChrome/120")
         # 403 would mean guard fired — any other status means guard was bypassed
         self.assertNotEqual(resp.status, 403)
+        mock_tick.assert_called_once()
 
     def test_loop_run_blocked_by_headless_ua(self) -> None:
         os.environ.pop("AF_ALLOW_TEST_ORIGIN_SPAWNS", None)

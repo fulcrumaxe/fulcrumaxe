@@ -4,7 +4,7 @@ HTTP-level tests for SpawnGuard integration in fx_engine/api.py.
 Tests verify that the _innovate_tick and loop/run endpoints enforce
 rate-limiting, concurrency caps, and the feature gate correctly.
 
-subprocess.Popen is monkeypatched to a stub; no real claude binary needed.
+The loop run's worker thread is never started, so no claude is run.
 """
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ import threading
 import time
 from http.server import HTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock, patch, PropertyMock
 import urllib.request
@@ -23,6 +24,16 @@ import pytest
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_REPO_ROOT))
+
+
+@pytest.fixture(autouse=True)
+def no_loop_worker(monkeypatch, tmp_path):
+    """The worker starts claude after the call has returned, past a patch made around the call."""
+    import fx_engine.api as api_mod
+
+    monkeypatch.setattr(api_mod, "_threading",
+                        SimpleNamespace(**{**vars(threading), "Thread": MagicMock()}))
+    monkeypatch.chdir(tmp_path)  # the run's log folder is relative
 
 
 # ---------------------------------------------------------------------------

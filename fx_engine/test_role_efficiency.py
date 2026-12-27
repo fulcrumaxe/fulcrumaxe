@@ -28,6 +28,14 @@ import pytest
 _NOW_ISO = datetime.now(timezone.utc).isoformat()
 
 
+@pytest.fixture(autouse=True)
+def _report_file_in_tmp(monkeypatch, tmp_path):
+    """The by-role report is also written beside the engine's code: not in this checkout."""
+    import fx_engine.cost_tracker as ct_mod
+
+    monkeypatch.setattr(ct_mod, "__file__", str(tmp_path / "fx_engine" / "cost_tracker.py"))
+
+
 def _make_bb(agent_records: list[dict], memory_records: list[dict] | None = None) -> MagicMock:
     """Return a mock Blackboard with agent-spend and optional memory entries."""
     bb = MagicMock()
