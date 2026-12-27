@@ -1997,6 +1997,41 @@ else
 fi
 git -C "$W" worktree remove --force "$W2"
 
+# The default branch changed a file the pull request changes too.
+_moved() { # <commit> [flags]; pushes to the branch 'moved' and sets RC
+  (cd "$W" && code_plane_pr push --remote code-plane --branch moved --commit "$@" --skip-guards test) \
+    >"$TEST_SCRATCH/pp.out" 2>&1
+  RC=$?
+}
+printf 'from the pull request\n' > "$TEST_SCRATCH/a.txt"
+PR_HEAD="$(_build "$TIP" "f=$TEST_SCRATCH/a.txt" "b.txt=$TEST_SCRATCH/b.txt")"
+_moved "$PR_HEAD"
+printf 'from the default branch\n' > "$TEST_SCRATCH/theirs.txt"
+TIP2="$(_build "$TIP" "f=$TEST_SCRATCH/theirs.txt")"
+git -C "$W" push -q code-plane "$TIP2:refs/heads/main"
+_build "$PR_HEAD^" "f=$TEST_SCRATCH/a.txt" "b.txt=$TEST_SCRATCH/b.txt" >/dev/null
+if [[ $? -eq 3 ]]; then
+  _pass "a fix built on the pull request's parent is refused as diverged"
+else
+  _fail "diverged fix: $(cat "$TEST_SCRATCH/build.err")"
+fi
+# The card's way: extract the default branch, redo the changes there, build on that sha.
+TREE="$(cd "$W" && code_plane_pr extract --ref code-plane/main 2>"$TEST_SCRATCH/extract.err")"
+BASE="$(grep -oE '[0-9a-f]{40}' "$TEST_SCRATCH/extract.err" | head -1)"
+printf 'from the pull request, fixed\n' >> "$TREE/f"
+REDONE="$(_build "$BASE" "f=$TREE/f" "b.txt=$TEST_SCRATCH/b.txt")"
+_moved "$REDONE" --force --expect "$PR_HEAD"
+if [[ "$RC" -eq 0 && "$BASE" == "$TIP2" \
+      && "$(git -C "$PUB" rev-parse 'refs/heads/moved^')" == "$TIP2" \
+      && "$(git -C "$PUB" show refs/heads/moved:f)" == $'from the default branch\nfrom the pull request, fixed' \
+      && "$(git -C "$PUB" show refs/heads/moved:b.txt)" == kept ]]; then
+  _pass "redone on an extracted default branch it goes out with both changes"
+else
+  _fail "redone fix: rc=$RC base=$BASE $(cat "$TEST_SCRATCH/pp.out" "$TEST_SCRATCH/build.err" "$TEST_SCRATCH/extract.err")"
+fi
+rm -rf "$TREE"
+git -C "$W" push -q --force code-plane "$TIP:refs/heads/main"
+
 git -C "$W" remote set-url --push code-plane "$TEST_SCRATCH/push-case/example-owner/plans.git"
 _refused "to an address that is not the code repository" "$GOOD" 1 "is not the code repository"
 git -C "$W" config --unset-all remote.code-plane.pushurl
