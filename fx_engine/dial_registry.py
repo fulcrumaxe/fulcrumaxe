@@ -43,6 +43,7 @@ Usage (CLI)::
 from __future__ import annotations
 
 import argparse
+import contextlib
 import fcntl
 import hashlib
 import json
@@ -79,6 +80,9 @@ SETTABLE_DIAL_CLASSES = frozenset({
     "docs.write", "tests.add", "deps.bump", "agent.spawn", "merge.standard", "merge.fast-path",
     "memory.write", "archive.move",
 })
+
+# The dials the setup interview asks about, the only ones it may lower.
+INTERVIEW_DIAL_CLASSES = frozenset({"agent.spawn", "merge.fast-path", "external.system", "intent.generate"})
 
 # ---------------------------------------------------------------------------
 # Operator-facing remedy for an unauthenticated source
@@ -310,6 +314,16 @@ def _load_registry() -> dict[str, dict]:
     return _init_defaults()
 
 
+@contextlib.contextmanager
+def _registry_lock():
+    """One writer at a time from read to write. Not re-entrant."""
+    path = _state_dir() / "dial-registry.lock"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX)
+        yield
+
+
 def _init_defaults() -> dict[str, dict]:
     """Write the default dial set and return it as a class-keyed dict."""
     registry: dict[str, dict] = {}
@@ -507,6 +521,15 @@ def revert_expired() -> int:
     unchanged (e.g. one of several live directives expired), so "the pruned
     list differs" has to be tracked on its own, not inferred from `reverted`.
     """
+    # Look first without the lock: a check with nothing to prune writes nothing.
+    if not any(_is_expired(d.get("ttl_until"))
+               for state in _load_registry().values() for d in state.get("directives", [])):
+        return 0
+    with _registry_lock():
+        return _revert_expired_locked()
+
+
+def _revert_expired_locked() -> int:
     registry = _load_registry()
     reverted = 0
     changed = False
@@ -652,58 +675,105 @@ def set_dial(
 
     ttl_until = _parse_ttl(ttl)
 
-    registry = _load_registry()
+    with _registry_lock():
+        registry = _load_registry()
 
-    if class_name not in registry:
-        # Initialise from defaults (registry may be empty on first use)
-        registry[class_name] = {
-            "level": 1,
-            "ceiling": ceiling,
-            "directives": [],
+        if class_name not in registry:
+            # Initialise from defaults (registry may be empty on first use)
+            registry[class_name] = {
+                "level": 1,
+                "ceiling": ceiling,
+                "directives": [],
+            }
+
+        state = registry[class_name]
+        prev_level = state["level"]
+
+        directive = {
+            "level": level,
+            "source": source,
+            "set_at": _now_iso(),
+            "ttl_until": ttl_until,
         }
+        state["directives"].append(directive)
+        state["level"] = level
 
-    state = registry[class_name]
-    prev_level = state["level"]
-
-    directive = {
-        "level": level,
-        "source": source,
-        "set_at": _now_iso(),
-        "ttl_until": ttl_until,
-    }
-    state["directives"].append(directive)
-    state["level"] = level
-
-    _save_registry(registry)
-    _emit_dial_change(class_name, prev_level, level, source, ttl_until)
+        _save_registry(registry)
+        _emit_dial_change(class_name, prev_level, level, source, ttl_until)
 
     return dict(state)
+
+
+def normal_level(class_name: str, directives: list[dict]) -> int:
+    """The level a dial returns to once every directive with an end time has run out."""
+    lasting = [d["level"] for d in directives if not d.get("ttl_until")]
+    default = next((e["level"] for e in _DEFAULT_DIALS if e["class"] == class_name), 1)
+    return max(lasting) if lasting else default
+
+
+def temporary(entry: dict) -> tuple[int, str] | None:
+    """(normal level, end of the last raise) while a dial is raised for a time only.
+
+    *entry* is one item of list_directives().
+    """
+    normal = normal_level(entry["class"], entry["directives"])
+    ends = [d["ttl_until"] for d in entry["directives"] if d.get("ttl_until") and d["level"] > normal]
+    if not ends or entry["level"] <= normal:
+        return None
+    return normal, max(ends)
 
 
 def lower_dial_from_interview(class_name: str, level: int) -> dict:
     """Lower a dial to what a person answered in the coldstart interview.
 
-    Needs no allowlist entry because it can only lower: it raises ValueError
-    unless *level* is below the present one. The audit row names the interview,
-    and no caller can name another source.
-    """
-    if class_name not in {entry["class"] for entry in _DEFAULT_DIALS}:
-        raise ValueError(f"unknown dial class {class_name!r}")
-    registry = _load_registry()
-    state = registry[class_name]
-    prev_level = state["level"]
-    if not 1 <= level < prev_level:
-        raise ValueError(f"{class_name!r} is at {prev_level}: the interview can only lower it")
+    Needs no allowlist entry because it can only lower: it takes the dials the
+    interview asks about, and only a level below the present one. The audit row
+    names the interview, and no caller can name another source.
 
+    During a temporary raise, an answer above the normal level holds until the
+    raise ends and not longer. No level is ever higher than it would have been
+    without the interview.
+
+    Raises ValueError when refused. An OSError after the change means the level
+    was lowered and the audit row could not be written.
+    """
     source = {"kind": "interview"}
-    # Higher directives go, or an expiring one would bring their level back.
-    state["directives"] = [d for d in state["directives"] if d["level"] <= level]
-    state["directives"].append(
-        {"level": level, "source": source, "set_at": _now_iso(), "ttl_until": None}
-    )
-    state["level"] = level
-    _save_registry(registry)
-    _emit_dial_change(class_name, prev_level, level, source, None)
+
+    def refuse(reason: str, message: str) -> None:
+        try:
+            _emit_dial_rejection(class_name, level, source, reason)
+        except OSError as exc:
+            message += f" (the refusal could not be written to the audit log: {exc})"
+        raise ValueError(message)
+
+    if class_name not in INTERVIEW_DIAL_CLASSES:
+        refuse("not_an_interview_class", f"the interview does not set {class_name!r}")
+    revert_expired()
+    with _registry_lock():
+        registry = _load_registry()
+        state = registry[class_name]
+        prev_level = state["level"]
+        if not 1 <= level < prev_level:
+            refuse("not_a_lower_level", f"{class_name!r} is at {prev_level}: the interview can only lower it")
+
+        directives = state["directives"]
+        now = _now_iso()
+        raised = [d for d in directives if d.get("ttl_until") and d["level"] > level]
+        until = None
+        if raised and level > normal_level(class_name, directives):
+            # Cap each part of the raise and keep its end time.
+            state["directives"] = [
+                {**d, "level": level, "source": source, "set_at": now} if d in raised else d
+                for d in directives
+            ]
+            until = max(d["ttl_until"] for d in raised)
+        else:
+            # Higher directives go, or an expiring one would bring their level back.
+            state["directives"] = [d for d in directives if d["level"] <= level]
+            state["directives"].append({"level": level, "source": source, "set_at": now, "ttl_until": None})
+        state["level"] = level
+        _save_registry(registry)
+        _emit_dial_change(class_name, prev_level, level, source, until)
     return dict(state)
 
 

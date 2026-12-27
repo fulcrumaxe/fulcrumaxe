@@ -19,15 +19,18 @@ from fx_engine import project_paths  # noqa: E402
 
 def line(config_path: Path) -> str:
     """The line to print, "" when there is nothing to say."""
-    from fx_engine.dial_registry import _DEFAULT_DIALS, check
+    from fx_engine.dial_registry import _DEFAULT_DIALS, check, list_directives
 
     try:
         chosen = json.loads(config_path.read_text(encoding="utf-8"))["dials"]
         defaults = {entry["class"]: entry["level"] for entry in _DEFAULT_DIALS}
+        # A later change on the dashboard or by an operator is a choice too.
+        changed_since = {entry["class"] for entry in list_directives() if entry["directives"]
+                         and (entry["directives"][-1].get("source") or {}).get("kind") != "interview"}
         differ = []
         for name, dial in chosen.items():
             level = dial.get("level") if isinstance(dial, dict) else None
-            if name not in defaults or not isinstance(level, int) or level >= defaults[name]:
+            if name in changed_since or name not in defaults or not isinstance(level, int) or level >= defaults[name]:
                 continue
             used = next((n for n in range(5, 0, -1) if check(name, n)[0]), 0)
             if level < used:

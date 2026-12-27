@@ -283,7 +283,7 @@ def main():
         check("the values stay", after["gates"]["security_review"] is True
               and after["dials"]["agent.spawn"]["level"] == 1, json.dumps(after))
         check("both are named", "gates.security_review stays true" in out
-              and "Not raised: agent.spawn (you answered 5)" in out, out[-900:])
+              and "The level in use stays: agent.spawn 4 (you answered 5)" in out, out[-900:])
         commands = [line.strip() for line in out.splitlines() if "--allow-looser gates.security_review" in line]
         check("with one command each", len(commands) == 1, out[-900:])
         done = subprocess.run(commands[0] if commands else "false", shell=True, capture_output=True, text=True)
@@ -302,7 +302,7 @@ def main():
         check("the looser gate is written", rc == 0 and after["gates"]["security_review"] is False
               and "Kept as they were" not in out, json.dumps(after))
         check("a higher level is not, and that is said", "dials" not in after
-              and "Not raised: agent.spawn (you answered 5)" in out
+              and "The level in use stays: agent.spawn 4 (you answered 5)" in out
               and "spawn check uses: agent.spawn 4" in out, out[-900:])
 
     print("Enter on every dial question changes no dial")

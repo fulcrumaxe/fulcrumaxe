@@ -2,6 +2,9 @@
 
 import importlib.util
 import json
+import os
+import shlex
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -49,7 +52,7 @@ def test_an_answer_equal_to_the_default_changes_nothing(capsys):
     apply_dials.apply({"agent.spawn": 4}, ["agent.spawn"])
 
     assert level() == 4 and config_after(4) is None
-    assert "Not raised" not in capsys.readouterr().out
+    assert "stays" not in capsys.readouterr().out
 
 
 def test_an_answer_above_the_default_is_not_applied(capsys):
@@ -57,7 +60,7 @@ def test_an_answer_above_the_default_is_not_applied(capsys):
 
     out = capsys.readouterr().out
     assert level() == 4 and config_after(5) is None
-    assert "Not raised: agent.spawn (you answered 5)" in out and "agent.spawn 4" in out
+    assert "The level in use stays: agent.spawn 4 (you answered 5)" in out
 
 
 def test_the_registry_function_only_lowers():
@@ -132,3 +135,164 @@ def test_an_entry_without_a_level_is_not_raised():
     merged, written, _ = generate.merge_config(existing, {"dials": answer})
 
     assert merged["dials"] == existing["dials"] and written == []
+
+
+OPERATOR = {"kind": "system", "reason": "test"}
+
+
+@pytest.fixture
+def operator(tmp_path, monkeypatch):
+    """set_dial as an operator, and a clock the test moves past the raises."""
+    (tmp_path / "state").mkdir(exist_ok=True)
+    (tmp_path / "state" / "dial-directive-allowlist.json").write_text(json.dumps([OPERATOR]))
+    clock = ["2030-01-01T00:00:00+00:00"]
+    monkeypatch.setattr(dial_registry, "_is_expired", lambda end: end is not None and end <= clock[0])
+
+    def operator_sets(name, value, day=None):
+        dial_registry.set_dial(name, value, ttl=day and f"2030-01-{day:02d}T00:00:00+00:00", source=OPERATOR)
+
+    operator_sets.to_day = lambda day: clock.__setitem__(0, f"2030-01-{day:02d}T00:00:00+00:00")
+    return operator_sets
+
+
+def used(name):
+    return apply_dials.in_use(dial_registry.check, name)
+
+
+@pytest.mark.parametrize("name,before,raise_to,answer,during,after", [
+    ("merge.fast-path", None, 5, 4, 4, 2),
+    ("merge.fast-path", None, 5, 2, 2, 2),
+    ("intent.generate", None, 4, 3, 3, 1),
+    ("intent.generate", None, 4, 1, 1, 1),
+    ("agent.spawn", 2, 5, 3, 3, 2),
+    ("agent.spawn", 3, 5, 2, 2, 2),
+])
+def test_the_interview_during_a_raise_never_outlasts_it(operator, name, before, raise_to, answer, during, after):
+    if before:
+        operator(name, before)
+    operator(name, raise_to, day=10)
+
+    apply_dials.apply({name: answer}, [name])
+
+    assert used(name) == during
+    operator.to_day(11)
+    assert used(name) == after
+
+
+def test_two_raises_with_different_ends_are_each_capped(operator):
+    operator("merge.fast-path", 4, day=20)
+    operator("merge.fast-path", 5, day=10)
+
+    dial_registry.lower_dial_from_interview("merge.fast-path", 3)
+
+    for day, expected in ((5, 3), (11, 3), (21, 2)):
+        operator.to_day(day)
+        assert used("merge.fast-path") == expected
+
+
+def test_a_raise_is_said_and_the_normal_level_offered(operator, capsys):
+    operator("merge.fast-path", 5, day=10)
+
+    assert apply_dials.offered({"q": "merge.fast-path"}) == {"q": "2"}
+    assert "at 5 only until 2030-01-10" in capsys.readouterr().err
+    apply_dials.apply({"merge.fast-path": 4}, ["merge.fast-path"])
+    assert "merge.fast-path is at 4 only until 2030-01-10T00:00:00+00:00 at the latest; then 2." in capsys.readouterr().out
+    assert used("merge.fast-path") == 4
+
+
+@pytest.mark.parametrize("name,answer,reason", [
+    ("deps.bump", 1, "not_an_interview_class"),
+    ("no.such", 1, "not_an_interview_class"),
+    ("agent.spawn", 5, "not_a_lower_level"),
+])
+def test_a_refused_call_leaves_an_audit_row(name, answer, reason):
+    with pytest.raises(ValueError):
+        dial_registry.lower_dial_from_interview(name, answer)
+
+    row = json.loads(dial_registry._audit_path().read_text().splitlines()[-1])
+    assert (row["kind"], row["reason"], row["source"]) == ("dial_directive_rejected", reason, {"kind": "interview"})
+
+
+def test_the_interview_dials_are_the_ones_it_asks_about():
+    assert dial_registry.INTERVIEW_DIAL_CLASSES == set(generate.AUTONOMY_QUESTION_TO_DIAL.values())
+
+
+def test_an_audit_that_cannot_be_written_is_said_as_it_is(monkeypatch, capsys):
+    def refuse(_row):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(dial_registry, "_append_audit", refuse)
+    apply_dials.apply({"agent.spawn": 2}, ["agent.spawn"])
+
+    err = capsys.readouterr().err
+    assert level() == 2 and "agent.spawn is now at 2" in err and "NOT lowered" not in err
+
+
+def day_line(tmp_path, dials):
+    spec = importlib.util.spec_from_file_location("day", ROOT / "scripts" / "lib" / "dial_config_line.py")
+    day = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(day)
+    (tmp_path / "config.json").write_text(json.dumps({"dials": dials}))
+    return day.line(tmp_path / "config.json")
+
+
+def test_the_start_of_the_day_is_quiet_after_a_later_change(operator, tmp_path):
+    dial_registry.lower_dial_from_interview("agent.spawn", 2)
+    operator("agent.spawn", 4)
+
+    assert day_line(tmp_path, {"agent.spawn": {"level": 2}}) == ""
+
+
+def answers(tmp_path, spawn, login="octo-person"):
+    topics = {"autonomy": {"agent_spawn_level": spawn}, "identity": {"boss_github_username": login}}
+    path = tmp_path / "answers.json"
+    path.write_text(json.dumps({"topics": topics}))
+    return path
+
+
+def test_a_second_run_does_not_write_a_level_above_the_one_in_use(tmp_path, capsys):
+    dial_registry.lower_dial_from_interview("agent.spawn", 2)
+
+    assert generate.main(["--answers", str(answers(tmp_path, "3")), "--out", str(tmp_path / "out"),
+                          "--apply-dials"]) == 0
+
+    out = capsys.readouterr().out
+    assert "dials.agent.spawn" not in out and "The level in use stays: agent.spawn 2 (you answered 3)" in out
+    assert "agent.spawn" not in json.loads((tmp_path / "out" / "config.json").read_text()).get("dials", {})
+
+
+def flow(tmp_path, script):
+    """Run *script* with the coldstart flow loaded and a state folder whose path has a space."""
+    env = {"PATH": os.environ["PATH"], "HOME": str(tmp_path / "home"), "PYTHONDONTWRITEBYTECODE": "1",
+           "AUTONOMOUS_TEAM_STATE_DIR": str(tmp_path / "a state")}
+    return subprocess.run(["bash", "-c", f"source scripts/lib/coldstart-halt-flow.sh; {script}"],
+                          cwd=ROOT, env=env, capture_output=True, text=True, timeout=60)
+
+
+def test_the_printed_command_changes_this_projects_dials_from_a_new_shell(tmp_path):
+    repo = tmp_path / "my project"
+    session = tmp_path / "a state" / "coldstart" / "cs-1"
+    session.mkdir(parents=True)
+    answers(session, "2")
+    printed = flow(tmp_path, f"_coldstart_halt_interview_handoff proj cs-1 {shlex.quote(str(repo))}").stdout
+    command = next(line.strip() for line in printed.splitlines() if line.strip().endswith("--apply-dials"))
+
+    clean = {"PATH": os.environ["PATH"], "HOME": str(tmp_path / "home"), "PYTHONDONTWRITEBYTECODE": "1"}
+    done = subprocess.run(["bash", "-c", command], cwd=tmp_path, env=clean, capture_output=True, text=True, timeout=60)
+
+    assert done.returncode == 0, done.stderr
+    assert [str(p.relative_to(tmp_path)) for p in tmp_path.rglob("dial-registry.json")] == ["a state/dial-registry.json"]
+    assert json.loads((tmp_path / "a state" / "dial-registry.json").read_text())["agent.spawn"]["level"] == 2
+
+
+def test_the_hint_after_a_refused_apply_names_the_state_folder(tmp_path):
+    repo = tmp_path / "my project"
+    (repo / ".autonomous-team").mkdir(parents=True)
+    session = tmp_path / "a state" / "coldstart" / "cs-1"
+    session.mkdir(parents=True)
+    answers(session, "2", login="")
+
+    done = flow(tmp_path, f"_coldstart_halt_apply {shlex.quote(str(repo))} cs-1")
+
+    command = next(line.strip() for line in done.stderr.splitlines() if line.strip().endswith("--apply-dials"))
+    assert shlex.split(command)[0] == f"AUTONOMOUS_TEAM_STATE_DIR={tmp_path / 'a state'}"

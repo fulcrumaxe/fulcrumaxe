@@ -164,7 +164,7 @@ as a coverage checklist, not a script -- every core topic needs an answer, but o
 phrasing, and depth are yours to choose. Persist every answer via --record-topic as you
 go, confirm --coverage-check comes back empty, then --finish-session and put the answers into
 config.json (other settings there are kept):
-  python3 $_GENERATE --answers "$state_dir/coldstart/$session/answers.json" --out "$repo_path/.autonomous-team" --apply-dials
+  $(_coldstart_halt_apply_command "$state_dir" "$state_dir/coldstart/$session/answers.json" "$repo_path/.autonomous-team")
 It keeps any protection already set and prints a command with --allow-looser for
 each. Such a command switches a protection off: run it only with the person's own yes.
 
@@ -341,7 +341,7 @@ merged PR — it's a lot easier to follow anchored to something you just saw
 happen, rather than up front. Not launched automatically; it's opt-in, on
 your schedule:
 
-    bash scripts/coldstart-tutorial/tutor.sh --start --session $session
+    $(_coldstart_halt_state_prefix "${AUTONOMOUS_TEAM_STATE_DIR:-$HOME/.autonomous-forever-state}") bash scripts/coldstart-tutorial/tutor.sh --start --session $session
 EOF
   fi
 }
@@ -386,9 +386,13 @@ except Exception:
 print(d.get('topics', {}).get('backlog', {}).get('seed_backlog', 'no'))
 " "$ans_path" 2>/dev/null || echo "no")"
 
+  local seed_command
+  seed_command="$(printf '%s python3 %q --answers %q' \
+    "$(_coldstart_halt_state_prefix "${AUTONOMOUS_TEAM_STATE_DIR:-.autonomous-team}")" "$_SEED_BACKLOG" "$ans_path")"
+
   if [[ "$seed_backlog_answer" != "yes" ]]; then
     echo "[coldstart] backlog seeding not requested (answer: $seed_backlog_answer). Run it yourself later if you change your mind:"
-    echo "    python3 $_SEED_BACKLOG --answers $ans_path"
+    echo "    $seed_command"
     return 0
   fi
 
@@ -396,7 +400,7 @@ print(d.get('topics', {}).get('backlog', {}).get('seed_backlog', 'no'))
 [coldstart] backlog seeding requested. Once this project's config.json holds
 your answers (see above), seed its starter Discussion backlog with:
 
-    python3 $_SEED_BACKLOG --answers $ans_path
+    $seed_command
 
 This is never auto-launched here -- it makes real GitHub API calls against
 the project's own repo (resolved from the identity.repo_owner /
@@ -406,6 +410,18 @@ EOF
 }
 
 # --- the answers into the config ------------------------------------------
+
+# A printed command is run from another shell, which does not have our exported
+# state folder: without it the dials of another project would be lowered.
+_coldstart_halt_state_prefix() {
+  printf 'AUTONOMOUS_TEAM_STATE_DIR=%q' "$1"
+}
+
+_coldstart_halt_apply_command() {
+  local state_dir="$1" answers="$2" out="$3"
+  printf '%s python3 %q --answers %q --out %q --apply-dials' \
+    "$(_coldstart_halt_state_prefix "$state_dir")" "$_GENERATE" "$answers" "$out"
+}
 
 # Run after an interview a person answered. generate.py merges, so the keys the
 # install wrote stay; when it refuses, say the one command that does it later.
@@ -419,7 +435,7 @@ _coldstart_halt_apply() {
   else
     echo "[coldstart] your answers are stored but NOT yet in $out/config.json. Fix what is named above" >&2
     echo "            (for the login: add \"boss_github_username\": \"<login>\" to that file), then run:" >&2
-    echo "    python3 $_GENERATE --answers $answers --out $out --apply-dials" >&2
+    echo "    $(_coldstart_halt_apply_command "${AUTONOMOUS_TEAM_STATE_DIR:-$HOME/.autonomous-forever-state}" "$answers" "$out")" >&2
     echo "            Then run the same coldstart command again." >&2
     return 1
   fi

@@ -542,6 +542,7 @@ def generate(
     manifest_path: Path = DEFAULT_MANIFEST,
     roles_map_path: Path = DEFAULT_ROLES_MAP,
     allow_looser: set = frozenset(),
+    in_force=None,
 ):
     """Returns (written, kept) as merge_config does."""
     manifest = load_manifest(manifest_path)
@@ -561,6 +562,11 @@ def generate(
     # output dir on a rejected login would be worse than no output at all.
     _validate_boss_github_username(config["boss_github_username"])
     config["active_roles"] = build_active_roles(resolved, roles_map)
+    if in_force is not None:
+        # The interview does not raise a level, so one above the level in use is not written.
+        limits = in_force(config["dials"])
+        config["dials"] = {name: dial for name, dial in config["dials"].items()
+                           if dial["level"] <= limits.get(name, dial["level"])}
     merged, written, kept = merge_config(existing, config, unanswered_keys(manifest, resolved), allow_looser,
                                          unreached_keys(answers))
     # The overlay states what is in force, not an answer that was not applied.
@@ -640,7 +646,14 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
 
     try:
-        written, kept = generate(args.answers, args.out, args.manifest, args.roles_map, set(args.allow_looser))
+        limits = None
+        if args.apply_dials:
+            sys.path.insert(0, str(Path(__file__).resolve().parent))  # -I leaves it out
+            import apply_dials
+
+            limits = apply_dials.in_force
+        written, kept = generate(args.answers, args.out, args.manifest, args.roles_map, set(args.allow_looser),
+                                 limits)
         report(written, kept, args)
         if args.apply_dials:
             apply_dial_answers(args)

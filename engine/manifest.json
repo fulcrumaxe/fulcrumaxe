@@ -203,7 +203,7 @@
     "scripts/lib/code-plane-pr.sh": "04ff2a38380b1905bf9a137f75a91e1c755383cdc3c63e18b11a2ff6fe082bb9",
     "scripts/lib/coldstart-backlog.sh": "f93dfe79bb2b0e6cf92c48ab2765d4066f6794ccded56530831ab5e4ac8318c9",
     "scripts/lib/coldstart-code-plane.sh": "255798452a755cdae1e20909621667780440df94fb49945bec604dae46f78595",
-    "scripts/lib/coldstart-halt-flow.sh": "690e522ded5436ac4ad786296d3f710766ff5045cc4860e0f3d6475ce3e6a4fc",
+    "scripts/lib/coldstart-halt-flow.sh": "3fab1396129ce3f22a39e5c6e825f067831fc24fe51f8245b6bd4372f83aa83e",
     "scripts/lib/coldstart-noninteractive.sh": "c0838d1ad41b78719f73a80c21aa91ed342bd9791561512f1fcb4293fca0d68c",
     "scripts/lib/coldstart-preflight.sh": "7883752af29bb1f34104fa21b2e1aaae7ae269a8b8a27c16d4c0c38395d220b4",
     "scripts/lib/coldstart-status.sh": "2d3cd5b0685667f44444677e390a0d6a629360ed0734923c7b736e9362393043",
