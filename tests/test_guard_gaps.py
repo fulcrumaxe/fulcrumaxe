@@ -111,6 +111,9 @@ NAMED_ONLY = [
     f"python3 - <<'EOF'\nimport re\ns = open('docs/a.md').read()\n"
     f"open('docs/a.md', 'w').write(re.sub('old', '{SPAWN}', s))\nEOF",
     f"python3 - <<'EOF' > notes.txt\nfrom pathlib import Path\nprint(Path('a.md').read_text().count('{SPAWN}'))\nEOF",
+    f"python3 -c \"print('{SPAWN}')\"",
+    f"python3 -c \"print(open('{SPAWN}').read()[:200])\"",
+    "python3 -I -c \"import json; print(json.load(open('notes.json'))['fx_engine/trigger.py'])\"",
 ]
 RUNS_IT = [
     f"bash {SPAWN}",
@@ -144,6 +147,8 @@ RUNS_IT = [
     f"python3 - <<EOF\nprint('$(bash {SPAWN})')\nEOF",
     f"python3 - <<'EOF' | bash\nprint('bash {SPAWN}')\nEOF",
     "cat <<'EOF' | python3 - fx_engine/trigger.py\nx\nEOF",
+    "python3 -c \"import runpy; runpy.run_path('fx_engine/trigger.py')\"",
+    f"python3 -I -c \"import os; os.execv('{SPAWN}', ['x'])\"",
 ]
 
 

@@ -32,7 +32,7 @@
     "hooks/background_rules.py": "f9ab1c633552382b11a6b9eaace2b5adaf081fd91bde0bb55b3c1fe9f5aef66d",
     "hooks/bash_retry_warn.py": "8cb70811345dd0931716a73b77e9e454fbaf4e3a0aa828005eb2a243b2d41683",
     "hooks/claude_execve_fence.py": "999d23e1fc21854b882c27ff376f4e50a67d2e41fc93568e8eb979b5e2cb0a1b",
-    "hooks/command_shapes.py": "78f3f9522ea64017593271622e64415ce79c37379075fbb0ed29ab86754de7be",
+    "hooks/command_shapes.py": "eea5182770512546676c8f86f9a14225a779f631d47daba9fab2017d4ab18771",
     "hooks/cosmetic_retry_breaker.py": "986c363d3e7272a2876fb6fa001e7a703d6f1621b8d3bcf95f4281810e29c5f7",
     "hooks/discussion_outbox_stop.py": "70d3a5f79682c1ecf95b4cc68cf6120c252a64031b1d4a199a4d44ffa471d609",
     "hooks/enter_worktree_rule.py": "91b654b571ada6e4ed0366b2f8447a4bfc819ff3c29199f5393d82a96aca4f3b",

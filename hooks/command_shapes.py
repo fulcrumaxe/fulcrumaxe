@@ -298,8 +298,10 @@ def _segment_only_names(segment: list[Word], named) -> bool:
             rest = rest[1:]
         if not rest:
             return False
-        if rest[0] in ("-c", _STDIN_PROGRAM):
+        if rest[0] == _STDIN_PROGRAM:  # a heredoc, already read above
             return True
+        if rest[0] == "-c":
+            return len(rest) > 1 and _only_handles_text(rest[1])
         if rest[0] == "-":
             return rest[1:2] == [_STDIN_PROGRAM] or rest[-1] == _STDIN_PROGRAM
         if rest[0] == "-m":
