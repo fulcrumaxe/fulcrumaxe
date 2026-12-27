@@ -2288,8 +2288,18 @@ def _removed_operands(segment: list[str]) -> set[str]:
     name = os.path.basename(segment[pos])
     if name not in ("rm", "unlink", "mv"):
         return set()
-    operands = [t for t in segment[pos + 1 :] if not t.startswith("-") and ">" not in t and "<" not in t]
-    if name == "mv" and not any(t in ("-t", "--target-directory") or t.startswith("--target-directory=") for t in segment):
+    operands: list[str] = []
+    into_directory = destination_next = False
+    for t in segment[pos + 1 :]:
+        if destination_next:
+            destination_next = False
+        elif name == "mv" and (t == "--target-directory" or re.fullmatch(r"-[A-Za-z]*t", t)):
+            into_directory = destination_next = True
+        elif t.startswith("--target-directory="):
+            into_directory = True
+        elif not t.startswith("-") and ">" not in t and "<" not in t:
+            operands.append(t)
+    if name == "mv" and not into_directory:
         operands = operands[:-1]
     return {
         t for t in operands
@@ -3139,11 +3149,7 @@ def _python_payload_is_read_only(payload: str) -> bool:
 # run of 2+ slashes (not preceded by `:`, so URL schemes are untouched) via
 # `_COLLAPSE_MULTISLASH_RE` on each token BEFORE scanning with this regex — see
 # `_classify_unenumerated_write`.
-#
-# A `.` before the `/` is excluded too: the tail of `../lib/api` is not the
-# absolute path /lib/api. What a payload writes through a relative path is
-# judged by _python_write_targets.
-_ABS_PATH_TOKEN_RE = re.compile(r"(?<![:\w/.])(/[\w][\w./-]*)")
+_ABS_PATH_TOKEN_RE = re.compile(r"(?<![:\w/])(/[\w][\w./-]*)")
 
 # Collapses a run of 2+ slashes not preceded by `:` down to one, applied to each
 # token before `_ABS_PATH_TOKEN_RE` scans it (round-1 B2a fix). The `(?<!:)`

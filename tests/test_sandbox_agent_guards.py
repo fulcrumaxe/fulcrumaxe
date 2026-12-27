@@ -209,6 +209,8 @@ _REFUSED_COMMANDS = [
     f"# don't\necho x > {_OUT}/.autonomous-team/config.json",
     f"# it's here\nrm {_OUT}/.autonomous-team/config.json",
     f"cd src && python3 - <<'EOF'\nfrom pathlib import Path\np = Path('../{_OUT}/.autonomous-team/config.json')\np.write_text('x')\nEOF",
+    # `/etc` exists on every host, so this one does not depend on the machine.
+    f"python3 - <<'EOF'\nfor name in ['{_OUT}/etc/x']:\n    open(name, 'w').write('x')\nEOF",
 ]
 
 
@@ -244,6 +246,10 @@ def test_taking_a_link_away_in_the_worktree_stays_allowed(project, command):
         "echo x > .env",
         "sed -i s/a/b/ .env",
         "cp src/a.txt data",
+        "mv -t data src/a.txt",
+        "mv -vt data src/a.txt",
+        "mv --target-directory data src/a.txt",
+        "mv --target-directory=data src/a.txt",
     ],
 )
 def test_reaching_through_a_link_in_the_worktree_is_refused(project, command):
@@ -323,9 +329,7 @@ def test_an_error_in_the_added_checks_leaves_the_older_ones_standing(monkeypatch
 
 # Edits whose text holds `..` without writing there.
 _EDITS = {
-    "rewrite-an-import": "python3 - <<'EOF'\np = 'src/a.ts'\ns = open(p).read()\nopen(p, 'w').write(s.replace('from \"../lib/api\"', 'from \"../lib/http\"'))\nEOF",
-    # `/etc` exists on every host, so this one does not depend on the machine.
-    "rewrite-an-import-etc": "python3 - <<'EOF'\np = 'src/a.ts'\ns = open(p).read()\nopen(p, 'w').write(s.replace('from \"../etc/api\"', 'from \"./etc/api\"'))\nEOF",
+    "rewrite-an-import": "python3 - <<'EOF'\np = 'src/a.ts'\ns = open(p).read()\nopen(p, 'w').write(s.replace('from \"../parts/api\"', 'from \"../parts/http\"'))\nEOF",
     "str-replace":"python3 -c \"p='src/a.ts'; s=open(p).read(); open(p,'w').write(s.replace('../', './'))\"",
     "sys-path": "python3 - <<'EOF'\nopen('src/t.py', 'w').write('import sys\\nsys.path.insert(0, \"..\")\\n')\nEOF",
     "cd-then-write-parent": "cd src/deep && python3 - <<'EOF'\nopen('../gen.py', 'w').write('x')\nEOF",
