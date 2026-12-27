@@ -338,6 +338,14 @@ POST_HOOK_ARGS=(
 [[ -n "$SOURCES_COUNT" ]] && POST_HOOK_ARGS+=(--sources-count "$SOURCES_COUNT")
 [[ -n "$CLAIMED_ARTIFACT" ]] && POST_HOOK_ARGS+=(--claimed-artifact "$CLAIMED_ARTIFACT")
 
+# A resumed agent stops again under the same event id. The stop key tells that
+# new result from the same stop delivered a second time.
+STOP_KEY=$(timeout 10 python3 "$SCRIPT_DIR/lib/stop_key.py" "${OWN_TRANSCRIPT_PATH:-}" <<<"$STDIN_JSON" 2>/dev/null || true)
+[[ -n "$STOP_KEY" ]] && POST_HOOK_ARGS+=(--stop-key "$STOP_KEY")
+# The event id can differ between stops of one agent (no spawn tag: it is built
+# from the report), so what was already counted is noted under the agent's id.
+[[ -n "$STOP_KEY" && -n "$AGENT_ID" ]] && POST_HOOK_ARGS+=(--agent-id "$AGENT_ID")
+
 # SUBAGENT_STOP_DRY_RUN=1 — test mode: write resolved args JSON to
 # SUBAGENT_STOP_ARGS_FILE instead of calling post-agent-hook.sh.
 if [[ "${SUBAGENT_STOP_DRY_RUN:-0}" == "1" && -n "${SUBAGENT_STOP_ARGS_FILE:-}" ]]; then
