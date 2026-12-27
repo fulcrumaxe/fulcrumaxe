@@ -48,7 +48,8 @@ def reasons(run: Path, last: Path, accept_drop: bool) -> list[str]:
     if report is None or not finished(run / "records"):
         return ["the run did not finish"]
     collected, bad = report
-    out = list(bad)
+    # On one line each: a test name must not start a workflow command of its own.
+    out = ["".join(c if c.isprintable() else " " for c in name) for name in bad]
     before = read_junit(last)
     least = before[0] - MAY_DROP if before else FLOOR
     print(f"collected {collected}, at least {least} expected, {len(bad)} failed or errored")
@@ -64,9 +65,9 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     found = reasons(args.run, args.last, os.environ.get("ACCEPT_DROP") == "true")
     for line in found[:ANNOTATIONS]:
-        print("::error title=full-suite::" + line.replace("%", "%25").replace("\n", " "))
+        print("::error title=full-suite::" + line.replace("%", "%25"))
     for line in found[ANNOTATIONS:]:
-        print(line)
+        print("  " + line)
     return 1 if found else 0
 
 

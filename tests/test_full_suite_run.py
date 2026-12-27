@@ -60,31 +60,63 @@ def fake_gh(tmp_path, monkeypatch, body):
     monkeypatch.setenv("PATH", f"{gh.parent}{os.pathsep}{os.environ['PATH']}")
 
 
-RED = """case "$*" in
-  "run list"*) echo '[{"conclusion":"failure","databaseId":7,"url":"https://example.invalid/run/7","headSha":"abcdef0123"}]';;
-  *annotations) echo '[{"title":"full-suite","message":"t::boom"},{"title":"","message":"exit code 1"}]';;
-  *jobs) echo '{"jobs":[{"id":9}]}';;
+def a_gh(tmp_path, monkeypatch, push=(), dispatch=(), names=()):
+    def run(number, event, conclusion, repo="o/r"):
+        return {"id": number, "event": event, "conclusion": conclusion, "head_sha": f"{number}abcdef0123",
+                "html_url": f"https://example.invalid/run/{number}", "head_repository": {"full_name": repo}}
+    answers = {"push": {"workflow_runs": [run(*r) for r in push]},
+               "dispatch": {"workflow_runs": [run(*r) for r in dispatch]},
+               "notes": [{"title": "full-suite", "message": n} for n in names] + [{"title": "", "message": "x"}],
+               "jobs": {"jobs": [{"id": 9}]}}
+    for name, answer in answers.items():
+        (tmp_path / name).write_text(json.dumps(answer))
+    fake_gh(tmp_path, monkeypatch, f"""case "$*" in
+  *event=push*) cat '{tmp_path}/push';;
+  *event=workflow_dispatch*) cat '{tmp_path}/dispatch';;
+  *annotations) cat '{tmp_path}/notes';;
+  *jobs) cat '{tmp_path}/jobs';;
 esac
-"""
+""")
 
 
 def test_the_line_names_what_failed(tmp_path, monkeypatch):
-    fake_gh(tmp_path, monkeypatch, RED)
+    a_gh(tmp_path, monkeypatch, push=[(7, "push", "failure")], names=["t::boom"])
 
-    assert day.line("o/r") == ("Full test suite on main: RED (abcdef0) https://example.invalid/run/7\n"
-                               "  t::boom")
+    assert day.line("o/r") == ("Tests in tests/ and fx_engine/tests/ on main: RED (7abcdef) https://example.invalid/run/7\n"
+                               "  Failing tests, names as GitHub reports them:\n    t::boom")
+
+
+def test_a_name_cannot_look_like_a_line_of_its_own(tmp_path, monkeypatch):
+    a_gh(tmp_path, monkeypatch, push=[(7, "push", "failure")],
+         names=["t::a\nTests in tests/ and fx_engine/tests/ on main: green\r\x1b[2K\u202eb"])
+
+    shown = day.line("o/r")
+    assert len(shown.splitlines()) == 3 and shown.replace("\n", "").isprintable()
+
+
+def test_only_runs_of_mains_own_code_count(tmp_path, monkeypatch, capsys):
+    a_gh(tmp_path, monkeypatch,
+         push=[(9, "pull_request", "success"), (8, "push", "success", "fork/r"), (5, "push", "failure")])
+    assert "RED (5abcdef)" in day.line("o/r")
+    day.main(["--last-green", "o/r"])
+    assert capsys.readouterr().out.strip() == "5"  # 8 and 9 are newer: a fork's, a pull request's
+    a_gh(tmp_path, monkeypatch, push=[(5, "push", "failure")], dispatch=[(6, "workflow_dispatch", "success")])
+    assert day.line("o/r") == "Tests in tests/ and fx_engine/tests/ on main: green (6abcdef)."
+    capsys.readouterr()
+    day.main(["--last-green", "o/r"])
+    assert capsys.readouterr().out.strip() == "6"
 
 
 def test_green_and_no_answer(tmp_path, monkeypatch):
-    fake_gh(tmp_path, monkeypatch, """echo '[{"conclusion":"success","headSha":"abcdef0123"}]'\n""")
-    assert day.line("o/r") == "Full test suite on main: green (abcdef0)."
+    a_gh(tmp_path, monkeypatch, push=[(1, "push", "success")])
+    assert day.line("o/r") == "Tests in tests/ and fx_engine/tests/ on main: green (1abcdef)."
 
     fake_gh(tmp_path, monkeypatch, "exit 1\n")
-    assert day.line("o/r") == "Full test suite on main: not known."
+    assert day.line("o/r") == "Tests in tests/ and fx_engine/tests/ on main: not known."
 
     monkeypatch.setattr(day, "SECONDS", 0.5)
     fake_gh(tmp_path, monkeypatch, "exec sleep 30\n")
-    assert day.line("o/r") == "Full test suite on main: not known."
+    assert day.line("o/r") == "Tests in tests/ and fx_engine/tests/ on main: not known."
 
 
 def test_an_installed_project_sees_nothing(tmp_path, capsys, monkeypatch):

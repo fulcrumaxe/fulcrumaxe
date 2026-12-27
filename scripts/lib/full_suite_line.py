@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Start of the day, in the engine's own checkout: the last full-suite run on main.
+"""Start of the day, in the engine's own checkout: the last run on main of the tests in
+tests/ and fx_engine/tests/.
 
 Prints one short block: green, or red with the first names and the link, or
 "not known" when GitHub does not answer. It never takes more than a few seconds
@@ -39,6 +40,30 @@ def ask(args: list[str], until: float):
         return None
 
 
+def clean(text: str) -> str:
+    """Text from GitHub on one line: no escape codes, line breaks or direction marks."""
+    return "".join(c if c.isprintable() else " " for c in str(text))
+
+
+def last_run(repo: str, status: str, until: float) -> dict:
+    """The newest run of main's own code, {} when GitHub does not say.
+
+    `branch=main` alone matches any head branch of that name, a fork's too. So
+    only pushes and hand-started runs from this repository count, asked for per
+    event so that other runs cannot push them out of a short list.
+    """
+    found = []
+    for event in ("push", "workflow_dispatch"):
+        answer = ask(["api", f"repos/{repo}/actions/workflows/full-suite.yml/runs"
+                             f"?branch=main&event={event}&status={status}&per_page=10"], until)
+        if answer is None:
+            return {}  # half an answer could show an older run as the last one
+        found += [run for run in answer.get("workflow_runs", [])
+                  if run.get("event") == event
+                  and str((run.get("head_repository") or {}).get("full_name")).lower() == repo.lower()]
+    return max(found, key=lambda run: run["id"], default={})
+
+
 def failed_names(repo: str, run_id: int, until: float) -> list[str]:
     jobs = ask(["api", f"repos/{repo}/actions/runs/{run_id}/jobs"], until) or {}
     for job in jobs.get("jobs", []):
@@ -49,21 +74,28 @@ def failed_names(repo: str, run_id: int, until: float) -> list[str]:
 
 def line(repo: str) -> str:
     until = time.monotonic() + SECONDS
-    runs = ask(["run", "list", "--repo", repo, "--workflow", "full-suite.yml", "--branch", "main",
-                "--status", "completed", "--limit", "1",
-                "--json", "conclusion,databaseId,url,headSha"], until) if repo else None
-    run = runs[0] if runs else {}
+    run = last_run(repo, "completed", until) if repo else {}
+    sha = clean(run.get("head_sha", ""))[:7]
     if run.get("conclusion") == "success":
-        return f"Full test suite on main: green ({run.get('headSha', '')[:7]})."
+        return f"Tests in tests/ and fx_engine/tests/ on main: green ({sha})."
     if run.get("conclusion") not in ("failure", "timed_out"):
-        return "Full test suite on main: not known."
-    names = failed_names(repo, run["databaseId"], until)
-    return "\n".join([f"Full test suite on main: RED ({run.get('headSha', '')[:7]}) {run.get('url', '')}",
-                      *(f"  {name[:160]}" for name in names[:NAMES])])
+        return "Tests in tests/ and fx_engine/tests/ on main: not known."
+    out = [f"Tests in tests/ and fx_engine/tests/ on main: RED ({sha}) {clean(run.get('html_url', ''))}"]
+    names = failed_names(repo, run["id"], until)[:NAMES]
+    if names:
+        out.append("  Failing tests, names as GitHub reports them:")
+        out += [f"    {clean(name)[:160]}" for name in names]
+    return "\n".join(out)
 
 
 def main(argv=None) -> int:
-    repo = (list(sys.argv[1:] if argv is None else argv) + [""])[0]
+    args = list(sys.argv[1:] if argv is None else argv)
+    if args[:1] == ["--last-green"]:
+        # For the workflow: the id of the run whose test count is compared.
+        run = last_run(args[1], "success", time.monotonic() + 60)
+        print(run.get("id", ""))
+        return 0
+    repo = (args + [""])[0]
     if engine_checkout(project_paths.install_root()):
         print(line(repo))
     return 0

@@ -1,7 +1,8 @@
-name: full suite
+name: test suite (tests, fx_engine/tests)
 
-# The engine's whole Python test suite, once for every push to main. It is not
-# a pull-request check: it takes about 25 minutes. The last result is shown at
+# The Python tests under tests/ and fx_engine/tests/, once for every push to
+# main. Test files elsewhere in the tree are not run here. It is not a
+# pull-request check: it takes about 25 minutes. The last result is shown at
 # the start of the day in the engine's own checkout
 # (scripts/lib/full_suite_line.py).
 #
@@ -24,7 +25,7 @@ permissions:
 
 jobs:
   suite:
-    name: pytest full suite
+    name: pytest tests/ and fx_engine/tests/
     runs-on: ubuntu-latest
     if: vars.CI_DISABLED != 'true'
     # The suite's own cap is 3600s; this leaves room for checkout and install.
@@ -56,8 +57,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          last="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow full-suite.yml --branch main \
-                    --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty' || true)"
+          # Only a run of main's own code counts, not a fork's branch named main.
+          last="$(python3 scripts/lib/full_suite_line.py --last-green "$GITHUB_REPOSITORY" || true)"
           if [ -n "$last" ]; then
             gh run download "$last" --repo "$GITHUB_REPOSITORY" --name full-suite \
               --dir "$RUNNER_TEMP/last" || echo "no report from run $last"
@@ -76,5 +77,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: full-suite
+          overwrite: true # a re-run of the failed job uploads again
           path: ${{ runner.temp }}/suite/
           retention-days: 90

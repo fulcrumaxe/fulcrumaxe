@@ -123,7 +123,7 @@ def api_server(tmp_path_factory) -> Generator[str, None, None]:
     config.write_text(json.dumps({"gates": {"allow_claude_spawn": False}}))
     env["AF_CONTROL_PLANE_CONFIG"] = str(config)
     env["AUTONOMOUS_TEAM_STATE_DIR"] = str(home)
-    env["CLAUDE_BIN"] = "/bin/false"
+    env["CLAUDE_BIN"] = env["AF_CLAUDE_BIN"] = "/bin/false"  # api.py reads the second
 
     proc = subprocess.Popen(
         [sys.executable, api_script, "--port", str(port)],
@@ -142,7 +142,7 @@ def api_server(tmp_path_factory) -> Generator[str, None, None]:
         stderr = proc.stderr.read().decode() if proc.stderr else ""
         pytest.fail(
             f"API server did not start within 20s on port {port}.\n"
-            f"stdout: {stdout[:500]}\nstderr: {stderr[:500]}"
+            f"stdout: {stdout[:500]}\nstderr: {stderr[-500:]}"
         )
 
     yield base_url
