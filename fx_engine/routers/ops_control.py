@@ -17,7 +17,6 @@ to avoid touching .autonomous-team/config.json.
 
 from __future__ import annotations
 
-import json
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -125,8 +124,7 @@ async def ops_projects_control_patch(name: str, request: Request) -> Any:
             cp.set(cp_key, val)
 
     # Return the full current settings so the UI can sync (api.py:4038-4053).
-    cfg_text = cp._path.read_text()
-    cfg = json.loads(cfg_text)
+    cfg = cp._data  # with the defaults: the file holds only what was set
     gates = cfg.get("gates") or {}
     policies = cfg.get("policies") or {}
     return {

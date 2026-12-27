@@ -7,9 +7,9 @@
 # this host runs the tool, before a byte of payload exists).
 #
 # With the gate on, fx_engine/telemetry_report.py decides whether a report is
-# due (install id present, not yet tried today, something to report), shows the
-# disclosure before the first one and prints the report. This file sends it and
-# hands the answer back. A server that cannot be reached is silent, and nothing
+# due (a person agreed on this install, not yet tried today, something to
+# report) and prints the report; the disclosure is shown at opt-in, where the
+# person is asked. This file sends it and hands the answer back. A server that cannot be reached is silent, and nothing
 # here can fail the ritual that calls it.
 #
 # Called from the end of scripts/start-the-day.sh, after the sweeps.
