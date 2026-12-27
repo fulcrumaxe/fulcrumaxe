@@ -85,6 +85,38 @@ READS = [
 ]
 
 
+# A new line ends a command: what follows is not a flag of the read before it.
+NEXT_LINES = ["rm -f out.json", "[ -f out.json ]", "cut -f1 out.tsv", "grep -f words.txt out.json"]
+READS_THEN_MORE = [
+    before + line
+    for before in (API + "issues/1\n", API + "issues/1 | head -5\n", API + "issues/1 |\n  cat\n",
+                   "cd . && " + API + "issues/1\n", API + "issues/1 &&\n", API + "issues/1\n# then tidy up\n",
+                   API + "issues/1  # don't keep the old one\n")
+    for line in NEXT_LINES
+] + [
+    # a normal day: look at a PR, keep what came back, sort through it
+    API + "pulls/7 --jq .head.sha > head.txt\nrm -f old.txt\n" + API + "pulls/7/files \\\n  --paginate \\\n"
+    "  --jq '.[].filename' > files.txt\n[ -f files.txt ] && grep -f wanted.txt files.txt | cut -f1\n",
+    "cat <<'EOF' > note.md\nask with:\n" + API + "issues/1 -f state=closed\nEOF\nrm -f note.md",
+]
+FIELD_ON_THE_NEXT_LINE = [
+    API + "issues/1 \\\n  -f state=closed",
+    API + "issues/1 --jq '.a\n.b' -f state=closed",
+    API + "issues/1\n" + API + "issues/2 -f state=closed",
+    "cat <<'EOF' > note.md\nx\nEOF\n" + API + "issues/1 -f state=closed",
+]
+
+
+@pytest.mark.parametrize("command", READS_THEN_MORE)
+def test_the_next_line_is_not_part_of_the_read(ask, command):
+    assert bash(ask, command) == ""
+
+
+@pytest.mark.parametrize("command", FIELD_ON_THE_NEXT_LINE)
+def test_a_post_over_several_lines_is_refused(ask, command):
+    assert bash(ask, command)
+
+
 @pytest.mark.parametrize("command", SILENT_POSTS)
 def test_a_post_without_the_method_spelled_out_is_refused(ask, command):
     assert bash(ask, command)
@@ -268,7 +300,7 @@ ONE_LINERS = [command for command in NAMED_ONLY + RUNS_THE_VENV + ABOUT_MERGING
 
 TABLE = sorted(set(
     NAMED_ONLY + RUNS_IT + RUNS_THE_VENV + STILL_A_WRITE + ABOUT_MERGING + MERGES + OTHER_HARMLESS + FED_OR_WRAPPED
-    + SILENT_POSTS + READS
+    + SILENT_POSTS + READS + READS_THEN_MORE + FIELD_ON_THE_NEXT_LINE
     + [command.replace("python3", python) for command in NAMED_ONLY + RUNS_IT
        if command.startswith("python3") for python in PYTHONS]
     + [wrapper + command for wrapper in WRAPPERS for command in ONE_LINERS]

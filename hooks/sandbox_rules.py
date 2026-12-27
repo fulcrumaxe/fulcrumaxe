@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
 
-from hooks.gh_api_words import read_gh_api
+from hooks.gh_api_words import lines_as_commands, read_gh_api
 from hooks.repo_root import (
     derive_main_repo_root,
     is_main_repo_root_confident,
@@ -4815,7 +4815,7 @@ def _gh_api_sends_more(command: str) -> bool:
     """A change sent by a `gh api` call in a way the older checks do not read: a
     method flag written another way, a field with no method (gh then sends POST),
     or a graphql mutation with flags before the word `graphql`."""
-    for tokens, start, end in _gh_api_command_segments(command):
+    for tokens, start, end in _gh_api_command_segments(lines_as_commands(command)):
         call = read_gh_api(tokens[start + 2:end])
         if any(method in _MUTATING_HTTP_METHODS for method in call.methods):
             return True
