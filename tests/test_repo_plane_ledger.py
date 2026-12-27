@@ -317,6 +317,10 @@ BASH_SPLITS = {
         ("issues/${pr_num}/labels/code-review-passed", audit.CODE),
         ('issues/${pr_num}/labels" -f labels[]', audit.CODE),
         ('gh pr comment "$pr_num" --body "$_qg_comment_body"', audit.CODE),
+<<<<<<< HEAD
+=======
+        ('gh pr comment "$pr_num" --body "$_qg_comment_body"', audit.CODE),
+>>>>>>> origin/engine/green-suite-2
         ("--json labels --jq '[.labels[].name]'", audit.CODE),
         ("gh pr merge $pr_num --squash", audit.CODE),
         ("--json body --jq '.body'", audit.CODE),

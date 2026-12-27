@@ -12,9 +12,9 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1971 |
-| project | 421 |
-| unclear | 1303 |
+| engine | 1983 |
+| project | 429 |
+| unclear | 1327 |
 | files | 699 |
 
 | File | engine | project | unclear |
@@ -377,7 +377,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/backend/test_cors_dynamic.py | 0 | 0 | 1 |
 | tests/backend/test_loop_metrics_producer.py | 3 | 5 | 0 |
 | tests/backend/test_repo_root.py | 0 | 0 | 1 |
-| tests/conftest.py | 0 | 0 | 1 |
+| tests/conftest.py | 0 | 0 | 3 |
 | tests/integration/test_full_stack.py | 2 | 1 | 1 |
 | tests/integration/test_tui_screenshot_infra.py | 4 | 8 | 3 |
 | tests/lib/pre-spawn-check-fixture.sh | 1 | 0 | 0 |
@@ -606,7 +606,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_repo_divergence.py | 5 | 0 | 1 |
 | tests/test_repo_plane_cutover_gate.py | 3 | 0 | 2 |
 | tests/test_repo_plane_fail_loud.py | 2 | 0 | 0 |
-| tests/test_repo_plane_ledger.py | 6 | 4 | 11 |
+| tests/test_repo_plane_ledger.py | 18 | 12 | 33 |
 | tests/test_repo_resolve.py | 2 | 0 | 4 |
 | tests/test_repo_resolve.sh | 2 | 0 | 0 |
 | tests/test_repo_resolve_planes.py | 2 | 0 | 0 |
