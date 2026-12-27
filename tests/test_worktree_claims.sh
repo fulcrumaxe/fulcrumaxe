@@ -1033,6 +1033,59 @@ git -C "$MAIN" worktree add --quiet -b feature-memo-clean "$FIXTURE_ROOT/wt-memo
 assert_contains "WC-P: a clean worktree's dirty count is 0, not 1 (empty-memo guard)" "DIRTY_COUNT=0" "$(cat "$FIXTURE_ROOT/wcp-clean.out")"
 
 # -----------------------------------------------------------------------
+echo ""
+echo "=== WC-F: a finished agent lets go; uncommitted work left behind expires ==="
+# -----------------------------------------------------------------------
+WT_F="$MAIN/.claude/worktrees/agent-f"
+git -C "$MAIN" worktree add --quiet -b agent-f "$WT_F" main
+mkdir -p "$WT_F/src"
+echo "committed" > "$WT_F/src/done.txt"
+git -C "$WT_F" add src/done.txt
+_commit "$WT_F" "work"
+echo "uncommitted" > "$WT_F/src/half.txt"
+git -C "$WT_F" add src/half.txt
+
+_claims() { # <worktree> <branch> [days from now]
+  (
+    source "$WTC_LIB"
+    export WTC_MERGED_HEADS_OVERRIDE="" WTC_ALL_PR_HEADS_OVERRIDE="agent-f"
+    export WTC_NOW_EPOCH=$(( $(date +%s) + ${3:-0} * 86400 ))
+    wtc_claimed_files "$1" "$2" wt-f 2>/dev/null | sort | tr '\n' ' '
+  )
+}
+
+printf '{"type":"mode"}\n{"type":"user","cwd":"%s"}\n' "$WT_F/src" > "$FIXTURE_ROOT/agent.jsonl"
+
+BEFORE="$(_claims "$WT_F" agent-f)"
+assert_contains "WC-F1: before the agent stops, its committed file is claimed" "src/done.txt" "$BEFORE"
+assert_contains "WC-F1: and its uncommitted one" "src/half.txt" "$BEFORE"
+
+bash "$WTC_LIB" mark-finished "$FIXTURE_ROOT/agent.jsonl" "$FIXTURE_ROOT/elsewhere"
+assert_contains "WC-F2: another project's worktree is not marked" "src/half.txt" "$(_claims "$WT_F" agent-f)"
+
+sleep 1
+bash "$WTC_LIB" mark-finished "$FIXTURE_ROOT/agent.jsonl" "$MAIN"
+assert_empty "WC-F3: once its agent has stopped, the worktree claims nothing" "$(_claims "$WT_F" agent-f)"
+assert_eq "WC-F4: the files are all still there" "committed uncommitted" \
+  "$(cat "$WT_F/src/done.txt" "$WT_F/src/half.txt" | tr '\n' ' ' | sed 's/ $//')"
+
+sleep 1
+echo "resumed" >> "$WT_F/src/half.txt"
+assert_contains "WC-F5: a resumed agent that edits again claims again" "src/half.txt" "$(_claims "$WT_F" agent-f)"
+
+sleep 1
+bash "$WTC_LIB" mark-finished "$FIXTURE_ROOT/agent.jsonl" "$MAIN"
+sleep 1
+echo "more" > "$WT_F/src/next.txt"
+git -C "$WT_F" add src/next.txt
+_commit "$WT_F" "more work"
+assert_contains "WC-F6: so does one that commits again" "src/next.txt" "$(_claims "$WT_F" agent-f)"
+
+echo "crashed here" >> "$WT_F/src/done.txt"
+assert_contains "WC-F7: no stop seen, recently changed: still claimed" "src/done.txt" "$(_claims "$WT_F" agent-f 3)"
+assert_empty "WC-F8: no stop seen, untouched past the stale threshold: let go" "$(_claims "$WT_F" agent-f 30)"
+
+# -----------------------------------------------------------------------
 # Summary
 # -----------------------------------------------------------------------
 echo ""

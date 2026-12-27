@@ -14,7 +14,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 |---|---|
 | engine | 1967 |
 | project | 437 |
-| unclear | 1296 |
+| unclear | 1297 |
 | files | 697 |
 
 | File | engine | project | unclear |
@@ -344,7 +344,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/start-the-day.sh | 39 | 0 | 4 |
 | scripts/stop-dashboard.sh | 1 | 0 | 0 |
 | scripts/stop-live-analyst.sh | 1 | 0 | 0 |
-| scripts/subagent-stop-hook.sh | 0 | 0 | 4 |
+| scripts/subagent-stop-hook.sh | 0 | 0 | 5 |
 | scripts/sweep-bugs.sh | 7 | 1 | 5 |
 | scripts/sweep-hook-events.sh | 1 | 0 | 0 |
 | scripts/sweep-jsonl.sh | 3 | 0 | 1 |

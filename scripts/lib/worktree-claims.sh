@@ -163,6 +163,63 @@ wtc_abandoned_hours_threshold() {
   printf '%s' "$v"
 }
 
+# ── a finished agent lets go ─────────────────────────────────────────────────
+# The SubagentStop hook leaves a mark in the worktree's git folder when its
+# agent stops. A marked worktree claims nothing until it is worked in again: a
+# commit, or a changed file newer than the mark. Nothing in it is touched, and
+# an open PR keeps its own claim on its files.
+_wtc_finished_mark() {
+  local git_dir
+  git_dir=$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null) || return 1
+  printf '%s/fx-agent-finished' "$git_dir"
+}
+
+# $1 = the stopped agent's own transcript, $2 = the project root. Marks the
+# directory the agent worked in, if it is a linked worktree of this project.
+wtc_mark_finished_from_transcript() {
+  local wt_path mark ours theirs
+  wt_path=$(python3 -c '
+import json, sys
+with open(sys.argv[1], encoding="utf-8", errors="replace") as transcript:
+    for line in transcript:
+        try:
+            cwd = json.loads(line).get("cwd")
+        except (ValueError, AttributeError):
+            continue
+        if cwd:
+            print(cwd)
+            break
+' "$1" 2>/dev/null) || return 0
+  [[ -n "$wt_path" && -d "$wt_path" && -n "$2" ]] || return 0
+  # the worktree itself, not a folder the agent happened to start below it
+  wt_path=$(git -C "$wt_path" rev-parse --show-toplevel 2>/dev/null) || return 0
+  ours=$(git -C "$2" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0
+  theirs=$(git -C "$wt_path" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0
+  mark=$(_wtc_finished_mark "$wt_path") || return 0
+  # same repository, and not its main checkout
+  [[ "$ours" == "$theirs" && "${mark%/*}" != "$theirs" ]] || return 0
+  : > "$mark"
+}
+
+wtc_is_finished() {
+  local wt_path="$1" mark f
+  mark=$(_wtc_finished_mark "$wt_path") || return 1
+  [[ -f "$mark" ]] || return 1
+  [[ "${mark%/*}/logs/HEAD" -nt "$mark" ]] && return 1
+  _wtc_dirty_memo "$wt_path"
+  while IFS= read -r f; do
+    [[ -n "$f" && "$wt_path/$f" -nt "$mark" ]] && return 1
+  done <<< "$WTC_DIRTY_MEMO_VALUE"
+  return 0
+}
+
+# Uncommitted work nobody has touched for the stale-days threshold.
+_wtc_left_behind() {
+  local file="$1" changed
+  changed=$(stat -c %Y "$file" 2>/dev/null || stat -f %m "$file" 2>/dev/null) || return 1
+  [[ $(( $(_wtc_now_epoch) - changed )) -gt $(( $2 * 86400 )) ]]
+}
+
 # ── merged head-ref set: one batched gh call, cached per-process ────────────
 wtc_load_merged_heads() {
   [[ "$_WTC_MERGED_HEADS_LOADED" -eq 1 ]] && { [[ "$_WTC_MERGED_HEADS_AVAILABLE" -eq 1 ]] && return 0 || return 1; }
@@ -561,6 +618,12 @@ wtc_classify() {
     return 0
   fi
 
+  if wtc_is_finished "$wt_path"; then
+    WTC_CLASS="FINISHED"
+    WTC_REASON="its agent has stopped and nothing has changed since"
+    return 0
+  fi
+
   # ABANDONED (D#2155, PR-a) — ahead of STALE: a worktree can be well under
   # both STALE thresholds (day-scale) yet still be abandoned hour-scale, if
   # it never produced a PR for MERGED to match against. wtc_branch_ever_had_pr
@@ -612,9 +675,14 @@ wtc_filter_merged_stale_dirty() {
   wtc_differs_from_main "$wt_path" differs_set
   WTC_ORIGIN_MAIN_OK=$?
 
-  local f
+  local f days
+  days=$(wtc_stale_days_threshold)
   while IFS= read -r f; do
     [[ -z "$f" ]] && continue
+    if _wtc_left_behind "$wt_path/$f" "$days"; then
+      echo "NOTE: $wt_path/$f is uncommitted and untouched for over ${days} days — no longer claimed; the file is left as it is" >&2
+      continue
+    fi
     # origin/main resolved AND this path's content matches it exactly ->
     # drop the claim. Any other case (unresolvable ref, or a real content
     # difference) keeps the file claimed — fail closed.
@@ -632,6 +700,8 @@ wtc_filter_merged_stale_dirty() {
 wtc_claimed_files() {
   local wt_path="$1" branch="$2" wt_id="$3"
   wtc_classify "$wt_path" "$branch"
+
+  [[ "$WTC_CLASS" == "FINISHED" ]] && return 0
 
   if [[ "$WTC_CLASS" == "ACTIVE" ]]; then
     # -z, and read straight from a process substitution rather than through
@@ -771,6 +841,8 @@ wtc_cmd_explain() {
       else
         echo "dirty tracked files: none"
       fi
+    elif [[ "$WTC_CLASS" == "FINISHED" ]]; then
+      echo "claims: none (the agent here has finished)"
     else
       # MERGED/ABANDONED/STALE: only files that actually differ from
       # origin/main are claimed (D#2090) — same filter wtc_claimed_files
@@ -805,6 +877,7 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
     list) wtc_cmd_list ;;
     census) wtc_cmd_census ;;
     explain) shift; wtc_cmd_explain "${1:-}" ;;
+    mark-finished) shift; wtc_mark_finished_from_transcript "${1:-}" "${2:-}" ;;
     *)
       echo "usage: worktree-claims.sh {list|census|explain <path>}" >&2
       exit 1
