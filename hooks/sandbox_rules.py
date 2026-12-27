@@ -3074,7 +3074,11 @@ def _python_payload_is_read_only(payload: str) -> bool:
 # run of 2+ slashes (not preceded by `:`, so URL schemes are untouched) via
 # `_COLLAPSE_MULTISLASH_RE` on each token BEFORE scanning with this regex — see
 # `_classify_unenumerated_write`.
-_ABS_PATH_TOKEN_RE = re.compile(r"(?<![:\w/])(/[\w][\w./-]*)")
+#
+# A `.` before the `/` is excluded too: the tail of `../lib/api` is not the
+# absolute path /lib/api. What a payload writes through a relative path is
+# judged by _python_write_targets.
+_ABS_PATH_TOKEN_RE = re.compile(r"(?<![:\w/.])(/[\w][\w./-]*)")
 
 # Collapses a run of 2+ slashes not preceded by `:` down to one, applied to each
 # token before `_ABS_PATH_TOKEN_RE` scans it (round-1 B2a fix). The `(?<!:)`

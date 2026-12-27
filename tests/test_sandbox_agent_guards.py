@@ -225,7 +225,9 @@ def test_a_link_in_the_main_checkout_is_judged_where_it_stands(project, command)
 # Edits whose text holds `..` without writing there.
 _EDITS = {
     "rewrite-an-import": "python3 - <<'EOF'\np = 'src/a.ts'\ns = open(p).read()\nopen(p, 'w').write(s.replace('from \"../lib/api\"', 'from \"../lib/http\"'))\nEOF",
-    "str-replace": "python3 -c \"p='src/a.ts'; s=open(p).read(); open(p,'w').write(s.replace('../', './'))\"",
+    # `/etc` exists on every host, so this one does not depend on the machine.
+    "rewrite-an-import-etc": "python3 - <<'EOF'\np = 'src/a.ts'\ns = open(p).read()\nopen(p, 'w').write(s.replace('from \"../etc/api\"', 'from \"./etc/api\"'))\nEOF",
+    "str-replace":"python3 -c \"p='src/a.ts'; s=open(p).read(); open(p,'w').write(s.replace('../', './'))\"",
     "sys-path": "python3 - <<'EOF'\nopen('src/t.py', 'w').write('import sys\\nsys.path.insert(0, \"..\")\\n')\nEOF",
     "cd-then-write-parent": "cd src/deep && python3 - <<'EOF'\nopen('../gen.py', 'w').write('x')\nEOF",
     "read-main-write-here": "python3 - <<'EOF'\ns = open('../../../scripts/shared.sh').read()\nopen('src/copy.sh', 'w').write(s)\nEOF",
