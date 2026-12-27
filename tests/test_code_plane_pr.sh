@@ -26,6 +26,8 @@ set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 HELPER="$REPO_ROOT/scripts/lib/code-plane-pr.sh"
+# The fixtures commit; a CI runner has no git identity of its own.
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
 
 PASS=0
 FAIL=0
@@ -1701,6 +1703,72 @@ fi
 
 # ── Summary ───────────────────────────────────────────────────────────────────
 rm -rf "$FX4" "$FX6" "$FX8"
+
+# ── Case: push sends only one commit on top of the public history ─────────────
+# Local bare repo as the code repository; --skip-guards on every call, so these
+# also show that the flag does not skip the check.
+echo ""
+echo "=== Case: push refuses anything but one commit on the code repository's default branch ==="
+PUB="$TEST_SCRATCH/push-case/example-owner/product.git"
+mkdir -p "$PUB"
+git init -q --bare -b main "$PUB"
+W="$(_fixture_repo)"
+printf '{"code_repo": "example-owner/product"}\n' > "$TEST_SCRATCH/cfg-push.json"
+export AUTONOMOUS_TEAM_CONFIG="$TEST_SCRATCH/cfg-push.json"
+git -C "$W" remote add code-plane "$PUB"
+_commit() { # <message> [parent ...]
+  local msg="$1" tree p; shift
+  local -a args=()
+  tree="$(printf '100644 blob %s\tf\n' "$(printf '%s\n' "$msg" | git -C "$W" hash-object -w --stdin)" | git -C "$W" mktree)"
+  for p in "$@"; do args+=(-p "$p"); done
+  git -C "$W" commit-tree "$tree" "${args[@]}" -m "$msg"
+}
+OLD="$(_commit "public one")"
+TIP="$(_commit "public two" "$OLD")"
+git -C "$W" push -q code-plane "$TIP:refs/heads/main"
+PRIVATE="$(_commit "private two" "$(_commit "private one")")"
+git -C "$W" update-ref HEAD "$PRIVATE"
+
+_push() { # <commit> <branch>; sets RC
+  (cd "$W" && code_plane_pr push --remote code-plane --branch "$2" --commit "$1" --skip-guards test) \
+    >"$TEST_SCRATCH/pp.out" 2>&1
+  RC=$?
+}
+_refused() { # <name> <commit> <exit> <text>
+  _push "$2" refused-branch
+  if [[ "$RC" -eq "$3" ]] && grep -q "$4" "$TEST_SCRATCH/pp.out" \
+     && ! git -C "$PUB" rev-parse -q --verify refs/heads/refused-branch >/dev/null; then
+    _pass "push refuses $1"
+  else
+    _fail "push of $1: rc=$RC $(cat "$TEST_SCRATCH/pp.out")"
+  fi
+}
+_refused "HEAD of the private branch" HEAD 1 "private history"
+_refused "a commit with no parent" "$(_commit "root")" 1 "exactly one parent"
+_refused "a merge commit" "$(_commit "merge" "$TIP" "$OLD")" 1 "exactly one parent"
+_refused "a commit two ahead" "$(_commit "second" "$(_commit "first" "$TIP")")" 1 "private history"
+_refused "a commit already on the branch" "$TIP" 1 "one commit ahead"
+
+for CASE in "on-the-tip:$TIP" "on-a-stale-parent:$OLD"; do
+  GOOD="$(_commit "${CASE%%:*}" "${CASE#*:}")"
+  _push "$GOOD" "${CASE%%:*}"
+  if [[ "$RC" -eq 0 && "$(git -C "$PUB" rev-parse "refs/heads/${CASE%%:*}" 2>/dev/null)" == "$GOOD" ]]; then
+    _pass "push sends one commit ${CASE%%:*}"
+  else
+    _fail "push ${CASE%%:*}: rc=$RC $(cat "$TEST_SCRATCH/pp.out")"
+  fi
+done
+
+GOOD="$(_commit "one more" "$TIP")"
+git -C "$W" remote set-url --push code-plane "$TEST_SCRATCH/push-case/example-owner/plans.git"
+_refused "to an address that is not the code repository" "$GOOD" 1 "is not the code repository"
+git -C "$W" config --unset-all remote.code-plane.pushurl
+git -C "$W" remote set-url code-plane "$TEST_SCRATCH/gone/example-owner/product.git"
+_refused "after a failed fetch" "$GOOD" 7 "could not fetch"
+printf '{}\n' > "$TEST_SCRATCH/cfg-push.json"
+_refused "when no code_repo is set" "$GOOD" 1 "code_repo is not set"
+unset AUTONOMOUS_TEAM_CONFIG
+rm -rf "$W"
 
 echo ""
 echo "=== Results ==="

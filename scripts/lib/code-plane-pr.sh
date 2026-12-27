@@ -255,8 +255,11 @@ local ref, branch, index, or working tree.
           fails — before any network call. --skip-guards "<reason>" skips
           the re-verification (loud WARN) and proceeds to the transport.
           Pushes <sha> to refs/heads/<branch> on <remote>; <branch> must carry
-          code_branch_prefix when config sets it (else exit 5). Network call —
-          never exercised by the hermetic test suite.
+          code_branch_prefix when config sets it (else exit 5).
+          Always checked, --skip-guards or not: every address of <remote> is
+          code_repo, and <sha> has one parent, on the freshly fetched default
+          branch of the code repository, and is one commit ahead of it
+          (refused: exit 1; fetch failed: exit 7). Network call.
 
 See the header comment in this file for the disciplines `build` enforces.
 EOF
@@ -1151,6 +1154,50 @@ code_plane_pr_extract() {
 
 # ── push ──────────────────────────────────────────────────────────────────────
 
+# _cpp_require_public_parent <remote> <sha> — a push sends the commit and every
+# ancestor the remote does not have, so private history must not be one of them.
+# <remote> must be the code repository both ways, and <sha> must be exactly one
+# commit on top of its freshly fetched default branch. 1 refused, 7 fetch failed.
+_cpp_require_public_parent() {
+  local remote="$1" sha="$2" code url urls branch ref
+  local -a parents=()
+  code="$(_cpp_config_get code_repo)"
+  if [[ -z "$code" ]]; then
+    _cpp_err "push: code_repo is not set in .autonomous-team/config.json — cannot tell which repository is the code repository; refusing"
+    return 1
+  fi
+  if ! urls="$(git remote get-url --push --all "$remote" 2>/dev/null && git remote get-url "$remote" 2>/dev/null)"; then
+    _cpp_err "push: '$remote' is not a configured git remote — refusing"
+    return 1
+  fi
+  while IFS= read -r url; do
+    if ! [[ "$url" =~ [:/]"$code"(\.git)?/?$ ]]; then
+      # The address is not printed: it can carry a token.
+      _cpp_err "push: an address of remote '$remote' is not the code repository ($code) — refusing"
+      return 1
+    fi
+  done <<<"$urls"
+  branch="$(_cpp_default_ref)"; branch="${branch#code-plane/}"
+  ref="refs/remotes/${remote}/${branch}"
+  if ! git fetch --quiet "$remote" "+refs/heads/${branch}:${ref}" 2>/dev/null; then
+    _cpp_err "push: could not fetch $branch from the code repository — refusing"
+    return 7
+  fi
+  read -ra parents < <(git rev-list --parents -n1 "$sha")
+  if [[ "${#parents[@]}" -ne 2 ]]; then
+    _cpp_err "push: the commit must have exactly one parent — refusing"
+    return 1
+  fi
+  if ! git merge-base --is-ancestor "${parents[1]}" "$ref"; then
+    _cpp_err "push: the commit's parent is not on the code repository's $branch — it would publish private history; refusing"
+    return 1
+  fi
+  if [[ "$(git rev-list "$sha" --not "$ref" | wc -l)" -ne 1 ]]; then
+    _cpp_err "push: the commit is not exactly one commit ahead of the code repository's $branch — refusing"
+    return 1
+  fi
+}
+
 code_plane_pr_push() {
   local remote="" branch="" commit="" force=false
   local skip_guards_given=false skip_guards_reason=""
@@ -1202,6 +1249,14 @@ code_plane_pr_push() {
     fi
     rm -rf "$scratch"
   fi
+
+  # Checked and pushed by sha, so what was checked is what goes out. Not
+  # skipped by --skip-guards.
+  commit="$(_cpp_resolve_commit commit "$commit")" || {
+    _cpp_err "push: cannot resolve --commit"
+    return 2
+  }
+  _cpp_require_public_parent "$remote" "$commit" || return $?
 
   # Every `build` starts fresh from --target-ref rather than the previous
   # round's commit (see the header comment), so a second round's commit is a

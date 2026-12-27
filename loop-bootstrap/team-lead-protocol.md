@@ -165,6 +165,8 @@ Check a name with `bash scripts/lib/branch-name-guard.sh check <branch>`
 (`--plane code` for a code-plane branch in two-repo mode, where the config prefix
 is `fx/` and that one case is allowed). `code-plane-pr.sh build` and `push` refuse
 an `fx/` branch unless that prefix is configured.
+In two-repo mode the commit message, PR title and PR body are public: no Discussion text,
+plans or private links in them.
 
 ### Repo Invariant
 

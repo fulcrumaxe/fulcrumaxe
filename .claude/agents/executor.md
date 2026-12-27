@@ -261,6 +261,8 @@ worktree. In a project that only has the engine installed there is nothing to re
    `bash scripts/lib/code-plane-pr.sh build --target-ref <default-ref> --base-ref <sha extract printed> --branch fx/<name> --message "<what and why>" <repo-path>=<local-file>`
    `bash scripts/lib/code-plane-pr.sh push --remote code-plane --branch fx/<name> --commit <sha>`
    then `gh pr create` on the code plane as below, with `--head fx/<name>`.
+   The commit message, title and body are public there: no Discussion text, plans
+   or private links in them.
    Not: "feature/discussion-42-url-detection"
 
    Title: plain English, no issue numbers in the title.
