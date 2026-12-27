@@ -288,9 +288,9 @@ class TestStateDirOriginSource:
         origins = srv._compute_allowed_origins()
         assert "http://localhost:5188" in origins
         assert "http://127.0.0.1:5188" in origins
-        # AC-3: static defaults still present alongside the discovered origin.
-        assert "http://localhost:5173" in origins
-        assert "http://127.0.0.1:4173" in origins
+        # A runtime file names a port, so the default ports are not taken.
+        assert "http://localhost:5173" not in origins
+        assert "http://127.0.0.1:4173" not in origins
 
     def test_home_glob_still_supplements_when_state_dir_set(self, tmp_path, monkeypatch):
         """AC-2: the home glob is additive, not replaced, by the state-dir source."""

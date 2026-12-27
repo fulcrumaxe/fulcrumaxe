@@ -143,3 +143,23 @@ def pytest_configure(config):
     args = getattr(config, "args", None)
     if args:
         config.args = [a for a in args if not str(a).startswith("archive/")]
+
+
+# The local listeners take only loopback Host names without a key, and Starlette's
+# test client calls itself "testserver": give it the address a real caller uses.
+try:
+    from starlette.testclient import TestClient as _TestClient
+except ImportError:  # the FastAPI tests skip or fail on their own
+    pass
+else:
+    from urllib.parse import urljoin as _urljoin
+
+    _client_init, _client_ws = _TestClient.__init__, _TestClient.websocket_connect
+
+    def _init(self, app, base_url="http://127.0.0.1:18099", *args, **kwargs):
+        _client_init(self, app, base_url, *args, **kwargs)
+
+    def _websocket_connect(self, url, *args, **kwargs):
+        return _client_ws(self, _urljoin("ws://127.0.0.1:18099", url), *args, **kwargs)
+
+    _TestClient.__init__, _TestClient.websocket_connect = _init, _websocket_connect

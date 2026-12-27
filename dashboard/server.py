@@ -20,6 +20,7 @@ import asyncio
 import json
 import os
 import signal
+import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -36,8 +37,6 @@ _STATIC_DIR = _DASHBOARD_DIR / "static"
 
 def _agent_feed() -> Path:
     """Resolved at use (Ruling 150): importing the dashboard needs no project."""
-    import sys
-
     if str(_REPO_ROOT) not in sys.path:
         sys.path.insert(0, str(_REPO_ROOT))
     from fx_engine import project_paths
@@ -273,8 +272,29 @@ async def handle_spawn_blocks(request: web.Request) -> web.Response:
 # ---------------------------------------------------------------------------
 # App factory
 # ---------------------------------------------------------------------------
+def _origin_check():
+    """Origin and Host, before any handler. This server takes no key."""
+    if str(_REPO_ROOT) not in sys.path:
+        sys.path.insert(0, str(_REPO_ROOT))
+    from fx_engine import request_origin
+
+    @web.middleware
+    async def check(request: web.Request, handler):
+        hosts = request.headers.getall("Host", [])
+        origins = request.headers.getall("Origin", [])
+        reason = request_origin.refusal(
+            request.method, hosts[0] if len(hosts) == 1 else "", ",".join(origins) if origins else None,
+            request.headers.get("Sec-Fetch-Site"), port=request.transport.get_extra_info("sockname")[1],
+            authorized=False)
+        if reason:
+            return web.json_response({"error": reason}, status=403)
+        return await handler(request)
+
+    return check
+
+
 def _make_app() -> web.Application:
-    app = web.Application()
+    app = web.Application(middlewares=[_origin_check()])
     app.router.add_get("/", handle_index)
     app.router.add_get("/static/{path:.+}", handle_static)
     app.router.add_get("/api/status", handle_status)
@@ -303,6 +323,8 @@ def main() -> None:
         help="Host to bind to (default: 127.0.0.1)",
     )
     args = parser.parse_args()
+    if args.host not in ("127.0.0.1", "localhost", "::1"):
+        parser.error(f"--host {args.host} is not this machine only: this server takes no key, so it is refused.")
 
     async def _run() -> None:
         app = _make_app()

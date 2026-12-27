@@ -104,7 +104,21 @@ rm -f "$PID_DIR/dashboard-api.pid" \
       "$PID_DIR/dashboard-sse.pid" \
       "$PID_DIR/dashboard-vite.pid"
 
-# Remove runtime file (stale config)
+# Remove runtime file (stale config), and the state-dir copy of the same start:
+# left behind, it would keep naming these ports to a server started by hand.
+STATE_COPY="$(python3 -c '
+import json, os, sys
+try:
+    mine = json.load(open(sys.argv[1]))
+    path = os.environ.get("AF_DASHBOARD_STATE_RUNTIME_FILE") or os.path.join(mine["state_dir"], "dashboard-runtime.json")
+    if json.load(open(path))["pids"]["api"] == mine["pids"]["api"]:
+        print(path)
+except Exception:
+    pass
+' "$RUNTIME_FILE" 2>/dev/null || true)"
+if [[ -n "$STATE_COPY" ]]; then
+  rm -f "$STATE_COPY"
+fi
 rm -f "$RUNTIME_FILE"
 
 # ---- Verify ports are actually free -----------------------------------------

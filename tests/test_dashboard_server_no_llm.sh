@@ -20,9 +20,8 @@
 # own feed writes land in. Instead this materialises a private fixture root
 # (tests/lib/repo-root-fixture.sh -- same mechanism used for the hooks/
 # family) and copies dashboard/server.py into it byte-for-byte, so its
-# _AGENT_FEED resolves inside the fixture. dashboard/server.py has no other
-# repo-module imports (aiohttp + stdlib only), so a single-file copy is
-# sufficient -- no need to also materialise dashboard/static/, which this
+# _AGENT_FEED resolves inside the fixture. dashboard/server.py imports the
+# fx_engine package (and aiohttp), which is copied beside it -- no need to also materialise dashboard/static/, which this
 # suite never requests.
 #
 # The port is also no longer fixed (D#2267 item 7): bind :0, read back the
@@ -53,6 +52,8 @@ FIXTURE_ROOT="$(repo_root_fixture_make "$REPO_ROOT")" || {
 }
 mkdir -p "$FIXTURE_ROOT/dashboard"
 cp "$REPO_ROOT/dashboard/server.py" "$FIXTURE_ROOT/dashboard/server.py"
+# the server imports from the engine package
+cp -R "$REPO_ROOT/fx_engine" "$FIXTURE_ROOT/fx_engine"
 
 cleanup() {
   if [[ -n "$SSE_PID" ]] && kill -0 "$SSE_PID" 2>/dev/null; then
