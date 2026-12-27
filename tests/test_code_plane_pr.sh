@@ -26,6 +26,8 @@ set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 HELPER="$REPO_ROOT/scripts/lib/code-plane-pr.sh"
+# The fixtures commit; a CI runner has no git identity of its own.
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
 
 PASS=0
 FAIL=0
@@ -1627,12 +1629,19 @@ for OK_PATH in "src/app.txt" "notes/sub/todo.md" "docs/public.md" "secrets.env.e
     _fail "overlay wrongly refused '$OK_PATH'"
   fi
 done
-(cd "$FX4" && code_plane_pr build --base-ref "$COMMIT_BASE_4" --target-ref "$COMMIT_TARGET_4" --overlay-file "$TEST_SCRATCH/no-such-overlay.txt" \
+(cd "$FX4" && code_plane_pr build --base-ref "$COMMIT_BASE_4" --target-ref "$COMMIT_TARGET_4" \
   --branch engine/ovl --message "m" "src/app.txt=$TEST_SCRATCH/ovl-local.txt" >/dev/null 2>&1)
 if [[ $? -eq 0 ]]; then
-  _pass "an absent overlay file refuses nothing"
+  _pass "an absent default overlay file refuses nothing"
 else
-  _fail "an absent overlay file blocked a build"
+  _fail "an absent default overlay file blocked a build"
+fi
+(cd "$FX4" && code_plane_pr build --base-ref "$COMMIT_BASE_4" --target-ref "$COMMIT_TARGET_4" --overlay-file "$TEST_SCRATCH/no-such-overlay.txt" \
+  --branch engine/ovl --message "m" "src/app.txt=$TEST_SCRATCH/ovl-local.txt" >/dev/null 2>&1)
+if [[ $? -eq 5 ]]; then
+  _pass "a named overlay file that is missing refuses"
+else
+  _fail "a missing named overlay file let a build through"
 fi
 # The default location is the caller's checkout: <toplevel>/.autonomous-team/plane-overlay.txt
 mkdir -p "$FX4/.autonomous-team"
@@ -1644,6 +1653,16 @@ if [[ $? -eq 5 ]]; then
 else
   _fail "default overlay location not honoured: $(cat "$TEST_SCRATCH/ovl-def.err")"
 fi
+printf 'elsewhere/**\n' > "$TEST_SCRATCH/further-overlay.txt"
+for BLOCKED in blocked/x.txt elsewhere/x.txt; do
+  (cd "$FX4" && code_plane_pr build --base-ref "$COMMIT_BASE_4" --target-ref "$COMMIT_TARGET_4" --overlay-file "$TEST_SCRATCH/further-overlay.txt" \
+    --branch engine/ovl --message "m" "$BLOCKED=$TEST_SCRATCH/ovl-local.txt" >/dev/null 2>&1)
+  if [[ $? -eq 5 ]]; then
+    _pass "a named overlay list adds to the default one: $BLOCKED refused"
+  else
+    _fail "with a named list, $BLOCKED was built"
+  fi
+done
 rm -rf "$FX4/.autonomous-team"
 
 echo ""
@@ -1749,6 +1768,327 @@ fi
 
 # ── Summary ───────────────────────────────────────────────────────────────────
 rm -rf "$FX4" "$FX6" "$FX8"
+
+# ── Case: push sends only one commit on top of the public history ─────────────
+# Local bare repo as the code repository; --skip-guards on every call, so these
+# also show that the flag does not skip the check.
+echo ""
+echo "=== Case: push refuses anything but one commit on the code repository's default branch ==="
+PUB="$TEST_SCRATCH/push-case/example-owner/product.git"
+mkdir -p "$PUB"
+git init -q --bare -b main "$PUB"
+W="$(_fixture_repo)"
+printf '{"code_repo": "example-owner/product"}\n' > "$TEST_SCRATCH/cfg-push.json"
+export AUTONOMOUS_TEAM_CONFIG="$TEST_SCRATCH/cfg-push.json"
+git -C "$W" remote add code-plane "$PUB"
+_commit() { # <message> [parent ...]
+  local msg="$1" tree p; shift
+  local -a args=()
+  tree="$(printf '100644 blob %s\tf\n' "$(printf '%s\n' "$msg" | git -C "$W" hash-object -w --stdin)" | git -C "$W" mktree)"
+  for p in "$@"; do args+=(-p "$p"); done
+  git -C "$W" commit-tree "$tree" "${args[@]}" -m "$msg"
+}
+OLD="$(_commit "public one")"
+TIP="$(_commit "public two" "$OLD")"
+git -C "$W" push -q code-plane "$TIP:refs/heads/main"
+PRIVATE="$(_commit "private two" "$(_commit "private one")")"
+git -C "$W" update-ref HEAD "$PRIVATE"
+
+_push() { # <commit> <branch>; sets RC
+  (cd "$W" && code_plane_pr push --remote code-plane --branch "$2" --commit "$1" --skip-guards test) \
+    >"$TEST_SCRATCH/pp.out" 2>&1
+  RC=$?
+}
+_refused() { # <name> <commit> <exit> <text>
+  _push "$2" refused-branch
+  if [[ "$RC" -eq "$3" ]] && grep -q "$4" "$TEST_SCRATCH/pp.out" \
+     && ! git -C "$PUB" rev-parse -q --verify refs/heads/refused-branch >/dev/null; then
+    _pass "push refuses $1"
+  else
+    _fail "push of $1: rc=$RC $(cat "$TEST_SCRATCH/pp.out")"
+  fi
+}
+_refused "HEAD of the private branch" HEAD 1 "private history"
+_refused "a commit with no parent" "$(_commit "root")" 1 "exactly one parent"
+_refused "a merge commit" "$(_commit "merge" "$TIP" "$OLD")" 1 "exactly one parent"
+_refused "a commit two ahead" "$(_commit "second" "$(_commit "first" "$TIP")")" 1 "private history"
+_refused "a commit already on the branch" "$TIP" 1 "one commit ahead"
+
+for CASE in "on-the-tip:$TIP" "on-a-stale-parent:$OLD"; do
+  GOOD="$(_commit "${CASE%%:*}" "${CASE#*:}")"
+  _push "$GOOD" "${CASE%%:*}"
+  if [[ "$RC" -eq 0 && "$(git -C "$PUB" rev-parse "refs/heads/${CASE%%:*}" 2>/dev/null)" == "$GOOD" ]]; then
+    _pass "push sends one commit ${CASE%%:*}"
+  else
+    _fail "push ${CASE%%:*}: rc=$RC $(cat "$TEST_SCRATCH/pp.out")"
+  fi
+done
+
+GOOD="$(_commit "one more" "$TIP")"
+
+# The default branch by name, with and without --force and with no prefix.
+for FLAG in "" --force; do
+  (cd "$W" && code_plane_pr push --remote code-plane --branch main --commit "$GOOD" $FLAG --skip-guards test) \
+    >"$TEST_SCRATCH/pp.out" 2>&1
+  RC=$?
+  if [[ "$RC" -eq 5 ]] && grep -q "default branch" "$TEST_SCRATCH/pp.out" \
+     && [[ "$(git -C "$PUB" rev-parse refs/heads/main)" == "$TIP" ]]; then
+    _pass "push refuses the default branch ${FLAG:-without --force}"
+  else
+    _fail "push to main $FLAG: rc=$RC $(cat "$TEST_SCRATCH/pp.out")"
+  fi
+done
+printf '{"code_repo": "example-owner/product", "code_default_branch": "trunk"}\n' > "$TEST_SCRATCH/cfg-push.json"
+(cd "$W" && code_plane_pr push --remote code-plane --branch trunk --commit "$GOOD" --skip-guards test) \
+  >"$TEST_SCRATCH/pp.out" 2>&1
+RC=$?
+if [[ "$RC" -eq 5 ]] && grep -q "default branch" "$TEST_SCRATCH/pp.out"; then
+  _pass "push refuses a configured default branch"
+else
+  _fail "push to the configured default: rc=$RC $(cat "$TEST_SCRATCH/pp.out")"
+fi
+printf '{"code_repo": "example-owner/product"}\n' > "$TEST_SCRATCH/cfg-push.json"
+
+for NAME in --mirror -d +z .x a:b 'a b' a..b; do
+  (cd "$W" && code_plane_pr push --remote code-plane --branch "$NAME" --commit "$GOOD" --skip-guards test) \
+    >"$TEST_SCRATCH/pp.out" 2>&1
+  RC=$?
+  if [[ "$RC" -eq 5 ]] && grep -q "plain branch name" "$TEST_SCRATCH/pp.out"; then
+    _pass "push refuses the branch name '$NAME'"
+  else
+    _fail "push with branch '$NAME': rc=$RC $(cat "$TEST_SCRATCH/pp.out")"
+  fi
+done
+
+# The overlay list holds for a commit that build never saw.
+_tree_commit() { # <parent> <path>...
+  local parent="$1" p idx="$TEST_SCRATCH/push-case/index"; shift
+  rm -f "$idx"
+  GIT_INDEX_FILE="$idx" git -C "$W" read-tree "$parent"
+  for p in "$@"; do
+    if [[ "$p" == -* ]]; then
+      GIT_INDEX_FILE="$idx" git -C "$W" update-index --force-remove "${p#-}"
+    else
+      GIT_INDEX_FILE="$idx" git -C "$W" update-index --add --cacheinfo \
+        "100644,$(printf 'same content\n' | git -C "$W" hash-object -w --stdin),$p"
+    fi
+  done
+  git -C "$W" commit-tree "$(GIT_INDEX_FILE="$idx" git -C "$W" write-tree)" -p "$parent" -m change
+}
+mkdir -p "$W/.autonomous-team"
+printf 'private/**\n' > "$W/.autonomous-team/plane-overlay.txt"
+_refused "a commit that adds an overlay path" "$(_tree_commit "$TIP" private/plan.md)" 5 "overlay list"
+WITH="$(_tree_commit "$TIP" private/plan.md)"
+git -C "$W" push -q code-plane "$WITH:refs/heads/main"
+_refused "a rename out of an overlay path" "$(_tree_commit "$WITH" -private/plan.md public.md)" 5 "overlay list"
+git -C "$W" push -q --force code-plane "$TIP:refs/heads/main"
+rm "$W/.autonomous-team/plane-overlay.txt"
+mkdir "$W/.autonomous-team/plane-overlay.txt"
+_refused "with an overlay list that cannot be read" "$GOOD" 5 "cannot be read"
+rmdir "$W/.autonomous-team/plane-overlay.txt"
+
+# Replace refs and grafts must not make private history look like one commit.
+LEAK="$(_commit "leak" "$PRIVATE")"
+git -C "$W" replace --graft "$LEAK" "$TIP"
+_refused "a commit behind a replace ref" "$LEAK" 1 "private history"
+git -C "$W" replace -d "$LEAK" >/dev/null
+mkdir -p "$W/.git/info"
+printf '%s %s\n' "$LEAK" "$TIP" > "$W/.git/info/grafts"
+_refused "a commit behind a graft" "$LEAK" 1 "private history"
+if grep -qi 'graft file' "$TEST_SCRATCH/pp.out"; then
+  _fail "git's graft advice comes before the refusal: $(cat "$TEST_SCRATCH/pp.out")"
+else
+  _pass "the graft refusal carries no git advice"
+fi
+rm "$W/.git/info/grafts"
+
+# push.followTags must not send a tag of the person's along.
+TAGGED="$(_commit "tagged" "$TIP")"
+git -C "$W" tag -a private-note -m "private note" "$TAGGED"
+git -C "$W" config push.followTags true
+for FLAG in "" --force; do
+  (cd "$W" && code_plane_pr push --remote code-plane --branch "tags${FLAG}" --commit "$TAGGED" $FLAG --skip-guards test) \
+    >"$TEST_SCRATCH/pp.out" 2>&1
+  RC=$?
+  if [[ "$RC" -eq 0 && -z "$(git -C "$PUB" tag)" ]]; then
+    _pass "push sends no tag ${FLAG:-without --force}"
+  else
+    _fail "push ${FLAG}: rc=$RC tags=$(git -C "$PUB" tag) $(cat "$TEST_SCRATCH/pp.out")"
+  fi
+done
+
+# A failing file listing refuses, and another overlay list can be named.
+(cd "$W" && git() { [[ "$1" == diff-tree ]] && return 128; command git "$@"; } \
+  && code_plane_pr push --remote code-plane --branch no-list --commit "$GOOD" --skip-guards test) \
+  >"$TEST_SCRATCH/pp.out" 2>&1
+RC=$?
+if [[ "$RC" -eq 1 ]] && grep -q "could not list" "$TEST_SCRATCH/pp.out" \
+   && ! git -C "$PUB" rev-parse -q --verify refs/heads/no-list >/dev/null; then
+  _pass "push refuses when the changed files cannot be listed"
+else
+  _fail "push with a failing diff-tree: rc=$RC $(cat "$TEST_SCRATCH/pp.out")"
+fi
+(cd "$W" && code_plane_pr push --remote code-plane --branch other-list --commit "$GOOD" \
+  --overlay-file /dev/null --skip-guards test) >"$TEST_SCRATCH/pp.out" 2>&1
+RC=$?
+if [[ "$RC" -eq 2 ]] && grep -q "unknown flag" "$TEST_SCRATCH/pp.out"; then
+  _pass "push takes no other overlay list"
+else
+  _fail "push --overlay-file: rc=$RC $(cat "$TEST_SCRATCH/pp.out")"
+fi
+
+# A pull request and a review fix, as the executor card says.
+_build() { # <base-ref> <repo-path=local-file>...; prints the commit
+  local base="$1"; shift
+  (cd "$W" && code_plane_pr build --target-ref code-plane/main --base-ref "$base" --branch fix-round \
+    --message change --skip-guards test "$@" 2>"$TEST_SCRATCH/build.err")
+}
+_send() { # <commit> [--force]; sets RC
+  (cd "$W" && code_plane_pr push --remote code-plane --branch fix-round --commit "$@" --skip-guards test) \
+    >"$TEST_SCRATCH/pp.out" 2>&1
+  RC=$?
+}
+printf 'first\n' > "$TEST_SCRATCH/a.txt"
+printf 'kept\n' > "$TEST_SCRATCH/b.txt"
+FIRST="$(_build "$TIP" "a.txt=$TEST_SCRATCH/a.txt" "b.txt=$TEST_SCRATCH/b.txt")"
+_send "$FIRST"
+FIRST_RC=$RC
+_send "$(_commit "on the pull request head" "$FIRST")"
+if [[ "$RC" -eq 1 ]] && grep -q "list every file" "$TEST_SCRATCH/pp.out"; then
+  _pass "push refuses a commit on the pull request head and says what to do"
+else
+  _fail "push on the head: rc=$RC $(cat "$TEST_SCRATCH/pp.out")"
+fi
+printf 'fixed\n' > "$TEST_SCRATCH/a.txt"
+git -C "$W" fetch -q code-plane fix-round
+SECOND="$(_build "code-plane/fix-round^" "a.txt=$TEST_SCRATCH/a.txt" "b.txt=$TEST_SCRATCH/b.txt")"
+_send "$SECOND"
+PLAIN_RC=$RC
+if grep -q "push --force" "$TEST_SCRATCH/pp.out"; then
+  _pass "a rejected plain push says how a review fix goes"
+else
+  _fail "rejected plain push: $(cat "$TEST_SCRATCH/pp.out")"
+fi
+_send "$SECOND" --force
+if [[ "$FIRST_RC" -eq 0 && "$PLAIN_RC" -ne 0 && "$RC" -eq 0 \
+      && "$(git -C "$PUB" rev-list --count "$TIP..refs/heads/fix-round")" == 1 \
+      && "$(git -C "$PUB" show refs/heads/fix-round:a.txt 2>/dev/null)" == fixed \
+      && "$(git -C "$PUB" show refs/heads/fix-round:b.txt 2>/dev/null)" == kept ]]; then
+  _pass "a review fix goes out with push --force: one commit with every file"
+else
+  _fail "review fix: first=$FIRST_RC plain=$PLAIN_RC forced=$RC $(cat "$TEST_SCRATCH/pp.out" "$TEST_SCRATCH/build.err")"
+fi
+THEIRS="$(_commit "somebody else" "$TIP")"
+git -C "$PUB" fetch -q "$W" "$THEIRS"
+git -C "$PUB" update-ref refs/heads/fix-round "$THEIRS"
+# Any fetch in the clone moves the tracking ref onto their commit.
+git -C "$W" fetch -q code-plane
+_send "$SECOND" --force
+if [[ "$(git -C "$W" rev-parse refs/remotes/code-plane/fix-round)" == "$THEIRS" && "$RC" -eq 1 ]] \
+   && grep -q "at $THEIRS by t, " "$TEST_SCRATCH/pp.out" && grep -q -- "--expect $THEIRS" "$TEST_SCRATCH/pp.out" \
+   && grep -q "build and push --force again" "$TEST_SCRATCH/pp.out" \
+   && [[ "$(git -C "$PUB" rev-parse refs/heads/fix-round)" == "$THEIRS" ]]; then
+  _pass "push --force after a fetch leaves somebody else's push and says what to do"
+else
+  _fail "forced push over another push: rc=$RC $(cat "$TEST_SCRATCH/pp.out")"
+fi
+_send "$SECOND" --force --expect "$TIP"
+if [[ "$RC" -eq 1 && "$(git -C "$PUB" rev-parse refs/heads/fix-round)" == "$THEIRS" ]]; then
+  _pass "push --force --expect with another sha overwrites nothing"
+else
+  _fail "wrong --expect: rc=$RC $(cat "$TEST_SCRATCH/pp.out")"
+fi
+_send "$SECOND" --force --expect "$THEIRS"
+if [[ "$RC" -eq 0 && "$(git -C "$PUB" rev-parse refs/heads/fix-round)" == "$SECOND" ]]; then
+  _pass "push --force --expect with their sha goes out"
+else
+  _fail "right --expect: rc=$RC $(cat "$TEST_SCRATCH/pp.out")"
+fi
+git -C "$W" update-ref -d refs/worktree/code-plane-pr/pushed/fix-round
+_send "$FIRST" --force
+if [[ "$RC" -eq 1 && "$(git -C "$PUB" rev-parse refs/heads/fix-round)" == "$SECOND" ]]; then
+  _pass "push --force without a recorded push refuses"
+else
+  _fail "no record: rc=$RC $(cat "$TEST_SCRATCH/pp.out")"
+fi
+
+# Two worktrees of one clone, as two agents have them: each has its own record.
+W2="$TEST_SCRATCH/push-case/second-worktree"
+git -C "$W" worktree add -q --detach --no-checkout "$W2" "$TIP"
+_from() { # <worktree> <commit> [flags]; pushes to two-wt and sets RC
+  local dir="$1"; shift
+  (cd "$dir" && code_plane_pr push --remote code-plane --branch two-wt --commit "$@" --skip-guards test) \
+    >"$TEST_SCRATCH/pp.out" 2>&1
+  RC=$?
+}
+_head_is() { [[ "$(git -C "$PUB" rev-parse refs/heads/two-wt)" == "$1" ]]; }
+BY_A="$(_commit "from a" "$TIP")"
+BY_B="$(_commit "from b" "$TIP")"
+_from "$W" "$BY_A"
+_from "$W2" "$BY_B" --force
+if [[ "$RC" -eq 1 ]] && _head_is "$BY_A" && grep -q -- "--expect $BY_A" "$TEST_SCRATCH/pp.out"; then
+  _pass "another worktree's forced push is refused"
+else
+  _fail "second worktree forced: rc=$RC $(cat "$TEST_SCRATCH/pp.out")"
+fi
+_from "$W2" "$BY_B" --force --expect "$BY_A"
+if [[ "$RC" -eq 0 ]] && _head_is "$BY_B"; then
+  _pass "it goes through with --expect of the head it read"
+else
+  _fail "second worktree with --expect: rc=$RC $(cat "$TEST_SCRATCH/pp.out")"
+fi
+_from "$W" "$(_commit "from a again" "$TIP")" --force
+if [[ "$RC" -eq 1 ]] && _head_is "$BY_B"; then
+  _pass "the first worktree's record does not cover the other's push"
+else
+  _fail "first worktree forced over the second: rc=$RC $(cat "$TEST_SCRATCH/pp.out")"
+fi
+git -C "$W" worktree remove --force "$W2"
+
+# The default branch changed a file the pull request changes too.
+_moved() { # <commit> [flags]; pushes to the branch 'moved' and sets RC
+  (cd "$W" && code_plane_pr push --remote code-plane --branch moved --commit "$@" --skip-guards test) \
+    >"$TEST_SCRATCH/pp.out" 2>&1
+  RC=$?
+}
+printf 'from the pull request\n' > "$TEST_SCRATCH/a.txt"
+PR_HEAD="$(_build "$TIP" "f=$TEST_SCRATCH/a.txt" "b.txt=$TEST_SCRATCH/b.txt")"
+_moved "$PR_HEAD"
+printf 'from the default branch\n' > "$TEST_SCRATCH/theirs.txt"
+TIP2="$(_build "$TIP" "f=$TEST_SCRATCH/theirs.txt")"
+git -C "$W" push -q code-plane "$TIP2:refs/heads/main"
+_build "$PR_HEAD^" "f=$TEST_SCRATCH/a.txt" "b.txt=$TEST_SCRATCH/b.txt" >/dev/null
+if [[ $? -eq 3 ]]; then
+  _pass "a fix built on the pull request's parent is refused as diverged"
+else
+  _fail "diverged fix: $(cat "$TEST_SCRATCH/build.err")"
+fi
+# The card's way: extract the default branch, redo the changes there, build on that sha.
+TREE="$(cd "$W" && code_plane_pr extract --ref code-plane/main 2>"$TEST_SCRATCH/extract.err")"
+BASE="$(grep -oE '[0-9a-f]{40}' "$TEST_SCRATCH/extract.err" | head -1)"
+printf 'from the pull request, fixed\n' >> "$TREE/f"
+REDONE="$(_build "$BASE" "f=$TREE/f" "b.txt=$TEST_SCRATCH/b.txt")"
+_moved "$REDONE" --force --expect "$PR_HEAD"
+if [[ "$RC" -eq 0 && "$BASE" == "$TIP2" \
+      && "$(git -C "$PUB" rev-parse 'refs/heads/moved^')" == "$TIP2" \
+      && "$(git -C "$PUB" show refs/heads/moved:f)" == $'from the default branch\nfrom the pull request, fixed' \
+      && "$(git -C "$PUB" show refs/heads/moved:b.txt)" == kept ]]; then
+  _pass "redone on an extracted default branch it goes out with both changes"
+else
+  _fail "redone fix: rc=$RC base=$BASE $(cat "$TEST_SCRATCH/pp.out" "$TEST_SCRATCH/build.err" "$TEST_SCRATCH/extract.err")"
+fi
+rm -rf "$TREE"
+git -C "$W" push -q --force code-plane "$TIP:refs/heads/main"
+
+git -C "$W" remote set-url --push code-plane "$TEST_SCRATCH/push-case/example-owner/plans.git"
+_refused "to an address that is not the code repository" "$GOOD" 1 "is not the code repository"
+git -C "$W" config --unset-all remote.code-plane.pushurl
+git -C "$W" remote set-url code-plane "$TEST_SCRATCH/gone/example-owner/product.git"
+_refused "after a failed fetch" "$GOOD" 7 "could not fetch"
+printf '{}\n' > "$TEST_SCRATCH/cfg-push.json"
+_refused "when no code_repo is set" "$GOOD" 1 "code_repo is not set"
+unset AUTONOMOUS_TEAM_CONFIG
+rm -rf "$W"
 
 echo ""
 echo "=== Results ==="

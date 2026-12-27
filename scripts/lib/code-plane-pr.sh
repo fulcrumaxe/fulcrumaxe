@@ -208,7 +208,8 @@ local ref, branch, index, or working tree.
           except that an fx/ branch is refused (exit 5) unless the prefix is "fx/":
           fx/ is reserved for the cloud's install and merged by the owner by hand.
           A PATH on the overlay list (.autonomous-team/plane-overlay.txt of the
-          caller's checkout, or --overlay-file) is refused (exit 5).
+          caller's checkout, and of --overlay-file when one is named; a named
+          file that is missing refuses) is refused (exit 5).
           [--mode <repo-path>=<100644|100755>] ...
           <repo-path>=<local-file> [<repo-path>=<local-file> ...]
           --base-ref is required (pass the sha `extract` printed on stderr,
@@ -250,14 +251,22 @@ local ref, branch, index, or working tree.
           (mktemp -d) and prints that directory's path.
 
   push    --remote <name> --branch <name> --commit <sha>
-          [--skip-guards <reason>]
+          [--skip-guards <reason>] [--force [--expect <sha>]]
+          --force overwrites only the commit this worktree last pushed to
+          <branch>, or the one --expect names.
           Re-verifies <sha>'s tree against the three derived-file guards
           before pushing, and refuses (exit 5, "push: REFUSED") if one
           fails — before any network call. --skip-guards "<reason>" skips
           the re-verification (loud WARN) and proceeds to the transport.
           Pushes <sha> to refs/heads/<branch> on <remote>; <branch> must carry
-          code_branch_prefix when config sets it (else exit 5). Network call —
-          never exercised by the hermetic test suite.
+          code_branch_prefix when config sets it (else exit 5).
+          Always checked, --skip-guards or not: every address of <remote> is
+          code_repo, and <sha> has one parent, on the freshly fetched default
+          branch of the code repository, and is one commit ahead of it
+          (refused: exit 1; fetch failed: exit 7). Network call.
+          Also always: <branch> is a plain name and not the default branch, and
+          no path the commit touches is on the overlay list (refused: exit 5).
+          Tags never travel along; replace refs and grafts are ignored.
 
 See the header comment in this file for the disciplines `build` enforces.
 EOF
@@ -312,18 +321,25 @@ _cpp_check_branch() {
     _cpp_err "$verb: REFUSED — branch '$branch' starts with fx/, a prefix reserved for the cloud's install (the owner merges those pull requests by hand, and merge-and-hook.sh refuses them). Name your branch without it, for example 'engine/<name>' or just '<name>'"
     return 5
   fi
-  [[ -n "$prefix" ]] || return 0
-  if [[ ! "$prefix" =~ ^[A-Za-z0-9._-]+/$ ]]; then
-    _cpp_err "$verb: REFUSED — code_branch_prefix '$prefix' in config is not a single path segment ending in '/'"
-    return 5
+  if [[ -n "$prefix" ]]; then
+    if [[ ! "$prefix" =~ ^[A-Za-z0-9._-]+/$ ]]; then
+      _cpp_err "$verb: REFUSED — code_branch_prefix '$prefix' in config is not a single path segment ending in '/'"
+      return 5
+    fi
+    rest="${branch#"$prefix"}"
+    if [[ "$branch" != "$prefix"* ]] \
+       || [[ ! "$rest" =~ ^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$ ]] \
+       || [[ "$branch" == *..* || "$branch" == *.lock || "$branch" == *. || "$branch" == */.* ]] \
+       || [[ ${#branch} -gt 200 ]] \
+       || ! git check-ref-format --branch "$branch" >/dev/null 2>&1; then
+      _cpp_err "$verb: REFUSED — branch '$branch' is not a ${prefix}<name> branch; code_branch_prefix is set, so every code-plane branch the engine creates is ${prefix}<name> (letters, digits, . _ - and /)"
+      return 5
+    fi
   fi
-  rest="${branch#"$prefix"}"
-  if [[ "$branch" != "$prefix"* ]] \
-     || [[ ! "$rest" =~ ^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$ ]] \
-     || [[ "$branch" == *..* || "$branch" == *.lock || "$branch" == *. || "$branch" == */.* ]] \
-     || [[ ${#branch} -gt 200 ]] \
-     || ! git check-ref-format --branch "$branch" >/dev/null 2>&1; then
-    _cpp_err "$verb: REFUSED — branch '$branch' is not a ${prefix}<name> branch; code_branch_prefix is set, so every code-plane branch the engine creates is ${prefix}<name> (letters, digits, . _ - and /)"
+  # With or without a prefix: nothing git could read as an option or a refspec.
+  if [[ ! "$branch" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] \
+     || ! git check-ref-format "refs/heads/$branch" >/dev/null 2>&1; then
+    _cpp_err "$verb: REFUSED — '$branch' is not a plain branch name (letters, digits, . _ - and /, starting with a letter or digit)"
     return 5
   fi
   return 0
@@ -344,10 +360,11 @@ _cpp_check_branch() {
 #   - Matching ignores case and Unicode normal form (NFC), and the path being
 #     written is normalised first (`./x`, `a/../x`); an absolute, backslashed or `..`-escaping path is refused.
 #   - Absent file = no overlay, nothing refused; present but unreadable = refused.
-# --overlay-file overrides the default location.
+# build's --overlay-file names a further list; it does not replace the default one.
 _cpp_check_overlay() {
-  # _cpp_check_overlay <overlay-file-or-empty> <PATH=LOCALFILE>...
-  local overlay="$1"; shift
+  # _cpp_check_overlay <verb> <overlay-file-or-empty> <repo-path>...
+  local verb="$1" overlay="$2"; shift 2
+  [[ "$verb" == build || "$verb" == push ]] || { _cpp_err "overlay check: '$verb' is not build or push — refusing"; return 2; }
   if [[ -z "$overlay" ]]; then
     local top
     top="$(git rev-parse --show-toplevel 2>/dev/null || true)"
@@ -355,13 +372,11 @@ _cpp_check_overlay() {
   fi
   [[ -n "$overlay" && -e "$overlay" ]] || return 0
   if [[ ! -f "$overlay" || ! -r "$overlay" ]]; then
-    _cpp_err "build: REFUSED — overlay list '$overlay' exists but cannot be read"
+    _cpp_err "$verb: REFUSED — overlay list '$overlay' exists but cannot be read"
     return 5
   fi
-  local pair out rc=0
-  local -a paths=()
-  for pair in "$@"; do paths+=("${pair%%=*}"); done
-  out="$(python3 -I - "$overlay" "${paths[@]}" <<'PYEOF'
+  local out rc=0
+  out="$(python3 -I - "$overlay" "$@" <<'PYEOF'
 import posixpath, re, sys, unicodedata
 
 overlay, paths = sys.argv[1], sys.argv[2:]
@@ -443,16 +458,16 @@ for b in bad:
 PYEOF
   )" || rc=$?
   if [[ "$rc" -ne 0 ]]; then
-    _cpp_err "build: REFUSED — could not evaluate the overlay list '$overlay'"
+    _cpp_err "$verb: REFUSED — could not evaluate the overlay list '$overlay'"
     return 5
   fi
   local line hit=0
   while IFS= read -r line; do
     case "$line" in
-      OVERLAY:*) _cpp_err "build: REFUSED — '${line#OVERLAY:}' is on the overlay list (private to this install; it never goes to the code plane)"; hit=1 ;;
-      BADPATH:*) _cpp_err "build: REFUSED — '${line#BADPATH:}' is not a clean repo-relative path"; hit=1 ;;
-      TOOMANYSTAR:*) _cpp_err "build: REFUSED — overlay entry '${line#TOOMANYSTAR:}' has too many '*' wildcards in one path segment (limit 4); simplify the entry"; hit=1 ;;
-      TOOMANY:*) _cpp_err "build: REFUSED — overlay entry '${line#TOOMANY:}' has too many '**' wildcards (limit 4 after collapsing '**/**/'); simplify the entry"; hit=1 ;;
+      OVERLAY:*) _cpp_err "$verb: REFUSED — '${line#OVERLAY:}' is on the overlay list (private to this install; it never goes to the code plane)"; hit=1 ;;
+      BADPATH:*) _cpp_err "$verb: REFUSED — '${line#BADPATH:}' is not a clean repo-relative path"; hit=1 ;;
+      TOOMANYSTAR:*) _cpp_err "$verb: REFUSED — overlay entry '${line#TOOMANYSTAR:}' has too many '*' wildcards in one path segment (limit 4); simplify the entry"; hit=1 ;;
+      TOOMANY:*) _cpp_err "$verb: REFUSED — overlay entry '${line#TOOMANY:}' has too many '**' wildcards (limit 4 after collapsing '**/**/'); simplify the entry"; hit=1 ;;
     esac
   done <<<"$out"
   [[ "$hit" -eq 0 ]] || return 5
@@ -858,6 +873,9 @@ PYEOF
 # ── build ─────────────────────────────────────────────────────────────────────
 
 code_plane_pr_build() {
+  # Read history as it is: replace refs and grafts can give a commit other parents.
+  local -x GIT_NO_REPLACE_OBJECTS=1 GIT_GRAFT_FILE=/dev/null
+  local -x GIT_CONFIG_PARAMETERS="${GIT_CONFIG_PARAMETERS:+$GIT_CONFIG_PARAMETERS }'advice.graftFileDeprecated=false'"
   local base_ref="" target_ref="" branch="" message="" code_repo="" overlay_file=""
   local skip_guards_given=false skip_guards_reason=""
   local -a pairs=()
@@ -884,7 +902,18 @@ code_plane_pr_build() {
     return 2
   fi
   _cpp_check_branch build "$branch" || return $?
-  _cpp_check_overlay "$overlay_file" "${pairs[@]}" || return $?
+  local pair
+  local -a pair_paths=()
+  for pair in "${pairs[@]}"; do pair_paths+=("${pair%%=*}"); done
+  # The checkout's own list always holds; a named one is checked on top of it.
+  _cpp_check_overlay build "" "${pair_paths[@]}" || return $?
+  if [[ -n "$overlay_file" ]]; then
+    if [[ ! -e "$overlay_file" ]]; then
+      _cpp_err "build: REFUSED — overlay list '$overlay_file' does not exist"
+      return 5
+    fi
+    _cpp_check_overlay build "$overlay_file" "${pair_paths[@]}" || return $?
+  fi
   if [[ -z "$base_ref" ]]; then
     _cpp_err "build: --base-ref is required — pass the sha 'extract' printed on stderr for the tree you started from, or --target-ref's own value again if you genuinely have no prior base"
     return 2
@@ -1168,8 +1197,56 @@ code_plane_pr_extract() {
 
 # ── push ──────────────────────────────────────────────────────────────────────
 
+# _cpp_require_public_parent <remote> <sha> — a push sends the commit and every
+# ancestor the remote does not have, so private history must not be one of them.
+# <remote> must be the code repository both ways, and <sha> must be exactly one
+# commit on top of its freshly fetched default branch. 1 refused, 7 fetch failed.
+_cpp_require_public_parent() {
+  local remote="$1" sha="$2" code url urls branch ref
+  local fix="for a review fix, build again with --target-ref <default-ref>, list every file the pull request changes, and push --force"
+  local -a parents=()
+  code="$(_cpp_config_get code_repo)"
+  if [[ -z "$code" ]]; then
+    _cpp_err "push: code_repo is not set in .autonomous-team/config.json — cannot tell which repository is the code repository; refusing"
+    return 1
+  fi
+  if ! urls="$(git remote get-url --push --all "$remote" 2>/dev/null && git remote get-url "$remote" 2>/dev/null)"; then
+    _cpp_err "push: '$remote' is not a configured git remote — refusing"
+    return 1
+  fi
+  while IFS= read -r url; do
+    if ! [[ "$url" =~ [:/]"$code"(\.git)?/?$ ]]; then
+      # The address is not printed: it can carry a token.
+      _cpp_err "push: an address of remote '$remote' is not the code repository ($code) — refusing"
+      return 1
+    fi
+  done <<<"$urls"
+  branch="$(_cpp_default_ref)"; branch="${branch#code-plane/}"
+  ref="refs/remotes/${remote}/${branch}"
+  if ! git fetch --quiet "$remote" "+refs/heads/${branch}:${ref}" 2>/dev/null; then
+    _cpp_err "push: could not fetch $branch from the code repository — refusing"
+    return 7
+  fi
+  read -ra parents < <(git rev-list --parents -n1 "$sha")
+  if [[ "${#parents[@]}" -ne 2 ]]; then
+    _cpp_err "push: the commit must have exactly one parent — refusing; $fix"
+    return 1
+  fi
+  if ! git merge-base --is-ancestor "${parents[1]}" "$ref"; then
+    _cpp_err "push: the commit's parent is not on the code repository's $branch — it would publish private history; refusing; $fix"
+    return 1
+  fi
+  if [[ "$(git rev-list "$sha" --not "$ref" | wc -l)" -ne 1 ]]; then
+    _cpp_err "push: the commit is not exactly one commit ahead of the code repository's $branch — refusing"
+    return 1
+  fi
+}
+
 code_plane_pr_push() {
-  local remote="" branch="" commit="" force=false
+  # Read history as it is: replace refs and grafts can give a commit other parents.
+  local -x GIT_NO_REPLACE_OBJECTS=1 GIT_GRAFT_FILE=/dev/null
+  local -x GIT_CONFIG_PARAMETERS="${GIT_CONFIG_PARAMETERS:+$GIT_CONFIG_PARAMETERS }'advice.graftFileDeprecated=false'"
+  local remote="" branch="" commit="" force=false expect=""
   local skip_guards_given=false skip_guards_reason=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -1178,6 +1255,7 @@ code_plane_pr_push() {
       --commit)      commit="$2"; shift 2 ;;
       --force)       force=true;  shift ;;
       --skip-guards) skip_guards_given=true; skip_guards_reason="$2"; shift 2 ;;
+      --expect)      expect="$2"; shift 2 ;;
       -*) _cpp_err "push: unknown flag '$1'"; return 2 ;;
       *) _cpp_err "push: unexpected argument '$1'"; return 2 ;;
     esac
@@ -1186,7 +1264,17 @@ code_plane_pr_push() {
     _cpp_err "push: --remote, --branch and --commit are required"
     return 2
   fi
+  if [[ -n "$expect" ]] && [[ "$force" != true || ! "$expect" =~ ^[0-9a-f]{40}$ ]]; then
+    _cpp_err "push: --expect takes a full commit sha and goes with --force"
+    return 2
+  fi
   _cpp_check_branch push "$branch" || return $?
+  local default_branch
+  default_branch="$(_cpp_default_ref)"
+  if [[ "$branch" == "${default_branch#code-plane/}" ]]; then
+    _cpp_err "push: REFUSED — '$branch' is the code repository's default branch; push your own branch and open a pull request"
+    return 5
+  fi
   if [[ "$skip_guards_given" == true && -z "$skip_guards_reason" ]]; then
     _cpp_err "push: --skip-guards requires a non-empty reason"
     return 2
@@ -1220,16 +1308,69 @@ code_plane_pr_push() {
     rm -rf "$scratch"
   fi
 
+  # Checked and pushed by sha, so what was checked is what goes out. Not
+  # skipped by --skip-guards.
+  commit="$(_cpp_resolve_commit commit "$commit")" || {
+    _cpp_err "push: cannot resolve --commit"
+    return 2
+  }
+  _cpp_require_public_parent "$remote" "$commit" || return $?
+
+  # A commit need not come from `build`, so the overlay list is checked here
+  # too, on every path the commit touches (both sides of a rename).
+  local -a changed=()
+  local list
+  list="$(mktemp)" || { _cpp_err "push: mktemp failed"; return 2; }
+  if ! git diff-tree -r -z --no-renames --name-only "${commit}^" "$commit" >"$list"; then
+    rm -f "$list"
+    _cpp_err "push: could not list what the commit changes — refusing"
+    return 1
+  fi
+  mapfile -d '' -t changed <"$list"
+  rm -f "$list"
+  _cpp_check_overlay push "" "${changed[@]}" || return $?
+
   # Every `build` starts fresh from --target-ref rather than the previous
   # round's commit (see the header comment), so a second round's commit is a
   # sibling of the first, not a descendant — plain push is never a
   # fast-forward on a second round. --force is opt-in and only ever moves
   # the caller's own PR branch, never a shared branch like main.
+  #
+  # The lease names the commit it expects: what this worktree last pushed
+  # there (recorded below; refs/worktree/ is separate in each worktree of a
+  # clone), or --expect. A bare --force-with-lease trusts the
+  # tracking ref, which any fetch in this clone moves onto somebody else's push.
+  local record="refs/worktree/code-plane-pr/pushed/${branch}" rc=0
   if [[ "$force" == true ]]; then
-    git push --force-with-lease "$remote" "${commit}:refs/heads/${branch}"
+    local heads theirs author
+    [[ -n "$expect" ]] || expect="$(git rev-parse -q --verify "$record" 2>/dev/null || true)"
+    heads="$(git ls-remote "$remote" "refs/heads/${branch}" 2>/dev/null)" || {
+      _cpp_err "push: could not read '$branch' on the code repository — refusing"
+      return 7
+    }
+    theirs="$(awk -v ref="refs/heads/${branch}" '$2 == ref { print $1 }' <<<"$heads")"
+    if [[ -z "$theirs" ]]; then
+      expect=""   # no such branch: the lease then requires that there is none
+    elif [[ "$theirs" != "$expect" ]]; then
+      git fetch --quiet --no-tags "$remote" "refs/heads/${branch}" 2>/dev/null || true
+      author="$(git log -1 --format=%an "$theirs" 2>/dev/null | tr -d '[:cntrl:]' | cut -c1-60 || true)"
+      _cpp_err "push: '$branch' on the code repository is at $theirs by ${author:-an unknown author}, which this worktree did not push — nothing was overwritten. git fetch $remote $branch, take what is there into your files, add --expect $theirs to the push, then build and push --force again"
+      return 1
+    fi
+    git push --no-follow-tags --force-with-lease="refs/heads/${branch}:${expect}" "$remote" "${commit}:refs/heads/${branch}" || {
+      rc=$?
+      _cpp_err "push: the forced push was refused and nothing was overwritten. git fetch $remote $branch, take what is there into your files, then build and push --force again"
+      return "$rc"
+    }
   else
-    git push "$remote" "${commit}:refs/heads/${branch}"
+    git push --no-follow-tags "$remote" "${commit}:refs/heads/${branch}" || {
+      rc=$?
+      _cpp_err "push: the push was rejected. For a review fix, build again with --target-ref <default-ref>, list every file the pull request changes, and push --force"
+      return "$rc"
+    }
   fi
+  git update-ref "$record" "$commit" 2>/dev/null \
+    || _cpp_err "push: WARN pushed, but could not record it; the next --force push will ask for --expect"
 }
 
 # ── dispatcher ────────────────────────────────────────────────────────────────

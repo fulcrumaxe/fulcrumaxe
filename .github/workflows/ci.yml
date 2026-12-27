@@ -787,6 +787,9 @@ jobs:
           bash tests/test_coldstart_two_repo_layout2.sh
           bash tests/test_coldstart_code_plane.sh
 
+      - name: A push to the code repository carries no other history
+        run: bash tests/test_code_plane_pr.sh
+
       - name: The plans repository's copy follows the code repository
         run: bash tests/test_code_copy.sh
 
