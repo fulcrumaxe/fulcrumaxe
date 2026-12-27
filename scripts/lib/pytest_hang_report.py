@@ -18,10 +18,24 @@ import time
 
 import pytest
 
+from hooks.log_redaction import redact
+
 # Imported before pytest starts capturing, so this is the real stderr.
 _OUT = os.dup(2)
 _LIMIT = float(os.environ.get("FX_HANG_AFTER", "300"))
 _running = None
+_hung = set()
+
+
+def _stat(pid):
+    """(state, ppid, pgrp, starttime) of a process, or None once it is gone."""
+    try:
+        with open(f"/proc/{pid}/stat") as fh:
+            fields = fh.read().rsplit(")", 1)[1].split()
+    except (OSError, IndexError):
+        return None
+    # state, ppid, pgrp, ... starttime is the 20th field after the name
+    return fields[0], int(fields[1]), int(fields[2]), int(fields[19])
 
 
 def _say(text):
@@ -29,6 +43,7 @@ def _say(text):
 
 
 def _mask(text):
+    text = redact(text)
     for value in sorted({v for v in os.environ.values() if len(v) >= 6}, key=len, reverse=True):
         text = text.replace(value, "***")
     text = re.sub(r"([A-Za-z_][A-Za-z0-9_-]*=)[^\s'\";]+", r"\1***", text)
@@ -37,19 +52,10 @@ def _mask(text):
 
 
 def _started_since(ticks):
-    """(pid, command line) of this run's processes started at or after `ticks`:
-    our descendants, and orphans left in our process group."""
-    table = {}
-    for name in os.listdir("/proc") if os.path.isdir("/proc") else []:
-        if not name.isdigit():
-            continue
-        try:
-            with open(f"/proc/{name}/stat") as fh:
-                fields = fh.read().rsplit(")", 1)[1].split()
-        except (OSError, IndexError):
-            continue
-        # state, ppid, pgrp, ... starttime is the 20th field after the name
-        table[int(name)] = (fields[0], int(fields[1]), int(fields[2]), int(fields[19]))
+    """(pid, starttime, command line) of this run's processes started at or after
+    `ticks`: our descendants, and orphans left in our process group."""
+    names = os.listdir("/proc") if os.path.isdir("/proc") else []
+    table = {int(n): s for n in names if n.isdigit() and (s := _stat(n))}
     me, group = os.getpid(), os.getpgrp()
     found = []
     for pid, (state, ppid, pgrp, started) in table.items():
@@ -64,25 +70,37 @@ def _started_since(ticks):
                     words = fh.read().decode("utf-8", "replace").split("\0")
             except OSError:
                 continue
-            found.append((pid, _mask(" ".join(w for w in words if w))[:400]))
+            found.append((pid, started, _mask(" ".join(w for w in words if w))[:400]))
     return found
 
 
 def _report(nodeid, ticks, main_thread):
     _say(f"\n=== HANG: {nodeid} has run for {_LIMIT:g}s ===")
+    _hung.add(nodeid)
     children = _started_since(ticks)
-    for pid, command in children:
+    for pid, _, command in children:
         _say(f"child {pid}: {command}")
     if not children:
         _say("no child process: it waits inside Python")
     faulthandler.dump_traceback(file=_OUT, all_threads=True)
-    for pid, _ in children:
+    for pid, started, _ in children:
+        # the stacks took a moment: kill only if the number still means that process
+        if (_stat(pid) or (None,) * 4)[3] != started:
+            continue
         try:
             os.kill(pid, signal.SIGKILL)
         except OSError:
             pass
     if _running == nodeid:
         signal.pthread_kill(main_thread, signal.SIGUSR2)
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(item, call):
+    report = (yield).get_result()
+    # a test that swallows the failure signal still does not pass
+    if item.nodeid in _hung and report.passed and report.when == "call":
+        report.outcome, report.longrepr = "failed", f"hung for {_LIMIT:g}s, see the HANG report above"
 
 
 @pytest.hookimpl(hookwrapper=True)

@@ -16,6 +16,15 @@ def test_waits_for_a_child():
 def test_waits_inside_python():
     threading.Event().wait()
 
+def test_swallows_everything():
+    try:
+        threading.Event().wait()
+    except BaseException:
+        pass
+
+def test_shows_flags():
+    subprocess.run(["sh", "-c", "sleep 60; :", "sh", "--password", "hunter2-zzz", "-H", "X-Api-Key: zzz-key-99"])
+
 def test_after_them():
     pass
 '''
@@ -29,7 +38,8 @@ def test_hung_tests_fail_and_the_rest_runs(tmp_path):
          "-p", "no:cacheprovider", "-p", "scripts.lib.pytest_hang_report"],
         cwd=ROOT, env=env, capture_output=True, text=True, timeout=45)
     out = r.stdout + r.stderr
-    assert "2 failed, 1 passed" in out, out
+    assert "4 failed, 1 passed" in out, out
+    assert "hunter2-zzz" not in r.stderr and "zzz-key-99" not in r.stderr
     assert "test_hangs.py::test_waits_for_a_child has run for 3s" in out
     assert "test_hangs.py::test_waits_inside_python has run for 3s" in out
     listed = [line for line in r.stderr.splitlines() if line.startswith("child ")]
