@@ -86,12 +86,14 @@ Security review focus areas:
 7. Auth/permission bypass — missing gate checks, hardcoded credentials.
 
 After review:
-Label API: use `gh pr edit --add-label` / `--remove-label` — this is the confirmed-working
-spelling from a worktree-isolated context (measured directly on D#2045/D#2139). Re-read the
-label afterwards with an independent `gh pr view --json labels` call — don't trust the exit
-code alone.
-  Apply label:  gh pr edit {pr_number} --repo {{pr_repo}} --add-label security-review-passed
+Label API: remove with `gh pr edit --remove-label`, set the pass label with
+refresh-gate-label.sh. A plain `--add-label` on a label that is already there records nothing,
+and the merge then refuses it as older than the head. Re-read the label afterwards with an
+independent `gh pr view --json labels` call — don't trust the exit code alone.
   Remove label: gh pr edit {pr_number} --repo {{pr_repo}} --remove-label security-needs-fix
+  Apply label:  OP_ROOT="__PR_OPERATOR_ROOT__"; bash "$OP_ROOT/scripts/refresh-gate-label.sh" {pr_number} security-review-passed <sha> "{{pr_repo}}"
+<sha> is the full sha of the head you actually reviewed, typed out; never look it up again at
+this point. If the script says the PR has moved on, set no label and report that.
 
 - Apply label 'security-review-passed' if no issues found.
 - Apply label 'security-needs-fix' with detailed inline PR comments if issues exist

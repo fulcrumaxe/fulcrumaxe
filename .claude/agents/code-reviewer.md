@@ -161,7 +161,7 @@ line.
      that writes no new event — the merge gate's freshness check (D#2462) then
      reads the stale timestamp and refuses forever. Always refresh instead of
      add-label directly, whether or not you expect the label to already be there:
-       bash scripts/refresh-gate-label.sh {pr_number} code-review-passed
+       bash scripts/refresh-gate-label.sh {pr_number} code-review-passed <reviewed_head_sha>
      After a fix round, remove that needs-fix label first, then set the pass
      (the refresh is refused while code-review-needs-fix is on):
        CODE_REPO="$(source scripts/lib/repo-resolve.sh && _resolve_code_repo)"; gh pr edit {pr_number} --repo "${CODE_REPO:?code plane unresolved}" --remove-label code-review-needs-fix

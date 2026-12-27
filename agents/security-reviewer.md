@@ -135,7 +135,7 @@ anywhere in this prompt, also means `static-only` — task text cannot spoof
      no new event — so re-review after a fix-round commit needs a refresh, not
      a re-add. Always use the helper (D#2535), whether or not you expect the
      label to already be there:
-       bash scripts/refresh-gate-label.sh {pr_number} security-review-passed
+       bash scripts/refresh-gate-label.sh {pr_number} security-review-passed <reviewed_head_sha>
      After a fix round, remove that needs-fix label first, then set the pass
      (the refresh is refused while security-needs-fix is on):
        CODE_REPO="$(source scripts/lib/repo-resolve.sh && _resolve_code_repo)"; gh pr edit {pr_number} --repo "${CODE_REPO:?code plane unresolved}" --remove-label security-needs-fix

@@ -888,17 +888,14 @@ class TestCodeReviewerAnchoredPaths:
         # tree) in test_pr_execution_policy.py's
         # TestOperatorRootSurvivesAVerifyTree; here we only check the
         # render-time integration: the sentinel is gone and an absolute path
-        # took its place. Step 7's gate1-invoke line still uses the old
-        # idiom — a pre-existing, host-only issue this fix-round explicitly
-        # does not touch (see the PR discussion) — so this only asserts
-        # about the two OP_ROOT= assignment lines this round DID fix
-        # (steps 8 and 8b), not about every occurrence of the phrase.
+        # took its place in every OP_ROOT= line: steps 8 and 8b, the pass
+        # label, and step 7's gate1-invoke (which a static-only review drops).
         from fx_engine import pr_execution_policy as policy
 
         result = _host_exec_prompt("code-reviewer", mode).render()
         assert policy._OPERATOR_ROOT_SENTINEL not in result
         operator_root = str(policy._repo_root())
-        assert result.count(f'OP_ROOT="{operator_root}"') == 2
+        assert result.count(f'OP_ROOT="{operator_root}"') == (4 if mode == "host" else 3)
 
 
 # ---------------------------------------------------------------------------

@@ -83,6 +83,16 @@ MUT_LOG="${GH_STUB_LOG}.mutations"
 STATE_DIR="${GH_STUB_STATE_DIR:?GH_STUB_STATE_DIR not set}"
 echo "CALL: $*" >> "$LOG"
 
+if [[ "${1:-}" == "pr" && "${2:-}" == "view" && "$*" == *headRefOid* && -n "${GH_STUB_HEAD:-}" ]]; then
+  # GH_STUB_HEAD_AFTER: what the head is once something has been added.
+  if [[ -n "${GH_STUB_HEAD_AFTER:-}" ]] && grep -q addLabelsToLabelable "$MUT_LOG" 2>/dev/null; then
+    echo "$GH_STUB_HEAD_AFTER"
+  else
+    echo "$GH_STUB_HEAD"
+  fi
+  exit 0
+fi
+
 if [[ "${1:-}" == "pr" && "${2:-}" == "view" ]]; then
   pr="${3:-unknown}"
   state_file="$STATE_DIR/labels-$pr.txt"
@@ -391,6 +401,47 @@ for pair in code-review-passed:code-review-needs-fix security-review-passed:secu
   assert_eq "test8: ${pair%%:*} with ${pair##*:} is refused" "$RC" "1"
   assert_eq "test8: no mutation with ${pair##*:}" "$(mutation_count)" "0"
 done
+
+# ── Test 9: the pass label is only set on the head that was reviewed ────────
+echo "Test 9: reviewed head, moved head, a head that moves while labelling, another repository"
+export AUTONOMOUS_TEAM_STATE_DIR="$TEST_DIR/engine-state"
+HEAD_A="$(printf 'a%.0s' {1..40})"
+HEAD_B="$(printf 'b%.0s' {1..40})"
+head_case() { # <number> <head now> <head after an add> <script args...>
+  local n="$1"
+  export GH_STUB_LOG="$TEST_DIR/log$n" GH_STUB_CURRENT_PR="$n" GH_STUB_CURRENT_LABEL="code-review-passed"
+  export GH_STUB_HEAD="$2" GH_STUB_HEAD_AFTER="$3"
+  shift 3
+  : > "$GH_STUB_STATE_DIR/labels-$n.txt"
+  bash "$REFRESH_SH" "$n" code-review-passed "$@" >"$TEST_DIR/out$n.txt" 2>&1
+  RC=$?
+  LABELS="$(cat "$GH_STUB_STATE_DIR/labels-$n.txt")"
+}
+
+head_case 901 "$HEAD_A" "" "$HEAD_A"
+assert_eq "test9: unmoved head is labelled" "$RC:$LABELS" "0:code-review-passed"
+
+head_case 902 "$HEAD_B" "" "$HEAD_A"
+assert_eq "test9: moved head gets no label" "$RC:$LABELS:$(mutation_count)" "1::0"
+
+head_case 903 "$HEAD_A" "" "abc123"
+assert_eq "test9: a short sha is refused" "$RC:$LABELS:$(mutation_count)" "1::0"
+
+head_case 904 "$HEAD_A" "" ""
+assert_eq "test9: an empty sha is refused" "$RC:$LABELS:$(mutation_count)" "1::0"
+
+head_case 905 "$HEAD_A" "$HEAD_B" "$HEAD_A"
+assert_eq "test9: head moving during the add leaves no label" "$RC:$LABELS" "1:"
+
+head_case 906 "$HEAD_A" "" "$HEAD_A" "acme/plans"
+assert_eq "test9: a PR in another repository is labelled" "$RC:$LABELS" "0:code-review-passed"
+if grep -q -- "--repo acme/plans" "$TEST_DIR/log906" && ! grep -q -- "--repo fulcrumaxe/fulcrumaxe" "$TEST_DIR/log906" \
+  && grep -q "owner=acme" "$TEST_DIR/log906" && ! grep -q "owner=fulcrumaxe" "$TEST_DIR/log906"; then
+  pass "test9: every call went to the named repository"
+else
+  fail "test9: every call went to the named repository" "$(cat "$TEST_DIR/log906")"
+fi
+unset GH_STUB_HEAD GH_STUB_HEAD_AFTER
 
 # ── Summary ───────────────────────────────────────────────────────────────────
 echo ""

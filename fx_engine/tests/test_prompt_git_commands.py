@@ -83,6 +83,39 @@ def prompts(role):
             ).render()
 
 
+TEMPLATES = Path(prompt_builder.__file__).parent / "spawn_templates"
+
+
+def template(name):
+    return (TEMPLATES / f"{name}.tmpl").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("role", ["code-reviewer", "security-reviewer"])
+def test_a_reviewer_sets_its_pass_label_on_the_head_it_reviewed(role):
+    text = template(role)
+    label = role.removesuffix("er") + "-passed"  # code-review-passed
+    assert "--add-label " + label not in text
+    assert f'refresh-gate-label.sh" {{pr_number}} {label} <sha> "{{{{pr_repo}}}}"' in text
+
+
+def test_the_gate_runner_comes_from_the_filled_in_folder():
+    text = template("code-reviewer")
+    assert "OP_ROOT=$(dirname" not in text
+    assert 'OP_ROOT="__PR_OPERATOR_ROOT__"\n     if [ -x "$OP_ROOT/scripts/gate1-invoke.sh" ]' in text
+
+
+# A title or a branch name is its author's text: in a command line, a `$( )` in it runs.
+@pytest.mark.parametrize("path", sorted(TEMPLATES.glob("*.tmpl")), ids=lambda p: p.stem)
+def test_no_title_or_branch_name_is_written_into_a_command(path):
+    bad = [
+        line.strip()
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if re.search(r"\b(git (commit|push|checkout|fetch)|gh (pr|issue|api))\b.*\{\{(discussion_title|pr_title|pr_branch)\}\}", line)
+        or re.search(r"HEAD:refs/heads/\{\{pr_branch\}\}[\"']", line)
+    ]
+    assert not bad, "\n".join(bad)
+
+
 def test_the_extraction_finds_the_commands():
     text = "run `git log -1`, then:\n  git fetch -q origin\n  X=$(git rev-parse HEAD)\n"
     assert git_commands(text) == {"git log -1", "git fetch -q origin", "git rev-parse HEAD"}
