@@ -19,6 +19,12 @@ import pytest
 from fx_engine.cost_tracker import CostTracker, _compute_cost, _DEFAULT_PRICING
 
 
+@pytest.fixture(autouse=True)
+def own_state_folder(tmp_path, monkeypatch):
+    """Recorded agent runs win over the blackboard these tests fill, so none may come from another test."""
+    monkeypatch.setenv("AUTONOMOUS_TEAM_STATE_DIR", str(tmp_path))
+
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------

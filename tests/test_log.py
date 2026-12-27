@@ -17,6 +17,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from fx_engine.log import setup_logging, JSONFormatter
 
 
+@pytest.fixture(autouse=True)
+def root_logger_as_found():
+    """These tests set the root logger. A level left at ERROR hides every warning a later test looks for."""
+    root = logging.root
+    handlers, level = root.handlers, root.level
+    yield
+    root.handlers = handlers
+    root.setLevel(level)
+
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
