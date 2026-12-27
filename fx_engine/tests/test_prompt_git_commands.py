@@ -142,6 +142,23 @@ def test_a_pr_from_a_fork_is_not_pushed_to(path):
     assert "HEAD:refs/heads/${PR_BRANCH:?" in text
 
 
+@pytest.mark.parametrize("role", ["code-reviewer", "security-reviewer", "acceptance-tester"])
+def test_a_role_whose_verdict_sets_a_pass_label_is_asked_for_the_head(role):
+    for path in (TEMPLATES / f"{role}.tmpl", ROOT / "agents" / f"{role}.md", ROOT / ".claude" / "agents" / f"{role}.md"):
+        assert '"head_sha"' in path.read_text(encoding="utf-8"), path
+
+
+@pytest.mark.parametrize("path", [TEMPLATES / "docs-writer.tmpl", ROOT / "agents" / "docs-writer.md",
+                                  ROOT / ".claude" / "agents" / "docs-writer.md"],
+                         ids=lambda p: str(p.relative_to(ROOT)))
+def test_the_docs_writer_runs_nothing_from_the_pr_tree(path):
+    # A script sourced after `cd "$DEST"`, or a git hook there, would be the PR's own.
+    text = path.read_text(encoding="utf-8")
+    assert 'cd "$DEST" &&' not in text
+    pushes = [line for line in text.splitlines() if re.search(r'git -C "\$DEST" .*\b(commit|push)\b', line)]
+    assert len(pushes) == 2 and all("-c core.hooksPath=/dev/null " in line for line in pushes)
+
+
 def test_the_extraction_finds_the_commands():
     text = "run `git log -1`, then:\n  git fetch -q origin\n  X=$(git rev-parse HEAD)\n"
     assert git_commands(text) == {"git log -1", "git fetch -q origin", "git rev-parse HEAD"}

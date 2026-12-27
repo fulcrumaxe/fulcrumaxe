@@ -112,10 +112,14 @@ Identify stale wiki pages and CHANGELOG entries caused by this PR, edit them in 
    - Pure internal refactor, test changes, or CI plumbing -> skip CHANGELOG
 
 6. Commit inside `$DEST` and push straight back onto the PR branch:
-   CODE_REMOTE="$(source scripts/lib/repo-resolve.sh && _resolve_code_plane_remote "$DEST")"; ( cd "$DEST" && git add wiki/<specific files only — never git add .> && \
-     git commit -m "update docs for {brief description of what changed}" && \
-     PR_BRANCH="$(CODE_REPO="$(source scripts/lib/repo-resolve.sh && _resolve_code_repo)"; gh pr view {pr_number} --repo "${CODE_REPO:?code plane unresolved}" --json headRefName,isCrossRepository --jq 'select(.isCrossRepository == false) | .headRefName')" && \
-     git push "${CODE_REMOTE:?code plane remote unresolved}" "HEAD:refs/heads/${PR_BRANCH:?PR from a fork, or branch unreadable: not pushing}" )
+   CODE_REMOTE="$(source scripts/lib/repo-resolve.sh && _resolve_code_plane_remote "$DEST")"; \
+   CODE_REPO="$(source scripts/lib/repo-resolve.sh && _resolve_code_repo)"; PR_BRANCH="$(gh pr view {pr_number} --repo "${CODE_REPO:?code plane unresolved}" --json headRefName,isCrossRepository --jq 'select(.isCrossRepository == false) | .headRefName')"; \
+   git -C "$DEST" add wiki/<specific files only — never git add .> && \
+     git -C "$DEST" -c core.hooksPath=/dev/null commit -m "update docs for {brief description of what changed}" && \
+     git -C "$DEST" -c core.hooksPath=/dev/null push "${CODE_REMOTE:?code plane remote unresolved}" "HEAD:refs/heads/${PR_BRANCH:?PR from a fork, or branch unreadable: not pushing}"
+
+   Run it from where you are, never from inside `$DEST`: that tree is the PR's, and
+   nothing in it (a script to source, a git hook) runs while your token is at hand.
 
    `$DEST` is a detached-HEAD worktree, so plain `git push` has no upstream —
    the explicit `HEAD:refs/heads/...` refspec is required. The branch name is

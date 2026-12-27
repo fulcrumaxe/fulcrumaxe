@@ -396,7 +396,7 @@ if [[ -n "$_STALE_AFTER_TS" ]]; then
     fi
     if [[ "$_LABEL_TS" < "$_STALE_AFTER_TS" ]]; then
       echo "[merge-and-hook] ERROR: PR #$PR's '$_gate_label' label is stale — labeled $_LABEL_TS, but $_STALE_AFTER_EVENT happened after, at $_STALE_AFTER_TS. The reviewed commit is not the current head. Refusing to merge." >&2
-      echo "[merge-and-hook] Have the new head reviewed; the reviewer then sets the label with the sha it reviewed: bash scripts/refresh-gate-label.sh $PR $_gate_label <reviewed sha>. There is no override flag for this check." >&2
+      echo "[merge-and-hook] Have the new head reviewed; the reviewer then sets the label with the sha it reviewed: bash scripts/refresh-gate-label.sh $PR $_gate_label <reviewed sha> $_PR_REPO. There is no override flag for this check." >&2
       exit 1
     fi
   done

@@ -346,7 +346,7 @@ End your final message with a JSON envelope in `<!-- AGENT_OUTPUT -->` markers, 
 
 Verdict values for this agent: `pass` (no blocking issues) or `needs-fix` (blocking issues found).
 
-Add `"head_sha"` with the full sha of the PR head you reviewed. If you are resumed and stop again, the pass label is set only when it equals the PR's current head.
+Add `"head_sha"` with the full sha of the PR head you reviewed. Without it no pass label is set from your verdict: it is set only while this sha is the PR's current head.
 
 When verdict is `needs-fix`, populate `issues` with every blocking item — file, line (if known), severity (`error` | `warning` | `suggestion`), and a specific actionable message. Omit `tokens_used` if you cannot read your own token count.
 

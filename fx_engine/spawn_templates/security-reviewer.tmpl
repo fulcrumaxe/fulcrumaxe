@@ -94,6 +94,8 @@ independent `gh pr view --json labels` call — don't trust the exit code alone.
   Apply label:  OP_ROOT="__PR_OPERATOR_ROOT__"; bash "$OP_ROOT/scripts/refresh-gate-label.sh" {pr_number} security-review-passed <sha> "{{pr_repo}}"
 <sha> is the full sha of the head you actually reviewed, typed out; never look it up again at
 this point. If the script says the PR has moved on, set no label and report that.
+In your AGENT_OUTPUT envelope give "head_sha": the full sha of the PR head you reviewed. Without it no
+pass label is set from your verdict: it is set only while this sha is the PR's current head.
 
 - Apply label 'security-review-passed' if no issues found.
 - Apply label 'security-needs-fix' with detailed inline PR comments if issues exist

@@ -28,6 +28,9 @@ GH_LABEL_SH="$REPO_ROOT/scripts/lib/gh-label.sh"
 RELAY_SH="$REPO_ROOT/scripts/hooks/post-agent.d/verdict-label.sh"
 # A clean checkout names no repository; the stub `gh` below answers for any.
 export AUTONOMOUS_TEAM_REPO="acme/widget" LABEL_REPO="acme/widget"
+HEAD_A="$(printf 'a%.0s' {1..40})"
+HEAD_B="$(printf 'b%.0s' {1..40})"
+export GH_STUB_HEAD="$HEAD_A" REPORT_HEAD="$HEAD_A"
 
 PASS=0
 FAIL=0
@@ -56,6 +59,11 @@ LOG="${GH_STUB_LOG:?GH_STUB_LOG not set}"
 MUT_LOG="${GH_STUB_LOG}.mutations"
 STATE_DIR="${GH_STUB_STATE_DIR:?GH_STUB_STATE_DIR not set}"
 echo "CALL: $*" >> "$LOG"
+
+if [[ "${1:-}" == "api" && "${2:-}" == repos/*/pulls/* ]]; then
+  echo "${GH_STUB_HEAD:-}"
+  exit 0
+fi
 
 if [[ "${1:-}" == "pr" && "${2:-}" == "view" ]]; then
   pr="${3:-unknown}"
@@ -152,6 +160,8 @@ TEST_DIR=$(mktemp -d)
 STUB_BIN="$TEST_DIR/bin"
 build_gh_stub "$STUB_BIN"
 export PATH="$STUB_BIN:$PATH"
+# A pass label writes a receipt: into scratch.
+export AUTONOMOUS_TEAM_STATE_DIR="$TEST_DIR/engine-state"
 export GH_LABEL_FORCE_WORKTREE=1
 export GH_STUB_STATE_DIR="$TEST_DIR/state"
 mkdir -p "$GH_STUB_STATE_DIR"
@@ -465,6 +475,32 @@ if has_label 2013 "acceptance-passed" && ! has_label 2013 "code-review-passed"; 
 else
   fail "reading the label lists applies nothing by itself" "labels: $(current_labels 2013)"
 fi
+
+echo "Test 17: a pass label needs the reported head to be the PR's head, on the first stop too"
+n=1700
+for case in "none:" "moved:$HEAD_B"; do
+  for pair in code-reviewer:pass:code-review-passed security-reviewer:pass:security-review-passed \
+    security-reviewer:skip:security-review-passed acceptance-tester:pass:acceptance-passed; do
+    IFS=':' read -r role verdict label <<< "$pair"
+    n=$((n + 1))
+    export GH_STUB_LOG="$TEST_DIR/log$n" GH_STUB_CURRENT_PR="$n"
+    seed_labels "$n" "code-review-needs-fix" "security-needs-fix" "acceptance-failed"
+    OUT="$(env -u LATER_STOP REPORT_HEAD="${case#*:}" bash "$RELAY_SH" --role "$role" --verdict "$verdict" --pr "$n" 2>/dev/null)"
+    if [[ "$(mutation_count)" -eq 0 && "$OUT" == *"'$label' not set on #$n"*head_sha* ]]; then
+      pass "test17: ${case%%:*} head, $role:$verdict sets nothing and says why"
+    else
+      fail "test17: ${case%%:*} head, $role:$verdict sets nothing and says why" "mutations=$(mutation_count) out=$OUT"
+    fi
+  done
+done
+for pair in code-reviewer:needs-fix:code-review-needs-fix acceptance-tester:fail:acceptance-failed; do
+  IFS=':' read -r role verdict label <<< "$pair"
+  n=$((n + 1))
+  export GH_STUB_LOG="$TEST_DIR/log$n" GH_STUB_CURRENT_PR="$n"
+  seed_labels "$n"
+  REPORT_HEAD="" bash "$RELAY_SH" --role "$role" --verdict "$verdict" --pr "$n" >/dev/null 2>&1
+  if has_label "$n" "$label"; then pass "test17: $label needs no head_sha"; else fail "test17: $label needs no head_sha"; fi
+done
 
 # ── Summary ───────────────────────────────────────────────────────────────────
 rm -rf "$TEST_DIR"

@@ -89,6 +89,9 @@ After testing:
 
 Do not approve work that partially satisfies the spec. All ACs must pass.
 
+In your AGENT_OUTPUT envelope give "head_sha": the full sha of the PR head you tested. Without it no
+pass label is set from your verdict: it is set only while this sha is the PR's current head.
+
 ## Pre-Verdict Gate
 
 Before emitting ANY verdict, answer all three questions. **All must be YES for `verdict=pass`.
