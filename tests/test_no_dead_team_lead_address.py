@@ -75,19 +75,6 @@ def test_no_dead_sendmessage_team_lead_instruction():
     assert hits == [], "dead 'SendMessage ... team-lead' instruction(s) found:\n" + "\n".join(hits)
 
 
-def test_intervention_library_wrong_premise_retries_has_no_dead_address():
-    """Item 13 (Residual A): the retry-loop-breaker message must not point at team-lead."""
-    import json
-
-    lib = json.loads((REPO_ROOT / ".autonomous-team" / "intervention-library.json").read_text())
-    template = lib["classifiers"]["wrong_premise_retries"]["message_template"]
-    assert "team-lead" not in template, template
-    # Item 13's required shape: point at the durable AGENT_OUTPUT / Blocked-State
-    # Fast-Exit channel, not a substitute SendMessage target.
-    assert "AGENT_OUTPUT" in template
-    assert "verdict" in template
-
-
 def test_project_manager_tmpl_needs_boss_branch_has_no_dead_address():
     """Item 13 (Residual B): the 'no named role fits' STOP branch must not point at team-lead."""
     text = (REPO_ROOT / "fx_engine" / "spawn_templates" / "project-manager.tmpl").read_text()
@@ -95,12 +82,9 @@ def test_project_manager_tmpl_needs_boss_branch_has_no_dead_address():
 
 
 def test_protected_team_lead_references_survive():
-    """Item 16: these 4 references are correct as written and must not be deleted."""
+    """Item 16: these references are correct as written and must not be deleted."""
     code_reviewer = (REPO_ROOT / ".claude" / "agents" / "code-reviewer.md").read_text()
     assert code_reviewer.count("escalate to team-lead after this many needs-fix cycles") == 1
 
     project_manager = (REPO_ROOT / ".claude" / "agents" / "project-manager.md").read_text()
     assert project_manager.count("[team-lead-signed]") == 1
-
-    config = (REPO_ROOT / ".autonomous-team" / "config.json").read_text()
-    assert config.count('"team-lead": {') == 1

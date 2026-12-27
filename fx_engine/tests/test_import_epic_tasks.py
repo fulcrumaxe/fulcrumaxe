@@ -623,3 +623,39 @@ def test_no_parent_line_when_epic_md_has_no_parent_discussion(tmp_path: Path) ->
 
     _title, body = client.create_calls[0]
     assert "Parent: D#" not in body
+
+
+def test_a_dry_run_makes_no_gh_write(tmp_path: Path, monkeypatch, capsys) -> None:
+    """Every path that would write (two creates, a drift update, the parent index) through the real client."""
+    epic_dir = tmp_path / "epics" / "epic-4-parent-demo"
+    epic_dir.mkdir(parents=True)
+    (epic_dir / "epic.md").write_text("---\nparent_discussion: 900\n---\n# Epic overview\n")
+    write_task(tmp_path / "epics", "epic-4-parent-demo", "1", v1_text(4, "1", title="Drifted task"))
+    write_task(tmp_path / "epics", "epic-4-parent-demo", "2", v1_text(4, "2", title="New v1 task"))
+    write_task(tmp_path / "epics", "epic-4-parent-demo", "3", v0_text(4, "3", title="New v0 task"))
+    drifted = format_title(_mod.task_file.parse_task_file(epic_dir / "1.md")[0])
+    spec_ready = "<!-- STATUS:SPEC_READY SINCE:2026-01-01T00:00:00Z -->\n\nold\n\n<!-- TASK-FILE-SHA:0 -->"
+    calls = []
+
+    def gh(cmd, **_kwargs):
+        calls.append(list(cmd))
+        query = next(arg for arg in cmd if arg.startswith("query="))
+        if "discussions(first" in query:
+            repository = {"discussions": {"nodes": [{"number": 7, "title": drifted}],
+                                          "pageInfo": {"hasNextPage": False, "endCursor": None}}}
+        else:
+            repository = {"discussion": {"id": "D_1", "body": spec_ready}}
+        return subprocess.CompletedProcess(cmd, 0, json.dumps({"data": {"repository": repository}}), "")
+
+    monkeypatch.setattr(_mod.subprocess, "run", gh)
+    code = _mod.main([str(tmp_path), "--repo", "example-org/testproj", "--status", "not-started",
+                      "--parent-index", "900", "--dry-run"])
+
+    out = capsys.readouterr().out
+    assert code == 0, out
+    assert out.count("[dry-run] would create Discussion") == 2
+    assert "Would update #7 for drift" in out and "Would write parent index for D#900" in out
+    assert calls
+    for cmd in calls:
+        assert cmd[:3] == ["gh", "api", "graphql"], cmd
+        assert any(arg.startswith("query=query") for arg in cmd), cmd

@@ -50,6 +50,25 @@ def _reload_server_module():
     return _srv
 
 
+@pytest.fixture(autouse=True)
+def _other_files_keep_their_modules():
+    """These tests import fresh copies of modules. Put back the ones the run had:
+    a later test holds the old module and would patch one copy while calling
+    another."""
+    import fx_engine  # noqa: PLC0415
+
+    names = ("server", "dashboard_origins", "api")
+    before = {n: sys.modules.get(f"fx_engine.{n}") for n in names}
+    yield
+    for name, module in before.items():
+        if module is None:
+            sys.modules.pop(f"fx_engine.{name}", None)
+            fx_engine.__dict__.pop(name, None)
+        else:
+            sys.modules[f"fx_engine.{name}"] = module
+            setattr(fx_engine, name, module)
+
+
 # ---------------------------------------------------------------------------
 # Tests
 # ---------------------------------------------------------------------------

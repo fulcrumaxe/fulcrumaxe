@@ -467,8 +467,6 @@ class TestRPCHandlers:
         monkeypatch.setenv("AUTONOMOUS_TEAM_STATE_DIR", str(tmp_path))
         if "fx_engine.rpc.a2a_tail" in sys.modules:
             del sys.modules["fx_engine.rpc.a2a_tail"]
-        if "fx_engine.state_paths" in sys.modules:
-            del sys.modules["fx_engine.state_paths"]
         import importlib
         import fx_engine.rpc.a2a_tail as tail_mod
         importlib.reload(tail_mod)

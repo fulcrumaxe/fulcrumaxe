@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -32,6 +33,13 @@ TMUX_SCRIPT = REPO_ROOT / "scripts" / "tui-tester" / "tmux-sweep.sh"
 BASELINES_DIR = REPO_ROOT / "tests" / "fixtures" / "tui-baseline"
 
 EXPECTED_SCREEN_COUNT = 11
+
+# The sweep drives the terminal dashboard inside tmux; without either there is
+# nothing to capture.
+_MISSING = ("the dashboard_tui package is not part of this tree"
+            if not (REPO_ROOT / "dashboard_tui").is_dir()
+            else "tmux not available" if shutil.which("tmux") is None else "")
+NEEDS_SWEEP = pytest.mark.skipif(bool(_MISSING), reason=_MISSING or "sweep can run")
 EXPECTED_SCREENS = [
     "home", "prs", "discussions", "loop", "runs",
     "agent_feed", "stats", "pr_detail", "loop_controller",
@@ -213,10 +221,7 @@ class TestTmuxSweep:
     def test_script_exists(self) -> None:
         assert TMUX_SCRIPT.exists(), f"tmux-sweep.sh not found at {TMUX_SCRIPT}"
 
-    @pytest.mark.skipif(
-        subprocess.run(["which", "tmux"], capture_output=True).returncode != 0,
-        reason="tmux not available",
-    )
+    @NEEDS_SWEEP
     def test_produces_11_txt_files(self, tmp_state_dir: Path) -> None:
         """tmux-sweep.sh must produce exactly 11 .txt files in the artifact dir."""
         env = os.environ.copy()
@@ -256,10 +261,7 @@ class TestTmuxSweep:
             f"stdout: {combined[-1000:]}"
         )
 
-    @pytest.mark.skipif(
-        subprocess.run(["which", "tmux"], capture_output=True).returncode != 0,
-        reason="tmux not available",
-    )
+    @NEEDS_SWEEP
     def test_manifest_shape(self, tmp_state_dir: Path) -> None:
         """tmux-sweep.sh must write manifest.json with required fields."""
         env = os.environ.copy()
@@ -294,10 +296,7 @@ class TestTmuxSweep:
         assert "screens_captured" in manifest
         assert manifest["screens_expected"] == EXPECTED_SCREEN_COUNT
 
-    @pytest.mark.skipif(
-        subprocess.run(["which", "tmux"], capture_output=True).returncode != 0,
-        reason="tmux not available",
-    )
+    @NEEDS_SWEEP
     def test_state_dir_not_mutated_outside_tui_tester(self, tmp_state_dir: Path) -> None:
         """tmux-sweep.sh must not modify pre-existing state files.
 
@@ -332,10 +331,7 @@ class TestTmuxSweep:
             all_manifests = list(tui_tester_dir.rglob("manifest.json"))
             assert all_manifests, f"No manifest.json found under {tui_tester_dir}"
 
-    @pytest.mark.skipif(
-        subprocess.run(["which", "tmux"], capture_output=True).returncode != 0,
-        reason="tmux not available",
-    )
+    @NEEDS_SWEEP
     def test_no_dashboard_tui_orphan_after_normal_run(self, tmp_state_dir: Path) -> None:
         """After tmux-sweep.sh exits normally, no dashboard_tui process should remain.
 
@@ -370,10 +366,7 @@ class TestTmuxSweep:
             f"{pgrep_result.stdout.strip()}"
         )
 
-    @pytest.mark.skipif(
-        subprocess.run(["which", "tmux"], capture_output=True).returncode != 0,
-        reason="tmux not available",
-    )
+    @NEEDS_SWEEP
     def test_no_dashboard_tui_orphan_after_interrupt(self, tmp_state_dir: Path) -> None:
         """After tmux-sweep.sh is killed mid-run (SIGTERM), no dashboard_tui should remain.
 

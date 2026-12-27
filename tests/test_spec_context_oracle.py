@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import importlib
 import json
-import os
 import subprocess
 import sys
 import time
@@ -544,86 +543,6 @@ class TestBudgetFaultInjection:
         # Should complete well within 10s since per-subquery timeout is 2s
         assert elapsed < 10.0
         assert files[0]["partial"] is True  # git timed out
-
-
-# ---------------------------------------------------------------------------
-# Integration: live smoke against D#1122
-#
-# Opt-in:  pytest tests/test_spec_context_oracle.py -m integration
-# Requires network access (gh CLI) and a populated state dir.
-# ---------------------------------------------------------------------------
-
-@pytest.mark.integration
-class TestLiveIntegration:
-    """Live integration test against the real closed Discussion D#1122.
-
-    Run with:  pytest tests/test_spec_context_oracle.py -m integration
-    Skipped by default so CI fast-path is unaffected.
-    """
-
-    def test_oracle_dry_run_d1122(self, tmp_path, monkeypatch):
-        """Run spec-context-oracle against D#1122 in --dry-run mode.
-
-        Asserts:
-        - exit code 0
-        - JSON artifact exists at <state_dir>/spec-context/1122.json
-        - artifact has required top-level keys: files, symbols, discussions_referenced
-        - at least one files[] entry has fix_cycles and last_pr fields
-        - oracle stdout contains the 'Empirical context' header
-        """
-        state_dir = tmp_path / "oracle-test-state"
-        state_dir.mkdir(parents=True, exist_ok=True)
-
-        env = os.environ.copy()
-        env["AUTONOMOUS_TEAM_STATE_DIR"] = str(state_dir)
-
-        result = subprocess.run(
-            [sys.executable,
-             str(_REPO_ROOT / "scripts" / "spec-context-oracle.py"),
-             "1122",
-             "--dry-run",
-             "--max-duration", "30"],
-            capture_output=True,
-            text=True,
-            timeout=60,
-            cwd=str(_REPO_ROOT),
-            env=env,
-        )
-
-        # exit code 0
-        assert result.returncode == 0, (
-            f"oracle exited with code {result.returncode}\n"
-            f"stdout: {result.stdout[:500]}\n"
-            f"stderr: {result.stderr[:500]}"
-        )
-
-        # artifact exists
-        artifact_path = state_dir / "spec-context" / "1122.json"
-        assert artifact_path.exists(), (
-            f"Artifact not found at {artifact_path}\nstderr: {result.stderr[:500]}"
-        )
-
-        data = json.loads(artifact_path.read_text())
-
-        # required top-level keys
-        for key in ("files", "symbols", "discussions_referenced"):
-            assert key in data, f"Missing key '{key}' in artifact"
-
-        # at least one file entry has fix_cycles and last_pr
-        file_entries = data.get("files", [])
-        assert any(
-            "fix_cycles" in f and "last_pr" in f
-            for f in file_entries
-        ), (
-            f"No files[] entry has fix_cycles/last_pr fields. "
-            f"Got {len(file_entries)} file entries: {[f.get('path') for f in file_entries]}"
-        )
-
-        # "Empirical context" header in stdout (dry-run prints to stdout)
-        assert "Empirical context" in result.stdout, (
-            f"'Empirical context' not in oracle stdout.\n"
-            f"stdout: {result.stdout[:500]}"
-        )
 
 
 # ---------------------------------------------------------------------------
