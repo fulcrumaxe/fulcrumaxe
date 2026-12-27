@@ -1,8 +1,7 @@
-name: test suite (tests, fx_engine/tests)
+name: test suite (Python)
 
-# The Python tests under tests/ and fx_engine/tests/, once for every push to
-# main. Test files elsewhere in the tree are not run here. It is not a
-# pull-request check: it takes about 25 minutes. The last result is shown at
+# The Python tests under tests/, fx_engine/ and scripts/, once for every push
+# to main. Shell tests are not run here. It is not a pull-request check: it takes about 25 minutes. The last result is shown at
 # the start of the day in the engine's own checkout
 # (scripts/lib/full_suite_line.py).
 #
@@ -25,7 +24,7 @@ permissions:
 
 jobs:
   suite:
-    name: pytest tests/ and fx_engine/tests/
+    name: pytest tests/, fx_engine/ and scripts/
     runs-on: ubuntu-latest
     if: vars.CI_DISABLED != 'true'
     # The suite's own cap is 3600s; this leaves room for checkout and install.

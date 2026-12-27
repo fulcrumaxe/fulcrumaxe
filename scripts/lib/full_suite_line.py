@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Start of the day, in the engine's own checkout: the last run on main of the tests in
-tests/ and fx_engine/tests/.
+"""Start of the day, in the engine's own checkout: the last run on main of the Python
+tests (tests/, fx_engine/ and scripts/).
 
 Prints one short block: green, or red with the first names and the link, or
 "not known" when GitHub does not answer. It never takes more than a few seconds
@@ -77,10 +77,10 @@ def line(repo: str) -> str:
     run = last_run(repo, "completed", until) if repo else {}
     sha = clean(run.get("head_sha", ""))[:7]
     if run.get("conclusion") == "success":
-        return f"Tests in tests/ and fx_engine/tests/ on main: green ({sha})."
+        return f"Python tests on main: green ({sha})."
     if run.get("conclusion") not in ("failure", "timed_out"):
-        return "Tests in tests/ and fx_engine/tests/ on main: not known."
-    out = [f"Tests in tests/ and fx_engine/tests/ on main: RED ({sha}) {clean(run.get('html_url', ''))}"]
+        return "Python tests on main: not known."
+    out = [f"Python tests on main: RED ({sha}) {clean(run.get('html_url', ''))}"]
     names = failed_names(repo, run["id"], until)[:NAMES]
     if names:
         out.append("  Failing tests, names as GitHub reports them:")

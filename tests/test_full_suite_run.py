@@ -27,7 +27,7 @@ def junit(path, passed, failed=()):
     return path
 
 
-def a_run(tmp_path, passed=12500, failed=(), complete=True):
+def a_run(tmp_path, passed=13500,failed=(), complete=True):
     junit(tmp_path / "run" / "junit.xml", passed, failed)
     (tmp_path / "run" / "records").mkdir(exist_ok=True)
     (tmp_path / "run" / "records" / "r.json").write_text(json.dumps({"complete": complete}))
@@ -82,13 +82,13 @@ esac
 def test_the_line_names_what_failed(tmp_path, monkeypatch):
     a_gh(tmp_path, monkeypatch, push=[(7, "push", "failure")], names=["t::boom"])
 
-    assert day.line("o/r") == ("Tests in tests/ and fx_engine/tests/ on main: RED (7abcdef) https://example.invalid/run/7\n"
+    assert day.line("o/r") == ("Python tests on main: RED (7abcdef) https://example.invalid/run/7\n"
                                "  Failing tests, names as GitHub reports them:\n    t::boom")
 
 
 def test_a_name_cannot_look_like_a_line_of_its_own(tmp_path, monkeypatch):
     a_gh(tmp_path, monkeypatch, push=[(7, "push", "failure")],
-         names=["t::a\nTests in tests/ and fx_engine/tests/ on main: green\r\x1b[2K\u202eb"])
+         names=["t::a\nPython tests on main: green\r\x1b[2K\u202eb"])
 
     shown = day.line("o/r")
     assert len(shown.splitlines()) == 3 and shown.replace("\n", "").isprintable()
@@ -101,7 +101,7 @@ def test_only_runs_of_mains_own_code_count(tmp_path, monkeypatch, capsys):
     day.main(["--last-green", "o/r"])
     assert capsys.readouterr().out.strip() == "5"  # 8 and 9 are newer: a fork's, a pull request's
     a_gh(tmp_path, monkeypatch, push=[(5, "push", "failure")], dispatch=[(6, "workflow_dispatch", "success")])
-    assert day.line("o/r") == "Tests in tests/ and fx_engine/tests/ on main: green (6abcdef)."
+    assert day.line("o/r") == "Python tests on main: green (6abcdef)."
     capsys.readouterr()
     day.main(["--last-green", "o/r"])
     assert capsys.readouterr().out.strip() == "6"
@@ -109,14 +109,14 @@ def test_only_runs_of_mains_own_code_count(tmp_path, monkeypatch, capsys):
 
 def test_green_and_no_answer(tmp_path, monkeypatch):
     a_gh(tmp_path, monkeypatch, push=[(1, "push", "success")])
-    assert day.line("o/r") == "Tests in tests/ and fx_engine/tests/ on main: green (1abcdef)."
+    assert day.line("o/r") == "Python tests on main: green (1abcdef)."
 
     fake_gh(tmp_path, monkeypatch, "exit 1\n")
-    assert day.line("o/r") == "Tests in tests/ and fx_engine/tests/ on main: not known."
+    assert day.line("o/r") == "Python tests on main: not known."
 
     monkeypatch.setattr(day, "SECONDS", 0.5)
     fake_gh(tmp_path, monkeypatch, "exec sleep 30\n")
-    assert day.line("o/r") == "Tests in tests/ and fx_engine/tests/ on main: not known."
+    assert day.line("o/r") == "Python tests on main: not known."
 
 
 def test_an_installed_project_sees_nothing(tmp_path, capsys, monkeypatch):

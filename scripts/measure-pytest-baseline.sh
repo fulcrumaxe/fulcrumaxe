@@ -168,7 +168,7 @@ fi
 # No file is at tests/test_next_work.py any more, so the ignore of it hides
 # nothing (fx_engine/tests/test_next_work.py runs). It stays because records are
 # only comparable when this argv is the same.
-PATH_SCOPE_ARGV="python3 -m pytest tests/ fx_engine/tests/ --ignore=archive/ --ignore=tests/test_next_work.py -q --tb=no -p no:cacheprovider"
+PATH_SCOPE_ARGV="python3 -m pytest tests/ fx_engine/ scripts/ --ignore=archive/ --ignore=tests/test_next_work.py -q --tb=no -p no:cacheprovider"
 
 T0=$(date +%s)
 if [ -n "${PYTEST_BASELINE_TEST_ARGV:-}" ]; then
@@ -177,7 +177,7 @@ if [ -n "${PYTEST_BASELINE_TEST_ARGV:-}" ]; then
   EXIT_CODE=$?
 else
   timeout --kill-after=5s "$CAP" env AUTONOMOUS_TEAM_STATE_DIR="$STATE_DIR" \
-    python3 -m pytest tests/ fx_engine/tests/ \
+    python3 -m pytest tests/ fx_engine/ scripts/ \
     --ignore=archive/ --ignore=tests/test_next_work.py \
     -q --tb=no -p no:cacheprovider -p scripts.lib.pytest_hang_report --junit-xml="$JUNIT_XML"
   EXIT_CODE=$?
