@@ -698,6 +698,11 @@ jobs:
       - name: The bash loops merge only the commit with a test result
         run: bash tests/test_loop_merge_receipt.sh
 
+      - name: The cards' gate labels are the ones the merge loop reads
+        run: |
+          python3 -m pytest -q tests/test_gate_label_drift.py
+          bash tests/test_loop_phased_step5.sh
+
       - name: Walk a first day with the installed scripts, layout 1 and layout 2
         run: bash tests/test_day_walk.sh
 
@@ -781,6 +786,9 @@ jobs:
         run: |
           bash tests/test_coldstart_two_repo_layout2.sh
           bash tests/test_coldstart_code_plane.sh
+
+      - name: A push to the code repository carries no other history
+        run: bash tests/test_code_plane_pr.sh
 
       - name: The plans repository's copy follows the code repository
         run: bash tests/test_code_copy.sh

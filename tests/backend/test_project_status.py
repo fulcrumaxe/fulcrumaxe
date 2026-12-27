@@ -41,8 +41,9 @@ def _call_enrich(project=None, *, loop_health=None, active_count=0, catalog_coun
         # Mock: list_agents returns N objects (catalog)
         mock_ac_cls.return_value.list_agents.return_value = ["role"] * catalog_count
 
-        # Patch fleet count_project inside the function's import
-        with patch("fx_engine.fleet.concurrency.count_project", return_value=active_count):
+        # The count is the number of live fleet rows, imported inside the function.
+        rows = [{"role": "executor", "started_at": "2026-01-01T00:00:00Z"}] * active_count
+        with patch("fx_engine.fleet.concurrency.active_agents", return_value=rows):
             return _enrich_project(project)
 
 

@@ -266,10 +266,12 @@ show .autonomous-team/plane-overlay.txt >"$T/overlay.txt"
 check "a line added by hand stays" 1 "$(grep -cx '/mine' "$T/overlay.txt")"
 check "nothing is listed twice" "" "$(sort "$T/overlay.txt" | uniq -d)"
 check "a copied file is not listed" 0 "$(grep -cx '/src/app.txt' "$T/overlay.txt")"
-publish() { bash -c 'source "$1"; _cpp_check_overlay "$2" "$3=x"' _ "$REPO_ROOT/scripts/lib/code-plane-pr.sh" "$T/overlay.txt" "$1" >/dev/null 2>&1; echo $?; }
+publish() { bash -c 'source "$1"; _cpp_check_overlay build "$2" "$3"' _ "$REPO_ROOT/scripts/lib/code-plane-pr.sh" "$T/overlay.txt" "$1" >/dev/null 2>&1; echo $?; }
 for f in roadmap.md docs/plan.md CLAUDE.md .autonomous-team/config.json .claude/new.md; do
   check "$f is refused" 5 "$(publish "$f")"
 done
+check "a call with the old arguments is refused" 2 \
+  "$(bash -c 'source "$1"; _cpp_check_overlay "$2" "CLAUDE.md=x"' _ "$REPO_ROOT/scripts/lib/code-plane-pr.sh" "$T/overlay.txt" >/dev/null 2>&1; echo $?)"
 check "code is not" 0 "$(publish src/app.txt)"
 check "nor is a workflow file of the code" 0 "$(publish .github/workflows/ci.yml)"
 

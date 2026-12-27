@@ -165,6 +165,14 @@ Check a name with `bash scripts/lib/branch-name-guard.sh check <branch>`
 (`--plane code` for a code-plane branch in two-repo mode, where the config prefix
 is `fx/` and that one case is allowed). `code-plane-pr.sh build` and `push` refuse
 an `fx/` branch unless that prefix is configured.
+In two-repo mode the commit message, PR title and PR body are public: no Discussion text,
+plans or private links in them.
+A review fix on such a PR: `git fetch code-plane <branch>`, read the PR head with
+`git rev-parse code-plane/<branch>`, `code-plane-pr.sh build` again with
+`--target-ref <default-ref>` (never the PR head) and `--base-ref <that sha>^`, list every
+file the PR changes, then `push --force --expect <that sha>`. Without `--expect` a forced
+push overwrites only what this worktree last pushed. If the head has moved, the push shows
+the new sha and author: take what is there into your files and build again.
 
 ### Repo Invariant
 
