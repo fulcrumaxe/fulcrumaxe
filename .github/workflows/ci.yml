@@ -659,6 +659,9 @@ jobs:
       - name: A builder's prompt takes the project's own settings
         run: AUTONOMOUS_TEAM_STATE_DIR="$(mktemp -d)" python3 -m pytest -q fx_engine/tests/test_project_paths_lazy.py fx_engine/tests/test_spawn_project_settings.py fx_engine/tests/test_state_owner.py
 
+      - name: No prompt or role card names a git command the sandbox refuses
+        run: AUTONOMOUS_TEAM_STATE_DIR="$(mktemp -d)" python3 -m pytest -q fx_engine/tests/test_prompt_git_commands.py
+
       - name: The sandbox hook installer registers what it says
         run: bash tests/test_install_sandbox_hook.sh
 
