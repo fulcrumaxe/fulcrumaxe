@@ -129,6 +129,9 @@ line.
      pytest <changed_test_paths> -q
      # OR for the full backend suite:
      pytest fx_engine/tests/ -q
+   The engine's own repository only: a scratch tree has no project settings, and its
+   tests stop at collection with "could not resolve a repo slug". Run them there as
+     AUTONOMOUS_TEAM_REPO=example-owner/example-repo pytest <paths> -q
    Include the output in your review. If pre-existing failures exist, note them but do NOT
    let them block the verdict on new code — new code must not introduce NEW failures.
    IMPORTANT: A synthetic test pass in fixtures != feature works. Run the real suite.

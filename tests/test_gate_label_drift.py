@@ -194,8 +194,13 @@ def _extract_applied_labels(text: str) -> set[str]:
     discipline as test_comment_line_is_not_a_call_site for Rule 2.
     """
     found: set[str] = set()
-    found |= set(re.findall(r'--add-label\s+"?([a-zA-Z0-9_-]+)"?', text))
+    # "a bare --add-label on an already-present label" is prose, not a label.
+    found |= set(re.findall(r'--add-label\s+"?(?!on\s)([a-zA-Z0-9_-]+)"?', text))
     found |= set(re.findall(r'apply_label\s+\S+\s+"?([a-zA-Z0-9_-]+)"?', text))
+    # Reviewers apply their pass labels through refresh-gate-label.sh <pr> <label> <sha>.
+    found |= set(re.findall(
+        r'refresh-gate-label\.sh"?\s+(?:\{pr_number\}|\$\{?\w+\}?|\d+)\s+"?([a-zA-Z0-9_-]+)', text
+    ))
     return found
 
 
@@ -405,6 +410,26 @@ def test_unknown_applied_label_fixture_fails():
     known = _known_label_union(fixture_loop, fixture_sweep, fixture_loop)
     unknown = applied - known
     assert unknown == {"security-passed"}
+
+
+@pytest.mark.parametrize("card", [
+    'bash scripts/refresh-gate-label.sh {pr_number} security-passed <reviewed_head_sha>',
+    'bash "$OP_ROOT/scripts/refresh-gate-label.sh" 12 security-passed "$SHA"',
+    'gh pr edit 1 \\\n     --add-label "security-passed"',
+    'source scripts/lib/gh-label.sh && apply_label {pr_number} security-passed',
+])
+def test_every_way_a_card_applies_a_label_is_seen(card):
+    prose = "A bare --add-label on an already-present label is a no-op; refresh-gate-label.sh refuses it.\n"
+    assert _extract_applied_labels(prose + card) == {"security-passed"}
+
+
+def test_an_unknown_label_in_a_real_card_fails(tmp_path, monkeypatch):
+    card = tmp_path / "code-reviewer.md"
+    real = (AGENTS_DIR / "code-reviewer.md").read_text()
+    card.write_text(real.replace("{pr_number} code-review-passed", "{pr_number} code-review-ok"))
+    monkeypatch.setitem(globals(), "AGENTS_DIR", tmp_path)
+    with pytest.raises(AssertionError, match="code-review-ok"):
+        test_applied_labels_are_all_known()
 
 
 # ---------------------------------------------------------------------------

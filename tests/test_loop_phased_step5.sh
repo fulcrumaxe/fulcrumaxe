@@ -12,6 +12,8 @@ set -uo pipefail
 
 REAL_REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SCRIPT="$REAL_REPO_ROOT/scripts/loop-phased-step5.sh"
+# A fresh checkout names no repo anywhere; the arms that test that unset it again.
+export AUTONOMOUS_TEAM_REPO="${AUTONOMOUS_TEAM_REPO:-example-owner/example-repo}"
 # shellcheck source=lib/blackboard-fixture.sh
 source "$REAL_REPO_ROOT/tests/lib/blackboard-fixture.sh"
 # D#2283: this suite used to write its pr_state fixtures straight through
@@ -856,6 +858,7 @@ _write_snapshot_spec_ready "$SNAP_T17" 22211
 _write_pr_state_sec_entry 92100 22211 "merging" "True" 0
 
 # Both code-review-passed and security-review-passed present, trigger fires
+_gate1_export_receipt 92100
 OUTPUT_T17=$(AF_CONTROL_PLANE_CONFIG="$CFG_T17" SNAPSHOT_PATH="$SNAP_T17" \
   STEP5_TEST_MODE=1 SPAWN_AGENT=echo GH_MERGE=echo HOOKS_DISABLED=1 \
   DASHBOARD_TOUCHED=no SECURITY_TRIGGER_RESULT=yes \
@@ -920,6 +923,7 @@ _write_snapshot_spec_ready "$SNAP_T17C" 22213
 
 _write_pr_state_sec_entry 92300 22213 "merging" "False" 0
 
+_gate1_export_receipt 92300
 OUTPUT_T17C=$(AF_CONTROL_PLANE_CONFIG="$CFG_T17C" SNAPSHOT_PATH="$SNAP_T17C" \
   STEP5_TEST_MODE=1 SPAWN_AGENT=echo GH_MERGE=echo HOOKS_DISABLED=1 \
   DASHBOARD_TOUCHED=no SECURITY_TRIGGER_RESULT=no \

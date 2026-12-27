@@ -22,6 +22,7 @@ import pytest
 @pytest.fixture
 def seeded_db(tmp_path, monkeypatch):
     """Point STATS_DB_PATH at a temp file, seed 3 agent_run rows, return modules."""
+    pytest.importorskip("dashboard_tui", reason="needs the dashboard_tui package, which this repository does not ship")
     db_path = str(tmp_path / "dl_test.duckdb")
     monkeypatch.setenv("STATS_DB_PATH", db_path)
 

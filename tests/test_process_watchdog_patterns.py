@@ -127,8 +127,45 @@ def _run_watchdog(args: list[str] | None = None, env_extra: dict[str, str] | Non
     env.setdefault("PATH", "/usr/bin:/bin")
     if env_extra:
         env.update(env_extra)
+    # The reaper under test sees only what the running test started, so
+    # --kill at age 0 cannot reach anybody else's run on this machine.
+    env["PROCESS_WATCHDOG_ONLY_PIDS"] = " ".join(str(p) for p in sorted(_STARTED))
     cmd = ["bash", str(WATCHDOG)] + (args or [])
     return subprocess.run(cmd, capture_output=True, text=True, env=env, check=False)
+
+
+_STARTED: set[int] = set()
+
+
+def _started(*pids: int) -> None:
+    """Record processes this test started: the only ones the reaper may see."""
+    _STARTED.update(pids)
+
+
+@pytest.fixture(autouse=True)
+def _nothing_started_yet():
+    _STARTED.clear()
+    yield
+    _STARTED.clear()
+
+
+def test_reaper_under_test_sees_only_the_processes_the_test_started():
+    """Two identical orphans; only the listed one is looked at, even with --kill."""
+    mine, _ = _spawn_orphaned(["python3", "-m", "pytest", "tests/", "-q"])
+    other, _ = _spawn_orphaned(["python3", "-m", "pytest", "tests/", "-q"])
+    _STARTED.discard(other)
+    try:
+        result = _run_watchdog(["--kill"], env_extra={"PROCESS_WATCHDOG_MAX_AGE_SEC": "0"})
+        assert "KILLED" in (_candidate_line(result.stdout, mine) or ""), result.stdout
+        assert _candidate_line(result.stdout, other) is None, result.stdout
+        assert _read_ppid(other) == 1, "a process the test did not list was signalled"
+        _STARTED.clear()
+        result = _run_watchdog(["--kill"], env_extra={"PROCESS_WATCHDOG_MAX_AGE_SEC": "0"})
+        assert "PID " not in result.stdout.replace("protected PIDs", ""), result.stdout
+        assert _read_ppid(other) == 1, "an empty list must mean no process at all"
+    finally:
+        _kill_orphan_quietly(mine)
+        _kill_orphan_quietly(other)
 
 
 def _spawn_sleeper(argv0: str, extra_argv: list[str] | None = None) -> subprocess.Popen:
@@ -151,6 +188,7 @@ def _spawn_sleeper(argv0: str, extra_argv: list[str] | None = None) -> subproces
         start_new_session=True,
     )
     time.sleep(0.3)  # let exec -a land before the caller inspects /proc
+    _started(proc.pid)
     return proc
 
 
@@ -232,6 +270,7 @@ def test_decoy_outside_repo_not_selected():
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             start_new_session=True,
         )
+        _started(py_proc.pid, js_proc.pid)
         try:
             time.sleep(0.5)
 
@@ -321,6 +360,7 @@ def test_sibling_text_match_is_not_selected():
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         start_new_session=True,
     )
+    _started(proc.pid)
     try:
         time.sleep(0.5)
         cmdline = Path(f"/proc/{proc.pid}/cmdline").read_bytes().replace(b"\0", b" ").decode()
@@ -392,6 +432,7 @@ def test_protected_pid_glob_includes_live_pidfile_and_rejects_stale_one():
         ["sleep", "300"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True
     )
     time.sleep(0.3)
+    _started(live_proc.pid)
     dead_proc = subprocess.Popen(["true"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     dead_pid = dead_proc.pid
     dead_proc.wait(timeout=5)  # now guaranteed not running
@@ -504,6 +545,7 @@ def _spawn_orphaned(argv_tail: list[str], inner: str = "sleep 300; true") -> tup
         for token in result.stdout.split():
             cand = int(token)
             if _read_ppid(cand) == 1:
+                _started(cand)
                 return cand, marker
         time.sleep(0.1)
     raise AssertionError(f"failed to spawn+orphan a process tagged {marker!r}")
@@ -569,6 +611,7 @@ def _spawn_orphaned_wrapper_and_child(
     if child_pid is None:
         raise AssertionError(f"wrapper {wrapper_pid} has no live child tagged {marker!r}")
 
+    _started(wrapper_pid, child_pid)
     return wrapper_pid, child_pid, marker
 
 
@@ -593,6 +636,7 @@ def _spawn_orphaned_argv0_pytest(inner_body: str = "sleep 300; true") -> tuple[i
         for token in result.stdout.split():
             cand = int(token)
             if _read_ppid(cand) == 1:
+                _started(cand)
                 return cand, marker
         time.sleep(0.1)
     raise AssertionError(f"failed to spawn+orphan an argv0=pytest process tagged {marker!r}")
@@ -610,6 +654,7 @@ def _spawn_direct_child(argv_tail: list[str], inner: str = "sleep 300; true") ->
         start_new_session=True,
     )
     time.sleep(0.3)
+    _started(proc.pid)
     return proc
 
 
