@@ -177,8 +177,10 @@ def test_every_command_the_start_of_day_prints_is_there_in_an_installed_project(
     engine = world.project("alpha", 2).engine
     printed = [line for line in (engine / "scripts" / "start-the-day.sh").read_text().splitlines()
                if line.lstrip().startswith(("echo ", "printf "))]
-    named = [path for line in printed for path in re.findall(r"""\bbash ([^\s'"\\);]+)""", line)]
+    named = [path for line in printed for path in re.findall(r"""\bbash (?:\\")?([^\s'"\\);]+)""", line)]
     assert len(named) >= 7, named
+    # quoted, so a folder with a space in its name can be pasted
+    assert not [line for line in printed if re.search(r"\bbash \$SCRIPT_DIR", line)]
     missing = [path for path in named
                if not path.startswith("$SCRIPT_DIR/") or not Path(path.replace("$SCRIPT_DIR", str(engine / "scripts"))).is_file()]
     assert not missing, missing
