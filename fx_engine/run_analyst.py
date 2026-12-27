@@ -37,7 +37,7 @@ from fx_engine import fx_paths, project_paths
 from fx_engine.snapshot_path import SNAPSHOT_PATH
 # Command and message text is filtered, then cut: findings are saved in reports
 # and, when serious, published as a Discussion.
-from hooks.log_redaction import clean as _clean
+from fx_engine.log_filter import clean as _clean
 
 def _engine_root() -> Path:
     # fx_engine/audit_trail.py and the like are engine files (Ruling 145).
@@ -1364,7 +1364,9 @@ def _scan_transcripts(since_seconds: int = 7 * 24 * 3600) -> list[dict]:
                 if name in ("Bash", "Agent"):
                     target = inp.get("command", "") or inp.get("prompt", "") or json.dumps(inp)
                     if _RE_GENERAL_PURPOSE.search(target):
-                        state["general_purpose_hits"].append(_clean(target, 100))
+                        # the structure, not target: that is text made before the filter
+                        state["general_purpose_hits"].append(
+                            _clean(inp.get("command", "") or inp.get("prompt", "") or inp, 100))
 
             for tr in turn.tool_results:
                 content = tr.get("content", "")
@@ -1381,7 +1383,7 @@ def _scan_transcripts(since_seconds: int = 7 * 24 * 3600) -> list[dict]:
                             elif matched_name == "Read":
                                 matched_key = inp2.get("file_path", "")[:60]
                             else:
-                                matched_key = _clean(json.dumps(inp2), 60)
+                                matched_key = _clean(inp2, 60)
                             break
                     state["wrong_premise_err_turns"].append(
                         (turn.turn_idx, matched_name, matched_key)
@@ -3332,7 +3334,8 @@ def scan_single_transcript(transcript_path: str) -> list[dict]:
             if name in ("Bash", "Agent"):
                 target = inp.get("command", "") or inp.get("prompt", "") or json.dumps(inp)
                 if _RE_GENERAL_PURPOSE.search(target):
-                    state["general_purpose_hits"].append(_clean(target, 100))
+                    state["general_purpose_hits"].append(
+                        _clean(inp.get("command", "") or inp.get("prompt", "") or inp, 100))
         for tr in turn.tool_results:
             content = tr.get("content", "")
             is_error = tr.get("is_error", False)
@@ -3343,7 +3346,7 @@ def scan_single_transcript(transcript_path: str) -> list[dict]:
                     if tc.get("id") == tool_use_id or not tool_use_id:
                         matched_name = tc.get("name", "")
                         inp2 = tc.get("input", {})
-                        matched_key = _clean(inp2.get("command", inp2.get("file_path", json.dumps(inp2))), 60)
+                        matched_key = _clean(inp2.get("command", inp2.get("file_path", inp2)), 60)
                         break
                 state["wrong_premise_err_turns"].append(
                     (turn.turn_idx, matched_name, matched_key)
@@ -3594,7 +3597,7 @@ def _live_wrong_premise_retries(turns: list) -> list[dict]:
                         elif matched_name == "Read":
                             matched_key = inp2.get("file_path", "")[:60]
                         else:
-                            matched_key = _clean(json.dumps(inp2), 60)
+                            matched_key = _clean(inp2, 60)
                         break
                 wrong_premise_err_turns.append((t.turn_idx, matched_name, matched_key))
 
@@ -3691,12 +3694,12 @@ def _live_forbidden_subagent_type(turns: list) -> list[dict]:
                     if _RE_GENERAL_PURPOSE.search(
                         subagent_type + " " + json.dumps(inp)
                     ):
-                        general_purpose_hits.append(_clean(json.dumps(inp), 100))
+                        general_purpose_hits.append(_clean(inp, 100))
                         continue
                 # For Bash() check the full command text
                 target = inp.get("command", "") or json.dumps(inp)
                 if _RE_GENERAL_PURPOSE.search(target):
-                    general_purpose_hits.append(_clean(target, 100))
+                    general_purpose_hits.append(_clean(inp.get("command", "") or inp, 100))
 
     if not general_purpose_hits:
         return []

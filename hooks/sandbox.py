@@ -118,7 +118,7 @@ def _write_telemetry(
     tool: str,
     decision: Decision,
     cwd: str,
-    command_or_path: str,
+    command_or_path: object,  # a tool input goes in whole, never as text
     worktree_id: str | None,
 ) -> None:
     """Append one JSON line to the daily telemetry file.
@@ -152,13 +152,13 @@ def _write_telemetry(
 # ---------------------------------------------------------------------------
 
 
-def _allow(tool: str, cwd: str, command_or_path: str, worktree_id: str | None) -> None:
+def _allow(tool: str, cwd: str, command_or_path: object, worktree_id: str | None) -> None:
     """Exit 0 — tool call is allowed."""
     _write_telemetry(tool, Decision(allow=True, reason=""), cwd, command_or_path, worktree_id)
     sys.exit(0)
 
 
-def _block(tool: str, cwd: str, command_or_path: str, worktree_id: str | None, reason: str) -> None:
+def _block(tool: str, cwd: str, command_or_path: object, worktree_id: str | None, reason: str) -> None:
     """Exit 2 — tool call is blocked.  Claude Code surfaces stderr as the rejection message.
 
     D#2246: the old message ended with "Do not retry this operation" and
@@ -624,6 +624,8 @@ def main() -> None:
     tool_name: str = payload.get("tool_name", "")
     tool_input: dict = payload.get("tool_input", {})
     cwd: str = payload.get("cwd", os.getcwd())
+    # What the log records: never text made from tool_input, see log_redaction.
+    logged = tool_input.get("command", "") if tool_name == "Bash" and isinstance(tool_input, dict) else tool_input
 
     # 2. Determine context tier from CWD
     cwd_tier = classify_cwd(cwd)
@@ -639,7 +641,7 @@ def main() -> None:
     #     sub-agent sandbox. See feedback_global_sandbox_multi_team_defer.
     if is_foreign_self_governed(cwd):
         _write_foreign_defer_event(cwd, tool_name, worktree_id)
-        _allow(tool_name, cwd, str(tool_input), worktree_id)
+        _allow(tool_name, cwd, logged, worktree_id)
         return
 
     # 3. Team Lead exemption: if tier is "team_lead", allow everything — but first
@@ -671,7 +673,7 @@ def main() -> None:
                     " meant for a worktree, address it with git -C <path> so a wrong"
                     " path fails loudly instead of landing here.\n"
                 )
-        _allow(tool_name, cwd, str(tool_input), worktree_id)
+        _allow(tool_name, cwd, logged, worktree_id)
         return  # unreachable after sys.exit, but keeps type-checker happy
 
     # 3b. Agent() tool — block from any non-team-lead context.
@@ -686,7 +688,7 @@ def main() -> None:
             )
             _block(tool_name, cwd, _clean(tool_input, 300), worktree_id, agent_decision.reason)
         else:
-            _allow(tool_name, cwd, str(tool_input), worktree_id)
+            _allow(tool_name, cwd, logged, worktree_id)
         return
 
     # 4. For non-team-lead tiers (worktree or untrusted), route by tool type.
@@ -708,7 +710,7 @@ def main() -> None:
         #      names as the worse failure for this file.
         if has_unvettable_span(command):
             _write_unclassified_command_event(cwd=cwd, command=command)
-            _allow(tool_name, cwd, str(tool_input), worktree_id)
+            _allow(tool_name, cwd, logged, worktree_id)
             return  # unreachable — _allow exits
 
         bg_decision = classify_background(tool_input)  # D#2070
@@ -776,12 +778,12 @@ def main() -> None:
                 # EnterWorktree payload's own keys, not the outer envelope's
                 # (cwd/tool_name/tool_input) that main() already records above.
                 record_payload_shape(tool_input, _TELEMETRY_DIR)
-            _allow(tool_name, cwd, str(tool_input), worktree_id)
+            _allow(tool_name, cwd, logged, worktree_id)
 
     else:
         # Unknown tool — allow (hook is registered only for
         # Bash/Edit/Write/Agent/EnterWorktree)
-        _allow(tool_name, cwd, str(tool_input), worktree_id)
+        _allow(tool_name, cwd, logged, worktree_id)
 
 
 if __name__ == "__main__":

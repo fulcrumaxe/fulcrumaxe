@@ -22,7 +22,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fx_engine import project_paths  # noqa: E402
-from hooks.log_redaction import clean as _clean  # noqa: E402
+from fx_engine.log_filter import clean as _clean  # noqa: E402
 
 
 # ---------------------------------------------------------------------------

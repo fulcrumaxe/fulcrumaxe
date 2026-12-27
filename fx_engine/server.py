@@ -40,10 +40,9 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from fx_engine._repo import REPO as _GH_REPO
-from hooks.log_redaction import clean as _clean
+from fx_engine.log_filter import clean as _clean
 from fx_engine._repo import REPO_OWNER as _REPO_OWNER
 from fx_engine._repo import REPO_NAME as _REPO_NAME
-
 from fx_engine.prompt_lane import sdk_lane
 
 from fx_engine import state_paths as _state_paths

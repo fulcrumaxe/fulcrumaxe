@@ -6,6 +6,8 @@ passes through.
 
 ``clean(text, limit)`` filters first and cuts second, so a cut can never leave
 half a secret behind. If the filter itself fails, no command text comes back.
+A dict or list goes in as it is: each text in it is filtered on its own and only
+then written out. Made into text first, its quotes and backslashes hide values.
 
     ... | python3 hooks/log_redaction.py [limit]     filters stdin
 
@@ -14,6 +16,7 @@ Standard library only: the hooks import it on every tool call.
 
 from __future__ import annotations
 
+import json
 import re
 import sys
 
@@ -24,9 +27,12 @@ UNAVAILABLE = "[command text not recorded: the secret filter failed]"
 _NAME = (
     r"(?:token|secret|secrets|password|passwd|passphrase|credentials?"
     r"|api[_-]?key|access[_-]?key(?:[_-]?id)?|secret[_-]?key|private[_-]?key"
-    r"|licen[cs]e[_-]?key|[_-](?:key|pat|pwd|auth|pass))"
-    # GITHUB_TOKEN2, API_TOKEN_PROD, SECRET_KEY_BASE
-    r"(?:[_-]?\d{1,3}|[_-](?:base|prod|production|dev|staging|test|live|ci|old|new))*"
+    r"|licen[cs]e[_-]?key|[_-](?:key|pat|pwd|pw|auth|pass)"
+    # dbPass, and PASS on its own where something is assigned to it
+    r"|(?-i:(?<=[a-z0-9])(?:Pass|Pw))"
+    r"""|(?<![A-Za-z0-9])(?-i:PASS)(?=\\?["']?\]?[ \t]{0,8}[+?]?=))"""
+    # GITHUB_TOKEN2, API_TOKEN_PROD, SECRET_KEY_BASE, TOKEN_VALUE
+    r"(?:[_-]?\d{1,3}|[_-](?:base|prod|production|dev|staging|test|live|ci|old|new|value))*"
 )
 # Every quantifier that can meet a long run is bounded: these run over whole commands.
 _FULL_NAME = r"(?<![\w-])(?:[\w-]{0,64}?)" + _NAME + r"(?![\w-])"
@@ -44,8 +50,19 @@ _QUERY_KEY = re.compile(r"""([?&](?:key|sig|signature|auth)=)([^&#\s"'\\;|<>`]+)
 # NAME=value, name: value, "name": "value", environ['NAME']='value'
 _ASSIGNED = re.compile(
     # not "::", as in a test's name
-    r"(?i)" + _FULL_NAME + r"""(?P<key>\\?["'])?\]?[ \t]{0,8}(?::=|=>|==|=|:(?!:))[ \t]{0,8}"""
+    r"(?i)" + _FULL_NAME + r"""(?P<key>\\?["'])?\]?"""
+    # a written type in between, as in  token: str = 'x'
+    # (only words that are types: anything else after the colon is the value)
+    r"(?:[ \t]{0,8}:[ \t]{0,8}(?:str|string|bytes|SecretStr|Final(?:\[str\])?|Optional\[(?:str|bytes|SecretStr)\])"
+    r"(?:[ \t]?\|[ \t]?(?:None|null|undefined|str|bytes))?(?=[ \t]{1,8}=(?!=)))?"
+    r"[ \t]{0,8}(?::=|=>|==|\+=|\?=|=|:(?!:))[ \t]{0,8}"
 )
+# fish and csh:  set -x NAME value, setenv NAME value
+_SET = re.compile(
+    r"(?i)(?<![\w-])(?:setenv|set[ \t]{1,4}-[A-Za-z]{0,4}x[A-Za-z]{0,4})[ \t]{1,8}" + _FULL_NAME + r"[ \t]{1,8}"
+)
+# The name of a field whose whole value is the secret.
+_SECRET_FIELD = re.compile(r"(?i)authorization|(?:[\w-]{0,64}?)" + _NAME)
 # --name value, also with the value on the next line
 _OPTION = re.compile(
     r"(?i)(?<![\w-])--(?:[\w-]{0,64}?)" + _NAME + r"(?![\w-])(?:[ \t]|\\\r?\n){1,8}(?!--)"
@@ -55,7 +72,11 @@ _AUTHORIZATION = re.compile(
     r"(?P<scheme>(?:bearer|token|basic|apikey|api-key|digest|bot|key|oauth)[ \t]{1,8})?"
 )
 _CURL_USER = re.compile(
-    r"""(?<!\S)(?:-[A-Za-z]{0,8}u|--user)(?:[ \t]{1,8}|=)?(?P<quote>["'])?[^\s:"'-][^\s:"']{0,127}:"""
+    r"""(?<!\S)(?:-[A-Za-z]{0,8}u|--user)(?:[ \t]{1,8}|=)?(?P<quote>\$?["'])?[^\s:"'-][^\s:"']{0,127}:"""
+)
+# curl -u KEY:  with no password, the name before the colon is the key
+_CURL_KEY = re.compile(
+    r"""(?<!\S)((?:-[A-Za-z]{0,8}u|--user)(?:[ \t]{1,8}|=)?(?:\$?["'])?)([^\s:"'-][^\s:"']{0,127})(?=:(?:["'\s]|$))"""
 )
 _BEARER = re.compile(r"(?i)(\bbearer[ \t]{1,8})([A-Za-z0-9._~+/=-]{8,})")
 # scheme://user:password@host, and a long token in place of the user name
@@ -228,7 +249,8 @@ def _option(text: str) -> str:
 
 
 def _curl_user(text: str) -> str:
-    return _each(_CURL_USER, text, lambda m, start: _value(text, start, m.group("quote") or "", False))
+    text = _CURL_KEY.sub(_mask_group, text)
+    return _each(_CURL_USER, text, lambda m, start: _value(text, start, (m.group("quote") or "")[-1:], False))
 
 
 def _authorization(text: str) -> str:
@@ -289,13 +311,33 @@ def redact(text: str) -> str:
     if "curl" in text:
         text = _curl_user(text)
     text = _assigned(text)
+    text = _each(_SET, text, lambda _m, start: _value(text, start, "", False))
     return _option(text)
 
 
+def _filtered(value: object, name: str = "") -> object:
+    """*value* with every text in it filtered; *name* is the field it sits under."""
+    if isinstance(value, str):
+        if value and _SECRET_FIELD.fullmatch(name) and not _only_refers(value):
+            return MASK
+        return redact(value)
+    if isinstance(value, dict):
+        return {redact(str(key)): _filtered(item, str(key)) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_filtered(item, name) for item in value]
+    return value if value is None or isinstance(value, (bool, int, float)) else redact(str(value))
+
+
 def clean(text: object, limit: int | None = None) -> str:
-    """*text* filtered, then cut to *limit*. Never raises, never returns it unfiltered."""
+    """*text* filtered, then cut to *limit*. Never raises, never returns it unfiltered.
+
+    Give it the dict or list itself, not the text of one.
+    """
     try:
-        out = redact(str(text))
+        if isinstance(text, (dict, list, tuple)):
+            out = json.dumps(_filtered(text), ensure_ascii=False)
+        else:
+            out = redact(str(text))
     except Exception:
         out = UNAVAILABLE
     return out if limit is None else out[:limit]

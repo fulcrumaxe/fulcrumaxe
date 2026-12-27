@@ -29,7 +29,7 @@ from __future__ import annotations
 import re
 from typing import Iterable
 
-from hooks.log_redaction import clean as _clean
+from fx_engine.log_filter import clean as _clean
 
 # ---------------------------------------------------------------------------
 # Patterns

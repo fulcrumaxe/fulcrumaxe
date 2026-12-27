@@ -63,7 +63,8 @@ CACHED_JOBS_FILE="${DISPATCHER_JOBS_CACHE_FILE:-$FX_DIR/jobs-cache.json}"
 # ── Utility: log scrubber ─────────────────────────────────────────────────────
 scrub_secrets() {
     # The engine's shared filter, then the older GH_TOKEN, key and header rules.
-    python3 "$SCRIPT_DIR/../../hooks/log_redaction.py" | sed \
+    # Without the filter nothing is written; the job is not disturbed.
+    { python3 "$SCRIPT_DIR/../../hooks/log_redaction.py" 2>/dev/null || cat >/dev/null; } | sed \
         -e 's/GH_TOKEN=[^ \t]*/GH_TOKEN=REDACTED/g' \
         -e 's/ANTHROPIC_API_KEY=[^ \t]*/ANTHROPIC_API_KEY=REDACTED/g' \
         -e 's/Authorization:[[:space:]]*[Bb]earer[[:space:]]*[^ \t]*/Authorization: Bearer REDACTED/gi' \

@@ -24,7 +24,7 @@ is() { # <what> <expected> <got>
 
 PROJ="$TMP/proj"
 mkdir -p "$PROJ/.autonomous-team" "$TMP/bin" "$TMP/home" "$TMP/state" "$TMP/fleet" "$TMP/session/tasks"
-cp -r "$SOURCE_ROOT/scripts" "$SOURCE_ROOT/fx_engine" "$PROJ/"
+cp -r "$SOURCE_ROOT/scripts" "$SOURCE_ROOT/fx_engine" "$SOURCE_ROOT/hooks" "$PROJ/"
 printf '{"repo": "example/throwaway"}\n' > "$PROJ/.autonomous-team/project.json"
 printf '{"repo": "example/throwaway"}\n' > "$PROJ/.autonomous-team/config.json"
 git -C "$PROJ" init -q

@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from fx_engine import project_paths
-from hooks.log_redaction import clean as _clean
+from fx_engine.log_filter import clean as _clean
 
 
 

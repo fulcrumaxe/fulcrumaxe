@@ -9,8 +9,9 @@ Run with:
 
 from __future__ import annotations
 
-import io
 import argparse
+import ast
+import io
 import json
 import os
 import shutil
@@ -126,7 +127,8 @@ def test_no_part_of_a_value_is_left(command):
 @pytest.mark.parametrize(
     "unit",
     ["token=\"", "token='", "\\", "token=\\\"", '"', "'", "token=$(", "token=a'b'", "authorization: ", "-u a:",
-     "vercel ", "docker login ", "-----BEGIN PRIVATE KEY-----", "?key="],
+     "vercel ", "docker login ", "-----BEGIN PRIVATE KEY-----", "?key=", "-u a", "token: a, ", "set -x token ",
+     "PASS"],
 )
 def test_a_long_input_is_filtered_quickly(unit):
     from hooks.log_redaction import clean
@@ -536,3 +538,153 @@ def test_the_python_side_creates_it_private(tmp_path, loose_umask):
     )
     assert done.returncode == 0, done.stderr
     assert _mode(tmp_path / "made") == 0o700
+
+
+# --- structures, not their text ----------------------------------------------
+
+# Readable once Python had put its own quotes and backslashes around them.
+_QUOTED_BY_PYTHON = {
+    "escaped-json": 'curl -d "{\\"password\\":\\"' + VALUE + '\\"}" https://h',
+    "two-kinds-of-quote": f"curl -u 'me:{VALUE}' -d \"x=1\" https://h",
+    "next-line": f"tool --token \\\n{VALUE}",
+}
+
+
+@pytest.mark.parametrize("command", _QUOTED_BY_PYTHON.values(), ids=_QUOTED_BY_PYTHON.keys())
+def test_the_team_lead_log_reads_the_command_itself(sandbox, tmp_path, monkeypatch, command):
+    monkeypatch.setattr(sandbox, "classify_cwd", lambda _cwd: "team_lead")
+    monkeypatch.setattr(sandbox, "is_foreign_self_governed", lambda _cwd: False)
+    payload = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(tmp_path)}
+    assert _run_hook(sandbox, monkeypatch, payload) == 0
+    written = _rows(tmp_path / "events")
+    assert "REDACTED" in written and VALUE not in written
+
+
+@pytest.mark.parametrize("command", _QUOTED_BY_PYTHON.values(), ids=_QUOTED_BY_PYTHON.keys())
+def test_each_text_of_a_structure_is_filtered_before_it_is_written_out(command):
+    from hooks.log_redaction import clean
+
+    out = clean({"prompt": command, "more": [command, {"n": 3}]})
+    assert VALUE not in out and '"n": 3' in out
+
+
+def test_a_field_named_for_a_secret_is_masked_whole():
+    from hooks.log_redaction import clean
+
+    out = clean({"api_key": VALUE, "headers": {"Authorization": f"Splunk {VALUE}"}, "file_path": "src/a.py"})
+    assert VALUE not in out and "src/a.py" in out
+
+
+_MORE_SPELLINGS = {
+    "typed-python": f"token: str = '{VALUE}'",
+    "typed-optional": f"api_key: Optional[str] = \"{VALUE}\"",
+    "typed-typescript": f"const token: string = '{VALUE}'",
+    "appended": f"TOKEN+={VALUE} make",
+    "make-default": f"API_KEY ?= {VALUE}",
+    "curl-key-no-password": f"curl -u {VALUE}: https://h",
+    "curl-ansi-quotes": f"curl -u $'a:{VALUE}' https://h",
+    "fish": f"set -x API_TOKEN {VALUE}",
+    "csh": f"setenv DB_PASSWORD {VALUE}",
+    "pass": f"PASS={VALUE} make",
+    "db-pw": f"DB_PW={VALUE} make",
+    "camel-case": f"dbPass = '{VALUE}'",
+    "token-value": f"TOKEN_VALUE={VALUE} make",
+    "words-after-the-value": f"secret: {VALUE}, user = bob",
+}
+
+
+@pytest.mark.parametrize("command", _MORE_SPELLINGS.values(), ids=_MORE_SPELLINGS.keys())
+def test_more_spellings_are_masked(command):
+    from hooks.log_redaction import clean
+
+    out = clean(command)
+    assert VALUE not in out and "REDACTED" in out
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "BYPASS=1 make && COMPASS=north make",
+        "echo 'Gate 1: PASS (12 tests)' && echo PASS: done",
+        "try:\n    run()\nexcept ValueError:\n    pass",
+        "set -x; pytest tests -q",
+        "set -euxo pipefail",
+    ],
+)
+def test_words_that_only_look_alike_are_kept(command):
+    from hooks.log_redaction import clean
+
+    assert clean(command) == command
+
+
+def _made_into_text(source: str) -> list[int]:
+    """Lines where a whole tool input or payload is turned into text."""
+    def whole(node) -> bool:
+        return isinstance(node, ast.Name) and node.id in ("tool_input", "payload", "logged")
+
+    found = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Call):
+            called = node.func.id if isinstance(node.func, ast.Name) else getattr(node.func, "attr", "")
+            if called in ("str", "repr", "format", "dumps") and any(map(whole, node.args)):
+                found.append(node.lineno)
+        elif isinstance(node, ast.FormattedValue) and whole(node.value):
+            found.append(node.lineno)
+        elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mod) and whole(node.right):
+            found.append(node.lineno)
+    return found
+
+
+def test_no_hook_makes_text_of_a_tool_input_before_the_filter():
+    planted = "a = str(tool_input)\nb = json.dumps(tool_input)\nc = f'{tool_input}'\nd = '%s' % payload\n"
+    assert sorted(_made_into_text(planted)) == [1, 2, 3, 4]
+    for hook in sorted((_REPO / "hooks").glob("*.py")):
+        assert _made_into_text(hook.read_text()) == [], hook.name
+
+
+@pytest.mark.parametrize("command", _QUOTED_BY_PYTHON.values(), ids=_QUOTED_BY_PYTHON.keys())
+def test_the_run_analyst_filters_an_input_before_it_writes_it_out(tmp_path, monkeypatch, command):
+    monkeypatch.setenv("AUTONOMOUS_TEAM_REPO", "acme/widget")
+    from fx_engine import run_analyst
+
+    asked = {"type": "tool_use", "id": "t1", "name": "Agent",
+             "input": {"subagent_type": "general-purpose", "description": command}}
+    failed = {"type": "tool_result", "tool_use_id": "t1", "is_error": True, "content": "no such file"}
+    turns = [{"type": "assistant", "message": {"role": "assistant", "content": [asked]}},
+             {"type": "user", "message": {"role": "user", "content": [failed]}}]
+    transcript = tmp_path / "agent-abc.jsonl"
+    transcript.write_text("".join(json.dumps(turn) + "\n" for turn in turns))
+    findings = run_analyst.scan_single_transcript(str(transcript))
+    assert findings
+    assert VALUE not in json.dumps(findings)
+
+
+def test_the_watchdog_filters_a_command_line_before_it_prints_or_posts_it():
+    script = (_REPO / "scripts" / "process-watchdog.sh").read_text()
+    shown = [line for line in script.splitlines() if line.strip().startswith("cmd=$(")]
+    assert len(shown) == 2 and all("log_redaction.py" in line for line in shown)
+
+
+# --- without the filter the work goes on ---------------------------------------
+
+
+@pytest.mark.parametrize(
+    "script,function",
+    [("scripts/subagent-stop-hook.sh", "_filtered"), ("scripts/schedule/dispatcher.sh", "scrub_secrets")],
+)
+def test_a_shell_writer_without_the_filter_reads_on_and_writes_nothing(tmp_path, script, function):
+    lines = (_REPO / script).read_text().splitlines()
+    start = next(i for i, line in enumerate(lines) if line.startswith(function + "()"))
+    end = start if lines[start].endswith("}") else lines.index("}", start)
+    run = "set -o pipefail\nSCRIPT_DIR=" + str(tmp_path / "a" / "b") + "\n" + "\n".join(lines[start:end + 1])
+    run += f"\nhead -c 2000000 /dev/zero | {function}\necho \"rc=${{PIPESTATUS[0]}},$?\""
+    done = subprocess.run(["bash", "-c", run], capture_output=True, text=True, timeout=60)
+    assert done.stdout == "rc=0,0\n", done.stderr
+
+
+def test_an_engine_writer_without_the_filter_still_runs(tmp_path):
+    shutil.copytree(_REPO / "fx_engine", tmp_path / "fx_engine", ignore=shutil.ignore_patterns("__pycache__"))
+    code = "from fx_engine.log_filter import clean; print(clean('TOKEN=abc', 500))"
+    done = subprocess.run([sys.executable, "-c", code], cwd=tmp_path, capture_output=True, text=True, timeout=60,
+                          env={k: v for k, v in os.environ.items() if k != "PYTHONPATH"})
+    assert done.stdout.startswith("[command text not recorded"), done.stderr
