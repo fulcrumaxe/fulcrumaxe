@@ -52,9 +52,11 @@ def server_env(tmp_path_factory):
     of the engine has no config of its own. The gate is off, and what a test
     changes through the server lands in this file.
     """
-    config = tmp_path_factory.mktemp("api") / "config.json"
+    home = tmp_path_factory.mktemp("api")
+    config = home / "config.json"
     config.write_text(json.dumps({"gates": {"allow_claude_spawn": False}}), encoding="utf-8")
-    return {**os.environ, "AF_CONTROL_PLANE_CONFIG": str(config)}
+    return {**os.environ, "AF_CONTROL_PLANE_CONFIG": str(config),
+            "AUTONOMOUS_TEAM_STATE_DIR": str(home / "state")}
 
 
 @pytest.fixture

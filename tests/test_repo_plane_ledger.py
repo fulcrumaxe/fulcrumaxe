@@ -236,16 +236,11 @@ def test_the_guard_is_a_step_in_a_workflow():
     .autonomous-team/config.json matches no route at all. The cutover IS that
     PR, so the gate would not have run on the one change it guards.
     """
-    assert CI_GUARD.exists()
-    wired = [
-        wf for wf in WORKFLOWS.glob("*.yml")
-        if CI_GUARD.name in wf.read_text()
-    ]
-    assert wired, (
-        f"{CI_GUARD.name} is referenced by no workflow — the repo-plane audit "
-        f"runs nowhere. Workflows checked: "
-        f"{[w.name for w in WORKFLOWS.glob('*.yml')]}"
-    )
+    # A workflow runs run-guards.sh, which runs every script it finds in scripts/ci/.
+    assert "bash scripts/ci/run-guards.sh" in (WORKFLOWS / "ci.yml").read_text()
+    listed = subprocess.run(["bash", str(REPO_ROOT / "scripts" / "ci" / "run-guards.sh"), "--list"],
+                            capture_output=True, text=True, timeout=60, check=True)
+    assert CI_GUARD.name in listed.stdout.split(), listed.stdout
 
 
 def test_the_guard_passes_on_this_tree():
@@ -322,7 +317,6 @@ BASH_SPLITS = {
         ("issues/${pr_num}/labels/code-review-passed", audit.CODE),
         ('issues/${pr_num}/labels" -f labels[]', audit.CODE),
         ('gh pr comment "$pr_num" --body "$_qg_comment_body"', audit.CODE),
-        ('gh pr comment "$pr_num" --body "$_qg_comment_body"', audit.CODE),
         ("--json labels --jq '[.labels[].name]'", audit.CODE),
         ("gh pr merge $pr_num --squash", audit.CODE),
         ("--json body --jq '.body'", audit.CODE),
@@ -362,6 +356,32 @@ def _bash_gh_findings(rel: str):
         f for f in audit.scan_bash(path, path.read_text())
         if f.kind in ("gh_call", "embedded_gh_call")
     ]
+
+
+def test_the_owner_wait_comment_goes_to_the_code_plane():
+    """The wait comment is posted by a sourced function, which the gh scan cannot follow."""
+    script = (REPO_ROOT / "scripts" / "team-lead-iteration.sh").read_text()
+    calls = [line.split()[1] for line in script.splitlines()
+             if line.strip().startswith("post_owner_wait_comments ")]
+    assert calls == ['"$CODE_REPO"']
+
+
+def test_the_lead_time_query_reads_the_code_plane_unless_a_repo_is_named(monkeypatch, tmp_path):
+    """The repo is a parameter here, so the gh scan cannot tell which plane it is."""
+    from fx_engine import release_manager
+
+    asked = []
+
+    def gh(cmd, **_kwargs):
+        asked.append(cmd[cmd.index("--repo") + 1])
+        return subprocess.CompletedProcess(cmd, 0, "[]", "")
+
+    monkeypatch.setattr(release_manager, "CODE_REPO", "example-org/product")
+    monkeypatch.setattr(release_manager.subprocess, "run", gh)
+    release_manager.compute_dora_snapshot(releases_dir=tmp_path)
+    release_manager.compute_dora_snapshot(releases_dir=tmp_path, repo="example-org/other")
+
+    assert asked == ["example-org/product", "example-org/other"]
 
 
 @pytest.mark.parametrize("rel", sorted(BASH_SPLITS))
@@ -417,7 +437,7 @@ PY_CODE_PLANE_SITES = {
     "fx_engine/loop_metrics_counters.py": 1,
     "fx_engine/quality_scorer.py": 2,
     "fx_engine/red_main_check.py": 1,
-    "fx_engine/release_manager.py": 2,
+    "fx_engine/release_manager.py": 1,  # the lead-time query has its own test below
     "fx_engine/run_analyst.py": 3,
     "fx_engine/spawn_queue.py": 1,
     "fx_engine/team_status.py": 2,

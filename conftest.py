@@ -74,6 +74,12 @@ except OSError:  # no home to write in
     _HOME = tempfile.mkdtemp(prefix="fx-test-home-")
 os.environ["HOME"] = _HOME
 os.environ.pop("XDG_CONFIG_HOME", None)
+# The same for runtime state: a shell that names the real state folder would
+# have the tests, and the servers they start, write to it (a budget reset among
+# other things).
+os.environ["AUTONOMOUS_TEAM_STATE_DIR"] = os.path.join(_HOME, "state")
+os.makedirs(os.environ["AUTONOMOUS_TEAM_STATE_DIR"])
+os.environ.pop("STATS_DB_PATH", None)
 _STAND_IN = os.path.join(_HOME, ".local", "bin", "claude")
 os.makedirs(os.path.dirname(_STAND_IN))
 with open(_STAND_IN, "w", encoding="utf-8") as _f:

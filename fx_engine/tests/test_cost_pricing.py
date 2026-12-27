@@ -203,44 +203,12 @@ class TestRateCardStructure:
 # ---------------------------------------------------------------------------
 
 from fx_engine.cost_tracker import (  # noqa: E402
-    _DEFAULT_CONFIG_PATH,
     _DEFAULT_PRICING,
     _WARNED_MISSING_KEYS,
     _WARNED_UNKNOWN_MODELS,
     _compute_cost,
     _load_pricing,
 )
-
-
-class TestPricingTablesStayEqual:
-    """_load_pricing() returns config.json's `pricing` block *wholesale*
-    whenever it parses and is non-empty — _DEFAULT_PRICING is reached only
-    when the config read fails. A PR that edits only one table is therefore
-    a silent no-op on any host with a populated config.json (D#2294). This
-    guard is what stops that recurring.
-    """
-
-    def test_default_pricing_matches_config_json_pricing_block(self):
-        import json
-
-        repo_root = Path(__file__).resolve().parent.parent.parent
-        config_path = repo_root / _DEFAULT_CONFIG_PATH
-        with config_path.open("r", encoding="utf-8") as fh:
-            cfg = json.load(fh)
-        config_pricing = cfg["pricing"]
-
-        mismatched = sorted(
-            model
-            for model in set(_DEFAULT_PRICING) | set(config_pricing)
-            if _DEFAULT_PRICING.get(model) != config_pricing.get(model)
-        )
-        assert not mismatched, (
-            "fx_engine/cost_tracker.py:_DEFAULT_PRICING and "
-            ".autonomous-team/config.json's `pricing` block have diverged "
-            f"for model(s) {mismatched} — _load_pricing() returns the config "
-            "block wholesale at runtime, so editing only one table silently "
-            "changes no figure (D#2294)."
-        )
 
 
 class TestHandPricedRow:

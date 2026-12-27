@@ -78,7 +78,12 @@ _PER_FEATURE_DIRS = ("fx_engine/rpc", "fx_engine/stats", "scripts/lib")
 # rather than silently dropped — if some other non-identifier basename shows
 # up in these directories later, the test below fails loudly instead of
 # quietly skipping it too.
-_NON_IDENTIFIER_EXCEPTIONS = {"scripts/lib/cross-file-detector.py"}
+# The other two are the same case: they are run as scripts.
+_NON_IDENTIFIER_EXCEPTIONS = {
+    "scripts/lib/cross-file-detector.py",
+    "scripts/lib/coldstart-gate-selfcheck.py",
+    "scripts/lib/customer-ci-workflow.py",
+}
 
 
 def _per_feature_py_files() -> list[Path]:

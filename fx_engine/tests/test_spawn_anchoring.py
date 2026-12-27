@@ -51,11 +51,11 @@ def test_repo_root_is_derived_from_this_scripts_own_location():
 
 
 def test_role_cards_resolve_under_repo_root_not_a_pr_tree():
-    """spawn-agent.sh:639,:1102 — both role-card read sites are anchored to
-    ${REPO_ROOT}/.claude/agents/, not to any path derived from the PR being
-    worked on."""
-    assert '_ROLE_CARD="${REPO_ROOT}/.claude/agents/${ROLE}.md"' in _SPAWN_AGENT_SH
-    assert '_ROLE_CARD_PATH="${REPO_ROOT}/.claude/agents/${ROLE}.md"' in _SPAWN_AGENT_SH
+    """spawn-agent.sh: both role-card read sites resolve against the operator's
+    project root, not against any path derived from the PR being worked on."""
+    assert 'PROJECT_ROOT="$(fx_project_root)"' in _SPAWN_AGENT_SH
+    assert '_ROLE_CARD="$(fx_role_card_path "$ROLE" "$PROJECT_ROOT")"' in _SPAWN_AGENT_SH
+    assert '_ROLE_CARD_PATH="$(fx_role_card_path "$ROLE" "$PROJECT_ROOT")"' in _SPAWN_AGENT_SH
 
 
 def test_prompt_assembly_runs_with_pythonpath_pinned_to_repo_root():
@@ -104,7 +104,9 @@ def test_every_settings_hook_command_is_anchored_to_claude_project_dir():
     hook_commands = [c for c in commands if "hooks/" in c]
     assert hook_commands, "expected at least one hooks/ reference in .claude/settings.json"
     for command in hook_commands:
-        assert "$CLAUDE_PROJECT_DIR/hooks/" in command, (
+        paths = [word.strip("\"'") for word in command.split() if "hooks/" in word]
+        assert all(p.startswith(("$CLAUDE_PROJECT_DIR/hooks/", "$CLAUDE_PROJECT_DIR/scripts/hooks/"))
+                   for p in paths), (
             f"hook command is not anchored to $CLAUDE_PROJECT_DIR: {command!r} — this "
             "would resolve relative to whatever tree the hook process happens to run "
             "from, including a PR checkout, rather than the operator's own hooks/."

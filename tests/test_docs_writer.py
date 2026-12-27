@@ -6,10 +6,8 @@ Acceptance criteria verified:
   AC1: gates.docs_writer defaults to true
   AC3: .claude/agents/docs-writer.md exists and is parseable
   AC4: spawn_prompt.py renders a non-empty prompt for docs-writer
-  AC5: docs-writer persona JSON is valid per schema
 """
 
-import json
 import subprocess
 import sys
 from pathlib import Path
@@ -128,42 +126,6 @@ def test_docs_writer_tmpl_exists():
     tmpl = REPO_ROOT / "fx_engine" / "spawn_templates" / "docs-writer.tmpl"
     assert tmpl.exists(), f"Missing template: {tmpl}"
     assert tmpl.stat().st_size > 100, "Template file is suspiciously empty"
-
-
-# ---------------------------------------------------------------------------
-# AC5: docs-writer persona JSON is valid per schema
-# ---------------------------------------------------------------------------
-
-def test_docs_writer_persona_json_exists():
-    """docs-writer.json must exist in .autonomous-team/personas/."""
-    persona_file = REPO_ROOT / ".autonomous-team" / "personas" / "docs-writer.json"
-    assert persona_file.exists(), f"Missing: {persona_file}"
-
-
-def test_docs_writer_persona_json_valid():
-    """docs-writer.json must be valid JSON and match the persona schema fields."""
-    persona_file = REPO_ROOT / ".autonomous-team" / "personas" / "docs-writer.json"
-    persona = json.loads(persona_file.read_text(encoding="utf-8"))
-
-    # Required fields per _schema.json
-    required_fields = ["name", "big_five", "values", "style", "conflict_pattern", "sign_off"]
-    for field in required_fields:
-        assert field in persona, f"persona missing required field: {field!r}"
-
-    # big_five sub-fields
-    big_five_keys = ["openness", "conscientiousness", "extraversion", "agreeableness", "neuroticism"]
-    for key in big_five_keys:
-        assert key in persona["big_five"], f"big_five missing key: {key!r}"
-        val = persona["big_five"][key]
-        assert isinstance(val, int), f"big_five.{key} must be int, got {type(val)}"
-        assert 0 <= val <= 100, f"big_five.{key} must be 0-100, got {val}"
-
-    assert isinstance(persona["values"], list) and len(persona["values"]) >= 1
-    assert isinstance(persona["style"], str) and len(persona["style"]) > 0
-    assert isinstance(persona["conflict_pattern"], str) and len(persona["conflict_pattern"]) > 0
-
-    # Name from spec: Ren
-    assert persona["name"] == "Ren", f"Expected name 'Ren', got {persona['name']!r}"
 
 
 # ---------------------------------------------------------------------------

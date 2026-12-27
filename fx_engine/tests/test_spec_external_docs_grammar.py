@@ -317,7 +317,9 @@ class TestNodeBuiltinSetComplete:
             timeout=10,
         )
         assert result.returncode == 0, result.stderr
-        live = set(json.loads(result.stdout))
+        # Newer Node also lists modules that exist only as "node:<name>"; the
+        # detector passes over every "node:" specifier without the list.
+        live = {name for name in json.loads(result.stdout) if not name.startswith("node:")}
         assert set(_NODE_BUILTIN_MODULES) == live
         assert len(_NODE_BUILTIN_MODULES) == 68
 
