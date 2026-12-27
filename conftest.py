@@ -103,8 +103,14 @@ def _guard(monkeypatch):
     monkeypatch.setenv("AF_CLAUDE_BIN", _STAND_IN)
     monkeypatch.setenv("PATH", f"{os.path.dirname(_STAND_IN)}{os.pathsep}{os.environ.get('PATH', os.defpath)}")
 
+    session = os.getpid()
+
     def refuse(path, *args):
-        raise AssertionError(f"a test tried to replace itself with {path!r}")
+        said = f"a test tried to replace itself with {path!r}"
+        if os.getpid() != session:  # a fork: raising would let it carry on as a second pytest
+            os.write(2, (said + "\n").encode())
+            os._exit(97)
+        raise AssertionError(said)
     for name in ("execv", "execve", "execvp", "execvpe"):
         monkeypatch.setattr(os, name, refuse)
 

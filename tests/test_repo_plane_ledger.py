@@ -322,7 +322,7 @@ BASH_SPLITS = {
         ("issues/${pr_num}/labels/code-review-passed", audit.CODE),
         ('issues/${pr_num}/labels" -f labels[]', audit.CODE),
         ('gh pr comment "$pr_num" --body "$_qg_comment_body"', audit.CODE),
-        ("gh pr comment $pr_num --body 'All reviews passed", audit.CODE),
+        ('gh pr comment "$pr_num" --body "$_qg_comment_body"', audit.CODE),
         ("--json labels --jq '[.labels[].name]'", audit.CODE),
         ("gh pr merge $pr_num --squash", audit.CODE),
         ("--json body --jq '.body'", audit.CODE),
