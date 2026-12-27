@@ -57,84 +57,21 @@ jobs:
     timeout-minutes: 75
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-
-      - name: Install dependencies
+      - run: python3 -m pip install -r requirements.txt aiohttp
+      - name: Test files outside tests/ and fx_engine/tests/
         run: |
-          python3 -m pip install --upgrade pip
-          python3 -m pip install -r requirements.txt
-
-      # Recorded in the log on purpose. pytest was undeclared until recently
-      # and arrived transitively at whatever version resolution happened to
-      # pick, which is what made every previous count non-portable. If the two
-      # dispatches ever disagree, the first thing to rule out is that they
-      # resolved different versions of the thing doing the measuring.
-      - name: Record the measuring environment
-        run: |
-          python3 --version
-          python3 -m pytest --version
-          echo "nproc: $(nproc)"
-          echo "runner: ${{ runner.os }} / ${{ runner.arch }}"
-          echo "sha: ${{ github.sha }}"
-
-      # The existing measurement harness, unchanged in what it measures. It
-      # owns the exact pytest argv the committed baseline was recorded under
-      # (an argv mismatch makes the two sets formally incomparable, and the
-      # record differ refuses to compare them rather than quietly merging
-      # them), the per-command scratch AUTONOMOUS_TEAM_STATE_DIR, the
-      # timeout --kill-after wrapper, and the record it emits.
-      #
-      # --cap-seconds raises the arm's 1800s cap, which was chosen against a
-      # 12-vCPU host and is a guess rather than a bound on a 2-vCPU one.
-      # --junit-out keeps the raw junit-xml so it can be uploaded alongside
-      # the record; without it the harness deletes its scratch copy.
-      - name: Measure the full suite
-        run: |
-          bash scripts/measure-pytest-baseline.sh \
-            --arm idle \
-            --out "$RUNNER_TEMP/probe/records" \
-            --junit-out "$RUNNER_TEMP/probe/junit.xml" \
-            --cap-seconds 3600
-
-      - name: Summarise the record
-        run: |
-          python3 - "$RUNNER_TEMP/probe/records" <<'PY'
-          import json, pathlib, sys
-
-          records = sorted(pathlib.Path(sys.argv[1]).glob("*.json"))
-          if not records:
-              sys.exit("no record was written")
-          record = json.loads(records[-1].read_text())
-          bad = sorted(
-              o["node_id"]
-              for o in record["outcomes"]
-              if o["outcome"] in {"failure", "error"}
-          )
-          print(f"complete:          {record['complete']}")
-          print(f"timed_out:         {record.get('timed_out')}")
-          print(f"exit_code:         {record['exit_code']}")
-          print(f"duration_seconds:  {record['duration_seconds']}")
-          print(f"host:              {record['host']}")
-          print(f"nproc:             {record['load']['nproc']}")
-          print(f"argv:              {record['path_scope']['argv']}")
-          if not record["complete"]:
-              sys.exit("no result: the suite did not finish, so nothing is known about failures")
-          print(f"bad (failure+error): {len(bad)}")
-          for node_id in bad:
-              print(f"  {node_id}")
-          PY
-
-      - name: Upload junit-xml and record
+          mapfile -t files < <(git ls-files | grep -E '(^|/)test_[^/]*\.py$' | grep -vE '^(tests|fx_engine/tests)/')
+          echo "${#files[@]} files"
+          AUTONOMOUS_TEAM_STATE_DIR="$(mktemp -d)" timeout -k 5 1500 python3 -m pytest "${files[@]}" \
+            -q --tb=short -p no:cacheprovider --junit-xml="$RUNNER_TEMP/outside.xml"
+      - uses: actions/upload-artifact@v4
         if: always()
-        uses: actions/upload-artifact@v4
         with:
-          name: pytest-portability-probe-${{ github.run_id }}
-          path: ${{ runner.temp }}/probe/
-          if-no-files-found: error
-          retention-days: 30
+          name: outside-tests
+          path: ${{ runner.temp }}/outside.xml
