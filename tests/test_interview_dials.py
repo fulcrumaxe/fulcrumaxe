@@ -6,6 +6,7 @@ import json
 import os
 import shlex
 import subprocess
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -180,8 +181,10 @@ def test_nothing_changes_while_a_temporary_level_runs(operator, tmp_path, capsys
                                            "identity": {"boss_github_username": "octo-person"}}}))
     assert generate.main(["--answers", str(path), "--out", str(tmp_path / "out"), "--apply-dials"]) == 0
 
-    until = f"2030-01-{20 if len(levels) > 1 else 10}T00:00:00+00:00"
-    assert f"{name}: a temporary level runs until {until}, so nothing was changed" in capsys.readouterr().out
+    end = datetime.fromisoformat(f"2030-01-{20 if len(levels) > 1 else 10}T00:00:00+00:00")
+    out = capsys.readouterr().out
+    assert f"{name}: a temporary level runs until {end.astimezone():%Y-%m-%d %H:%M %Z}, so nothing was changed" in out
+    assert "Changing a dial yourself" in out
     assert registry_text() == before
     assert name not in json.loads((tmp_path / "out" / "config.json").read_text()).get("dials", {})
     row = json.loads(dial_registry._audit_path().read_text().splitlines()[-1])

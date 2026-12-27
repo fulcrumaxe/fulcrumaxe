@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import contextlib
 import sys
+from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -77,8 +78,10 @@ def apply(answers: dict, asked: list) -> None:
         for entry in list_directives():
             until = temporary_until(entry) if entry["class"] in asked else None
             if until:
-                print(f"{entry['class']}: a temporary level runs until {until}, so nothing was changed for "
-                      "it; answer again afterwards or use the dashboard.")
+                local = datetime.fromisoformat(until).astimezone().strftime("%Y-%m-%d %H:%M %Z")
+                print(f"{entry['class']}: a temporary level runs until {local}, so nothing was changed for "
+                      "it; answer again afterwards, use the dashboard, or see \"Changing a dial yourself\" "
+                      "in the engine's README.")
     except Exception as exc:  # noqa: BLE001
         print(f"ERROR: your dial answers are NOT in force ({exc}). The spawn check may allow "
               "more than you chose: lower the dials on the dashboard.", file=sys.stderr)
