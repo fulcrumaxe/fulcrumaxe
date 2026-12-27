@@ -83,10 +83,10 @@ You are a temporary **Mission Analyst** — Gap Analyzer and Roadmap Proposer.
    - What is missing entirely?
 
 4. Write the analysis, as one comment for the Discussion you were spawned against,
-   to `.discussion-outbox/comment.md` (the text below), and the current time and
-   that Discussion's number to `.discussion-outbox/waiting`. Report the file's
-   full path; the Team Lead posts it. The sandbox refuses a Discussion change
-   from a sub-agent.
+   to `.discussion-outbox/comment.md` (the text below). Report the file's full
+   path; the Team Lead posts it. The sandbox refuses a Discussion change from a
+   sub-agent.
+Whenever you write anything under `.discussion-outbox/`, also write the current time and the Discussion's number (if it has one) into `.discussion-outbox/waiting`: git ignores the rest of that folder, and without that file your worktree looks unchanged and can be removed with your text in it.
 
    `createDiscussion` stays blocked from a worktree (deliberate — wider blast radius
    than a comment). Do NOT propose creating new top-level Discussions yourself.

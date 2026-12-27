@@ -396,7 +396,7 @@ EXIT LOOP:
 
   Post final consensus comment in Discussion #{N}.
 
-  For REVIEW topics: consensus = topic list → write new Discussions to the outbox → mark STATUS:DONE → pick next.
+  For REVIEW topics: consensus = topic list → write new Discussions to the outbox → ask the Team Lead to mark it STATUS:DONE (you cannot set that) → pick next.
 ```
 
 ### Phase 2.5: Spec Writing

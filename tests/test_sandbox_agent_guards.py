@@ -50,6 +50,8 @@ def project():
     (main / "scripts" / "shared.sh").write_text("echo shared\n")
     (wt / "out-link").symlink_to(main / ".autonomous-team")
     (wt / "node_modules").symlink_to(main / "node_modules")
+    (main / "to-tmp").symlink_to("/tmp")
+    (main / "to-worktree").symlink_to(wt / "src")
     yield main, wt, base
     shutil.rmtree(base, ignore_errors=True)
 
@@ -133,6 +135,40 @@ def test_team_lead_still_publishes(project):
         assert code == 0, f"{command}: {err}"
 
 
+@pytest.mark.parametrize(
+    "command",
+    [
+        "gh discussion comment 5 --body text",
+        "gh -R o/r discussion edit 5 --body text",
+        "gh discussion create --title t --body b",
+        "# don't\ngh discussion comment 5 --body 'text'",
+    ],
+)
+def test_other_ways_to_change_a_discussion_are_refused(project, command):
+    code, err = _bash(project, command)
+    assert code == 2, err
+    assert ".discussion-outbox/waiting" in err
+
+
+def test_a_graphql_call_read_from_a_file_is_refused(project):
+    code, err = _bash(project, "gh api graphql --input query.json")
+    assert code == 2, err
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "gh discussion view 5",
+        "gh discussion list",
+        "gh discussion --help",
+        "gh pr create --title t --body 'never `gh discussion comment` here'",
+    ],
+)
+def test_discussion_reads_and_mentions_stay_allowed(project, command):
+    code, err = _bash(project, command)
+    assert code == 0, err
+
+
 # --- B. Relative paths -------------------------------------------------------
 
 _OUT = "../../.."
@@ -162,7 +198,44 @@ _REFUSED_COMMANDS = [
     "./scripts/merge-and-hook.sh --pr 5",
     "cd src\ntimeout 60 bash ../scripts/merge-and-hook.sh --pr 5",
     "bash scripts/set-ci-kill-switch.sh on",
+    "bash -euo pipefail scripts/merge-and-hook.sh --pr 5",
+    "if true; then bash scripts/merge-and-hook.sh --pr 5; fi",
+    "for n in 5; do ./scripts/merge-and-hook.sh --pr $n; done",
+    "! python3 scripts/publish-discussions.py ready 5",
+    f"cp --target-directory {_OUT}/scripts src/new.sh",
+    f"mv --target-directory={_OUT}/scripts src/new.sh",
+    f"# don't\necho x > {_OUT}/.autonomous-team/config.json",
+    f"# it's here\nrm {_OUT}/.autonomous-team/config.json",
+    f"cd src && python3 - <<'EOF'\nfrom pathlib import Path\np = Path('../{_OUT}/.autonomous-team/config.json')\np.write_text('x')\nEOF",
 ]
+
+
+# A link in the main checkout that points somewhere an agent may write: the
+# link itself is still the main checkout's.
+@pytest.mark.parametrize(
+    "command",
+    ["rm {main}/to-tmp", "rm {main}/to-worktree", "rm ../../../to-tmp", "mv ../../../to-worktree src/kept",
+     "ln -sfn /tmp/x {main}/to-worktree"],
+)
+def test_a_link_in_the_main_checkout_is_judged_where_it_stands(project, command):
+    code, err = _bash(project, command.format(main=project[0]))
+    assert code == 2, err
+
+
+# Edits whose text holds `..` without writing there.
+_EDITS = {
+    "rewrite-an-import": "python3 - <<'EOF'\np = 'src/a.ts'\ns = open(p).read()\nopen(p, 'w').write(s.replace('from \"../lib/api\"', 'from \"../lib/http\"'))\nEOF",
+    "str-replace": "python3 -c \"p='src/a.ts'; s=open(p).read(); open(p,'w').write(s.replace('../', './'))\"",
+    "sys-path": "python3 - <<'EOF'\nopen('src/t.py', 'w').write('import sys\\nsys.path.insert(0, \"..\")\\n')\nEOF",
+    "cd-then-write-parent": "cd src/deep && python3 - <<'EOF'\nopen('../gen.py', 'w').write('x')\nEOF",
+    "read-main-write-here": "python3 - <<'EOF'\ns = open('../../../scripts/shared.sh').read()\nopen('src/copy.sh', 'w').write(s)\nEOF",
+}
+
+
+@pytest.mark.parametrize("command", _EDITS.values(), ids=_EDITS.keys())
+def test_an_edit_that_only_mentions_dotdot_stays_allowed(project, command):
+    code, err = _bash(project, command)
+    assert code == 0, err
 
 
 @pytest.mark.parametrize("command", _REFUSED_COMMANDS)
@@ -205,6 +278,10 @@ _ALLOWED_COMMANDS = [
     "gh pr create --title t --body 'Run it with\nbash scripts/merge-and-hook.sh --pr 5'",
     "cat > src/notes.md <<'EOF'\nbash scripts/merge-and-hook.sh --pr 5\nEOF",
     "T=$(mktemp -d) && cd \"$T\" && echo x > notes.txt",
+    "tee /dev/stderr < src/a.txt",
+    "ln -sfn ../src src/deep/link",
+    "bash -euo pipefail scripts/preflight.sh",
+    "# don't stop\nls src",
 ]
 
 

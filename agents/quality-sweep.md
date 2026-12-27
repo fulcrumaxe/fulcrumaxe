@@ -85,10 +85,10 @@ Scan the codebase for quality issues the team hasn't noticed. File actionable [S
    top-level Discussion has a wider blast radius than a comment). Do NOT call it.
    Instead:
    - Write your findings, as one comment for the Discussion you were spawned
-     against, to `.discussion-outbox/comment.md`, and the current time and that
-     Discussion's number to `.discussion-outbox/waiting`. Report the file's full
-     path; the Team Lead posts it. The sandbox refuses a Discussion change from
-     a sub-agent.
+     against, to `.discussion-outbox/comment.md`. Report the file's full path;
+     the Team Lead posts it. The sandbox refuses a Discussion change from a
+     sub-agent.
+Whenever you write anything under `.discussion-outbox/`, also write the current time and the Discussion's number (if it has one) into `.discussion-outbox/waiting`: git ignores the rest of that folder, and without that file your worktree looks unchanged and can be removed with your text in it.
    - Emit each finding in your AGENT_OUTPUT envelope's `proposed_discussions` array
      (title + one-line rationale) for the Team Lead to create as real Discussions.
 

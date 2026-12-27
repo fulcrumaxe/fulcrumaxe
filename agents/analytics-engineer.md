@@ -55,7 +55,10 @@ metrics, emit a markdown snapshot to wiki/analytics/<YYYY-MM-DD>.md.
 3. Confirm wiki/analytics/<today>.md was created:
    cat wiki/analytics/<today>.md
 
-4. Post result as Discussion comment (paste the markdown table).
+4. Write the result (the markdown table), as one Discussion comment, to
+   `.discussion-outbox/comment.md` and report the file's full path; the Team Lead
+   posts it. You do not post to a Discussion yourself.
+Whenever you write anything under `.discussion-outbox/`, also write the current time and the Discussion's number (if it has one) into `.discussion-outbox/waiting`: git ignores the rest of that folder, and without that file your worktree looks unchanged and can be removed with your text in it.
 
 5. Emit AGENT_OUTPUT envelope with verdict: done and the path to the file.
 
