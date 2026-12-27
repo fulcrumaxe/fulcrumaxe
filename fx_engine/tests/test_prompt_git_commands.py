@@ -19,19 +19,35 @@ WORKTREE = "/home/x/project/.claude/worktrees/agent-abc123"
 ROLES = sorted(p.stem for p in (Path(prompt_builder.__file__).parent / "spawn_templates").glob("*.tmpl"))
 UNPROVISIONED = ("", "agent_tool_provisions", "pr_resolution_failed", "pr_amend")
 
-# Named in a prompt as something never to do.
-NEVER = {"git rm", "git add ."}
+CARDS = sorted((Path(prompt_builder.__file__).parents[1] / ".claude" / "agents").glob("*.md"))
+
+# Named without arguments to talk about it, never something to type.
+NAMED_ONLY = {"git rm"}
 
 _SPAN = re.compile(r"`(git [^`\n]+)`")
+# "Never use `git rm`", "not `git worktree add`", "`git branch` is blocked": not instructions.
+# Only the clause the span stands in is read, so "Never X — use `Y`" still checks Y.
+_CLAUSE_END = re.compile(r"[.!?;:—–]\*{0,2}\s|\n\s*\n|\n\s*(?:[-*#] |\d+\. )|`")
+_FORBIDS_BEFORE = re.compile(r"\b(never|not|no|don't|cannot)\b", re.IGNORECASE)
+_FORBIDS_AFTER = re.compile(r"^\s*(is|are)\s+(always[ -])?(never|blocked|refused|forbidden)", re.IGNORECASE)
 _LINE = re.compile(r"^\s*(?:[A-Z_]+=\"?\$\(|\( cd [^;]+; )?(git [^\n]+)", re.MULTILINE)
 _SUBSTITUTION = re.compile(r"\$\((git [^()]+)\)")
 
 
+def forbidden(text, match):
+    """True when the sentence around a quoted command says not to run it."""
+    before = _CLAUSE_END.split(text[: match.start()])[-1]
+    return bool(_FORBIDS_BEFORE.search(before) or _FORBIDS_AFTER.search(text[match.end():]))
+
+
 def git_commands(text):
+    """The git commands `text` tells an agent to run. A line of code is always one."""
     found = set()
     for pattern in (_SPAN, _LINE, _SUBSTITUTION):
-        for command in pattern.findall(text):
-            command = command.split("`")[0].split(" # ")[0].rstrip(" \\&;")
+        for match in pattern.finditer(text):
+            if pattern is _SPAN and forbidden(text, match):
+                continue
+            command = match.group(1).split("`")[0].split(" # ")[0].rstrip(" \\&;")
             if pattern is not _SPAN:
                 # Drop what closes a substitution or a group that was opened before `git`.
                 while command.endswith(")") and command.count(")") > command.count("("):
@@ -72,8 +88,25 @@ def test_the_extraction_finds_the_commands():
     assert git_commands(text) == {"git log -1", "git fetch -q origin", "git rev-parse HEAD"}
 
 
+def test_a_line_that_says_never_is_not_an_instruction():
+    text = (
+        "Never use `git rm` — use `git mv a b` instead.\n"
+        "Build it with the helper, not `git worktree add`.\n"
+        "`git checkout` is always blocked.\n"
+        "# Right — the reset never happens\n  git reset --hard X\n"
+    )
+    assert git_commands(text) == {"git mv a b", "git reset --hard X"}
+
+
 @pytest.mark.parametrize("role", ROLES)
 def test_the_built_prompt_names_no_refused_git_command(role):
     commands = set().union(*(git_commands(p) for p in prompts(role)))
-    bad = sorted(filter(None, (refused(c) for c in commands - NEVER)))
+    bad = sorted(filter(None, (refused(c) for c in commands - NAMED_ONLY)))
+    assert not bad, "\n".join(bad)
+
+
+@pytest.mark.parametrize("card", CARDS, ids=lambda p: p.stem)
+def test_the_role_card_names_no_refused_git_command(card):
+    commands = git_commands(card.read_text(encoding="utf-8"))
+    bad = sorted(filter(None, (refused(c) for c in commands - NAMED_ONLY)))
     assert not bad, "\n".join(bad)

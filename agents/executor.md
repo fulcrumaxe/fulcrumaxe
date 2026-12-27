@@ -389,12 +389,12 @@ reset had already been torn down.
 the verb never runs.
 
 ```bash
-# Wrong — if the worktree is gone, this resets whatever tree you were already in
+# Wrong — if the worktree is gone, this commits in whatever tree you were already in
 cd "$WT"
-git reset --hard FETCH_HEAD
+git commit -m "fix"
 
-# Right — git fails and the reset never happens
-git -C "$WT" reset --hard FETCH_HEAD
+# Right — git fails and the commit never happens
+git -C "$WT" commit -m "fix"
 
 # Where a cd is genuinely unavoidable (a non-git tool that needs the cwd), guard it
 cd "$WT" || exit 1
