@@ -717,7 +717,7 @@ else
     _wt_hit=$(printf '%s\n' "$_WT_FILES" | wtc_match_claim "$_tp" || true)
     if [[ -n "$_wt_hit" ]]; then
       _wt_ref=$(echo "$_wt_hit" | grep -oE 'WT:[^ ]+' | head -1 || echo "unknown worktree")
-      rc_report_claim "$ROLE" "$_tp" "$_wt_ref" && _CONFLICT=1
+      rc_report_claim "$ROLE" "$_tp" "$(wtc_describe "${_wt_ref#WT:}")" && _CONFLICT=1
     fi
   done
   unset _PR_FILES _WT_FILES _TP_ARRAY _tp _pr_hit _pr_ref _wt_hit _wt_ref

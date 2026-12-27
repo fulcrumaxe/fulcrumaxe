@@ -62,10 +62,13 @@ echo "CALL: $*" >> "$LOG"
 
 if [[ "${1:-}" == "api" && "${2:-}" == repos/*/pulls/* ]]; then
   # GH_STUB_HEAD_LATER: what every read after the first one answers (a push meanwhile).
-  if [[ -n "${GH_STUB_HEAD_LATER:-}" && -f "$STATE_DIR/head-read" ]]; then
+  # GH_STUB_UNREADABLE: the numbers of the reads that fail, such as "2 3".
+  echo x >> "$STATE_DIR/head-reads"
+  read_no="$(wc -l < "$STATE_DIR/head-reads")"
+  [[ " ${GH_STUB_UNREADABLE:-} " == *" ${read_no// /} "* ]] && exit 1
+  if [[ -n "${GH_STUB_HEAD_LATER:-}" && "${read_no// /}" -gt 1 ]]; then
     echo "$GH_STUB_HEAD_LATER"
   else
-    [[ -n "${GH_STUB_HEAD_LATER:-}" ]] && : > "$STATE_DIR/head-read"
     echo "${GH_STUB_HEAD:-}"
   fi
   exit 0
@@ -512,12 +515,33 @@ echo "Test 18: the head moves while labelling: the pass label is taken off again
 n=$((n + 1))
 export GH_STUB_LOG="$TEST_DIR/log$n" GH_STUB_CURRENT_PR="$n"
 seed_labels "$n"
-rm -f "$GH_STUB_STATE_DIR/head-read"
+rm -f "$GH_STUB_STATE_DIR/head-reads"
 OUT="$(REPORT_HEAD="$GH_STUB_HEAD" GH_STUB_HEAD_LATER="$HEAD_B" bash "$RELAY_SH" --role code-reviewer --verdict pass --pr "$n" 2>/dev/null)"
-if ! has_label "$n" code-review-passed && [[ "$OUT" == *"moved while labelling"* && -f "$GH_STUB_STATE_DIR/head-read" ]]; then
+if ! has_label "$n" code-review-passed && [[ "$OUT" == *"moved while labelling"* ]]; then
   pass "test18: label removed and said so"
 else
   fail "test18: label removed and said so" "labels=$(current_labels "$n") out=$OUT"
+fi
+
+echo "Test 19: the read after labelling fails once, then twice"
+unreadable_case() { # <the reads that fail>
+  n=$((n + 1))
+  export GH_STUB_LOG="$TEST_DIR/log$n" GH_STUB_CURRENT_PR="$n"
+  seed_labels "$n"
+  rm -f "$GH_STUB_STATE_DIR/head-reads"
+  OUT="$(REPORT_HEAD="$GH_STUB_HEAD" GH_STUB_UNREADABLE="$1" bash "$RELAY_SH" --role code-reviewer --verdict pass --pr "$n" 2>/dev/null)"
+}
+unreadable_case "2"
+if has_label "$n" code-review-passed; then
+  pass "test19: read again, label kept"
+else
+  fail "test19: read again, label kept" "labels=$(current_labels "$n") out=$OUT"
+fi
+unreadable_case "2 3"
+if ! has_label "$n" code-review-passed && [[ "$OUT" == *"could not read the head"* && "$OUT" != *moved* ]]; then
+  pass "test19: unreadable twice, label removed and said why"
+else
+  fail "test19: unreadable twice, label removed and said why" "labels=$(current_labels "$n") out=$OUT"
 fi
 
 # ── Summary ───────────────────────────────────────────────────────────────────

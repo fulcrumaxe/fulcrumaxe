@@ -140,6 +140,11 @@ CACHE_CREATION_TOKENS="${CACHE_CREATION_TOKENS:-0}"
 SELF_OBSERVED="${SELF_OBSERVED:-false}"
 PARSE_OK="${PARSE_OK:-false}"
 
+# A finished agent lets go of its files (scripts/lib/worktree-claims.sh).
+if [[ -n "${OWN_TRANSCRIPT_PATH:-}" ]]; then
+  bash "$SCRIPT_DIR/lib/worktree-claims.sh" mark-finished "$OWN_TRANSCRIPT_PATH" "$REPO_ROOT" "${AGENT_ID:-}" >/dev/null 2>&1 || true
+fi
+
 # ── 3. Derive idempotent event-id ─────────────────────────────────────────────
 # Canonical format: {role}-{disc}-{timestamp}  (set by spawn-agent.sh start_run)
 # The spawn prompt injects "hook_event_id=...". Its position in the assembled

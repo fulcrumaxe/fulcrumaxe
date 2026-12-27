@@ -197,7 +197,7 @@ if systemctl --user is-active --quiet "$SNAPSHOT_TIMER" 2>/dev/null; then
   echo "  ✅ $SNAPSHOT_TIMER active (snapshot stays under 600s)"
 else
   echo "  ⚠️  $SNAPSHOT_TIMER not active — the loop snapshot will go stale"
-  echo "      → bash $SCRIPT_DIR/install-snapshot-timer.sh"
+  echo "      → bash \"$SCRIPT_DIR/install-snapshot-timer.sh\""
 fi
 
 # Warm the snapshot so the first read of the day is fresh even if the timer's
@@ -206,7 +206,7 @@ fi
 if bash "$REPO_ROOT/scripts/refresh-loop-snapshot.sh" >/dev/null 2>&1; then
   echo "  ✅ Loop snapshot refreshed"
 else
-  echo "  ⚠️  Loop snapshot refresh failed — run bash $SCRIPT_DIR/refresh-loop-snapshot.sh to see why"
+  echo "  ⚠️  Loop snapshot refresh failed — run bash \"$SCRIPT_DIR/refresh-loop-snapshot.sh\" to see why"
 fi
 
 # Reminder of the canonical 8-step loop
@@ -364,7 +364,7 @@ if [[ -d "$EXT" ]]; then
   done
 else
   echo "  ❌ External state dir does not exist!"
-  echo "  Run: bash $SCRIPT_DIR/setup-state-dir.sh (if shipped) or recreate manually"
+  echo "  Run: bash \"$SCRIPT_DIR/setup-state-dir.sh\" (if shipped) or recreate manually"
 fi
 
 # Verify .autonomous-team/ symlinks point to external dir. Only where the
@@ -393,7 +393,7 @@ done
 if [[ "$SYMLINK_COUNT" -lt 4 ]]; then
   echo ""
   echo "  ⚠️  Less than 4 symlinks found. Re-establish:"
-  echo "      bash $SCRIPT_DIR/setup-state-dir.sh   # if that script exists"
+  echo "      bash \"$SCRIPT_DIR/setup-state-dir.sh\"   # if that script exists"
 fi
 fi
 
@@ -462,7 +462,7 @@ SANDBOX_TEST_RESULT=$(echo '{"tool_name":"Bash","tool_input":{"command":"git che
 if [ "$SANDBOX_TEST_RESULT" -eq 2 ]; then
   echo "  [OK] Sandbox blocks correctly"
 else
-  echo "  [WARN] Sandbox not blocking git-checkout — re-run: bash $SCRIPT_DIR/install-sandbox-hook.sh"
+  echo "  [WARN] Sandbox not blocking git-checkout — re-run: bash \"$SCRIPT_DIR/install-sandbox-hook.sh\""
   SELFHEAL_WARNS+=("sandbox smoke test failed (exit=$SANDBOX_TEST_RESULT)")
 fi
 
@@ -663,7 +663,7 @@ fi
 STALE_WT_OUT=$(bash "$REPO_ROOT/scripts/sweep-stale-worktrees.sh" --dry-run 2>&1) && STALE_WT_OK=true || STALE_WT_OK=false
 if [[ "$STALE_WT_OK" == "true" ]]; then
   STALE_WT_COUNT=$(echo "$STALE_WT_OUT" | grep -oE '^-[0-9]+ stale worktrees removed' | grep -oE '[0-9]+' || echo "0")
-  echo "  [OK] stale-worktree sweep (dry-run): -${STALE_WT_COUNT} candidate(s) — run 'bash $SCRIPT_DIR/sweep-stale-worktrees.sh --apply' to actually remove"
+  echo "  [OK] stale-worktree sweep (dry-run): -${STALE_WT_COUNT} candidate(s) — run 'bash \"$SCRIPT_DIR/sweep-stale-worktrees.sh\" --apply' to actually remove"
 else
   echo "  [WARN] stale-worktree sweep failed (non-fatal)"
   SELFHEAL_WARNS+=("stale-worktree sweep failed")
@@ -694,7 +694,7 @@ if [[ "$ORPHAN_PYTEST_OK" == "true" ]]; then
   if [ "$ORPHAN_PYTEST_COUNT" -eq 0 ]; then
     echo "  [OK] No orphaned pytest processes"
   else
-    echo "  [WARN] ${ORPHAN_PYTEST_COUNT} orphaned pytest process(es) found — run 'bash $SCRIPT_DIR/process-watchdog.sh --kill' to reap"
+    echo "  [WARN] ${ORPHAN_PYTEST_COUNT} orphaned pytest process(es) found — run 'bash \"$SCRIPT_DIR/process-watchdog.sh\" --kill' to reap"
     SELFHEAL_WARNS+=("${ORPHAN_PYTEST_COUNT} orphaned pytest process(es) found")
   fi
 else
