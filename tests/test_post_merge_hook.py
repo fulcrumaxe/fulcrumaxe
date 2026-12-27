@@ -767,6 +767,7 @@ class TestFixCycleCountSnippet:
 set -uo pipefail
 export PATH="{bindir}:$PATH"
 _CODE_REPO="fulcrumaxe/fulcrumaxe"
+_PR_REPO="$_CODE_REPO"
 PR="123"
 {snippet}
 echo "FIX_CYCLE_COUNT=$FIX_CYCLE_COUNT"
