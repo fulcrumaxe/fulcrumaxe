@@ -40,9 +40,9 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from fx_engine._repo import REPO as _GH_REPO
+from fx_engine.log_filter import clean as _clean
 from fx_engine._repo import REPO_OWNER as _REPO_OWNER
 from fx_engine._repo import REPO_NAME as _REPO_NAME
-
 from fx_engine.prompt_lane import sdk_lane
 
 from fx_engine import state_paths as _state_paths
@@ -216,7 +216,7 @@ async def _handle_request(req: dict[str, Any]) -> None:
         _emit({"id": req_id, "type": "error", "error": "missing 'prompt' field"})
         return
 
-    _log(f"req={req_id} session={session_id} prompt={prompt[:60]!r}")
+    _log(f"req={req_id} session={session_id} prompt={_clean(prompt, 60)!r}")
 
     try:
         async for event in sdk_lane.run_prompt(prompt, session_id):

@@ -29,6 +29,8 @@ from __future__ import annotations
 import re
 from typing import Iterable
 
+from fx_engine.log_filter import clean as _clean
+
 # ---------------------------------------------------------------------------
 # Patterns
 # ---------------------------------------------------------------------------
@@ -106,7 +108,7 @@ def classify_stale_rebase_warning(turns: "Iterable") -> list:
                     turn_index=t.turn_idx,
                     detail=(
                         f"git push reached without prior git rebase origin/main: "
-                        f"{cmd[:120]}"
+                        f"{_clean(cmd, 120)}"
                     ),
                 ))
                 # Flag once per transcript — one finding is enough.

@@ -12,8 +12,9 @@ Telemetry: every decision is appended as a JSON line to
   .autonomous-team/hook-events/blocks-YYYY-MM-DD.jsonl
   Allow decisions are sampled at 10%; blocks are always written.
   Every line is serialised through _telemetry_line(), which scrubs spawn tags
-  via hooks/spawn_tag_redaction.py (D#1959) — this log records agent prompts
-  verbatim, and agents read this log.
+  via hooks/spawn_tag_redaction.py (D#1959) — this log records agent prompts,
+  and agents read this log. Secrets the shared filter recognises are masked
+  first (hooks/log_redaction.py).
 
 Install:
   bash scripts/install-sandbox-hook.sh
@@ -58,12 +59,23 @@ from hooks.enter_worktree_rule import classify_enter_worktree  # noqa: E402
 from hooks.payload_shape import default_state_dir, record_payload_shape  # noqa: E402
 from hooks.spawn_tag_redaction import redact_spawn_tags  # noqa: E402
 
+try:
+    from hooks.log_redaction import clean as _clean  # noqa: E402
+except Exception:  # no filter, no command text; the decisions below do not depend on it
+    def _clean(text: object, limit: int | None = None) -> str:
+        return "[command text not recorded: the secret filter failed]"[:limit]
+
 # ---------------------------------------------------------------------------
 # Telemetry
 # ---------------------------------------------------------------------------
 
 _TELEMETRY_DIR = project_state_root(__file__) /".autonomous-team" / "hook-events"
 _ALLOW_SAMPLE_RATE = 0.10  # 10% of allow decisions are logged
+
+
+def _owner_only(path: str, flags: int) -> int:
+    """open()'s opener: a log made here can be read by its owner alone."""
+    return os.open(path, flags, 0o600)
 
 
 def _telemetry_line(entry: dict) -> str:
@@ -86,15 +98,27 @@ def _telemetry_line(entry: dict) -> str:
     Running after the writers' [:300]/[:500] truncation is deliberate too: an
     id the truncation cut in half is already too short to be canonical, so no
     extractor takes it, and redacting what survives is the whole job.
+
+    Secrets are the other way round (half a token is still half a token), so the
+    writers filter with _clean(text, limit) before they cut; every text field
+    goes through it again here, for the ones that are not cut.
     """
+    entry = {
+        key: value if key in _FIXED_FIELDS or not isinstance(value, str) else _clean(value)
+        for key, value in entry.items()
+    }
     return redact_spawn_tags(json.dumps(entry)) + "\n"
+
+
+# Set by this hook itself, never from the caller's text.
+_FIXED_FIELDS = frozenset({"ts", "tool", "decision", "kind", "tier", "block_reason", "worktree_id"})
 
 
 def _write_telemetry(
     tool: str,
     decision: Decision,
     cwd: str,
-    command_or_path: str,
+    command_or_path: object,  # a tool input goes in whole, never as text
     worktree_id: str | None,
 ) -> None:
     """Append one JSON line to the daily telemetry file.
@@ -114,10 +138,10 @@ def _write_telemetry(
             "decision": "allow" if decision.allow else "block",
             "reason": decision.reason,
             "cwd": cwd,
-            "command_or_path": command_or_path[:500],  # truncate long commands
+            "command_or_path": _clean(command_or_path, 500),  # filtered, then cut
             "worktree_id": worktree_id,
         }
-        with open(log_file, "a") as fh:
+        with open(log_file, "a", opener=_owner_only) as fh:
             fh.write(_telemetry_line(entry))
     except Exception:
         pass  # Swallow all telemetry errors
@@ -128,13 +152,13 @@ def _write_telemetry(
 # ---------------------------------------------------------------------------
 
 
-def _allow(tool: str, cwd: str, command_or_path: str, worktree_id: str | None) -> None:
+def _allow(tool: str, cwd: str, command_or_path: object, worktree_id: str | None) -> None:
     """Exit 0 — tool call is allowed."""
     _write_telemetry(tool, Decision(allow=True, reason=""), cwd, command_or_path, worktree_id)
     sys.exit(0)
 
 
-def _block(tool: str, cwd: str, command_or_path: str, worktree_id: str | None, reason: str) -> None:
+def _block(tool: str, cwd: str, command_or_path: object, worktree_id: str | None, reason: str) -> None:
     """Exit 2 — tool call is blocked.  Claude Code surfaces stderr as the rejection message.
 
     D#2246: the old message ended with "Do not retry this operation" and
@@ -191,12 +215,12 @@ def _write_claude_spawn_block_event(
             "decision": "block",
             "block_reason": "claude_spawn_forbidden",
             "reason": reason,
-            "command": command[:500],
+            "command": _clean(command, 500),
             "matched_pattern": matched_pattern,
             "cwd": cwd,
             "worktree_id": worktree_id,
         }
-        with open(log_file, "a") as fh:
+        with open(log_file, "a", opener=_owner_only) as fh:
             fh.write(_telemetry_line(entry))
     except Exception:
         pass  # Swallow all telemetry errors
@@ -227,9 +251,9 @@ def _write_agent_spawn_block_event(
             "reason": reason,
             "cwd": cwd,
             "worktree_id": worktree_id,
-            "attempted_target": str(args.get("prompt", args.get("task_prompt", "")))[:300],
+            "attempted_target": _clean(args.get("prompt", args.get("task_prompt", "")), 300),
         }
-        with open(log_file, "a") as fh:
+        with open(log_file, "a", opener=_owner_only) as fh:
             fh.write(_telemetry_line(entry))
     except Exception:
         pass
@@ -258,9 +282,9 @@ def _write_gh_api_mutation_block_event(
             "decision": "block",
             "cwd": cwd,
             "worktree_id": worktree_id,
-            "attempted_call": command[:500],
+            "attempted_call": _clean(command, 500),
         }
-        with open(log_file, "a") as fh:
+        with open(log_file, "a", opener=_owner_only) as fh:
             fh.write(_telemetry_line(entry))
     except Exception:
         pass
@@ -330,7 +354,7 @@ def _write_gh_api_mutation_allow_event(
         # Write to daily hook-events file (consistent with other sandbox events)
         _TELEMETRY_DIR.mkdir(parents=True, exist_ok=True)
         log_file = _TELEMETRY_DIR / f"blocks-{date.today().isoformat()}.jsonl"
-        with open(log_file, "a") as fh:
+        with open(log_file, "a", opener=_owner_only) as fh:
             fh.write(line)
 
         # Also write to state-dir audit.jsonl for cross-subsystem observability.
@@ -382,7 +406,7 @@ def _write_foreign_defer_event(
         }
         _TELEMETRY_DIR.mkdir(parents=True, exist_ok=True)
         log_file = _TELEMETRY_DIR / f"blocks-{date.today().isoformat()}.jsonl"
-        with open(log_file, "a") as fh:
+        with open(log_file, "a", opener=_owner_only) as fh:
             fh.write(_telemetry_line(entry))
     except Exception:
         pass
@@ -412,14 +436,14 @@ def _write_archive_protocol_warning_event(
             "decision": "warn",
             "tier": "team_lead",
             "cwd": cwd,
-            "command": command[:500],
+            "command": _clean(command, 500),
         }
         line = _telemetry_line(entry)
 
         # Write to daily hook-events file
         _TELEMETRY_DIR.mkdir(parents=True, exist_ok=True)
         log_file = _TELEMETRY_DIR / f"blocks-{date.today().isoformat()}.jsonl"
-        with open(log_file, "a") as fh:
+        with open(log_file, "a", opener=_owner_only) as fh:
             fh.write(line)
 
         # Also write to state-dir audit.jsonl for cross-subsystem observability.
@@ -473,14 +497,14 @@ def _write_head_flip_warning_event(
             "decision": "warn",
             "tier": "team_lead",
             "cwd": cwd,
-            "command": command[:500],
+            "command": _clean(command, 500),
         }
         line = _telemetry_line(entry)
 
         # Write to daily hook-events file
         _TELEMETRY_DIR.mkdir(parents=True, exist_ok=True)
         log_file = _TELEMETRY_DIR / f"blocks-{date.today().isoformat()}.jsonl"
-        with open(log_file, "a") as fh:
+        with open(log_file, "a", opener=_owner_only) as fh:
             fh.write(line)
 
         # Also write to state-dir audit.jsonl for cross-subsystem observability.
@@ -530,13 +554,13 @@ def _write_unclassified_command_event(cwd: str, command: str) -> None:
             "decision": "warn",
             "cwd": cwd,
             "command_bytes": len(command),
-            "command": command[:500],
+            "command": _clean(command, 500),
         }
         line = _telemetry_line(entry)
 
         _TELEMETRY_DIR.mkdir(parents=True, exist_ok=True)
         log_file = _TELEMETRY_DIR / f"blocks-{date.today().isoformat()}.jsonl"
-        with open(log_file, "a") as fh:
+        with open(log_file, "a", opener=_owner_only) as fh:
             fh.write(line)
 
         # Also write to state-dir audit.jsonl for cross-subsystem observability.
@@ -600,6 +624,8 @@ def main() -> None:
     tool_name: str = payload.get("tool_name", "")
     tool_input: dict = payload.get("tool_input", {})
     cwd: str = payload.get("cwd", os.getcwd())
+    # What the log records: never text made from tool_input, see log_redaction.
+    logged = tool_input.get("command", "") if tool_name == "Bash" and isinstance(tool_input, dict) else tool_input
 
     # 2. Determine context tier from CWD
     cwd_tier = classify_cwd(cwd)
@@ -615,7 +641,7 @@ def main() -> None:
     #     sub-agent sandbox. See feedback_global_sandbox_multi_team_defer.
     if is_foreign_self_governed(cwd):
         _write_foreign_defer_event(cwd, tool_name, worktree_id)
-        _allow(tool_name, cwd, str(tool_input), worktree_id)
+        _allow(tool_name, cwd, logged, worktree_id)
         return
 
     # 3. Team Lead exemption: if tier is "team_lead", allow everything — but first
@@ -647,7 +673,7 @@ def main() -> None:
                     " meant for a worktree, address it with git -C <path> so a wrong"
                     " path fails loudly instead of landing here.\n"
                 )
-        _allow(tool_name, cwd, str(tool_input), worktree_id)
+        _allow(tool_name, cwd, logged, worktree_id)
         return  # unreachable after sys.exit, but keeps type-checker happy
 
     # 3b. Agent() tool — block from any non-team-lead context.
@@ -660,9 +686,9 @@ def main() -> None:
                 reason=agent_decision.reason,
                 args=tool_input,
             )
-            _block(tool_name, cwd, str(tool_input)[:300], worktree_id, agent_decision.reason)
+            _block(tool_name, cwd, _clean(tool_input, 300), worktree_id, agent_decision.reason)
         else:
-            _allow(tool_name, cwd, str(tool_input), worktree_id)
+            _allow(tool_name, cwd, logged, worktree_id)
         return
 
     # 4. For non-team-lead tiers (worktree or untrusted), route by tool type.
@@ -684,7 +710,7 @@ def main() -> None:
         #      names as the worse failure for this file.
         if has_unvettable_span(command):
             _write_unclassified_command_event(cwd=cwd, command=command)
-            _allow(tool_name, cwd, str(tool_input), worktree_id)
+            _allow(tool_name, cwd, logged, worktree_id)
             return  # unreachable — _allow exits
 
         bg_decision = classify_background(tool_input)  # D#2070
@@ -743,7 +769,7 @@ def main() -> None:
         # fail-open policy.
         decision = classify_enter_worktree(cwd, tool_input)
         if not decision.allow:
-            _block(tool_name, cwd, str(tool_input)[:300], worktree_id, decision.reason)
+            _block(tool_name, cwd, _clean(tool_input, 300), worktree_id, decision.reason)
         else:
             if decision.reason.startswith("unrecognised_enter_worktree_shape"):
                 # Acceptance item 4: name the unrecognised shape rather than
@@ -752,12 +778,12 @@ def main() -> None:
                 # EnterWorktree payload's own keys, not the outer envelope's
                 # (cwd/tool_name/tool_input) that main() already records above.
                 record_payload_shape(tool_input, _TELEMETRY_DIR)
-            _allow(tool_name, cwd, str(tool_input), worktree_id)
+            _allow(tool_name, cwd, logged, worktree_id)
 
     else:
         # Unknown tool — allow (hook is registered only for
         # Bash/Edit/Write/Agent/EnterWorktree)
-        _allow(tool_name, cwd, str(tool_input), worktree_id)
+        _allow(tool_name, cwd, logged, worktree_id)
 
 
 if __name__ == "__main__":

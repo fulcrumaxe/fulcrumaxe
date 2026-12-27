@@ -282,7 +282,8 @@ for pattern in "${PATTERNS[@]}"; do
   while IFS= read -r pid; do
     [ -z "$pid" ] && continue
 
-    cmd=$(ps -o args= -p "$pid" 2>/dev/null | head -c 80 | tr -d '\n' || true)
+    # Filtered, then cut: this text is printed and posted to the team log.
+    cmd=$(ps -o args= -p "$pid" 2>/dev/null | python3 "$REPO_DIR/hooks/log_redaction.py" 80 | tr -d '\n' || true)
 
     # Skip protected PIDs
     if is_protected "$pid"; then
@@ -368,8 +369,9 @@ while IFS= read -r line; do
   [ -z "$pid" ] && continue
   [ "$ppid_val" = "1" ] || continue
 
-  cmd=$(ps -o args= -p "$pid" 2>/dev/null | head -c 80 | tr -d '\n' || true)
-  [ -z "$cmd" ] && continue  # already gone
+  args=$(ps -o args= -p "$pid" 2>/dev/null || true)
+  [ -z "$args" ] && continue  # already gone
+  cmd=$(printf '%s' "$args" | python3 "$REPO_DIR/hooks/log_redaction.py" 80 | tr -d '\n' || true)
 
   if ! argv_is_pytest_invocation "$pid"; then
     continue  # ppid==1 but not a pytest invocation — not this pass's concern

@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from fx_engine import project_paths
+from fx_engine.log_filter import clean as _clean
 
 
 
@@ -89,7 +90,7 @@ def create_loop(prompt: str, cadence_seconds: int | None, pid: int) -> dict[str,
     now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     entry: dict[str, Any] = {
         "loop_id": lid,
-        "prompt": prompt,
+        "prompt": _clean(prompt),
         "cadence_seconds": cadence_seconds,
         "started_at": now,
         "pid": pid,

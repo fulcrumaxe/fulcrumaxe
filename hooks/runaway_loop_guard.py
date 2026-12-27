@@ -46,13 +46,14 @@ def _log_block(command: str) -> None:
         root = str(_REPO_ROOT)
         if root not in sys.path:
             sys.path.insert(0, root)
+        from hooks.log_redaction import clean
         from hooks.spawn_tag_redaction import redact_spawn_tags
 
         _TELEMETRY_DIR.mkdir(parents=True, exist_ok=True)
         log_file = _TELEMETRY_DIR / f"runaway-loop-blocks-{date.today().isoformat()}.jsonl"
         entry = {
             "ts": datetime.now(timezone.utc).isoformat(),
-            "command_excerpt": redact_spawn_tags(command[:300]),
+            "command_excerpt": redact_spawn_tags(clean(command, 300)),
         }
         with open(log_file, "a", encoding="utf-8") as fh:
             fh.write(json.dumps(entry) + "\n")

@@ -86,9 +86,16 @@ fi
 
 # Ensure the registry file exists (first run)
 mkdir -p "${MAIN_ROOT}/.autonomous-team"
-mkdir -p "${MAIN_ROOT}/archive/orphan-diffs"
 if [[ ! -f "${MAIN_ROOT}/.autonomous-team/worktrees.json" ]]; then
   printf '[\n]\n' > "${MAIN_ROOT}/.autonomous-team/worktrees.json"
+fi
+
+# Saved diffs hold whatever an agent had not committed. Keep the folders an
+# earlier version left behind readable by their owner alone.
+if [[ "$DRY_RUN_FLAG" != "--dry-run" ]]; then
+  for _saved in "${MAIN_ROOT}"/archive/orphan-diffs*; do
+    if [[ -d "$_saved" && ! -L "$_saved" ]]; then chmod -R go-rwx "$_saved" || true; fi
+  done
 fi
 
 # ---------------------------------------------------------------------------

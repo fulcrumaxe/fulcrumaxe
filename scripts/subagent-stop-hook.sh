@@ -60,6 +60,9 @@ source "$SCRIPT_DIR/lib/project-root.sh" || exit 1
 REPO_ROOT="${SUBAGENT_STOP_REPO_ROOT_OVERRIDE:-$(fx_own_project_root)}"
 [ -n "$PROJECT_ROOT" ] || PROJECT_ROOT="$(fx_project_root)" || exit 1
 
+# A log filter must never stop the work: without it, read the rest and write nothing.
+_filtered() { python3 "$SCRIPT_DIR/../hooks/log_redaction.py" 2>/dev/null || cat >/dev/null; }
+
 # ── 1. Parse stdin JSON ────────────────────────────────────────────────────────
 STDIN_JSON=$(cat)
 
@@ -68,15 +71,7 @@ STDIN_JSON=$(cat)
 if [[ -n "${SUBAGENT_STOP_DEBUG:-}" ]]; then
   _DEBUG_TS=$(date +%s)
   _DEBUG_FILE="/tmp/subagent-stop-debug-${_DEBUG_TS}.json"
-  python3 -c "
-import json, sys
-try:
-    data = json.loads(sys.argv[1])
-    with open(sys.argv[2], 'w') as f:
-        json.dump(data, f, indent=2)
-except Exception:
-    pass
-  " "$STDIN_JSON" "$_DEBUG_FILE" 2>/dev/null || true
+  (umask 077; printf '%s' "$STDIN_JSON" | _filtered > "$_DEBUG_FILE") 2>/dev/null || true
 fi
 
 # ── 2. Resolve role / verdict / tokens from the payload ────────────────────────
@@ -400,7 +395,7 @@ else
   # "Usage:" line after the actual cause. This mirrors merge-and-hook.sh:
   # 333-341's tee + PIPESTATUS[0] + named-warning shape.
   _PAH_LOG="${TMPDIR:-/tmp}/post-agent-hook-${EVENT_ID}.err"
-  bash "$SCRIPT_DIR/post-agent-hook.sh" "${POST_HOOK_ARGS[@]}" 2>&1 | tee "$_PAH_LOG" >/dev/null
+  bash "$SCRIPT_DIR/post-agent-hook.sh" "${POST_HOOK_ARGS[@]}" 2>&1 | _filtered > "$_PAH_LOG"
   _PAH_RC="${PIPESTATUS[0]}"
   if [[ "$_PAH_RC" -ne 0 ]]; then
     _PAH_TAIL=$(tail -5 "$_PAH_LOG" 2>/dev/null)

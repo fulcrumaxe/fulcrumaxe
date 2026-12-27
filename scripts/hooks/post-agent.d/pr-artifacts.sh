@@ -93,10 +93,18 @@ _PA_OUT_FILE="${_PA_OUT_DIR}/${_PA_SHA}.jsonl"
 _PA_TS=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 
 # Write one JSONL line per tests_run entry
-python3 - "$_PA_TESTS_RUN" "$_PA_TS" "${ROLE:-unknown}" "$_PA_OUT_FILE" <<'_PYEOF' 2>/dev/null || true
+python3 -I - "$_PA_TESTS_RUN" "$_PA_TS" "${ROLE:-unknown}" "$_PA_OUT_FILE" "$_PA_HERE/../../.." <<'_PYEOF' 2>/dev/null || true
 import sys, json
 
-tests_run_json, ts, agent, out_file = sys.argv[1:5]
+tests_run_json, ts, agent, out_file, engine = sys.argv[1:6]
+
+# A test command and its output can hold a key: mask what the shared filter knows.
+try:
+    sys.path.insert(0, engine)
+    from hooks.log_redaction import clean
+except Exception:
+    def clean(text):
+        return "[command text not recorded: the secret filter failed]"
 
 try:
     entries = json.loads(tests_run_json)
@@ -110,7 +118,7 @@ with open(out_file, "a") as fh:
         if not isinstance(entry, dict):
             continue
         record = {
-            "command":          entry.get("command", ""),
+            "command":          clean(entry.get("command", "")),
             "exit_code":        entry.get("exit_code", -1),
             "duration_seconds": entry.get("duration_seconds", 0),
             "ts":               ts,
@@ -118,7 +126,7 @@ with open(out_file, "a") as fh:
         }
         # Include stdout_tail only when the entry provides it
         if "stdout_tail" in entry:
-            record["stdout_tail"] = entry["stdout_tail"]
+            record["stdout_tail"] = clean(entry["stdout_tail"])
         fh.write(json.dumps(record) + "\n")
         written += 1
 
