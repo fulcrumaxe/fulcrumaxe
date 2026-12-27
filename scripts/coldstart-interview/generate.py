@@ -20,6 +20,10 @@ never loosens: a value already there stays when the question was left at its
 default, and when the answer would turn a gate off, raise an autonomy level or
 add roles, unless --allow-looser names its key. What was written is listed.
 
+Autonomy dials are different: only a lower level is recorded, and with
+--apply-dials it is also put in force (apply_dials.py). Raising one is done on
+the dashboard.
+
 Never writes to any engine-sync [include] path (scripts/*.sh, hooks/*.py,
 .claude/agents/*.md) or to the canonical CLAUDE.md body -- see
 test_generate.py::test_engine_boundary_guard.
@@ -340,9 +344,9 @@ def build_claude_overlay(resolved: dict) -> str:
     lines.append("## Autonomy Dials")
     lines.append("")
     lines.append(
-        "Dial defaults derived from these answers are written to `config.json` "
-        "under the `dials` key (agent.spawn, merge.fast-path, external.system, "
-        "intent.generate)."
+        "A dial answer below the default (agent.spawn, merge.fast-path, "
+        "external.system, intent.generate) is put in force and noted in "
+        "`config.json`. A level is raised on the dashboard."
     )
     lines.append(f"- **Human approval required before merge:** {autonomy.get('human_approval_before_merge')}")
     lines.append(f"- **Security review required on every PR:** {autonomy.get('security_review_required')}")
@@ -437,8 +441,6 @@ def _looser(key: str, old: object, new: object) -> bool:
     """True when `new` allows more than `old` does."""
     if key.startswith("gates."):
         return new is False and old is not False
-    if key.startswith("dials."):
-        return new > old
     if key == "active_roles":
         return not isinstance(old, list) or bool(set(new) - set(old))
     return False
@@ -468,15 +470,14 @@ def merge_config(existing: dict, new: dict, unanswered: set = frozenset(), allow
         written.append((key, value))
         return True
 
-    # Set up or changed since install. The installed config already carries a
-    # gates section, so that alone says nothing about the dials.
-    changed = any(k in existing for k in ("dials", "audit_log"))
+    # A config that has been set up or changed since install. A fresh one (the
+    # repo keys only) just takes the answers.
+    in_use = any(k in existing for k in ("gates", "dials", "audit_log"))
 
     def loosens_the_default(key, value) -> bool:
-        """For a gate or dial the file does not name: true when the answer must
-        not be written, because it allows more than the built-in default."""
+        """For a gate the file does not name: true when the answer must not be
+        written, because it allows more than the built-in default."""
         default = BUILTIN_DEFAULTS.get(key)
-        in_use = changed or (key.startswith("gates.") and "gates" in existing)
         if not in_use or default is None or key in allow or not _looser(key, default, value):
             return False
         if key not in unanswered and key not in unreached:
@@ -494,23 +495,23 @@ def merge_config(existing: dict, new: dict, unanswered: set = frozenset(), allow
                     section[name] = item
             merged[key] = section
         elif key == "dials":
+            # Only a lowered level is recorded: a higher one is not applied
+            # (apply_dials.py), and the file must not look as if it were.
             dials = dict(old) if isinstance(old, dict) else {}
             for name, dial in value.items():
-                have = dials.get(name)
-                if existing and f"dials.{name}" in unreached:
-                    continue
+                dotted, have = f"dials.{name}", dials.get(name)
                 if not isinstance(have, dict):
-                    if loosens_the_default(f"dials.{name}", dial["level"]):
-                        continue
-                    dials[name] = dial
-                    written.append((f"dials.{name}", dial["level"]))
+                    if dial["level"] < BUILTIN_DEFAULTS[dotted]:
+                        dials[name] = dial
+                        written.append((dotted, dial["level"]))
                     continue
-                # Directives and a ceiling someone set stay; the level obeys that ceiling.
-                ceiling = have.get("ceiling", dial["ceiling"])
-                level = min(dial["level"], ceiling) if isinstance(ceiling, int) else dial["level"]
-                if settle(f"dials.{name}", isinstance(have.get("level"), int), have.get("level"), level):
-                    dials[name] = {**dial, **have, "level": level}
-            merged[key] = dials
+                now = have.get("level")
+                if isinstance(now, int) and dial["level"] >= now:
+                    continue
+                dials[name] = {**dial, **have, "level": dial["level"]}
+                written.append((dotted, dial["level"]))
+            if dials:
+                merged[key] = dials
         elif settle(key, key in existing and old not in (None, ""), old, value):
             merged[key] = value
     return merged, written, kept
@@ -592,6 +593,15 @@ def report(written: list, kept: list, args) -> None:
         print(f"    {shlex.join([*again, '--allow-looser', key])}")
 
 
+def apply_dial_answers(args) -> None:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))  # -I leaves it out
+    import apply_dials
+
+    resolved = resolve_answers(load_manifest(args.manifest), load_answers(args.answers))
+    dials = {name: dial["level"] for name, dial in build_config(resolved)["dials"].items()}
+    apply_dials.apply(dials, list(AUTONOMY_QUESTION_TO_DIAL.values()))
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--answers", required=True, type=Path, help="Path to answers.json")
@@ -612,15 +622,22 @@ def main(argv=None) -> int:
         "--allow-looser",
         action="append",
         default=[],
-        choices=sorted(QUESTIONS_BEHIND),
+        choices=sorted(key for key in QUESTIONS_BEHIND if not key.startswith("dials.")),
         metavar="KEY",
         help="Apply the answer for this key although it allows more than the value in config.json",
+    )
+    parser.add_argument(
+        "--apply-dials",
+        action="store_true",
+        help="Put lower dial answers in force for this project (the interview passes this)",
     )
     args = parser.parse_args(argv)
 
     try:
         written, kept = generate(args.answers, args.out, args.manifest, args.roles_map, set(args.allow_looser))
         report(written, kept, args)
+        if args.apply_dials:
+            apply_dial_answers(args)
     except ConfigGenerationError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1

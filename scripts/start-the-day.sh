@@ -1015,6 +1015,9 @@ fi
 # the ritual's exit code.
 bash "$REPO_ROOT/scripts/lib/telemetry.sh" || true
 
+# A lower dial chosen in config.json that the spawn check does not use.
+python3 -I "$REPO_ROOT/scripts/lib/dial_config_line.py" || true
+
 # No tests, or a command the gate cannot read: say it in the morning, not at merge.
 python3 -I "$REPO_ROOT/scripts/lib/project_test_command.py" "$OWN_ROOT" check || true
 # Two repositories: one line when the plans repository's copy of the code is behind.

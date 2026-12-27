@@ -162,6 +162,15 @@ STRICT = dict(
 )
 
 
+def registry(state, first):
+    """The dial registry of `state` as text, after running `first` against it."""
+    code = (first + "\nfrom fx_engine.dial_registry import list_directives; import json; "
+            "print(json.dumps([[d['class'], d['level'], len(d['directives'])] for d in list_directives()]))")
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    return subprocess.run([sys.executable, "-c", code], cwd=root, capture_output=True, text=True,
+                          env=dict(os.environ, AUTONOMOUS_TEAM_STATE_DIR=state), check=True).stdout
+
+
 def looser_answers(qid):
     return [{"agent_spawn_level": "5", "security_review_required": "no"}.get(qid, "")]
 
@@ -261,8 +270,10 @@ def main():
               and after["project"]["name"] == "kept-name"
               and [after["dials"][d]["level"] for d in ("agent.spawn", "merge.fast-path")] == [1, 1],
               json.dumps(after))
-        check("what was not set yet is written, and listed",
-              after["dials"]["intent.generate"]["level"] == 1 and "dials.intent.generate = 1" in out, out[-900:])
+        check("a level at the built-in default is not recorded",
+              "intent.generate" not in after["dials"], json.dumps(after["dials"]))
+        check("what the spawn check uses is shown",
+              "Dial levels the spawn check uses: agent.spawn 4" in out, out[-900:])
 
     print("a looser answer on purpose is kept back and named, with the command")
     with tempfile.TemporaryDirectory() as state, tempfile.TemporaryDirectory() as folder:
@@ -272,7 +283,7 @@ def main():
         check("the values stay", after["gates"]["security_review"] is True
               and after["dials"]["agent.spawn"]["level"] == 1, json.dumps(after))
         check("both are named", "gates.security_review stays true" in out
-              and "dials.agent.spawn stays 1" in out, out[-900:])
+              and "Not raised: agent.spawn (you answered 5)" in out, out[-900:])
         commands = [line.strip() for line in out.splitlines() if "--allow-looser gates.security_review" in line]
         check("with one command each", len(commands) == 1, out[-900:])
         done = subprocess.run(commands[0] if commands else "false", shell=True, capture_output=True, text=True)
@@ -288,9 +299,28 @@ def main():
             state, FLOW_RUN, [folder],
             lambda qid: ["octo-person"] if qid == "boss_github_username" else looser_answers(qid), ASKED)
         after = json.loads(read(path))
-        check("the looser answers are simply written", rc == 0 and after["gates"]["security_review"] is False
-              and after["dials"]["agent.spawn"]["level"] == 5 and "Kept as they were" not in out,
-              json.dumps(after))
+        check("the looser gate is written", rc == 0 and after["gates"]["security_review"] is False
+              and "Kept as they were" not in out, json.dumps(after))
+        check("a higher level is not, and that is said", "dials" not in after
+              and "Not raised: agent.spawn (you answered 5)" in out
+              and "spawn check uses: agent.spawn 4" in out, out[-900:])
+
+    print("Enter on every dial question changes no dial")
+    for lowered in (None, 2):
+        with tempfile.TemporaryDirectory() as state, tempfile.TemporaryDirectory() as folder:
+            path = project(folder, {"repo": "acme/plans"})
+            if lowered:
+                registry(state, "from fx_engine.dial_registry import lower_dial_from_interview as low; "
+                                "low('agent.spawn', %d)" % lowered)
+            before = registry(state, "")
+            rc, out, left = on_terminal(
+                state, FLOW_RUN, [folder],
+                lambda qid: ["octo-person" if qid == "boss_github_username" else ""], ASKED)
+            check("the registry is as it was", rc == 0 and registry(state, "") == before,
+                  "rc %s: %s" % (rc, registry(state, "")))
+            check("config.json got no dials", "dials" not in json.loads(read(path)), read(path))
+            check("the level in use was offered",
+                  "[%d]: " % (lowered or 4) in out, out[-900:])
 
     print("stopping in the middle and coming back")
     with tempfile.TemporaryDirectory() as state, tempfile.TemporaryDirectory() as folder:

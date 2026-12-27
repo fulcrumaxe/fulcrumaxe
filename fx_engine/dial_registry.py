@@ -680,6 +680,33 @@ def set_dial(
     return dict(state)
 
 
+def lower_dial_from_interview(class_name: str, level: int) -> dict:
+    """Lower a dial to what a person answered in the coldstart interview.
+
+    Needs no allowlist entry because it can only lower: it raises ValueError
+    unless *level* is below the present one. The audit row names the interview,
+    and no caller can name another source.
+    """
+    if class_name not in {entry["class"] for entry in _DEFAULT_DIALS}:
+        raise ValueError(f"unknown dial class {class_name!r}")
+    registry = _load_registry()
+    state = registry[class_name]
+    prev_level = state["level"]
+    if not 1 <= level < prev_level:
+        raise ValueError(f"{class_name!r} is at {prev_level}: the interview can only lower it")
+
+    source = {"kind": "interview"}
+    # Higher directives go, or an expiring one would bring their level back.
+    state["directives"] = [d for d in state["directives"] if d["level"] <= level]
+    state["directives"].append(
+        {"level": level, "source": source, "set_at": _now_iso(), "ttl_until": None}
+    )
+    state["level"] = level
+    _save_registry(registry)
+    _emit_dial_change(class_name, prev_level, level, source, None)
+    return dict(state)
+
+
 def list_directives() -> list[dict]:
     """
     Return current dial state for all registered classes.
