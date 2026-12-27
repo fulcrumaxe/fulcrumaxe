@@ -725,9 +725,6 @@ tests/test_event_bus.py	F401	1	`time` imported but unused
 tests/test_fix_rounds_metric.py	F401	1	`tempfile` imported but unused
 tests/test_frontmatter.py	F401	1	`pytest` imported but unused
 tests/test_hooks_repo_root.py	E402	1	Module level import not at top of file
-tests/test_import_epic_tasks.py	F401	1	`sys` imported but unused
-tests/test_import_epic_tasks.py	F401	1	`unittest.mock.call` imported but unused
-tests/test_import_epic_tasks.py	F541	1	f-string without any placeholders
 tests/test_live_analyst_daemon.py	E741	2	Ambiguous variable name: `l`
 tests/test_live_analyst_daemon.py	F401	1	`pytest` imported but unused
 tests/test_live_analyst_daemon.py	F401	1	`stat` imported but unused

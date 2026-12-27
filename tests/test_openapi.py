@@ -168,12 +168,13 @@ def _get(base_url: str, path: str) -> tuple[int, bytes]:
         return exc.code, exc.read()
 
 
-def _start_server(port: int, extra_args: list[str] | None = None) -> subprocess.Popen:
+def _start_server(port: int, env: dict, extra_args: list[str] | None = None) -> subprocess.Popen:
     cmd = [sys.executable, "fx_engine/api.py", "--port", str(port), "--no-enable-sse"]
     if extra_args:
         cmd.extend(extra_args)
     return subprocess.Popen(
         cmd,
+        env=env,
         cwd=str(_REPO_ROOT),
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -195,9 +196,9 @@ def _wait_ready(base_url: str, proc: subprocess.Popen) -> bool:
 
 
 @pytest.fixture(scope="module")
-def api_server_with_docs():
+def api_server_with_docs(server_env):
     port = _free_port()
-    proc = _start_server(port)
+    proc = _start_server(port, server_env)
     base_url = f"http://127.0.0.1:{port}"
     if not _wait_ready(base_url, proc):
         pytest.fail("API server (with docs) did not become ready")
@@ -213,9 +214,9 @@ def api_server_with_docs():
 
 
 @pytest.fixture(scope="module")
-def api_server_no_docs():
+def api_server_no_docs(server_env):
     port = _free_port()
-    proc = _start_server(port, ["--no-docs"])
+    proc = _start_server(port, server_env, ["--no-docs"])
     base_url = f"http://127.0.0.1:{port}"
     if not _wait_ready(base_url, proc):
         pytest.fail("API server (no-docs) did not become ready")

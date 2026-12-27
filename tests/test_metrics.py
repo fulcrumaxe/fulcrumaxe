@@ -46,11 +46,12 @@ def _get(base_url: str, path: str) -> tuple[int, bytes, dict]:
 
 
 @pytest.fixture(scope="module")
-def api_server():
+def api_server(server_env):
     """Start api.py on a random port without auth; yield base URL."""
     port = _free_port()
     proc = subprocess.Popen(
         [sys.executable, "fx_engine/api.py", "--port", str(port), "--no-enable-sse"],
+        env=server_env,
         cwd=str(_REPO_ROOT),
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -133,11 +134,10 @@ def test_metrics_no_auth_required(api_server):
     assert status not in (401, 403)
 
 
-def test_metrics_no_auth_required_with_auth_server():
+def test_metrics_no_auth_required_with_auth_server(server_env):
     """GET /metrics returns 200 even when auth key is set (metrics bypass auth)."""
     port = _free_port()
-    import os
-    env = {**os.environ, "AF_API_AUTH_KEY": "test-secret-key"}
+    env = {**server_env, "AF_API_AUTH_KEY": "test-secret-key"}
     proc = subprocess.Popen(
         [sys.executable, "fx_engine/api.py", "--port", str(port), "--no-enable-sse"],
         cwd=str(_REPO_ROOT),

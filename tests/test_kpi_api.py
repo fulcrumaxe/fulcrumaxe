@@ -43,11 +43,12 @@ def _get(base_url: str, path: str) -> tuple[int, bytes]:
 
 
 @pytest.fixture(scope="module")
-def api_server():
+def api_server(server_env):
     """Start api.py on a random port; yield base URL; teardown on exit."""
     port = _free_port()
     proc = subprocess.Popen(
         [sys.executable, "fx_engine/api.py", "--port", str(port), "--no-enable-sse"],
+        env=server_env,
         cwd=str(_REPO_ROOT),
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
