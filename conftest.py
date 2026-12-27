@@ -118,6 +118,14 @@ def _guard(monkeypatch):
     monkeypatch.setattr(subprocess.Popen, "__init__", guarded)
 
 
+def pytest_collection_modifyitems(items):
+    """Every test must come from the file it is listed under, not from a same-named one."""
+    for module in {item.getparent(pytest.Module) for item in items} - {None}:
+        loaded = getattr(module.obj, "__file__", None)
+        if loaded and os.path.realpath(loaded) != os.path.realpath(str(module.path)):
+            raise pytest.UsageError(f"{module.path} ran the module of {loaded}: two files share one module name")
+
+
 @pytest.hookimpl(trylast=True)
 def pytest_configure(config):
     args = getattr(config, "args", None)
