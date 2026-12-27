@@ -17,10 +17,10 @@
 # so a fresh `labeled` event is produced either way.
 #
 # Usage:
-#   bash scripts/refresh-gate-label.sh <pr_number> <label> [<reviewed_head_sha> [<owner/name>]]
+#   bash scripts/refresh-gate-label.sh <pr_number> <label> <reviewed_head_sha> [<owner/name>]
 #
-#   reviewed_head_sha  the full sha the reviewer looked at. The label is set only
-#                      while that is still the PR's head.
+#   reviewed_head_sha  required: the full sha the reviewer looked at. The label is
+#                      set only while that is still the PR's head.
 #   owner/name         the repository the PR is in, when it is not the code repo
 #                      (a PR on the private side).
 #
@@ -69,12 +69,13 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# Before gh-label.sh is sourced: it settles the repository as it loads.
-if [[ -n "${4:-}" ]]; then
-  export LABEL_REPO="$4"
-fi
 # shellcheck source=scripts/lib/repo-resolve.sh
 source "$SCRIPT_DIR/lib/repo-resolve.sh"
+# One repository for every read and write below, whatever LABEL_REPO was handed
+# in. Set before gh-label.sh is sourced: it settles the repository as it loads.
+_RGL_REPO="${4:-}"
+[[ -n "$_RGL_REPO" ]] || _RGL_REPO="$(_require_code_repo "refresh-gate-label")" || exit 1
+export LABEL_REPO="$_RGL_REPO"
 # shellcheck source=scripts/lib/gh-label.sh
 source "$SCRIPT_DIR/lib/gh-label.sh"
 # shellcheck source=scripts/lib/merge-gate-labels.sh
@@ -90,7 +91,7 @@ PR="${1:-}"
 LABEL="${2:-}"
 
 if [[ -z "$PR" || -z "$LABEL" ]]; then
-  echo "usage: refresh-gate-label.sh <pr_number> <label> [<reviewed_head_sha> [<owner/name>]]" >&2
+  echo "usage: refresh-gate-label.sh <pr_number> <label> <reviewed_head_sha> [<owner/name>]" >&2
   exit 1
 fi
 
@@ -106,16 +107,14 @@ done
 # fail-loud discipline every code-plane call site in this repo follows,
 # because `gh --repo ""` is not an error: it exits 0 after silently
 # resolving from the checkout's git remote.
-CODE_REPO="${4:-}"
-[[ -n "$CODE_REPO" ]] || CODE_REPO="$(_require_code_repo "refresh-gate-label")" || exit 1
+CODE_REPO="$_RGL_REPO"
 
 REVIEWED_HEAD="${3:-}"
-if [[ $# -ge 3 && ! "$REVIEWED_HEAD" =~ ^[0-9a-f]{40}$ ]]; then
-  echo "refresh-gate-label: '$REVIEWED_HEAD' is not a full commit sha — no label set" >&2
+if [[ ! "$REVIEWED_HEAD" =~ ^[0-9a-f]{40}$ ]]; then
+  echo "refresh-gate-label: '$REVIEWED_HEAD' is not the full sha of a reviewed head — no label set" >&2
   exit 1
 fi
 _rgl_head_is_reviewed() {
-  [[ -z "$REVIEWED_HEAD" ]] && return 0
   local head
   head="$(gh pr view "$PR" --repo "$CODE_REPO" --json headRefOid --jq .headRefOid 2>/dev/null || true)"
   [[ "$head" == "$REVIEWED_HEAD" ]] && return 0
@@ -134,7 +133,7 @@ fi
 # do that: while a failure label stands there is nothing to refresh.
 for _rgl_other in $(_gh_label_opposites "$LABEL"); do
   if grep -qxF -- "$_rgl_other" <<<"$_RGL_LABELS"; then
-    echo "refresh-gate-label: refusing to refresh '$LABEL' on PR #$PR — '$_rgl_other' is on it. Review again and set the pass label once the finding is fixed: apply_label $PR $LABEL." >&2
+    echo "refresh-gate-label: refusing to refresh '$LABEL' on PR #$PR — '$_rgl_other' is on it. Once the finding is fixed, have the head reviewed again; the reviewer takes '$_rgl_other' off and runs this with the sha it reviewed." >&2
     exit 1
   fi
 done
@@ -158,7 +157,7 @@ _rgl_attempt=1
 _rgl_backoff="$REFRESH_GATE_LABEL_RETRY_SECONDS"
 _rgl_added=0
 while [[ "$_rgl_attempt" -le "$REFRESH_GATE_LABEL_MAX_ADD_ATTEMPTS" ]]; do
-  if apply_label "$PR" "$LABEL"; then
+  if apply_label "$PR" "$LABEL" "$REVIEWED_HEAD"; then
     _rgl_added=1
     break
   fi
@@ -183,7 +182,7 @@ if [[ "$_rgl_added" -eq 1 ]]; then
 fi
 
 if [[ "$_RGL_WAS_PRESENT" -eq 1 ]]; then
-  echo "refresh-gate-label: CRITICAL — '$LABEL' was present on PR #$PR, was removed to force a fresh event, and could not be re-added after $REFRESH_GATE_LABEL_MAX_ADD_ATTEMPTS attempt(s). PR #$PR now has NO '$LABEL' label. Restore it by hand: gh pr edit $PR --repo $CODE_REPO --add-label $LABEL" >&2
+  echo "refresh-gate-label: CRITICAL — '$LABEL' was present on PR #$PR, was removed to force a fresh event, and could not be re-added after $REFRESH_GATE_LABEL_MAX_ADD_ATTEMPTS attempt(s). PR #$PR now has NO '$LABEL' label. Once the API answers, run it again, which checks the head: bash scripts/refresh-gate-label.sh $PR $LABEL $REVIEWED_HEAD $CODE_REPO" >&2
 else
   echo "refresh-gate-label: failed to add '$LABEL' to PR #$PR after $REFRESH_GATE_LABEL_MAX_ADD_ATTEMPTS attempt(s). Nothing was removed, so PR state is unchanged — '$LABEL' remains absent, matching how it started." >&2
 fi

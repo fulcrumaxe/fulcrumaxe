@@ -116,6 +116,32 @@ def test_no_title_or_branch_name_is_written_into_a_command(path):
     assert not bad, "\n".join(bad)
 
 
+ROOT = Path(prompt_builder.__file__).parents[1]
+ALL_CARDS = sorted([*CARDS, *(ROOT / "agents").glob("*.md")])
+
+
+@pytest.mark.parametrize("path", ALL_CARDS, ids=lambda p: str(p.relative_to(ROOT)))
+def test_no_role_card_writes_a_title_or_branch_name_into_a_command(path):
+    bad = [
+        line.strip()
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if re.search(r"(\b(git (commit|push|checkout|fetch)|gh (pr|issue|api))\b|HEAD:refs/heads/).*"
+                     r"\{\{?(title|discussion_title|pr_title|pr_branch)\}\}?", line)
+    ]
+    assert not bad, "\n".join(bad)
+
+
+@pytest.mark.parametrize("path", [TEMPLATES / "docs-writer.tmpl", ROOT / "agents" / "docs-writer.md",
+                                  ROOT / ".claude" / "agents" / "docs-writer.md"],
+                         ids=lambda p: str(p.relative_to(ROOT)))
+def test_a_pr_from_a_fork_is_not_pushed_to(path):
+    # A fork's branch name (say `main`) names one of our own branches here.
+    text = path.read_text(encoding="utf-8")
+    reads = [line for line in text.splitlines() if "PR_BRANCH=\"$(gh pr view" in line]
+    assert reads and all("isCrossRepository == false" in line for line in reads)
+    assert "HEAD:refs/heads/${PR_BRANCH:?" in text
+
+
 def test_the_extraction_finds_the_commands():
     text = "run `git log -1`, then:\n  git fetch -q origin\n  X=$(git rev-parse HEAD)\n"
     assert git_commands(text) == {"git log -1", "git fetch -q origin", "git rev-parse HEAD"}

@@ -113,7 +113,7 @@ worktree. In a project that only has the engine installed there is nothing to re
 ```
 0. Post to Team Log on start:
    DISCUSSION_REPO="$(source scripts/lib/repo-resolve.sh && _resolve_discussion_repo)"; LOG=$(gh issue list --repo "${DISCUSSION_REPO:?discussion plane unresolved}" --label team-log --state open --json number --jq '.[0].number')
-   DISCUSSION_REPO="$(source scripts/lib/repo-resolve.sh && _resolve_discussion_repo)"; gh issue comment $LOG --repo "${DISCUSSION_REPO:?discussion plane unresolved}" --body "[$(date +%H:%M)] executor-{N}: started — implementing {title}"
+   DISCUSSION_REPO="$(source scripts/lib/repo-resolve.sh && _resolve_discussion_repo)"; gh issue comment $LOG --repo "${DISCUSSION_REPO:?discussion plane unresolved}" --body "[$(date +%H:%M)] executor-{N}: started — implementing D#{N}"
 
 1. Receive spawn from Team Lead:
    - Discussion: #{N}

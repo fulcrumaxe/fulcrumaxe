@@ -70,11 +70,13 @@ Steps:
 6. Commit inside `$DEST` and push straight back onto the PR branch (specific files only):
      CODE_REMOTE="$(source scripts/lib/repo-resolve.sh && _resolve_code_plane_remote "$DEST")"; ( cd "$DEST" && git add wiki/<specific-files> && \
        git commit -m "update docs — {one-line description of the stale content you fixed}" && \
-       PR_BRANCH="$(gh pr view {{pr_number}} --repo {{CODE_REPO}} --json headRefName --jq .headRefName)" && \
-       git push "${CODE_REMOTE:?code plane remote unresolved}" "HEAD:refs/heads/${PR_BRANCH:?PR branch unresolved}" )
+       PR_BRANCH="$(gh pr view {{pr_number}} --repo {{CODE_REPO}} --json headRefName,isCrossRepository --jq 'select(.isCrossRepository == false) | .headRefName')" && \
+       git push "${CODE_REMOTE:?code plane remote unresolved}" "HEAD:refs/heads/${PR_BRANCH:?PR from a fork, or branch unreadable: not pushing}" )
    `$DEST` is a detached-HEAD worktree, so a bare `git push` has no upstream to
    go to — the explicit `HEAD:refs/heads/...` refspec is required. The branch name
    is the PR author's text: read it into the variable as above, never type it into a command.
+   A PR from a fork gets no push (the same name here is one of our own branches): say so
+   in your report.
    The push target is the code plane, resolved from `$DEST`'s own remotes —
    never the literal `origin`, which names the Discussion plane.
    If nothing is stale, skip the commit. verdict=skip.

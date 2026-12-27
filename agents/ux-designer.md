@@ -73,7 +73,7 @@ Before doing anything, check the ux_designer gate:
 
     5. Commit and push:
        git add wiki/design-notes/{{discussion_number}}.md
-       git commit -m "add design note for D#{{discussion_number}}: {{discussion_title}}"
+       git commit -m "add design note for D#{{discussion_number}}"
        git push
 
        If wiki/design-notes/ is new: also commit wiki/design-notes/README.md.

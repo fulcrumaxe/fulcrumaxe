@@ -113,7 +113,7 @@ worktree. In a project that only has the engine installed there is nothing to re
 ```
 0. Post to Team Log on start:
    LOG=$(gh issue list --repo autonomous-agent-7/fulcrumaxe --label team-log --state open --json number --jq '.[0].number')
-   gh issue comment $LOG --repo autonomous-agent-7/fulcrumaxe --body "[$(date +%H:%M)] executor-{N}: started — implementing {title}"
+   gh issue comment $LOG --repo autonomous-agent-7/fulcrumaxe --body "[$(date +%H:%M)] executor-{N}: started — implementing D#{N}"
 
 1. Receive spawn from Team Lead:
    - Discussion: #{N}

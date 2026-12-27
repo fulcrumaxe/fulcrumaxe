@@ -206,6 +206,12 @@ export AUTONOMOUS_TEAM_REPO="fulcrumaxe/fulcrumaxe"
 export LABEL_REPO="fulcrumaxe/fulcrumaxe"
 # Every test below runs the retry loop at test speed, not real backoff time.
 export REFRESH_GATE_LABEL_RETRY_SECONDS=0
+# A label is only set on a reviewed head: the stub PR is at HEAD_A throughout.
+# With a head answered a receipt is written, so the engine state is scratch.
+HEAD_A="$(printf 'a%.0s' {1..40})"
+HEAD_B="$(printf 'b%.0s' {1..40})"
+export GH_STUB_HEAD="$HEAD_A"
+export AUTONOMOUS_TEAM_STATE_DIR="$TEST_DIR/engine-state"
 
 # ── Test 1: label absent -> plain add ────────────────────────────────────────
 echo "Test 1: label absent on the PR -> plain add (one mutation, no remove)"
@@ -213,7 +219,7 @@ export GH_STUB_LOG="$TEST_DIR/log1"
 export GH_STUB_CURRENT_PR=501
 export GH_STUB_CURRENT_LABEL="code-review-passed"
 unset GH_STUB_ADD_FAIL_COUNT
-bash "$REFRESH_SH" 501 code-review-passed >"$TEST_DIR/out1.txt" 2>&1
+bash "$REFRESH_SH" 501 code-review-passed "$HEAD_A" >"$TEST_DIR/out1.txt" 2>&1
 RC=$?
 assert_eq "test1: exit 0" "$RC" "0"
 assert_eq "test1: exactly one mutation" "$(mutation_count)" "1"
@@ -229,7 +235,7 @@ export GH_STUB_CURRENT_PR=502
 export GH_STUB_CURRENT_LABEL="code-review-passed"
 unset GH_STUB_ADD_FAIL_COUNT
 echo "code-review-passed" > "$GH_STUB_STATE_DIR/labels-502.txt"
-bash "$REFRESH_SH" 502 code-review-passed >"$TEST_DIR/out2.txt" 2>&1
+bash "$REFRESH_SH" 502 code-review-passed "$HEAD_A" >"$TEST_DIR/out2.txt" 2>&1
 RC=$?
 assert_eq "test2: exit 0" "$RC" "0"
 assert_eq "test2: exactly two mutations" "$(mutation_count)" "2"
@@ -252,7 +258,7 @@ for nack_label in "${MERGE_GATE_NACK_LABELS[@]}"; do
   export GH_STUB_CURRENT_PR="$PR_COUNTER"
   export GH_STUB_CURRENT_LABEL="$nack_label"
   unset GH_STUB_ADD_FAIL_COUNT
-  bash "$REFRESH_SH" "$PR_COUNTER" "$nack_label" >"$TEST_DIR/out-nack-$PR_COUNTER.txt" 2>&1
+  bash "$REFRESH_SH" "$PR_COUNTER" "$nack_label" "$HEAD_A" >"$TEST_DIR/out-nack-$PR_COUNTER.txt" 2>&1
   RC=$?
   if [[ "$RC" -ne 0 ]]; then
     pass "test3: refuses NACK label '$nack_label' (nonzero exit)"
@@ -293,7 +299,7 @@ export GH_STUB_CURRENT_LABEL="code-review-passed"
 export GH_STUB_ADD_FAIL_COUNT=1
 export REFRESH_GATE_LABEL_MAX_ADD_ATTEMPTS=3
 echo "code-review-passed" > "$GH_STUB_STATE_DIR/labels-503.txt"
-bash "$REFRESH_SH" 503 code-review-passed >"$TEST_DIR/out5.txt" 2>&1
+bash "$REFRESH_SH" 503 code-review-passed "$HEAD_A" >"$TEST_DIR/out5.txt" 2>&1
 RC=$?
 assert_eq "test5: exit 0 once the retry succeeds" "$RC" "0"
 FINAL=$(cat "$GH_STUB_STATE_DIR/labels-503.txt" 2>/dev/null || true)
@@ -324,7 +330,7 @@ export GH_STUB_CURRENT_LABEL="code-review-passed"
 export GH_STUB_ADD_FAIL_COUNT=99
 export REFRESH_GATE_LABEL_MAX_ADD_ATTEMPTS=2
 echo "code-review-passed" > "$GH_STUB_STATE_DIR/labels-504.txt"
-bash "$REFRESH_SH" 504 code-review-passed >"$TEST_DIR/out6.txt" 2>&1
+bash "$REFRESH_SH" 504 code-review-passed "$HEAD_A" >"$TEST_DIR/out6.txt" 2>&1
 RC=$?
 if [[ "$RC" -ne 0 ]]; then
   pass "test6: exits nonzero when every attempt fails"
@@ -332,7 +338,8 @@ else
   fail "test6: exits nonzero when every attempt fails" "got rc=0"
 fi
 if grep -q "CRITICAL.*'code-review-passed' was present on PR #504" "$TEST_DIR/out6.txt" \
-  && grep -q "gh pr edit 504 --repo fulcrumaxe/fulcrumaxe --add-label code-review-passed" "$TEST_DIR/out6.txt"; then
+  && grep -q "refresh-gate-label.sh 504 code-review-passed $HEAD_A fulcrumaxe/fulcrumaxe" "$TEST_DIR/out6.txt" \
+  && ! grep -q -- "--add-label" "$TEST_DIR/out6.txt"; then
   pass "test6: CRITICAL message names the PR, the label, and the exact remediation command"
 else
   fail "test6: CRITICAL message names the PR, the label, and the exact remediation command" "$(cat "$TEST_DIR/out6.txt")"
@@ -357,7 +364,7 @@ export GH_STUB_CURRENT_LABEL="code-review-passed"
 export GH_STUB_ADD_FAIL_COUNT=99
 export REFRESH_GATE_LABEL_MAX_ADD_ATTEMPTS=2
 rm -f "$GH_STUB_STATE_DIR/labels-505.txt"
-bash "$REFRESH_SH" 505 code-review-passed >"$TEST_DIR/out7.txt" 2>&1
+bash "$REFRESH_SH" 505 code-review-passed "$HEAD_A" >"$TEST_DIR/out7.txt" 2>&1
 RC=$?
 if [[ "$RC" -ne 0 ]]; then
   pass "test7: exits nonzero when every attempt fails"
@@ -396,7 +403,7 @@ for pair in code-review-passed:code-review-needs-fix security-review-passed:secu
   export GH_STUB_CURRENT_PR="$n"
   export GH_STUB_CURRENT_LABEL="${pair%%:*}"
   printf '%s\n' "${pair%%:*}" "${pair##*:}" > "$GH_STUB_STATE_DIR/labels-$n.txt"
-  bash "$REFRESH_SH" "$n" "${pair%%:*}" >"$TEST_DIR/out-$n.txt" 2>&1
+  bash "$REFRESH_SH" "$n" "${pair%%:*}" "$HEAD_A" >"$TEST_DIR/out-$n.txt" 2>&1
   RC=$?
   assert_eq "test8: ${pair%%:*} with ${pair##*:} is refused" "$RC" "1"
   assert_eq "test8: no mutation with ${pair##*:}" "$(mutation_count)" "0"
@@ -404,9 +411,6 @@ done
 
 # ── Test 9: the pass label is only set on the head that was reviewed ────────
 echo "Test 9: reviewed head, moved head, a head that moves while labelling, another repository"
-export AUTONOMOUS_TEAM_STATE_DIR="$TEST_DIR/engine-state"
-HEAD_A="$(printf 'a%.0s' {1..40})"
-HEAD_B="$(printf 'b%.0s' {1..40})"
 head_case() { # <number> <head now> <head after an add> <script args...>
   local n="$1"
   export GH_STUB_LOG="$TEST_DIR/log$n" GH_STUB_CURRENT_PR="$n" GH_STUB_CURRENT_LABEL="code-review-passed"
@@ -440,6 +444,36 @@ if grep -q -- "--repo acme/plans" "$TEST_DIR/log906" && ! grep -q -- "--repo ful
   pass "test9: every call went to the named repository"
 else
   fail "test9: every call went to the named repository" "$(cat "$TEST_DIR/log906")"
+fi
+
+# No sha at all, and a LABEL_REPO pointing elsewhere.
+export GH_STUB_LOG="$TEST_DIR/log907" GH_STUB_CURRENT_PR=907 GH_STUB_HEAD="$HEAD_A" GH_STUB_HEAD_AFTER=""
+: > "$GH_STUB_STATE_DIR/labels-907.txt"
+bash "$REFRESH_SH" 907 code-review-passed >"$TEST_DIR/out907.txt" 2>&1
+RC=$?
+assert_eq "test9: no sha is refused" "$RC:$(cat "$GH_STUB_STATE_DIR/labels-907.txt"):$(mutation_count)" "1::0"
+
+export GH_STUB_LOG="$TEST_DIR/log908" GH_STUB_CURRENT_PR=908
+: > "$GH_STUB_STATE_DIR/labels-908.txt"
+LABEL_REPO="acme/elsewhere" bash "$REFRESH_SH" 908 code-review-passed "$HEAD_A" >"$TEST_DIR/out908.txt" 2>&1
+RC=$?
+assert_eq "test9: labelled despite a stray LABEL_REPO" "$RC" "0"
+if grep -q "acme\|elsewhere" "$TEST_DIR/log908"; then
+  fail "test9: a stray LABEL_REPO is not written to" "$(cat "$TEST_DIR/log908")"
+else
+  pass "test9: a stray LABEL_REPO is not written to"
+fi
+
+# ── Test 10: the receipt names the reviewed sha, not one looked up later ────
+if grep -rq "$HEAD_B" "$AUTONOMOUS_TEAM_STATE_DIR" 2>/dev/null; then
+  fail "test10: no receipt names a head that was not reviewed"
+else
+  pass "test10: no receipt names a head that was not reviewed"
+fi
+if grep -rq "$HEAD_A" "$AUTONOMOUS_TEAM_STATE_DIR" 2>/dev/null; then
+  pass "test10: the receipt records the reviewed sha"
+else
+  fail "test10: the receipt records the reviewed sha" "$(find "$AUTONOMOUS_TEAM_STATE_DIR" -type f | head)"
 fi
 unset GH_STUB_HEAD GH_STUB_HEAD_AFTER
 
