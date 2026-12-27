@@ -61,10 +61,11 @@ def _post(base_url: str, path: str, payload: dict) -> tuple[int, bytes]:
         return exc.code, exc.read()
 
 
-def _start_server(port: int) -> subprocess.Popen:
+def _start_server(port: int, env: dict) -> subprocess.Popen:
     """Launch api.py on *port* and return the Popen handle."""
     return subprocess.Popen(
         [sys.executable, "fx_engine/api.py", "--port", str(port), "--no-enable-sse"],
+        env=env,
         cwd=str(_REPO_ROOT),
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -105,7 +106,7 @@ def _wait_for_ready(proc: subprocess.Popen, base_url: str) -> tuple[bool, str, s
 
 
 @pytest.fixture(scope="module")
-def api_server():
+def api_server(server_env):
     """Start api.py on a random port; yield base URL; teardown on exit.
 
     Retries up to _PORT_RETRY_MAX times on port-conflict to handle TOCTOU
@@ -115,7 +116,7 @@ def api_server():
 
     for attempt in range(1, _PORT_RETRY_MAX + 1):
         port = _free_port()
-        proc = _start_server(port)
+        proc = _start_server(port, server_env)
         base_url = f"http://127.0.0.1:{port}"
 
         ready, stdout_text, stderr_text = _wait_for_ready(proc, base_url)

@@ -44,6 +44,19 @@ from fx_engine.workflow_runner import WorkflowRunner
 from fx_engine.agent_cards import AgentCards
 
 
+@pytest.fixture(scope="session")
+def server_env(tmp_path_factory):
+    """The environment for a real api.py.
+
+    It refuses to start until gates.allow_claude_spawn is set, and a checkout
+    of the engine has no config of its own. The gate is off, and what a test
+    changes through the server lands in this file.
+    """
+    config = tmp_path_factory.mktemp("api") / "config.json"
+    config.write_text(json.dumps({"gates": {"allow_claude_spawn": False}}), encoding="utf-8")
+    return {**os.environ, "AF_CONTROL_PLANE_CONFIG": str(config)}
+
+
 @pytest.fixture
 def bb(tmp_path):
     """Isolated Blackboard instance backed by a temp directory."""

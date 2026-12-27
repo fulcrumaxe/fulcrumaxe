@@ -160,7 +160,9 @@ UNRESOLVABLE_SITES = {
     ),
     "run-pr-tests": 'bash "$(dirname "$0")/scripts/run-pr-tests.sh" 1\n',
     "start-the-day": (
-        'bash "$(dirname "$0")/scripts/start-the-day.sh" --no-sweeps\n'
+        # by default a day that fails is printed whole, on stdout; in full mode
+        # each line stays on the stream it was written to
+        'FX_START_DAY_FULL=1 bash "$(dirname "$0")/scripts/start-the-day.sh" --no-sweeps\n'
     ),
     # Opening a PR against the wrong repo is the worst single outcome in the
     # audit, and it was invisible to every sweep that ran before this one: the
@@ -312,6 +314,18 @@ def test_unresolvable_code_plane_writes_reason_to_its_own_stderr(tmp_path, name)
         f"{name} gave no actionable stderr for an unresolved plane: "
         f"{proc.stderr[-1500:]}"
     )
+
+
+def test_a_failing_morning_as_run_prints_the_reason(tmp_path):
+    """The way Claude runs it: the whole failed day is printed, with a failing status."""
+    fake = _tree(tmp_path, config=None)
+    bindir, _ = _gh_shim(tmp_path)
+    command = 'bash "$(dirname "$0")/scripts/start-the-day.sh" --no-sweeps\n'
+
+    proc = _run(command, fake, bindir)
+
+    assert proc.returncode != 0
+    assert "code_repo" in proc.stdout or "code repo" in proc.stdout, proc.stdout[-1500:]
 
 
 # --- Positive control -------------------------------------------------------

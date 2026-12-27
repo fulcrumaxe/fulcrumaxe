@@ -190,9 +190,11 @@ class Install(unittest.TestCase):
 
     def terminal_install(self, answer):
         """Run the installer on a terminal and answer the question when it comes."""
-        pid, terminal = pty.fork()
-        if pid == 0:
-            os.execvpe("bash", self.command, self.env)
+        # not pty.fork() + exec: a test guard may refuse exec, and the fork would live on
+        terminal, side = pty.openpty()
+        install = subprocess.Popen(self.command, env=self.env, stdin=side, stdout=side, stderr=side,
+                                   start_new_session=True)
+        os.close(side)
         seen, answered, until = b"", False, time.monotonic() + 600
         while time.monotonic() < until:
             if not select.select([terminal], [], [], 1)[0]:
@@ -207,10 +209,12 @@ class Install(unittest.TestCase):
             if not answered and b"screens to check in a browser? [y/N]" in seen:
                 os.write(terminal, answer.encode() + b"\n")
                 answered = True
-        status = os.waitpid(pid, 0)[1]
+        if time.monotonic() >= until:
+            install.kill()
+        status = install.wait(timeout=60)
         os.close(terminal)
         text = seen.decode(errors="replace")
-        self.assertEqual(os.waitstatus_to_exitcode(status), 0, text[-3000:])
+        self.assertEqual(status, 0, text[-3000:])
         return text
 
     def test_no_terminal_says_how_with_the_project_path(self):

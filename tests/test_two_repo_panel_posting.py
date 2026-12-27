@@ -117,7 +117,9 @@ class Fresh(unittest.TestCase):
             "[user]\n\tname = t\n\temail = t@example.invalid\n")
         drop = ("LOOP_BOOTSTRAP_LAYOUT", "AUTONOMOUS_TEAM_STATE_DIR", "AUTONOMOUS_TEAM_REPO", "FX_LAYOUT",
                 "FX_PROJECT_ROOT", "FX_ENGINE_DIR", "REPO_ROOT", "AUTONOMOUS_TEAM_REPO_ROOT",
-                "CLAUDE_PROJECT_DIR")
+                "CLAUDE_PROJECT_DIR",
+                # set by pytest and by tests/conftest.py; the hooks must see a session's environment
+                "PYTEST_CURRENT_TEST", "SANDBOX_MAIN_REPO_ROOT")
         cls.env = {k: v for k, v in os.environ.items() if k not in drop}
         cls.env.update(HOME=os.path.join(cls.work, "home"), GH_LOG=cls.log, BOOTSTRAP_SKIP_TEAMLOG="1",
                        COLDSTART_STATE_ROOT=os.path.join(cls.work, "root"), GIT_ALLOW_PROTOCOL="file",
