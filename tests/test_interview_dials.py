@@ -112,3 +112,23 @@ def test_the_steps_in_the_readme_change_a_dial(tmp_path):
     assert dial_registry.main(["set", "agent.spawn", "4", "--source", json.dumps(source)]) == 0
 
     assert level() == 4
+
+
+@pytest.mark.parametrize("existing", [
+    {"repo": "o/n", "policies": {"executor": {"max_retries": 1}}},
+    {"repo": "o/n", "settings": {}},
+])
+def test_a_config_with_more_than_the_identity_keys_is_not_fresh(existing):
+    merged, _, kept = generate.merge_config(existing, {"gates": {"security_review": False}})
+
+    assert "security_review" not in merged["gates"]
+    assert kept == [("gates.security_review", True, False)]
+
+
+def test_an_entry_without_a_level_is_not_raised():
+    existing = {"repo": "o/n", "dials": {"agent.spawn": {"ceiling": 5}}}
+    answer = {"agent.spawn": {"level": 5, "ceiling": 5, "directives": []}}
+
+    merged, written, _ = generate.merge_config(existing, {"dials": answer})
+
+    assert merged["dials"] == existing["dials"] and written == []

@@ -437,6 +437,11 @@ def unanswered_keys(manifest: dict, resolved: dict) -> set:
     }
 
 
+# What names the project and its accounts; nothing here is a setting.
+_IDENTITY_KEYS = frozenset({"_comment", "repo", "code_repo", "code_branch_prefix", "code_default_branch",
+                            "pr_plane_default", "bot_account", "bot_account_id", "boss_github_username"})
+
+
 def _looser(key: str, old: object, new: object) -> bool:
     """True when `new` allows more than `old` does."""
     if key.startswith("gates."):
@@ -470,9 +475,9 @@ def merge_config(existing: dict, new: dict, unanswered: set = frozenset(), allow
         written.append((key, value))
         return True
 
-    # A config that has been set up or changed since install. A fresh one (the
-    # repo keys only) just takes the answers.
-    in_use = any(k in existing for k in ("gates", "dials", "audit_log"))
+    # A config holding more than the repo and account keys. Only one without
+    # anything else just takes the answers.
+    in_use = bool(set(existing) - _IDENTITY_KEYS)
 
     def loosens_the_default(key, value) -> bool:
         """For a gate the file does not name: true when the answer must not be
@@ -506,7 +511,8 @@ def merge_config(existing: dict, new: dict, unanswered: set = frozenset(), allow
                         written.append((dotted, dial["level"]))
                     continue
                 now = have.get("level")
-                if isinstance(now, int) and dial["level"] >= now:
+                # An entry without a usable level stands for the built-in one.
+                if dial["level"] >= (now if isinstance(now, int) else BUILTIN_DEFAULTS[dotted]):
                     continue
                 dials[name] = {**dial, **have, "level": dial["level"]}
                 written.append((dotted, dial["level"]))

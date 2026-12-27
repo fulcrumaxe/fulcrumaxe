@@ -165,7 +165,7 @@
     "scripts/gate-check.sh": "61b9ab5805bdb23f4ce7ba3faa34642c4d6b807184c61285273c370fce2328db",
     "scripts/gate1-invoke.sh": "f7500d9c2af97965ea29319d712d88ec28ec74e4237b48f266249e7c127c6c91",
     "scripts/gate1-verify-containment.sh": "a7bded043ac02fabcc5e555a0ceb78fff8edbe34a4f681b15c5887382fc2b4c8",
-    "scripts/gh-api-dial.sh": "520646692d631d6b0fe2238c680cd89c0cb8df949029094250e736d6c914b46b",
+    "scripts/gh-api-dial.sh": "b3a10b36914720ba95ff85e2d0d6bdf9b4feedf6ff74f76fe5f2e88cafaab460",
     "scripts/hook-staleness-check.sh": "435376442e6e1cb9e61c44f89da44a42c43f0286586fd6c062b5ab3dbae59dde",
     "scripts/hooks/engine-agent-linked.sh": "de060cb54527bb5a8b1fb3ee8cc45291cb242969f2f90b2aa16c43f4a7391749",
     "scripts/hooks/engine-agent-start.sh": "855ed7f491e596b6bb666798f9d44f257111b1ec8e2bd8fcf15a0ff9385bdb7e",
