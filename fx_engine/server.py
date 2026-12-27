@@ -39,6 +39,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
+from fx_engine import request_origin
 from fx_engine._repo import REPO as _GH_REPO
 from fx_engine.log_filter import clean as _clean
 from fx_engine._repo import REPO_OWNER as _REPO_OWNER
@@ -1930,6 +1931,10 @@ class _HttpHandler(BaseHTTPRequestHandler):
 
     def log_message(self, fmt: str, *args) -> None:  # type: ignore[override]
         logger.debug(fmt, *args)
+
+    def parse_request(self) -> bool:  # Origin and Host, before any method runs
+        return super().parse_request() and request_origin.guard(self, authorized=request_origin.has_key(
+            self._bearer_token, self.headers.get("Authorization"), self.path))
 
     def _origin(self) -> str:
         return self.headers.get("Origin", "")

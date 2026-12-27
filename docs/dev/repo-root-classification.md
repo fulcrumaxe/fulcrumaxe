@@ -12,14 +12,14 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1980 |
+| engine | 1981 |
 | project | 421 |
-| unclear | 1306 |
+| unclear | 1308 |
 | files | 700 |
 
 | File | engine | project | unclear |
 |---|---|---|---|
-| dashboard/server.py | 1 | 0 | 2 |
+| dashboard/server.py | 1 | 0 | 4 |
 | fx_engine/_repo.py | 0 | 0 | 4 |
 | fx_engine/agent_retros.py | 1 | 0 | 2 |
 | fx_engine/agent_run.py | 1 | 0 | 1 |
@@ -449,7 +449,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_customer_ci_workflow.sh | 7 | 0 | 0 |
 | tests/test_dangling_doc_commands.sh | 4 | 0 | 0 |
 | tests/test_dashboard_lifecycle.sh | 3 | 0 | 0 |
-| tests/test_dashboard_server_no_llm.sh | 4 | 0 | 1 |
+| tests/test_dashboard_server_no_llm.sh | 5 | 0 | 1 |
 | tests/test_data_completeness_graphql_injection.sh | 2 | 0 | 0 |
 | tests/test_day_walk.sh | 0 | 0 | 1 |
 | tests/test_dial_bypass_coverage.sh | 2 | 2 | 4 |
