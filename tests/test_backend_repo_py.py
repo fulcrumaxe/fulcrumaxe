@@ -151,7 +151,7 @@ class TestStateDirProjectJson:
             "AUTONOMOUS_TEAM_REPO": None,
             "AUTONOMOUS_TEAM_STATE_DIR": str(state_dir),
         })
-        assert mod.REPO == "autonomous-agent-7/fulcrumaxe"
+        assert _resolve_with_repo_root_json(monkeypatch, mod) == "org/from-repo-root"
 
     def test_malformed_json_falls_through(self, tmp_path, monkeypatch):
         """Malformed project.json is skipped gracefully, falls through to step 3."""
@@ -163,27 +163,24 @@ class TestStateDirProjectJson:
             "AUTONOMOUS_TEAM_REPO": None,
             "AUTONOMOUS_TEAM_STATE_DIR": str(state_dir),
         })
-        assert mod.REPO == "autonomous-agent-7/fulcrumaxe"
+        assert _resolve_with_repo_root_json(monkeypatch, mod) == "org/from-repo-root"
 
 
 class TestRepoRootProjectJson:
-    """Step 3: repo-root .autonomous-team/project.json, committed in this repo.
+    """Step 3: repo-root .autonomous-team/project.json.
 
-    Its path is derived from Path(__file__), not overridable via env, so
-    this exercises the real, committed file rather than a fixture.
+    Its path is derived from Path(__file__), not overridable via env.
     """
 
     def test_repo_root_project_json_resolves(self, monkeypatch):
         """With no env var and no state-dir project.json, step 3 resolves
-        to this repo's own committed .autonomous-team/project.json — the
-        current, post-rename slug (not a hard-coded pre-rename literal)."""
+        to the repo-root .autonomous-team/project.json."""
         mod = _reload_repo_module(monkeypatch, {
             "AUTONOMOUS_TEAM_REPO": None,
             "AUTONOMOUS_TEAM_STATE_DIR": "/nonexistent-no-json-here",
         })
-        assert mod.REPO == "autonomous-agent-7/fulcrumaxe"
-        assert mod.REPO_OWNER == "autonomous-agent-7"
-        assert mod.REPO_NAME == "fulcrumaxe"
+        assert _resolve_with_repo_root_json(monkeypatch, mod, "some-owner/some-name") == "some-owner/some-name"
+        assert mod.REPO.split("/") == [mod.REPO_OWNER, mod.REPO_NAME]
 
 
 class TestNoResolutionRaises:
@@ -204,8 +201,9 @@ class TestNoResolutionRaises:
         import fx_engine._repo as repo_mod
         importlib.reload(repo_mod)
 
-        # Bypass steps 2 and 3 (both call _read_project_json) so step 4 fires.
+        # Bypass steps 2, 3 (both call _read_project_json) and 4 (the origin remote).
         monkeypatch.setattr(repo_mod, "_read_project_json", lambda path: None)
+        monkeypatch.setattr(repo_mod, "repo_slug_from_git_config", lambda root: None)
 
         with pytest.raises(RuntimeError, match="could not resolve a repo slug"):
             repo_mod._load_repo()

@@ -20,7 +20,10 @@ def guard():
 
 
 def item(listed: str, loaded: str):
-    module = SimpleNamespace(path=Path(listed), obj=SimpleNamespace(__file__=loaded))
+    class Module:  # hashable, as pytest's is
+        path, obj = Path(listed), SimpleNamespace(__file__=loaded)
+
+    module = Module()
     return SimpleNamespace(getparent=lambda kind: module)
 
 

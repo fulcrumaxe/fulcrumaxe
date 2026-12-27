@@ -13,7 +13,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | Class | Uses |
 |---|---|
 | engine | 1969 |
-| project | 437 |
+| project | 432 |
 | unclear | 1302 |
 | files | 698 |
 
@@ -602,7 +602,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_reconcile_grace.sh | 2 | 1 | 0 |
 | tests/test_refresh_gate_label.sh | 3 | 0 | 0 |
 | tests/test_release_backfill.py | 1 | 0 | 1 |
-| tests/test_release_manager.py | 3 | 17 | 1 |
+| tests/test_release_manager.py | 3 | 12 | 1 |
 | tests/test_repo_divergence.py | 5 | 0 | 1 |
 | tests/test_repo_plane_cutover_gate.py | 3 | 0 | 2 |
 | tests/test_repo_plane_fail_loud.py | 2 | 0 | 0 |
