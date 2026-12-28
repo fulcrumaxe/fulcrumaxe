@@ -1,69 +1,108 @@
 #!/usr/bin/env python3
 """Print the test files that belong to one Python file of the engine.
 
-Usage: gate1_tests_for.py TREE FILE   (the pull request's changed files on stdin)
+Usage: gate1_tests_for.py TREE FILE
 
-A test file belongs to FILE when it is called test_<name>.py, names <name>.py, or
-imports <name>. A module that tests reach only through another one is not found:
-run-pr-tests.sh then leaves the change unrouted. A test listed in LEFT_OUT is
-printed with a leading "!": the targeted run does not include it.
+A Python test belongs to FILE when it imports the module or is test_<name>.py. A
+shell suite in tests/ belongs to it when it runs the file with python. Nothing
+else counts, not even a test that loads the file by its path: in doubt the change
+stays unrouted, so a run is never green for a test that does not touch the file.
 """
 from __future__ import annotations
 
+import ast
 import re
 import subprocess
 import sys
 from pathlib import Path, PurePosixPath
 
-# Names every folder has; a match on them says nothing about one file.
-_NO_NAME = {"__init__", "__main__", "conftest"}
 
-# (changed file, test file) -> the changes that bring the test back into the run.
-# tests/test_migrate_layout.py names the hook's path while checking a migration and
-# takes about nine of the ten minutes of hooks/sandbox.py's tests, past the bound
-# on a slower machine. The whole suite runs it after the merge.
-LEFT_OUT = {
-    ("hooks/sandbox.py", "tests/test_migrate_layout.py"):
-        ("loop-bootstrap/", "scripts/update-apply.sh", "tests/test_migrate_layout.py"),
-}
+def is_test(path: str) -> bool:
+    parts = PurePosixPath(path).parts
+    name = parts[-1]
+    return name.endswith(".py") and (name.startswith("test_") or name.endswith("_test.py")) \
+        and "fixtures" not in parts
 
 
-def left_out(changed_file: str, test: str, all_changed: list[str]) -> bool:
-    brought_back = LEFT_OUT.get((changed_file, test))
-    return brought_back is not None and not any(
-        path.startswith(brought_back) for path in all_changed)
+class _Module:
+    def __init__(self, changed: str, files: list[str]):
+        path = PurePosixPath(changed)
+        self.name, self.stem, self.parent = path.name, path.stem, path.parent.name
+        self.parts = [*path.parts[:-1], path.stem]
+        # With a second file of the same name, the bare name says nothing.
+        self.only = sum(PurePosixPath(f).name == path.name and not is_test(f) for f in files) <= 1
+
+    def imported_as(self, dotted: str) -> bool:
+        parts = dotted.split(".")
+        return parts == self.parts[-len(parts):] and (len(parts) > 1 or self.only)
+
+
+def _python_test_belongs(source: str, path: str, module: _Module) -> bool:
+    named = module.stem.replace("-", "_")
+    if module.only and PurePosixPath(path).name in (f"test_{named}.py", f"{named}_test.py"):
+        return True
+    if module.stem not in source:
+        return False
+    try:
+        tree = ast.parse(source)
+    except (SyntaxError, ValueError):
+        return False
+    for node in ast.walk(tree):
+        names = []
+        if isinstance(node, ast.Import):
+            names = [alias.name for alias in node.names]
+        elif isinstance(node, ast.ImportFrom) and not node.level and node.module:
+            names = [node.module, *(f"{node.module}.{alias.name}" for alias in node.names)]
+        elif isinstance(node, ast.Call) and node.args and isinstance(node.args[0], ast.Constant) \
+                and getattr(node.func, "attr", getattr(node.func, "id", "")) in ("import_module", "importorskip"):
+            names = [str(node.args[0].value)]
+        if any(module.imported_as(name) for name in names):
+            return True
+    return False
+
+
+def _shell_suite_runs_it(source: str, module: _Module) -> bool:
+    lines, until = [], None
+    for line in source.splitlines():
+        if until:
+            until = None if line.strip() == until else until
+            continue
+        if line.lstrip().startswith("#"):
+            continue
+        here = re.search(r"(?<!<)<<-?\s*[\"']?(\w+)", line)
+        until = here.group(1) if here else None
+        lines.append(line)
+    python = (r"(?:^|[;&|({]|\b(?:if|then|else|do)\s|!\s|\btimeout\s+\S+)\s*(?:\w+=\S*\s+)*"
+              r"python3?\s+(?:-[IBEsuO]+\s+)*[\"']?")
+    ends = rf"(?<![\w.-]){re.escape(module.name)}(?![\w.])"
+    if not module.only:
+        ends = rf"{re.escape(module.parent)}/{re.escape(module.name)}(?![\w.])"
+    held = [m.group(1) for line in lines
+            for m in [re.match(rf"\s*(?:local\s+|export\s+)?(\w+)=[\"']?[^\s\"';]*{ends}", line)] if m]
+    ran = [rf"{python}[^\s\"';|]*{ends}", *(rf"{python}\$\{{?{name}\b" for name in held)]
+    return any(re.search(pattern, line) for pattern in ran for line in lines)
 
 
 def tests_for(tree: Path, changed: str) -> list[str]:
-    name = PurePosixPath(changed).stem
-    if name in _NO_NAME:
-        return []
-    module = name.replace("-", "_")
-    n = re.escape(module)
-    mentions = re.compile(
-        rf"(?<![\w.-]){re.escape(name)}\.py\b"
-        rf"|^\s*from\s+(?:[\w.]*\.)?{n}(?:\.[\w.]+)?\s+import\b"
-        rf"|^\s*import\s+(?:[\w.]+\s*,\s*)*(?:[\w.]*\.)?{n}\b"
-        rf"|^\s*from\s+[\w.]+\s+import\s+\(?(?:\s*\w+(?:\s+as\s+\w+)?\s*,)*\s*{n}\b"
-        rf"|\b(?:scripts|hooks)(?:\.\w+)*\.{n}\b"
-        rf"|(?:import_module|importorskip|spec_from_file_location)\(\s*[\"'](?:[\w.]*\.)?{n}[\"']",
-        re.MULTILINE,
-    )
-    listed = subprocess.run(["git", "-C", str(tree), "ls-files", "-z", "--", "*.py"],
+    listed = subprocess.run(["git", "-C", str(tree), "ls-files", "-z", "--", "*.py", "tests/*.sh"],
                             capture_output=True, text=True, check=True).stdout
+    # A name pytest or a shell would read as something else is never handed on.
+    files = [f for f in listed.split("\0")
+             if f and not f.startswith(("-", "!")) and "::" not in f and f.isprintable()]
+    module = _Module(changed, files)
+    if module.stem in ("__init__", "__main__", "conftest"):
+        return []
     found = []
-    for path in filter(None, listed.split("\0")):
-        parts = PurePosixPath(path)
-        is_test = parts.name.startswith("test_") or parts.name.endswith("_test.py")
-        if not is_test or "fixtures" in parts.parts or not (tree / path).is_file():
+    for path in files:
+        shell = path.endswith(".sh") and path.count("/") == 1
+        if not (shell or is_test(path)) or not (tree / path).is_file():
             continue
-        if parts.name in (f"test_{module}.py", f"{module}_test.py") or mentions.search(
-                (tree / path).read_text(encoding="utf-8", errors="replace")):
+        source = (tree / path).read_text(encoding="utf-8", errors="replace")
+        if (_shell_suite_runs_it(source, module) if shell else _python_test_belongs(source, path, module)):
             found.append(path)
     return found
 
 
 if __name__ == "__main__":
-    changed = sys.stdin.read().splitlines()
     for line in tests_for(Path(sys.argv[1]), sys.argv[2]):
-        print(f"!{line}" if left_out(sys.argv[2], line, changed) else line)
+        print(line)
