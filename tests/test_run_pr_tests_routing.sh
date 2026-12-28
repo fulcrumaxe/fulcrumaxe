@@ -64,7 +64,7 @@ setup() {
   TEST_DIR=$(mktemp -d)
   mkdir -p "$TEST_DIR/scripts/lib" "$TEST_DIR/tests" "$TEST_DIR/bin"
   cp "$REPO_ROOT/scripts/run-pr-tests.sh" "$TEST_DIR/scripts/"
-  cp "$REPO_ROOT/scripts/lib/repo-resolve.sh" "$REPO_ROOT/scripts/lib/worktree-ground-check.sh" "$REPO_ROOT/scripts/lib/pr-base-derive.sh" "$TEST_DIR/scripts/lib/"
+  cp "$REPO_ROOT/scripts/lib/repo-resolve.sh" "$REPO_ROOT/scripts/lib/worktree-ground-check.sh" "$REPO_ROOT/scripts/lib/pr-base-derive.sh" "$REPO_ROOT/scripts/lib/gate1_tests_for.py" "$TEST_DIR/scripts/lib/"
   git init -q "$TEST_DIR"  # run_suite's ground check needs $REPO_ROOT to resolve as a git tree
   # D#2634: give the fixture tree a real commit. Without one, HEAD is unborn
   # and run-pr-tests.sh's D#2365 tree guard (added after this fixture was
@@ -276,6 +276,66 @@ print("ok")
   else
     fail "item1: stderr names the unrouted files" "stderr was: $err"
   fi
+  teardown
+}
+
+test_engine_python_runs_the_tests_that_belong_to_it() {
+  local out f
+  setup
+  mkdir -p "$TEST_DIR/hooks" "$TEST_DIR/scripts/tests"
+  echo 'X = 1' > "$TEST_DIR/hooks/guard.py"
+  echo 'from guard import X' > "$TEST_DIR/tests/test_imports_it.py"
+  echo 'subprocess.run([sys.executable, "scripts/lib/made-up.py"])' > "$TEST_DIR/scripts/tests/test_runs_it.py"
+  echo 'def test_x(): pass' > "$TEST_DIR/tests/test_made_up.py"
+  echo '# guard.py is not covered here' > "$TEST_DIR/tests/test_other.py"
+  mkdir -p "$TEST_DIR/scripts/lib"; : > "$TEST_DIR/scripts/lib/shelled.py"
+  printf 'ROOT=$PWD\npython3 "$ROOT/scripts/lib/shelled.py"\n' > "$TEST_DIR/tests/test_shelled.sh"
+  echo 'python3 hooks/claude_execve_fence.py' > "$TEST_DIR/tests/test_execve_fence.sh"
+  git -C "$TEST_DIR" add hooks tests scripts/tests
+  GH_FILES=$'hooks/guard.py\nscripts/lib/made-up.py\nscripts/lib/nobody.py'; FAKE_PYTEST_SLEEP=0; FAKE_PYTEST_EXIT=0
+
+  out=$(run_script 4244)
+  if [ "$(routing_field "$out" hooks/guard.py suite)" = "None" ]; then pass "targeted: unrouted outside the engine's tree"
+  else fail "targeted: unrouted outside the engine's tree" "got: $out"; fi
+
+  mkdir -p "$TEST_DIR/engine"; echo '{}' > "$TEST_DIR/engine/manifest.json"
+  out=$(run_script 4244)
+  if [ "$(routing_field "$out" hooks/guard.py suite)" = "None" ]; then pass "targeted: a project's own engine/manifest.json is not enough"
+  else fail "targeted: a project's own engine/manifest.json is not enough" "got: $out"; fi
+
+  mkdir -p "$TEST_DIR/loop-bootstrap"; touch "$TEST_DIR/loop-bootstrap/bootstrap.sh"
+  out=$(run_script 4244)
+  for f in hooks/guard.py scripts/lib/made-up.py; do
+    if [ "$(routing_field "$out" "$f" suite)" = "pytest-targeted" ]; then pass "targeted: $f has its own tests run"
+    else fail "targeted: $f has its own tests run" "got: $out"; fi
+  done
+  if [ "$(routing_field "$out" scripts/lib/nobody.py suite)" = "None" ] &&
+     grep -q "no test found for scripts/lib/nobody.py" "$TEST_DIR/stderr.log"; then
+    pass "targeted: a file without a test stays unrouted and says so"
+  else fail "targeted: a file without a test stays unrouted and says so" "got: $out"; fi
+  if [ "$(pytest_entry_field "$(manifest_json "$out")" command)" = \
+       "python3 -m pytest tests/test_imports_it.py tests/test_made_up.py -q" ] &&
+     [ "$(pytest_entry_field "$(manifest_json "$out")" targeted)" = "True" ]; then
+    pass "targeted: the receipt names the files and says it was a targeted run"
+  else fail "targeted: the receipt names the files and says it was a targeted run" "got: $out"; fi
+
+
+  GH_FILES=$'scripts/lib/shelled.py\nhooks/claude_execve_fence.py'
+  out=$(run_script 4244)
+  if [ "$(routing_field "$out" scripts/lib/shelled.py suite)" = "bash tests/test_shelled.sh" ] &&
+     [[ "$(manifest_json "$out")" == *'"bash tests/test_shelled.sh","exit_code":0'* ]]; then
+    pass "targeted: a shell suite that runs the file runs"
+  else fail "targeted: a shell suite that runs the file runs" "got: $out"; fi
+  if [ "$(routing_field "$out" hooks/claude_execve_fence.py suite)" = "None" ] &&
+     grep -q "run by tests/test_execve_fence.sh, which is on the denylist" "$TEST_DIR/stderr.log"; then
+    pass "targeted: a file run by a denylisted suite stays unrouted and names it"
+  else fail "targeted: a file run by a denylisted suite stays unrouted and names it" "got: $out"; fi
+
+  GH_FILES=scripts/tests/test_runs_it.py
+  out=$(run_script 4244)
+  if [ "$(pytest_entry_field "$(manifest_json "$out")" command)" = "python3 -m pytest scripts/tests/test_runs_it.py -q" ]; then
+    pass "targeted: a changed test file under scripts/ runs itself"
+  else fail "targeted: a changed test file under scripts/ runs itself" "got: $out"; fi
   teardown
 }
 
@@ -846,6 +906,7 @@ test_d2634_item4_mutation_deleting_arm_turns_item1_red() {
 REAL_ROWS_BEFORE=$(real_flaky_history_rows)
 
 test_item1_unrouted_files_are_null
+test_engine_python_runs_the_tests_that_belong_to_it
 test_item2_pytest_state_dir_and_no_timeout
 test_item3_pytest_bound_reports_timeout
 test_item7_bash_suite_maps_to_itself_and_runs

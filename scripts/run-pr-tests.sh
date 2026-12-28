@@ -48,6 +48,14 @@
 #                                    bounded by RUN_PR_TESTS_PYTEST_TIMEOUT (default
 #                                    900s) with AUTONOMOUS_TEAM_STATE_DIR exported to
 #                                    a scratch dir for the child process
+#   hooks/**/*.py, scripts/**/*.py → suite "pytest-targeted", in the engine's own
+#                                    tree only: the tests that import, load or run
+#                                    the file, test_<name>.py, and tests/*.sh that
+#                                    run it (scripts/lib/gate1_tests_for.py); a
+#                                    changed test file there runs itself. Not the
+#                                    whole suite: that runs after the merge. No
+#                                    such test, or a denylisted shell suite: the
+#                                    change stays unrouted.
 #   tests/*.sh (top-level)         → bash tests/<name>.sh, self-routed (see the
 #                                    third case block below) — does NOT also
 #                                    trigger pytest (D#2177; it used to, because
@@ -515,6 +523,7 @@ ROUTING_SUITES=()
 ROUTING_REASONS=()
 RUN_GENERIC_BASH=false
 GENERIC_BASH_FILES=()
+TARGETED_TESTS=()
 
 while IFS= read -r f; do
   [ -n "$f" ] || continue
@@ -560,6 +569,40 @@ while IFS= read -r f; do
     dashboard_tui/*)
       RUN_TUI_ANTI_PATTERNS=true; suite="tui-anti-patterns" ;;
   esac
+
+  # The engine's own Python under hooks/ and scripts/: run the tests that belong
+  # to the file. Elsewhere these are a project's files and are routed as before.
+  # A project may have its own engine/manifest.json, so two engine files are asked for.
+  if [ "$_STAMPED" = false ] && [ -f "$REPO_ROOT/engine/manifest.json" ] &&
+     [ -f "$REPO_ROOT/loop-bootstrap/bootstrap.sh" ]; then
+    case "$f" in
+      hooks/*.py|scripts/*.py)
+        if [[ "${f##*/}" == test_*.py || "$f" == *_test.py ]] && [[ "$f" != */fixtures/* ]] &&
+           [ -f "$REPO_ROOT/$f" ]; then
+          # A changed test file runs itself: the pytest arm does not collect these folders.
+          TARGETED_TESTS+=("$f"); suite="pytest-targeted"
+        elif [ -z "$suite" ]; then
+          _PY=(); _SH=(); _DENIED=""
+          _FOUND="$(python3 -I "$SCRIPT_DIR/lib/gate1_tests_for.py" "$REPO_ROOT" "$f")" || _FOUND=""
+          while IFS= read -r _t; do
+            case "$_t" in
+              "") ;;
+              *.sh) if _bash_suite_denylist_reason "$_t" >/dev/null; then _DENIED="$_t"; else _SH+=("$_t"); fi ;;
+              *) _PY+=("$_t") ;;
+            esac
+          done <<<"$_FOUND"
+          if [ -n "$_DENIED" ]; then
+            echo "[run-pr-tests] $f is run by $_DENIED, which is on the denylist: it stays unrouted" >&2
+          elif [ $(( ${#_PY[@]} + ${#_SH[@]} )) -eq 0 ]; then
+            echo "[run-pr-tests] no test found for $f (none imports, loads or runs it, and there is no test_<name>.py): no test is run for it, so it stays unrouted" >&2
+          else
+            [ ${#_SH[@]} -eq 0 ] || { RUN_GENERIC_BASH=true; GENERIC_BASH_FILES+=("${_SH[@]}"); suite="bash ${_SH[0]}"; }
+            [ ${#_PY[@]} -eq 0 ] || { TARGETED_TESTS+=("${_PY[@]}"); suite="pytest-targeted"; }
+          fi
+        fi
+        ;;
+    esac
+  fi
 
   # A second case on purpose. The one above stops at its first matching arm, so
   # anything under tests/ is claimed by the `fx_engine/*|tests/*` arm and can never
@@ -811,6 +854,9 @@ run_suite() {
     fi
   fi
 
+  # A targeted run says so in the receipt, so nobody reads it as the whole suite.
+  [ "$label" != "pytest-targeted" ] || timed_out_field+=',"targeted":true'
+
   if [ "$ground_before" -eq 0 ] && [ "$ground_after" -ne 0 ]; then
     RESULTS+=("{\"command\":$json_cmd,\"exit_code\":$exit_code,\"duration_seconds\":$dur,\"ground_lost\":true${timed_out_field}}")
     AGGREGATE_EXIT=1
@@ -905,6 +951,15 @@ if [ "$RUN_PYTHON" = "true" ]; then
       run_suite "pytest" "python3 -m pytest $PYTEST_ARGS -q" "$REPO_ROOT" \
       env AUTONOMOUS_TEAM_STATE_DIR="$PYTEST_STATE_DIR" python3 -m pytest ${TEST_DIRS[@]} -q
   fi
+fi
+
+# The tests that belong to changed files under hooks/ and scripts/: same bound
+# and scratch state dir as the pytest arm above.
+if [ ${#TARGETED_TESTS[@]} -gt 0 ]; then
+  mapfile -t TARGETED_TESTS < <(printf '%s\n' "${TARGETED_TESTS[@]}" | sort -u)
+  RUN_SUITE_TIMEOUT_SECONDS="${RUN_PR_TESTS_PYTEST_TIMEOUT:-900}" \
+    run_suite "pytest-targeted" "python3 -m pytest ${TARGETED_TESTS[*]} -q" "$REPO_ROOT" \
+    env AUTONOMOUS_TEAM_STATE_DIR="$(mktemp -d)" python3 -m pytest "${TARGETED_TESTS[@]}" -q
 fi
 
 # ts-backend tests (bun test — bounded, never watch mode)
