@@ -310,6 +310,25 @@ test_engine_python_runs_the_tests_that_belong_to_it() {
      [ "$(pytest_entry_field "$(manifest_json "$out")" targeted)" = "True" ]; then
     pass "targeted: the receipt names the files and says it was a targeted run"
   else fail "targeted: the receipt names the files and says it was a targeted run" "got: $out"; fi
+
+  echo 'H = "hooks/sandbox.py"' > "$TEST_DIR/tests/test_migrate_layout.py"
+  echo 'from sandbox import x' > "$TEST_DIR/tests/test_sandbox.py"
+  git -C "$TEST_DIR" add tests
+  GH_FILES=hooks/sandbox.py
+  out=$(run_script 4244)
+  if [ "$(pytest_entry_field "$(manifest_json "$out")" command)" = "python3 -m pytest tests/test_sandbox.py -q" ] &&
+     [ "$(pytest_entry_field "$(manifest_json "$out")" left_out)" = "['tests/test_migrate_layout.py']" ] &&
+     grep -q "left out: tests/test_migrate_layout.py .*runs after the merge" "$TEST_DIR/stderr.log"; then
+    pass "targeted: a left-out test is named in the receipt and the output"
+  else fail "targeted: a left-out test is named in the receipt and the output" "got: $out"; fi
+
+  GH_FILES=$'hooks/sandbox.py\nloop-bootstrap/bootstrap.sh'
+  out=$(run_script 4244)
+  if [ "$(pytest_entry_field "$(manifest_json "$out")" command)" = \
+       "python3 -m pytest tests/test_migrate_layout.py tests/test_sandbox.py -q" ] &&
+     [ "$(pytest_entry_field "$(manifest_json "$out")" left_out)" = "None" ]; then
+    pass "targeted: a change to the migration brings the test back"
+  else fail "targeted: a change to the migration brings the test back" "got: $out"; fi
   teardown
 }
 

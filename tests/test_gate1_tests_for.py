@@ -45,6 +45,28 @@ def test_the_name_of_the_test_file_is_enough_and_other_files_do_not_count(tmp_pa
     assert finder.tests_for(tree, "scripts/ci/two-words.py") == ["scripts/tests/test_two_words.py"]
 
 
+@pytest.mark.parametrize("changed, out", [
+    (["hooks/sandbox.py"], True),
+    (["hooks/sandbox.py", "loop-bootstrap/migrate_layout.py"], False),
+    (["hooks/sandbox.py", "loop-bootstrap/bootstrap.sh"], False),
+    (["hooks/sandbox.py", "scripts/update-apply.sh"], False),
+    (["hooks/sandbox.py", "tests/test_migrate_layout.py"], False),
+])
+def test_the_slow_migration_test_is_left_out_unless_the_change_is_about_it(changed, out):
+    test = "tests/test_migrate_layout.py"
+    assert finder.left_out("hooks/sandbox.py", test, changed) is out
+    assert finder.left_out("hooks/sandbox_rules.py", test, changed) is False
+    assert finder.left_out("hooks/sandbox.py", "tests/test_guard_gaps.py", changed) is False
+
+
+def test_every_left_out_entry_names_files_that_exist():
+    root = Path(__file__).resolve().parents[1]
+    for (changed, test), brought_back in finder.LEFT_OUT.items():
+        for path in (changed, test, *brought_back):
+            assert (root / path).exists(), f"LEFT_OUT names {path}, which is gone"
+        assert test in finder.tests_for(root, changed), f"{test} no longer belongs to {changed}"
+
+
 def test_a_package_file_has_no_tests_of_its_own(tmp_path):
     tree = _tree(tmp_path, {"tests/test_a.py": 'open("__init__.py")\n'})
     assert finder.tests_for(tree, "scripts/lib/__init__.py") == []

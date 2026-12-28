@@ -522,6 +522,8 @@ ROUTING_REASONS=()
 RUN_GENERIC_BASH=false
 GENERIC_BASH_FILES=()
 TARGETED_TESTS=()
+LEFT_OUT_TESTS=()
+LEFT_OUT_FIELD=""
 
 while IFS= read -r f; do
   [ -n "$f" ] || continue
@@ -573,13 +575,16 @@ while IFS= read -r f; do
   if [ -z "$suite" ] && [ "$_STAMPED" = false ] && [ -f "$REPO_ROOT/engine/manifest.json" ]; then
     case "$f" in
       hooks/*.py|scripts/*.py)
-        _FOUND="$(python3 -I "$SCRIPT_DIR/lib/gate1_tests_for.py" "$REPO_ROOT" "$f")" || _FOUND=""
-        if [ -n "$_FOUND" ]; then
-          mapfile -t -O "${#TARGETED_TESTS[@]}" TARGETED_TESTS <<<"$_FOUND"
-          suite="pytest-targeted"
-        else
+        _FOUND="$(python3 -I "$SCRIPT_DIR/lib/gate1_tests_for.py" "$REPO_ROOT" "$f" <<<"$CHANGED_FILES")" || _FOUND=""
+        while IFS= read -r _t; do
+          case "$_t" in
+            "") ;;
+            "!"*) LEFT_OUT_TESTS+=("${_t#!}") ;;
+            *) TARGETED_TESTS+=("$_t"); suite="pytest-targeted" ;;
+          esac
+        done <<<"$_FOUND"
+        [ -n "$suite" ] ||
           echo "[run-pr-tests] no test found for $f (none imports or names it, and there is no test_<name>.py): no test is run for it, so it stays unrouted" >&2
-        fi
         ;;
     esac
   fi
@@ -835,7 +840,7 @@ run_suite() {
   fi
 
   # A targeted run says so in the receipt, so nobody reads it as the whole suite.
-  [ "$label" != "pytest-targeted" ] || timed_out_field+=',"targeted":true'
+  [ "$label" != "pytest-targeted" ] || timed_out_field+=",\"targeted\":true$LEFT_OUT_FIELD"
 
   if [ "$ground_before" -eq 0 ] && [ "$ground_after" -ne 0 ]; then
     RESULTS+=("{\"command\":$json_cmd,\"exit_code\":$exit_code,\"duration_seconds\":$dur,\"ground_lost\":true${timed_out_field}}")
@@ -937,6 +942,16 @@ fi
 # and scratch state dir as the pytest arm above.
 if [ ${#TARGETED_TESTS[@]} -gt 0 ]; then
   mapfile -t TARGETED_TESTS < <(printf '%s\n' "${TARGETED_TESTS[@]}" | sort -u)
+  # A test left out for one file may still run, for another or with the whole
+  # tests/ folder above; only what really does not run is named.
+  _NOT_RUN=()
+  for _t in ${LEFT_OUT_TESTS[@]+"${LEFT_OUT_TESTS[@]}"}; do
+    [ "$RUN_PYTHON" = "true" ] || printf '%s\n' "${TARGETED_TESTS[@]}" | grep -qxF -- "$_t" || _NOT_RUN+=("$_t")
+  done
+  if [ ${#_NOT_RUN[@]} -gt 0 ]; then
+    echo "[run-pr-tests] left out: ${_NOT_RUN[*]} (scripts/lib/gate1_tests_for.py says why), runs after the merge" >&2
+    LEFT_OUT_FIELD=",\"left_out\":$(python3 -I -c 'import json,sys; print(json.dumps(sys.argv[1:]))' "${_NOT_RUN[@]}")"
+  fi
   RUN_SUITE_TIMEOUT_SECONDS="${RUN_PR_TESTS_PYTEST_TIMEOUT:-900}" \
     run_suite "pytest-targeted" "python3 -m pytest ${TARGETED_TESTS[*]} -q" "$REPO_ROOT" \
     env AUTONOMOUS_TEAM_STATE_DIR="$(mktemp -d)" python3 -m pytest "${TARGETED_TESTS[@]}" -q
