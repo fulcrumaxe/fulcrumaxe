@@ -71,6 +71,7 @@ async function gather($: EngineInterface, root: string): Promise<Panel> {
   let stateProblem = 'problem' in where ? where.problem : undefined
   let cursor: Source = { status: 'missing' }
   let asks: Source = { status: 'missing' }
+  let stats: Source = { status: 'missing' }
   let events = ''
   if ('dir' in where) {
     // In a project install a state folder is one project's: never show another's records.
@@ -86,6 +87,7 @@ async function gather($: EngineInterface, root: string): Promise<Panel> {
     } else {
       cursor = await readFile($, `${where.dir}/engine-team-log-cursor.json`)
       asks = await readFile($, `${where.dir}/engine-asks.json`)
+      stats = await readFile($, `${where.dir}/panel-stats.json`)
       const log = await readFile($, `${where.dir}/engine-events.jsonl`, TAIL)
       events = log.status === 'ok' ? log.text : ''
     }
@@ -96,7 +98,7 @@ async function gather($: EngineInterface, root: string): Promise<Panel> {
     u => u.rateLimits,
     () => undefined,
   )
-  return buildPanel({ now, plan, planName, cursor, asks, events, loopMs, stateProblem, agents, limits })
+  return buildPanel({ now, plan, planName, cursor, asks, stats, events, loopMs, stateProblem, agents, limits })
 }
 
 // One session, one panel: these start over when the module is loaded again.

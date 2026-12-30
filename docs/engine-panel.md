@@ -11,6 +11,25 @@ fulcrumaxe Claude Code plugin and only reads.
 | Waiting for you | Open `needs-boss` items as the team-log poll last recorded them in the state folder, with the age of that record. Each one says what it is about, from `engine-asks.json` there: the words after "needs-boss", or a labelled issue's title, cut to 120 characters with anything that looks like a key or token masked. The poll writes that file (readable by you only) and nothing else reads it into events. |
 | Agents | This session's own agent list, with the Discussion number from the engine's `engine-events.jsonl`. Agents the engine recorded that are not in this session are listed once, marked as such. |
 | Today's goal | `.autonomous-team/PLAN-<today>.md`: the list under a heading with the word "goal", else the P0 list, else P1. With no plan for today, one line says which day the last one is from. |
+| Engine today / 7 days | `panel-stats.json` in the state folder, which the engine writes after a merge and at each loop tick (`fx_engine/panel_stats.py`). Left out while there is no such file, for example without `duckdb`. See below. |
+
+## The figures
+
+"Today" starts at local midnight; "7 days" is today and the six days before.
+The title says how old the figures are. "Not measured" means the engine recorded
+nothing it can vouch for, which is not the same as zero. There are no hours
+worked, costs or quality scores: the engine does not measure them well enough.
+
+| Line | Counts | Does not count |
+|---|---|---|
+| PRs merged | Different PR numbers the post-merge hook recorded, the same count as the usage report's `prs_merged`. | Merges made without the hook. A hook run again on a later day counts that PR in the later period too. |
+| Median open to merge | Time from opening a PR to the hook's first record of it, for PRs first recorded in the 7 days. | PRs whose opening time was not known. |
+| Repair rounds per PR | How often the `code-review-needs-fix` label was put on each merged PR: the average, and how many never got it. Zeros are shown only once the store holds at least one repair. | Security or acceptance findings, fixes made without the label, PRs where the lookup failed. |
+
+Agent and review figures are not shown yet: the records of agent runs are not
+reliable enough to count.
+
+A state folder shared by several projects mixes their figures.
 
 It looks like this. When the pane is too short, lists are cut with "+n more",
 the agents first, so that the headings stay in view:
@@ -32,6 +51,11 @@ code-reviewer · 3m · Review PR 52
 
 Today's goal
 No plan for today yet. The last one is from 2026-12-21.
+
+Engine today / 7 days (5m ago)
+PRs merged: 2 today · 14 in 7 days
+Median open to merge: 3h 10m (7 days)
+Repair rounds per PR: 0.6 · 9 of 14 needed none
 
 checked Wed 30 Dec 14:00 (UTC-7)
 ```

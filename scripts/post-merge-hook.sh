@@ -1187,6 +1187,8 @@ PYEOF
     echo "[post-merge-hook] WARNING: stats_metrics python block exited $STATS_METRICS_RC — step NOT marked complete"
   fi
 fi
+# The engine panel's statistics file. Never stops the hook.
+timeout 20 python3 "$REPO_ROOT/fx_engine/panel_stats.py" >/dev/null 2>&1 || true
 
 # ── 7. Release manager — record release artifact directly ───────────────────
 if ! hook_event_has_step "release_manager_queue"; then

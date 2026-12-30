@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import {
-  agentRows, askRows, buildPanel, clean, fit, jsonObject, localDay, pickPlan, planGoal, registry, stateDir, usageRow,
+  agentRows, askRows, buildPanel, clean, fit, jsonObject, localDay, pickPlan, planGoal, registry, stateDir, statsSection, usageRow,
 } from '../hooks/engine-panel/panel.mjs'
 
 const NOW = Date.parse('2026-12-30T12:00:00Z')
@@ -211,6 +211,27 @@ test('an ask says what it is about, with its number after it', () => {
     const { lines: plain } = askRows(cursor, reg, NOW, NOW, bad)
     assert.deepEqual(plain.map(l => l.text), ['Issue #40 is labelled needs-boss', 'PR #52: asks for you'])
   }
+})
+
+test('the statistics: left out without the file, and never 0 for unmeasured', () => {
+  assert.equal(statsSection(undefined, TODAY, NOW), undefined)
+  assert.equal(statsSection({ status: 'missing' }, TODAY, NOW), undefined)
+  assert.ok(buildPanel(input({})).sections.every(s => s.id !== 'stats'))
+  assert.match(statsSection(file('{"day":'), TODAY, NOW).lines[0].text, /cannot be read/)
+  const none = statsSection(file(JSON.stringify({ day: TODAY, merged: null, merge_median_s: null, repairs: null })), TODAY, NOW)
+  assert.equal(none.lines.length, 3)
+  assert.ok(none.lines.every(l => /: not measured$/.test(l.text)))
+  const data = { day: TODAY, merged: { today: 0, week: 14 }, merge_median_s: 11400, repairs: { prs: 14, average: 0.6, none: 9 }, reviews: { pass: 20 }, agents_today: 12 }
+  const full = buildPanel(input({ stats: file(JSON.stringify(data)) })).sections.find(s => s.id === 'stats')
+  assert.match(full.title, /^Engine today \/ 7 days \(.+ ago\)$/)
+  assert.deepEqual(full.lines.map(l => l.text), [
+    'PRs merged: 0 today · 14 in 7 days',
+    'Median open to merge: 3h 10m (7 days)',
+    'Repair rounds per PR: 0.6 · 9 of 14 needed none',
+  ])
+  const old = statsSection(file(JSON.stringify({ ...data, day: '2026-12-01' })), TODAY, NOW)
+  assert.match(old.title, /^Engine as of 2026-12-01/)
+  assert.equal(old.lines[0].text, 'PRs merged: 0 that day · 14 in 7 days')
 })
 
 test('an unavailable agent list is said', () => {

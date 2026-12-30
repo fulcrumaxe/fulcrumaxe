@@ -9,7 +9,7 @@ export type Source =
 export type Line = { text: string; tail?: string; tone?: 'dim' | 'warn' }
 
 export type Section = {
-  id?: 'usage' | 'asks' | 'agents' | 'goal'
+  id?: 'usage' | 'asks' | 'agents' | 'goal' | 'stats'
   title: string
   lines: Line[]
   foot?: Line[]
@@ -52,6 +52,7 @@ export function buildPanel(input: {
   planName?: string
   cursor: Source
   asks?: Source
+  stats?: Source
   events: string
   loopMs?: number
   stateProblem?: string

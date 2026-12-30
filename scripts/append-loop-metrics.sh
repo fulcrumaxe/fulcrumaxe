@@ -354,6 +354,7 @@ if [[ "$DRY_RUN" != "true" && "$_ENGINE_EMIT_LIVE" == "true" ]]; then
       timeout 60 python3 "$SCRIPT_DIR/engine-inbox.py" run 2>/dev/null || true
       timeout 60 python3 "$SCRIPT_DIR/engine-team-log-poll.py" >/dev/null 2>&1 || true
       timeout 10 python3 "$SCRIPT_DIR/engine-plan-snapshot.py" --if-changed >/dev/null 2>&1 || true
+      timeout 20 python3 "$SCRIPT_DIR/../fx_engine/panel_stats.py" >/dev/null 2>&1 || true
       timeout 10 bash "$SCRIPT_DIR/engine-emit.sh" engine_heartbeat --origin "$ORIGIN" >/dev/null 2>&1 || true
       ;;
   esac

@@ -9,7 +9,7 @@
  *   startTime: number, name?: string }} SessionAgent
  * @typedef {{ kind: string, percentUsed: number, resetsAt?: string }} RateLimit
  * @typedef {{ text: string, tail?: string, tone?: 'dim' | 'warn' }} Line
- * @typedef {{ id?: 'usage' | 'asks' | 'agents' | 'goal', title: string, lines: Line[],
+ * @typedef {{ id?: 'usage' | 'asks' | 'agents' | 'goal' | 'stats', title: string, lines: Line[],
  *   foot?: Line[], max?: number }} Section lines is a list that may be shortened to max or to
  *   the room there is; foot always shows.
  * @typedef {{ sections: Section[], short: string, isEngine: boolean }} Panel
@@ -308,6 +308,40 @@ function planLines(source, today, name, now) {
   return { lines, foot: [{ text: `today's plan · changed ${span(now - source.mtimeMs)} ago`, tone: 'dim' }] }
 }
 
+/** One line per figure in panel-stats.json: add the next figure here.
+ * @type {readonly ((data: Record<string, any>, todays: string) => string)[]} */
+const STAT_LINES = [
+  ({ merged }, todays) =>
+    isNumber(merged?.today) && isNumber(merged?.week)
+      ? `PRs merged: ${merged.today} ${todays} · ${merged.week} in 7 days`
+      : 'PRs merged: not measured',
+  ({ merge_median_s: median }) =>
+    isNumber(median) && median > 0 ? `Median open to merge: ${span(median * 1000)} (7 days)` : 'Median open to merge: not measured',
+  ({ repairs }) =>
+    isNumber(repairs?.average) && isNumber(repairs?.none) && isNumber(repairs?.prs)
+      ? `Repair rounds per PR: ${repairs.average} · ${repairs.none} of ${repairs.prs} needed none`
+      : 'Repair rounds: not measured',
+]
+
+/** The statistics the engine wrote last. A number it did not measure is said so, never shown as 0.
+ * @param {Source | undefined} source panel-stats.json @param {string} today @param {number} now
+ * @returns {Section | undefined} nothing without the file */
+export function statsSection(source, today, now) {
+  if (!source || source.status === 'missing') return undefined
+  const data = jsonObject(source)
+  if (source.status !== 'ok' || !data || typeof data['day'] !== 'string') {
+    return { id: 'stats', title: 'Engine today / 7 days', lines: [{ text: 'The figures cannot be read right now.', tone: 'dim' }] }
+  }
+  const day = clean(data['day'], 10)
+  const isToday = day === today
+  const age = `${span(now - source.mtimeMs)} ago`
+  return {
+    id: 'stats',
+    title: isToday ? `Engine today / 7 days (${age})` : `Engine as of ${day} (${age})`,
+    lines: STAT_LINES.map(line => ({ text: line(data, isToday ? 'today' : 'that day') })),
+  }
+}
+
 /** What fits in the pane: lists are shortened with "+n more", the agents first, so that no
  * heading and no line disappears below the pane's edge unsaid. Each line is one row.
  * @param {readonly Section[]} sections @param {number} [rows] the pane's body rows
@@ -341,6 +375,7 @@ export function fit(sections, rows, columns) {
   if (isTall()) isSpaced = false
   shorten('agents', 0)
   shorten('goal', 0)
+  shorten('stats', 0)
   shorten('asks', 0)
   return {
     isSpaced,
@@ -359,7 +394,7 @@ export function notice(sentence, isEngine = false) {
   return { sections: [{ title: 'Engine', lines: [{ text: sentence, tone: 'dim' }] }], short: '', isEngine }
 }
 
-/** @param {{ now: number, plan: Source, planName?: string, cursor: Source, asks?: Source, events: string,
+/** @param {{ now: number, plan: Source, planName?: string, cursor: Source, asks?: Source, stats?: Source, events: string,
  *   loopMs?: number, stateProblem?: string, agents: readonly SessionAgent[] | undefined,
  *   limits: readonly RateLimit[] | undefined }} input @returns {Panel} */
 export function buildPanel(input) {
@@ -394,8 +429,12 @@ export function buildPanel(input) {
       max: AGENT_ROWS,
     },
     { id: 'goal', title: `Today's goal`, ...planLines(input.plan, today, input.planName, now), max: PLAN_ROWS },
-    { title: '', lines: [{ text: `checked ${localMoment(now)}`, tone: /** @type {const} */ ('dim') }] },
   ]
+  const stats = statsSection(input.stats, today, now)
+  if (stats) sections.push(stats)
+  sections.push(
+    { title: '', lines: [{ text: `checked ${localMoment(now)}`, tone: /** @type {const} */ ('dim') }] },
+  )
   const short = [
     `${agents.running} agent${agents.running === 1 ? '' : 's'}`,
     asks.waiting === undefined ? 'waiting: not known' : `${asks.waiting} waiting for you`,
