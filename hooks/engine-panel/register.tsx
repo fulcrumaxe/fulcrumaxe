@@ -97,46 +97,47 @@ async function gather($: EngineInterface, root: string): Promise<Panel> {
   return buildPanel({ now, plan, planName, cursor, events, loopMs, stateProblem, agents, limits })
 }
 
+// One session, one panel: these start over when the module is loaded again.
+let panel: Panel = notice('Reading…')
+let root = ''
+let isHidden = false
+let isBusy = false
+
+async function isDrawn($: EngineInterface): Promise<boolean> {
+  const panes = await $.ui.panes().catch(() => [])
+  return panes.some(p => p.id === PANE && p.isPlaced)
+}
+
+// Reads again, redraws, and keeps the one short line only while the pane is not drawn.
+async function refresh($: EngineInterface): Promise<void> {
+  if (isBusy) return
+  isBusy = true
+  try {
+    panel = await gather($, root)
+  } catch {
+    panel = notice('The panel could not read the project just now. Trying again shortly.')
+  } finally {
+    isBusy = false
+  }
+  $.ui.invalidate('ui.render')
+  const isQuiet = !panel.isEngine || isHidden || (await isDrawn($))
+  $.ui.status(isQuiet ? undefined : panel.short)
+}
+
+// The timer and the events: nothing is read while the panel is closed, or in a folder
+// without the engine, unless the pane is up.
+async function tick($: EngineInterface): Promise<void> {
+  if ((panel.isEngine && !isHidden) || (await isDrawn($))) await refresh($)
+}
+
+// The person's choice to close the panel is kept per project, in the plugin's own store.
+async function setHidden($: EngineInterface, value: boolean): Promise<void> {
+  isHidden = value
+  const key = `hidden:${root}`
+  await (value ? $.store.set(key, true) : $.store.delete(key)).catch(() => undefined)
+}
+
 export const register: Register = on => {
-  let panel: Panel = notice('Reading…')
-  let root = ''
-  let isHidden = false
-  let isBusy = false
-
-  async function isDrawn($: EngineInterface): Promise<boolean> {
-    const panes = await $.ui.panes().catch(() => [])
-    return panes.some(p => p.id === PANE && p.isPlaced)
-  }
-
-  // Reads again, redraws, and keeps the one short line only while the pane is not drawn.
-  async function refresh($: EngineInterface): Promise<void> {
-    if (isBusy) return
-    isBusy = true
-    try {
-      panel = await gather($, root)
-    } catch {
-      panel = notice('The panel could not read the project just now. Trying again shortly.')
-    } finally {
-      isBusy = false
-    }
-    $.ui.invalidate('ui.render')
-    const isQuiet = !panel.isEngine || isHidden || (await isDrawn($))
-    $.ui.status(isQuiet ? undefined : panel.short)
-  }
-
-  // The timer and the events: nothing is read while the panel is closed, or in a folder
-  // without the engine, unless the pane is up.
-  async function tick($: EngineInterface): Promise<void> {
-    if ((panel.isEngine && !isHidden) || (await isDrawn($))) await refresh($)
-  }
-
-  // The person's choice to close the panel is kept per project, in the plugin's own store.
-  async function setHidden($: EngineInterface, value: boolean): Promise<void> {
-    isHidden = value
-    const key = `hidden:${root}`
-    await (value ? $.store.set(key, true) : $.store.delete(key)).catch(() => undefined)
-  }
-
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: PANE,
