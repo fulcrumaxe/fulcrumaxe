@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 import re
 import sys
 import time
@@ -116,6 +117,7 @@ def record_stopped(agent_id: str, transcript: str, role: str = "", event_id: str
     conn = _connect()
     try:
         ensure_schema(conn)
+        conn.execute("BEGIN TRANSACTION")  # both writes or neither; closing undoes it
         key, exists = _row_for(conn, agent_id, event_id)
         if not exists:
             conn.execute("INSERT INTO agent_run (agent_id, role, start_ts, event_id) "
@@ -134,9 +136,59 @@ def record_stopped(agent_id: str, transcript: str, role: str = "", event_id: str
              measured["answers"], measured["model"], json.dumps(measured["models"], sort_keys=True),
              measured["input"], measured["output"], measured["cache_read"], measured["cache_write"],
              measured["cache_write"], discussion, pr, datetime.now(timezone.utc), key])
+        conn.execute("COMMIT")
     finally:
         conn.close()
     return True
+
+
+def _pending_dir() -> Path:
+    return Path(agent_run_tracker._db_path()).parent / "agent-stats-pending"
+
+
+def record(kind: str, agent_id: str, **what) -> bool:
+    """record_stopped or record_seen, with a note on disk until it has happened.
+
+    A store held by another writer, a crash or a kill at the time limit leaves
+    the note; the next stop that writes does it then.
+    """
+    if not _AGENT_ID.fullmatch(agent_id or ""):
+        return False
+    note = _pending_dir() / f"{kind}-{agent_id}.json"
+    note.parent.mkdir(parents=True, exist_ok=True)
+    note.write_text(json.dumps({"kind": kind, "agent_id": agent_id, **what}))
+    done = _WRITERS[kind](agent_id, **what)
+    note.unlink(missing_ok=True)
+    return done
+
+
+def pending() -> list[Path]:
+    """Notes of writes that have not happened yet, longest waiting first."""
+    def age(path: Path) -> float:
+        try:
+            return path.stat().st_mtime
+        except OSError:
+            return 0.0
+
+    return sorted(_pending_dir().glob("*.json"), key=age)
+
+
+def recount_pending(limit: int = 3) -> int:
+    """Do up to *limit* of the writes that did not happen. Returns how many did."""
+    done = 0
+    for note in pending()[:limit]:
+        try:
+            what = json.loads(note.read_text())
+            os.utime(note)  # a note that keeps failing goes to the back
+            _WRITERS[what.pop("kind")](what.pop("agent_id"), **what)
+        except (ValueError, KeyError, TypeError):
+            note.unlink(missing_ok=True)  # not a note this can ever do
+        except Exception as exc:  # noqa: BLE001 - stays for a later stop
+            logger.warning("agent_run_measured: %s still not written: %s", note.stem, exc)
+        else:
+            note.unlink(missing_ok=True)
+            done += 1
+    return done
 
 
 def record_seen(agent_id: str, role: str = "") -> bool:
@@ -166,6 +218,9 @@ def measured_from(conn) -> datetime | None:
     return conn.execute("SELECT min(measured_at) FROM agent_run").fetchone()[0]
 
 
+_WRITERS = {"stopped": record_stopped, "seen": record_seen}
+
+
 def _seen_from_payload(payload) -> bool:
     if not isinstance(payload, dict) or payload.get("tool_name") not in ("Agent", "Task"):
         return False
@@ -173,7 +228,8 @@ def _seen_from_payload(payload) -> bool:
     response = response if isinstance(response, dict) else {}
     given = given if isinstance(given, dict) else {}
     agent_id = response.get("agentId") or response.get("agent_id")
-    return isinstance(agent_id, str) and record_seen(agent_id, given.get("subagent_type"))
+    return isinstance(agent_id, str) and record("seen", agent_id,
+                                                role=str(given.get("subagent_type") or ""))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -189,19 +245,26 @@ def main(argv: list[str] | None = None) -> int:
     stopped.add_argument("--event-id", default="")
     stopped.add_argument("--discussion", default="")
     stopped.add_argument("--pr", default="")
-    sub.add_parser("seen")
+    seen = sub.add_parser("seen")
+    seen.add_argument("--agent-id", default="", help="else the payload's tool_response names it")
     args = parser.parse_args(argv)
     try:
-        if args.command == "seen":
+        if args.command == "seen" and args.agent_id:
+            record("seen", args.agent_id,
+                   role=str(json.load(sys.stdin).get("agent_type") or ""))
+        elif args.command == "seen":
             _seen_from_payload(json.load(sys.stdin))
         else:
             role = args.role
             if args.payload_stdin:
                 given = json.load(sys.stdin).get("agent_type")
                 role = given if isinstance(given, str) and given else role
-            numbers = (int(n) if n.isdigit() else None for n in (args.discussion, args.pr))
-            if not record_stopped(args.agent_id, args.transcript, role,
-                                  args.event_id or None, *numbers):
+            discussion, pr = (int(n) if n.isdigit() else None
+                              for n in (args.discussion, args.pr))
+            written = record("stopped", args.agent_id, transcript=args.transcript, role=role,
+                             event_id=args.event_id or None, discussion=discussion, pr=pr)
+            recount_pending()
+            if not written:
                 return 1
     except Exception as exc:  # noqa: BLE001 - a hook step: say it, never stop the agent
         logger.warning("agent_run_measured %s failed: %s", args.command, exc)

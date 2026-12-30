@@ -86,7 +86,17 @@ fi
 # which downstream still resolves to the same role=unknown/verdict=unknown
 # skip path this script has always had for unreadable input.
 FIELD_LIST="session_id transcript_path agent_id role verdict discussion pr files self_observed input_tokens output_tokens cache_read_tokens cache_write_tokens cache_creation_tokens first_write_turn parse_ok own_transcript_path tool_uses sources_count claimed_artifact"
-FLAT=$(python3 "$SCRIPT_DIR/lib/subagent_payload.py" "$REPO_ROOT" <<< "$STDIN_JSON" 2>/dev/null | python3 -c "
+# Finding and reading the agent's transcript is bounded: past the limit the report
+# is read without it, and the stop goes on.
+READ_LIMIT="${FX_STOP_READ_TIMEOUT_S:-20}"
+_resolve() { timeout -k 2 "$1" python3 "$SCRIPT_DIR/lib/subagent_payload.py" "$REPO_ROOT" <<<"$STDIN_JSON" 2>/dev/null; }
+SEARCH_TIMED_OUT=0
+RESOLVED=$(_resolve "$READ_LIMIT") || {
+  SEARCH_TIMED_OUT=1
+  echo "[subagent-stop-hook] transcript not read within ${READ_LIMIT}s; going on without it" >&2
+  RESOLVED=$(FX_NO_TRANSCRIPT_SEARCH=1 _resolve 10)
+}
+FLAT=$(printf '%s' "$RESOLVED" | python3 -c "
 import json, sys
 try:
     d = json.loads(sys.stdin.read())
@@ -254,12 +264,21 @@ fi
 # row is found by its real id, and post-agent-hook.sh is told that id.
 # A dry run with no state dir of its own would write into the real one: skip it.
 unset FX_REAL_AGENT_ID
-if [[ -n "$AGENT_ID" && -n "${OWN_TRANSCRIPT_PATH:-}" ]] \
+# The project names its state folder; without it the row would go to the default one.
+_agent_stats() {(
+  [[ ! -f "$SCRIPT_DIR/lib/state-dir.sh" ]] || source "$SCRIPT_DIR/lib/state-dir.sh" || exit 1
+  timeout 30 python3 "$SCRIPT_DIR/../fx_engine/agent_run_measured.py" "$@" <<<"$STDIN_JSON" >/dev/null 2>&1
+)}
+if [[ -n "$AGENT_ID" ]] \
    && [[ "${SUBAGENT_STOP_DRY_RUN:-0}" != "1" || -n "${AUTONOMOUS_TEAM_STATE_DIR:-}" ]]; then
-  timeout 30 python3 "$SCRIPT_DIR/../fx_engine/agent_run_measured.py" stopped --payload-stdin \
-    --agent-id "$AGENT_ID" --transcript "$OWN_TRANSCRIPT_PATH" --role "$ROLE" \
-    --event-id "$SPAWN_EVENT_ID" --discussion "${DISCUSSION:-}" --pr "${PR:-}" \
-    <<<"$STDIN_JSON" >/dev/null 2>&1 && export FX_REAL_AGENT_ID="$AGENT_ID"
+  if [[ -n "${OWN_TRANSCRIPT_PATH:-}" ]]; then
+    _agent_stats stopped --payload-stdin \
+      --agent-id "$AGENT_ID" --transcript "$OWN_TRANSCRIPT_PATH" --role "$ROLE" \
+      --event-id "$SPAWN_EVENT_ID" --discussion "${DISCUSSION:-}" --pr "${PR:-}" \
+      && export FX_REAL_AGENT_ID="$AGENT_ID"
+  elif [[ "$SEARCH_TIMED_OUT" == 1 ]]; then
+    _agent_stats seen --agent-id "$AGENT_ID"  # so it shows as "end not seen"
+  fi
 fi
 
 # ── 3a. Engine bridge: agent_stopped (facts only; never changes this hook's exit status) ──

@@ -50,7 +50,6 @@ CLI usage:
     Reads the raw SubagentStop JSON on stdin, prints one resolved JSON
     object on stdout, exits 0 always.
 """
-import glob
 import json
 import os
 import re
@@ -202,7 +201,8 @@ def find_own_usage(transcript_path, agent_id, session_id, repo_root):
             except OSError:
                 names = []
             for name in names:
-                totals = _sum_usage(os.path.join(tasks_dir, name))
+                candidate = os.path.join(tasks_dir, name)
+                totals = _sum_usage(candidate) if _plain_file(candidate) else None
                 if totals:
                     return totals
 
@@ -214,7 +214,7 @@ def find_own_usage(transcript_path, agent_id, session_id, repo_root):
                 home, ".claude", "projects", slug, session_id,
                 "subagents", "agent-%s.jsonl" % agent_id,
             )
-            if os.path.isfile(candidate):
+            if _plain_file(candidate):
                 totals = _sum_usage(candidate)
                 if totals:
                     return totals
@@ -253,15 +253,18 @@ def find_own_transcript(transcript_path, agent_id, session_id, repo_root):
                 names = []
             for name in names:
                 candidate = os.path.join(tasks_dir, name)
-                if os.path.isfile(candidate):
+                if _plain_file(candidate):
                     return candidate
 
         # Beside the parent's transcript, however the project folder is named.
-        own = os.path.join(glob.escape(os.path.splitext(transcript_path)[0]), "subagents",
-                           "**", "agent-%s.jsonl" % glob.escape(agent_id))
-        for candidate in sorted(glob.glob(own, recursive=True)):
-            if os.path.isfile(candidate):
-                return candidate
+        # No link is followed, so a loop of them cannot hold the stop up.
+        top = os.path.join(os.path.splitext(transcript_path)[0], "subagents")
+        own = "agent-%s.jsonl" % agent_id
+        if not os.path.islink(top):
+            for folder, folders, files in os.walk(top):
+                folders.sort()
+                if own in files and _plain_file(os.path.join(folder, own)):
+                    return os.path.join(folder, own)
 
     if session_id:
         home = os.environ.get("HOME", "")
@@ -271,10 +274,15 @@ def find_own_transcript(transcript_path, agent_id, session_id, repo_root):
                 home, ".claude", "projects", slug, session_id,
                 "subagents", "agent-%s.jsonl" % agent_id,
             )
-            if os.path.isfile(candidate):
+            if _plain_file(candidate):
                 return candidate
 
     return ""
+
+
+def _plain_file(path):
+    """A regular file that is not itself a link."""
+    return os.path.isfile(path) and not os.path.islink(path)
 
 
 def count_tool_uses(path):
@@ -446,8 +454,12 @@ def resolve(payload, repo_root=""):
     transcript_path = payload.get("transcript_path") or ""
     out["transcript_path"] = transcript_path if isinstance(transcript_path, str) else ""
     transcript_path = out["transcript_path"]
+    if os.environ.get("FX_NO_TRANSCRIPT_SEARCH"):
+        # The search ran out of time: answer from the report alone.
+        transcript_path = out["transcript_path"] = ""
+        repo_root = ""
 
-    agent_id = _valid(payload.get("agent_id", ""), AGENT_ID_RE)
+    agent_id =_valid(payload.get("agent_id", ""), AGENT_ID_RE)
     out["agent_id"] = agent_id
     agent_type = _valid(payload.get("agent_type", ""), ROLE_RE)
     out["agent_type"] = agent_type

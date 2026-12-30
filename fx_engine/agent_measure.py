@@ -8,6 +8,9 @@ does not say is left out. No message text is kept.
 from __future__ import annotations
 
 import json
+import os
+import re
+import stat
 from datetime import datetime
 
 # A pause longer than LONG_PAUSE_S is not work (the agent was waiting to be
@@ -19,6 +22,17 @@ _USAGE = {"input": "input_tokens", "output": "output_tokens",
           "cache_read": "cache_read_input_tokens", "cache_write": "cache_creation_input_tokens"}
 TOKEN_KINDS = tuple(_USAGE)
 SYNTHETIC = "<synthetic>"  # written by the client itself, not by a model
+MODEL_NAME = re.compile(r"[A-Za-z0-9._:/@<>\[\]-]{1,100}")
+LARGEST = 2**63 - 1  # what a store column holds
+
+
+def _regular_file(path: str):
+    """Open *path* for reading unless it is a link, a pipe or a device."""
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        os.close(fd)
+        raise OSError(f"not a regular file: {path}")
+    return os.fdopen(fd, errors="replace")
 
 
 def _count(value) -> int:
@@ -34,7 +48,7 @@ def measure(path: str) -> dict | None:
     stamps: list[float] = []
     answers: dict[str, tuple[str | None, dict]] = {}
     try:
-        with open(path, errors="replace") as handle:
+        with _regular_file(path) as handle:
             for line in handle:
                 if '"timestamp"' not in line:
                     continue
@@ -56,12 +70,14 @@ def measure(path: str) -> dict | None:
     for model, usage in answers.values():
         if not isinstance(usage, dict):
             continue
-        name = model if isinstance(model, str) and model else "unknown"
+        name = model if isinstance(model, str) and MODEL_NAME.fullmatch(model) else "unknown"
         seen = models.setdefault(name, dict.fromkeys(("answers",) + TOKEN_KINDS, 0))
         seen["answers"] += 1
         for kind, key in _USAGE.items():
             seen[kind] += _count(usage.get(key))
     real = [m for m in models if m not in (SYNTHETIC, "unknown")]
+    if any(sum(m[kind] for m in models.values()) > LARGEST for kind in TOKEN_KINDS):
+        return None  # an impossible count: not measured
     return {
         "start": stamps[0],
         "end": stamps[-1],

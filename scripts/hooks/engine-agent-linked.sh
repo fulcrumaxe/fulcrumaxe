@@ -11,5 +11,9 @@ case "$SCRIPT_DIR" in
     export FX_PROJECT_ROOT="${SCRIPT_DIR%/.fulcrumaxe/engine/scripts/hooks}"
     unset FX_LAYOUT FX_ENGINE_DIR ;;
 esac
-timeout 10 python3 "$SCRIPT_DIR/../../fx_engine/agent_run_measured.py" seen <<<"$PAYLOAD" >/dev/null 2>&1 || true
+(
+  # The project names its state folder; without it the note would go to the default one.
+  [[ ! -f "$SCRIPT_DIR/../lib/state-dir.sh" ]] || source "$SCRIPT_DIR/../lib/state-dir.sh" || exit 1
+  timeout 10 python3 "$SCRIPT_DIR/../../fx_engine/agent_run_measured.py" seen <<<"$PAYLOAD"
+) >/dev/null 2>&1 || true
 exit 0

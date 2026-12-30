@@ -329,14 +329,21 @@ def _validate_token_count(value: int | None, field: str) -> int | None:
             field, value,
         )
         return None
+    if value > 2**63 - 1:  # no column holds it, and the whole write would fail
+        logger.warning("agent_run_tracker: rejecting impossibly large %s", field)
+        return None
     return value
 
 
 def _complete_measured(
-    conn: Any, real_agent_id: str, verdict, blocked_reason, first_write_turn,
-    routed_via, auto_routed, tool_uses,
+    conn: Any, agent_id: str, real_agent_id: str | None, verdict, blocked_reason,
+    first_write_turn, routed_via, auto_routed, tool_uses,
 ) -> bool:
-    """Add what a completion knows to the measured row of this agent, if any."""
+    """Add what a completion knows to the measured row of this run, if any.
+
+    The row is the agent's own (by its real id) or the one named *agent_id*.
+    Measured times, turns, tokens and model are never replaced.
+    """
     has_column = conn.execute(
         "SELECT count(*) FROM information_schema.columns "
         "WHERE table_name = 'agent_run' AND column_name = 'real_agent_id'"
@@ -344,7 +351,10 @@ def _complete_measured(
     if not has_column:
         return False
     row = conn.execute(
-        "SELECT agent_id FROM agent_run WHERE real_agent_id = ?", [real_agent_id]
+        "SELECT agent_id FROM agent_run WHERE real_agent_id = ? "
+        "OR (agent_id = ? AND measured_at IS NOT NULL) "
+        "ORDER BY (real_agent_id = ?) DESC NULLS LAST LIMIT 1",
+        [real_agent_id, agent_id, real_agent_id],
     ).fetchone()
     if not row:
         return False
@@ -458,6 +468,8 @@ def complete_run(
     first_write_turn = _validate_token_count(first_write_turn, "first_write_turn")
     total_turns = _validate_token_count(total_turns, "total_turns")
     tool_uses = _validate_token_count(tool_uses, "tool_uses")
+    if not input_tok and not output_tok:  # no run that answered has neither: not measured
+        input_tok = output_tok = cache_read = cache_write = None
 
     try:
         import duckdb  # noqa: PLC0415
@@ -475,8 +487,8 @@ def complete_run(
         try:
             _ensure_schema(conn)
 
-            if real_agent_id and _complete_measured(
-                conn, real_agent_id, verdict, blocked_reason, first_write_turn,
+            if _complete_measured(
+                conn, agent_id, real_agent_id, verdict, blocked_reason, first_write_turn,
                 routed_via, auto_routed, tool_uses,
             ):
                 return
