@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import {
-  agentRows, askRows, buildPanel, clean, jsonObject, localDay, pickPlan, planGoal, registry, stateDir, usageRow,
+  agentRows, askRows, buildPanel, clean, fit, jsonObject, localDay, pickPlan, planGoal, registry, stateDir, usageRow,
 } from '../hooks/engine-panel/panel.mjs'
 
 const NOW = Date.parse('2026-12-30T12:00:00Z')
@@ -11,7 +11,7 @@ const TODAY = localDay(NOW)
 const file = (text, mtimeMs = NOW - 60000) => ({ status: 'ok', text, mtimeMs })
 const MISSING = { status: 'missing' }
 const EMPTY_REG = registry('')
-const all = panel => panel.sections.flatMap(s => [s.title, ...s.lines.map(l => l.text)]).join('\n')
+const all = panel => fit(panel.sections).sections.flatMap(s => [s.title, ...s.lines.map(l => l.text)]).join('\n')
 const input = extra => ({
   now: NOW, plan: MISSING, cursor: MISSING, events: '', agents: [], limits: [], ...extra,
 })
@@ -61,7 +61,7 @@ test('very long text is cut', () => {
     plan: file(`## Goal\n${`- ${long}\n`.repeat(50)}`), planName: `PLAN-${TODAY}.md`,
     agents: [agent('a1', { description: long, type: long, name: long })],
   }))
-  for (const section of panel.sections) {
+  for (const section of fit(panel.sections).sections) {
     assert.ok(section.lines.length <= 12)
     for (const line of section.lines) assert.ok(line.text.length <= 200, line.text)
   }
@@ -73,8 +73,8 @@ test('0 and 30 agents', () => {
   const many = Array.from({ length: 30 }, (_, i) => agent(`a${i}`))
   const { rows, running } = agentRows(many, EMPTY_REG, NOW)
   assert.equal(running, 30)
-  assert.equal(rows.length, 11)
-  assert.equal(rows.at(-1).text, '+20 more')
+  assert.equal(rows.length, 30)
+  assert.match(all(buildPanel(input({ agents: many }))), /\+20 more/)
   assert.equal(rows[0].text, 'executor · 5m · fix the queue')
   assert.equal(agentRows([agent('done', { status: 'completed' })], EMPTY_REG, NOW).running, 0)
 })
@@ -104,9 +104,9 @@ test('asks: issues and team-log lines, newest first, with their age', () => {
     open_asks: { aaaa: 11, bbbb: 12 }, open_issue_asks: { c: 40 },
   }), NOW - 3 * 3600000)
   const reg = registry(ev('ask_raised', { ask_id: 'bbbb', ask_kind: 'merge_blocked', pr: 12, discussion: 3 }))
-  const { lines, waiting } = askRows(cursor, reg, NOW - 12 * 60000, NOW)
+  const { lines, foot, waiting } = askRows(cursor, reg, NOW - 12 * 60000, NOW)
   assert.equal(waiting, 3)
-  assert.deepEqual(lines.map(l => l.text), [
+  assert.deepEqual([...lines, ...foot].map(l => l.text), [
     'Issue #40 is labelled needs-boss',
     'PR #12 D#3: a merge is blocked',
     'Team log: asks for you',
@@ -115,7 +115,7 @@ test('asks: issues and team-log lines, newest first, with their age', () => {
   const none = askRows(file('{"open_asks":{}}'), reg, undefined, NOW)
   assert.equal(none.waiting, 0)
   assert.match(none.lines[0].text, /Nothing open/)
-  assert.match(none.lines[1].text, /no loop run recorded/)
+  assert.match(none.foot[0].text, /no loop run recorded/)
 })
 
 test('weekly usage: the session figure or "not known", never an old one', () => {
@@ -132,7 +132,7 @@ test('weekly usage: the session figure or "not known", never an old one', () => 
   assert.match(usageRow([{ kind: 'seven_day', percentUsed: 7 }], NOW).line.text, /reset time not known/)
 })
 
-test('the plan: which file, which list, and an old one is said to be old', () => {
+test('the plan: which file, which list, and an old one is not shown as the goal', () => {
   const entries = [
     { name: 'PLAN-2026-12-01.md', mtimeMs: 5 }, { name: 'PLAN-2026-12-02.md', mtimeMs: 9 },
     { name: 'PLAN-template.md', mtimeMs: 99 }, { name: 'config.json', mtimeMs: 100 },
@@ -148,7 +148,9 @@ test('the plan: which file, which list, and an old one is said to be old', () =>
   assert.equal(planGoal(`${plan}\n## Goal\n1. ship the panel`).items[0].text, 'ship the panel')
   assert.deepEqual(planGoal('').items, [])
   const old = buildPanel(input({ plan: file(plan, NOW - 72 * 3600000), planName: 'PLAN-2026-12-02.md' }))
-  assert.match(all(old), /OLD plan, from 2026-12-02 · changed 3d ago/)
+  assert.match(all(old), /No plan for today yet\. The last one is from 2026-12-02\./)
+  assert.doesNotMatch(all(old), /D#3|D#4/)
+  assert.deepEqual(planGoal('## Goal\n- [ ] TODO\n- tbd').items, [])
   assert.match(all(buildPanel(input({ plan: file(''), planName: `PLAN-${TODAY}.md` }))), /names no goal yet/)
 })
 
@@ -163,6 +165,36 @@ test('the state folder is found the way the engine finds it', () => {
   ]) assert.ok('problem' in stateDir(bad), JSON.stringify(bad))
   const panel = buildPanel(input({ stateProblem: 'this project names no state folder' }))
   assert.match(all(panel), /Not known: this project names no state folder\./)
+})
+
+const height = view => view.sections.reduce((n, s) => n + (s.title ? 1 : 0) + s.lines.length, 0)
+  + (view.isSpaced ? view.sections.length - 1 : 0)
+
+test('the order: usage, waiting, agents, goal', () => {
+  const titles = buildPanel(input({})).sections.map(s => s.title)
+  assert.deepEqual(titles, ['Weekly usage', 'Waiting for you', 'Agents', "Today's goal", ''])
+})
+
+test('a short pane shortens the agents first and says how many are hidden', () => {
+  const panel = buildPanel(input({
+    agents: Array.from({ length: 9 }, (_, i) => agent(`a${i}`)), cursor: file('{"open_asks":{"a":1,"b":2}}'),
+    plan: file('## Goal\n- one\n- two\n- three'), planName: `PLAN-${TODAY}.md`,
+  }))
+  const roomy = fit(panel.sections, 100)
+  assert.equal(height(roomy), 26)
+  assert.equal(roomy.isSpaced, true)
+  for (let rows = 40; rows >= 11; rows -= 1) {
+    const view = fit(panel.sections, rows)
+    assert.ok(height(view) <= rows, `${rows} rows, got ${height(view)}`)
+    assert.deepEqual(view.sections.map(s => s.title),
+      ['Weekly usage', 'Waiting for you (2)', 'Agents (9)', "Today's goal", ''])
+    const agentsShown = view.sections[2].lines.filter(l => l.text.startsWith('executor')).length
+    const hidden = Number(/^\+(\d+) more$/.exec(view.sections[2].lines.at(-1).text)?.[1] ?? 0)
+    assert.equal(agentsShown + hidden, 9, `${rows} rows`)
+  }
+  const some = fit(panel.sections, 20)
+  assert.match(some.sections[2].lines.at(-1).text, /^\+\d more$/)
+  assert.equal(some.sections[3].lines.length, 4)
 })
 
 test('an unavailable agent list is said', () => {

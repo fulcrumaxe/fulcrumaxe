@@ -9,7 +9,9 @@
  *   startTime: number, name?: string }} SessionAgent
  * @typedef {{ kind: string, percentUsed: number, resetsAt?: string }} RateLimit
  * @typedef {{ text: string, tone?: 'dim' | 'warn' }} Line
- * @typedef {{ title: string, lines: Line[] }} Section
+ * @typedef {{ id?: 'usage' | 'asks' | 'agents' | 'goal', title: string, lines: Line[],
+ *   foot?: Line[], max?: number }} Section lines is a list that may be shortened to max or to
+ *   the room there is; foot always shows.
  * @typedef {{ sections: Section[], short: string, isEngine: boolean }} Panel
  * @typedef {{ role: string, discussion?: number, startedMs?: number }} Start
  * @typedef {{ starts: Map<string, Start>, stopped: Set<string>,
@@ -138,7 +140,7 @@ export function planGoal(text) {
     }
     const item = /^(?:[-*]|\d+\.)\s+(?:\[([ xX])\]\s*)?(.*)$/.exec(line)
     const words = clean(item?.[2])
-    if (item && words && words !== '(none yet)') {
+    if (item && words && !/^(\(none yet\)|TODO|TBD)$/i.test(words)) {
       found.at(-1)?.items.push({ text: words, isDone: item[1] === 'x' || item[1] === 'X' })
     }
   }
@@ -213,17 +215,13 @@ export function agentRows(session, reg, now) {
       tone: /** @type {const} */ ('dim'),
     })
   }
-  const running = rows.length
-  if (running > AGENT_ROWS) {
-    rows.splice(AGENT_ROWS, running, { text: `+${running - AGENT_ROWS} more`, tone: 'dim' })
-  }
-  return { rows, running }
+  return { rows, running: rows.length }
 }
 
 /** Open needs-boss items as the team-log poll last recorded them.
  * @param {Source} cursor engine-team-log-cursor.json @param {Registry} reg
  * @param {number | undefined} loopMs when the loop last ran @param {number} now
- * @returns {{ lines: Line[], waiting: number | undefined }} */
+ * @returns {{ lines: Line[], foot?: Line[], waiting: number | undefined }} */
 export function askRows(cursor, reg, loopMs, now) {
   if (cursor.status === 'missing') {
     return { lines: [{ text: 'Nothing recorded here yet. The loop records it when it runs.', tone: 'dim' }], waiting: undefined }
@@ -249,10 +247,10 @@ export function askRows(cursor, reg, loopMs, now) {
   }
   const waiting = lines.length
   if (waiting === 0) lines.push({ text: 'Nothing open in the last record.' })
-  if (waiting > ASK_ROWS) lines.splice(ASK_ROWS, waiting, { text: `+${waiting - ASK_ROWS} more`, tone: 'dim' })
   const ran = loopMs === undefined ? 'no loop run recorded' : `loop last ran ${span(now - loopMs)} ago`
-  lines.push({ text: `record changed ${span(now - cursor.mtimeMs)} ago · ${ran}`, tone: 'dim' })
-  return { lines, waiting }
+  /** @type {Line[]} */
+  const foot = [{ text: `record changed ${span(now - cursor.mtimeMs)} ago · ${ran}`, tone: 'dim' }]
+  return { lines, foot, waiting }
 }
 
 /** The weekly window as the session reports it. Never an estimate.
@@ -271,22 +269,60 @@ export function usageRow(limits, now) {
 }
 
 /** @param {Source} source @param {string} today @param {string | undefined} name @param {number} now
- * @returns {Line[]} */
+ * @returns {{ lines: Line[], foot?: Line[] }} */
 function planLines(source, today, name, now) {
-  if (name === undefined || source.status === 'missing') return [{ text: 'No plan for the day yet.', tone: 'dim' }]
-  if (source.status !== 'ok') return [{ text: 'The plan cannot be read right now.', tone: 'dim' }]
+  if (name === undefined || source.status === 'missing') {
+    return { lines: [{ text: 'No plan for the day yet.', tone: 'dim' }] }
+  }
+  if (source.status !== 'ok') return { lines: [{ text: 'The plan cannot be read right now.', tone: 'dim' }] }
+  const date = name.slice(5, 15)
+  // An old plan is not today's goal: say so instead of showing its list.
+  if (date !== today) return { lines: [{ text: `No plan for today yet. The last one is from ${date}.`, tone: 'dim' }] }
   const goal = planGoal(source.text)
   /** @type {Line[]} */
-  const lines = goal.items.slice(0, PLAN_ROWS).map(item => ({
+  const lines = goal.items.map(item => ({
     text: `${item.isDone ? '[x]' : '[ ]'} ${item.text}`,
     ...(item.isDone ? { tone: /** @type {const} */ ('dim') } : {}),
   }))
-  if (goal.items.length > PLAN_ROWS) lines.push({ text: `+${goal.items.length - PLAN_ROWS} more`, tone: 'dim' })
   if (lines.length === 0) lines.push({ text: 'The plan names no goal yet.', tone: 'dim' })
-  const date = name.slice(5, 15)
-  const old = date === today ? `today's plan` : `OLD plan, from ${date}`
-  lines.push({ text: `${old} · changed ${span(now - source.mtimeMs)} ago`, tone: date === today ? 'dim' : 'warn' })
-  return lines
+  return { lines, foot: [{ text: `today's plan · changed ${span(now - source.mtimeMs)} ago`, tone: 'dim' }] }
+}
+
+/** What fits in the pane: lists are shortened with "+n more", the agents first, so that no
+ * heading and no line disappears below the pane's edge unsaid. Each line is one row.
+ * @param {readonly Section[]} sections @param {number} [rows] the pane's body rows
+ * @returns {{ sections: { title: string, lines: Line[] }[], isSpaced: boolean }} */
+export function fit(sections, rows) {
+  const shown = sections.map(s => Math.min(s.lines.length, s.max ?? s.lines.length))
+  let isSpaced = true
+  const height = () =>
+    sections.reduce(
+      (sum, s, i) =>
+        sum + (s.title ? 1 : 0) + (shown[i] ?? 0) + ((shown[i] ?? 0) < s.lines.length ? 1 : 0) + (s.foot?.length ?? 0),
+      isSpaced ? sections.length - 1 : 0,
+    )
+  const isTall = () => rows !== undefined && rows > 0 && height() > rows
+  /** @param {Section['id']} id @param {number} floor */
+  const shorten = (id, floor) => {
+    const i = sections.findIndex(s => s.id === id)
+    // A list of one is a sentence or a single item: hiding it would save no row.
+    if (i < 0 || (sections[i]?.lines.length ?? 0) <= 1) return
+    while (isTall() && (shown[i] ?? 0) > floor) shown[i] = (shown[i] ?? 0) - 1
+  }
+  shorten('agents', 3)
+  if (isTall()) isSpaced = false
+  shorten('agents', 0)
+  shorten('goal', 0)
+  shorten('asks', 0)
+  return {
+    isSpaced,
+    sections: sections.map((s, i) => {
+      const hidden = s.lines.length - (shown[i] ?? 0)
+      /** @type {Line[]} */
+      const more = hidden > 0 ? [{ text: `+${hidden} more`, tone: 'dim' }] : []
+      return { title: s.title, lines: [...s.lines.slice(0, shown[i]), ...more, ...(s.foot ?? [])] }
+    }),
+  }
 }
 
 /** A panel that is one calm sentence.
@@ -309,12 +345,27 @@ export function buildPanel(input) {
   const usage = usageRow(input.limits, now)
   /** @type {Line[]} */
   const agentLines = agents.running ? agents.rows : [{ text: 'No agents running.', tone: 'dim' }]
-  if (input.agents === undefined) agentLines.push({ text: `This session's agent list is not available.`, tone: 'dim' })
+  /** @type {Line[]} */
+  const agentFoot =
+    input.agents === undefined ? [{ text: `This session's agent list is not available.`, tone: 'dim' }] : []
+  /** @type {Section[]} */
   const sections = [
-    { title: `Today's goal`, lines: planLines(input.plan, today, input.planName, now) },
-    { title: agents.running ? `Agents (${agents.running})` : 'Agents', lines: agentLines },
-    { title: asks.waiting ? `Waiting for you (${asks.waiting})` : 'Waiting for you', lines: asks.lines },
-    { title: 'Weekly usage', lines: [usage.line] },
+    { id: 'usage', title: 'Weekly usage', lines: [usage.line] },
+    {
+      id: 'asks',
+      title: asks.waiting ? `Waiting for you (${asks.waiting})` : 'Waiting for you',
+      lines: asks.lines,
+      foot: asks.foot,
+      max: ASK_ROWS,
+    },
+    {
+      id: 'agents',
+      title: agents.running ? `Agents (${agents.running})` : 'Agents',
+      lines: agentLines,
+      foot: agentFoot,
+      max: AGENT_ROWS,
+    },
+    { id: 'goal', title: `Today's goal`, ...planLines(input.plan, today, input.planName, now), max: PLAN_ROWS },
     { title: '', lines: [{ text: `checked ${localMoment(now)}`, tone: /** @type {const} */ ('dim') }] },
   ]
   const short = [

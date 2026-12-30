@@ -8,11 +8,24 @@ export type Source =
 
 export type Line = { text: string; tone?: 'dim' | 'warn' }
 
+export type Section = {
+  id?: 'usage' | 'asks' | 'agents' | 'goal'
+  title: string
+  lines: Line[]
+  foot?: Line[]
+  max?: number
+}
+
 export type Panel = {
-  sections: { title: string; lines: Line[] }[]
+  sections: Section[]
   short: string
   isEngine: boolean
 }
+
+export function fit(
+  sections: readonly Section[],
+  rows?: number,
+): { sections: { title: string; lines: Line[] }[]; isSpaced: boolean }
 
 export function jsonObject(source: Source): Record<string, unknown> | undefined
 

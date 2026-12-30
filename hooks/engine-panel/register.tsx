@@ -3,7 +3,7 @@
 // network call, and writes nothing to the project or the engine's state. See docs/engine-panel.md.
 import type { EngineInterface, Register } from 'claude-code'
 
-import { buildPanel, jsonObject, localDay, notice, pickPlan, stateDir } from './panel.mjs'
+import { buildPanel, fit, jsonObject, localDay, notice, pickPlan, stateDir } from './panel.mjs'
 import type { Panel, Source } from './panel.mjs'
 
 const PANE = 'engine-panel'
@@ -199,11 +199,12 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'Pane', requestId: PANE }, ($, e) => {
     const { Box, Text } = $.ui.resolve(e)
+    const view = fit(panel.sections, e.props.scroll.bodyRows)
 
     return (
       <Box flexDirection="column">
-        {panel.sections.map(section => (
-          <Box flexDirection="column" marginBottom={1}>
+        {view.sections.map((section, i) => (
+          <Box flexDirection="column" marginTop={view.isSpaced && i > 0 ? 1 : 0}>
             {section.title !== '' && <Text bold>{section.title}</Text>}
             {section.lines.map(line => (
               <Text
