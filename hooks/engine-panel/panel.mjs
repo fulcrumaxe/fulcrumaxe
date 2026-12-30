@@ -44,7 +44,7 @@ export function clean(value, max = MAX_LINE) {
     .replace(/\u001b\][^\u0007\u001b]*(\u0007|\u001b\\)/g, '')
     .replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, '')
     .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ')
-    .replace(/[\u061c\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '')
+    .replace(/\p{Cf}/gu, '')
     .replace(/ {2,}/g, ' ')
     .trim()
   const chars = Array.from(flat)
@@ -104,7 +104,7 @@ export function localMoment(ms) {
 export function stateDir({ envDir, config, home, isLayout2 }) {
   /** @param {string} path */
   const expand = path => (home && (path === '~' || path.startsWith('~/')) ? home + path.slice(1) : path)
-  if (envDir !== undefined) {
+  if (envDir) { // set but empty counts as unset, as in state-dir.sh
     const dir = expand(envDir)
     return dir.startsWith('/') ? { dir } : { problem: 'AUTONOMOUS_TEAM_STATE_DIR is not an absolute path' }
   }
@@ -234,25 +234,27 @@ export function askRows(cursor, reg, loopMs, now, titles) {
   }
   const issues = data?.['open_issue_asks']
   const kept = titles && jsonObject(titles)?.['asks']
+  /** @param {string} id @returns {Record<string, any> | undefined} */
+  const entryOf = id => (kept && typeof kept === 'object' ? /** @type {Record<string, any>} */ (kept)[id] : undefined)
   /** @param {string} id @returns {string} the ask's title, or nothing */
-  const titleOf = id => {
-    const entry = kept && typeof kept === 'object' ? /** @type {Record<string, any>} */ (kept)[id] : undefined
-    return typeof entry?.title === 'string' ? clean(entry.title, 120) : ''
-  }
+  const titleOf = id => clean(entryOf(id)?.title, 120)
   /** @type {Line[]} */
   const lines = []
   if (issues && typeof issues === 'object') {
     const open = Object.entries(issues).flatMap(([id, n]) => (isNumber(n) ? [{ id, number: n }] : []))
     for (const { id, number } of open.sort((a, b) => b.number - a.number)) {
       const title = titleOf(id)
+      const by = clean(entryOf(id)?.by, 45)
       lines.push(
         title
-          ? { text: title, tail: ` · #${number}`, tone: 'warn' }
+          ? { text: title, tail: ` · #${number}${by ? ` by ${by}` : ''}`, tone: 'warn' }
           : { text: `Issue #${number} is labelled needs-boss`, tone: 'warn' },
       )
     }
   }
-  for (const id of Object.keys(comments).reverse()) {
+  // Newest first, and a stranger's after the team's, so it cannot push theirs under "+n more".
+  const isOutside = /** @param {string} id */ id => Number(entryOf(id)?.outside === true)
+  for (const id of Object.keys(comments).reverse().sort((a, b) => isOutside(a) - isOutside(b))) {
     const ask = reg.asks.get(id)
     const words = ASK_WORDS[ask?.kind ?? 'other'] ?? 'asks for you'
     const about = [ask?.pr && `PR #${ask.pr}`, ask?.discussion && `D#${ask.discussion}`].filter(Boolean).join(' ')

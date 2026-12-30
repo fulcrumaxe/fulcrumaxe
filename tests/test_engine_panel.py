@@ -39,6 +39,12 @@ def test_every_typed_name_is_exported_by_the_module():
     assert declared and not set(declared) - set(exported)
 
 
+def test_session_start_passes_the_event_on_before_anything_can_fail():
+    source = (PANEL / "register.tsx").read_text()
+    hook = source[source.index("on('session.start'"):source.index("on('command.run'")]
+    assert 0 < hook.index("await next(e)") < hook.index("try {") < hook.index("$.command.register(") < hook.index("} catch")
+
+
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 def test_panel_logic():
     done = subprocess.run(["node", "--test", str(ROOT / "tests" / "engine_panel.test.mjs")],

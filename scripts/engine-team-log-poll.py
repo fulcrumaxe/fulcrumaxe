@@ -6,8 +6,11 @@ and dropped. The cursor lives in the state dir. An open ask is cleared (withdraw
 comment is definitely gone (HTTP 404) or no longer says needs-boss; any other error keeps it.
 What each open ask is about, for the engine panel, goes to a mode 600 file of its own
 (engine-asks.json: a short masked title and its GitHub link), never into an event or the cursor.
+Only the team's words become a title: a stranger's comment is marked as such, and a stranger's
+issue title carries the author's login.
 Test seams: ENGINE_TEAM_LOG_REPO, ENGINE_TEAM_LOG_ISSUE, ENGINE_TEAM_LOG_GH_TIMEOUT.
 """
+import functools
 import hashlib
 import json
 import os
@@ -29,6 +32,8 @@ except ImportError:
 CURSOR = "engine-team-log-cursor.json"
 TITLES = "engine-asks.json"
 TITLE_MAX = 120
+TEAM = {"OWNER", "MEMBER", "COLLABORATOR"}
+LOGIN = re.compile(r"[A-Za-z0-9-]{1,39}(?:\[bot\])?")
 ANSI = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)?|[@-_])")
 FIRST_RUN_MAX = 100
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
@@ -96,10 +101,43 @@ def about(repo, text, url):
     return {"title": title, "url": url if isinstance(url, str) and link.fullmatch(url) else None}
 
 
+@functools.lru_cache(maxsize=None)
+def own_login():
+    """The account the engine runs as, or "" when GitHub does not say."""
+    try:
+        return gh(["api", "user", "--jq", ".login"]).strip().lower()
+    except (RuntimeError, OSError, subprocess.SubprocessError):
+        return ""
+
+
+def login_of(item):
+    login = (item.get("user") or {}).get("login")
+    return login if isinstance(login, str) and LOGIN.fullmatch(login) else ""
+
+
+def from_team(item):
+    """A private org membership can hide from the association, so the engine's own account counts."""
+    if item.get("author_association") in TEAM:
+        return True
+    login = login_of(item).lower()
+    return bool(login) and login == own_login()
+
+
 def about_comment(repo, comment):
     body = comment.get("body") or ""
     m = NEEDS_BOSS.search(body)
-    return about(repo, body[m.end():], comment.get("html_url")) if m else None
+    if not m:
+        return None
+    if not from_team(comment):
+        return {"outside": True}  # still counted, never quoted, listed last
+    return about(repo, body[m.end():], comment.get("html_url"))
+
+
+def about_issue(repo, issue):
+    entry = about(repo, issue.get("title") or "", issue.get("html_url"))
+    if entry and not from_team(issue):  # the team set the label; the words may be anyone's
+        entry["by"] = login_of(issue) or "unknown author"
+    return entry
 
 
 def write_titles(sdir, c, seen):
@@ -187,7 +225,7 @@ def issue_asks(repo, c, sdir, seen):
     now = {h16("issue:%d" % r["number"]): r["number"] for r in rows if isinstance(r.get("number"), int)}
     for r in rows:
         if isinstance(r.get("number"), int):
-            seen[h16("issue:%d" % r["number"])] = about(repo, r.get("title") or "", r.get("html_url"))
+            seen[h16("issue:%d" % r["number"])] = about_issue(repo, r)
     changed = False
     for aid, num in now.items():
         if aid not in asks:

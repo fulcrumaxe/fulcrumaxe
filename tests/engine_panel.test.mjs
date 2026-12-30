@@ -165,7 +165,7 @@ test('the state folder is found the way the engine finds it', () => {
   assert.deepEqual(stateDir({ config: {}, home, isLayout2: false }), { dir: `${home}/.autonomous-forever-state` })
   for (const bad of [
     { config: {}, home, isLayout2: true }, { config: { state_dir: 'rel' }, home, isLayout2: false },
-    { envDir: '', config: {}, home, isLayout2: false }, { config: {}, isLayout2: false },
+    { envDir: 'rel', config: {}, home, isLayout2: false }, { config: {}, isLayout2: false },
   ]) assert.ok('problem' in stateDir(bad), JSON.stringify(bad))
   const panel = buildPanel(input({ stateProblem: 'this project names no state folder' }))
   assert.match(all(panel), /Not known: this project names no state folder\./)
@@ -235,6 +235,24 @@ test('the statistics: left out without the file, and never 0 for unmeasured', ()
   const old = statsSection(file(JSON.stringify({ ...data, day: '2026-12-01' })), TODAY, NOW)
   assert.match(old.title, /^Engine as of 2026-12-01/)
   assert.equal(old.lines[0].text, 'PRs merged: 0 that day · 14 in 7 days')
+})
+
+test('a stranger is listed after the team, and a strange issue title names its author', () => {
+  const cursor = file('{"open_asks":{"a":1,"s":2},"open_issue_asks":{"i":40}}')
+  const asks = file('{"asks":{"a":{"title":"ours"},"s":{"outside":true},"i":{"title":"Odd","by":"mallory"}}}')
+  const { lines } = askRows(cursor, registry(''), NOW, NOW, asks)
+  const shown = fit([{ id: 'asks', title: 'W', lines, max: 2 }], 20, 40).sections[0].lines.map(l => l.text)
+  assert.deepEqual(shown, ['Odd · #40 by mallory', 'ours', '+1 more'])
+})
+
+test('invisible format characters are removed from any text', () => {
+  assert.equal(clean('a\u00adb\u2060c\u{e0041}d\ufff9e\u202ef'), 'abcdef')
+})
+
+test('a state folder variable that is set but empty counts as unset', () => {
+  const at = { envDir: '', config: { state_dir: '/named' }, home: '/h', isLayout2: false }
+  assert.deepEqual(stateDir(at), { dir: '/named' })
+  assert.deepEqual(stateDir({ ...at, config: {} }), stateDir({ config: {}, home: '/h', isLayout2: false }))
 })
 
 test('an unavailable agent list is said', () => {

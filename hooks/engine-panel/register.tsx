@@ -143,12 +143,17 @@ async function setHidden($: EngineInterface, value: boolean): Promise<void> {
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
-    await $.command.register({
-      name: PANE,
-      description: 'Open or close the engine panel: goal, agents, what waits for you, weekly usage',
-      immediate: true,
-    })
+    // First, so that nothing here can keep the event from later modules.
     const started = await next(e)
+    try {
+      await $.command.register({
+        name: PANE,
+        description: 'Open or close the engine panel: goal, agents, what waits for you, weekly usage',
+        immediate: true,
+      })
+    } catch {
+      // The name is taken or refused: the panel still opens by itself.
+    }
     if (!e.isInteractive) return started
 
     root = await projectRoot($)
