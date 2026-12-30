@@ -15,7 +15,12 @@ const PANE = {
   },
 } as const
 
-const RUN = { command: 'engine-panel' } as const
+const RUN = {
+  command: 'engine-panel',
+  args: '',
+  origin: { kind: 'composer' },
+  presentation: { isFullscreen: true, columns: 120 },
+} as const
 
 // What stands beneath the plugin: a session in a folder holding `files`, with no agents.
 function engine(on: On, files: Record<string, string>) {

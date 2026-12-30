@@ -27,8 +27,9 @@ Install or update the plugin, then start a session in the project folder:
 /plugin marketplace update fulcrumaxe
 ```
 
-The panel opens by itself on a terminal 144 columns or wider (110 once you have
-opened it before). On a narrower one, a single status line stands in:
+The first time, the panel opens by itself only on a terminal 144 columns or
+wider. Once you have opened it with `/engine-panel`, 110 columns are enough.
+When it has not opened by itself, a single status line stands in:
 
 ```
 Engine: 2 agents · 1 waiting for you · week 42% · /engine-panel
