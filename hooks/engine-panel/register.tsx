@@ -70,6 +70,7 @@ async function gather($: EngineInterface, root: string): Promise<Panel> {
     : { problem: 'project.json cannot be read right now' }
   let stateProblem = 'problem' in where ? where.problem : undefined
   let cursor: Source = { status: 'missing' }
+  let asks: Source = { status: 'missing' }
   let events = ''
   if ('dir' in where) {
     // In a project install a state folder is one project's: never show another's records.
@@ -84,6 +85,7 @@ async function gather($: EngineInterface, root: string): Promise<Panel> {
       stateProblem = 'the state folder is recorded as another project’s'
     } else {
       cursor = await readFile($, `${where.dir}/engine-team-log-cursor.json`)
+      asks = await readFile($, `${where.dir}/engine-asks.json`)
       const log = await readFile($, `${where.dir}/engine-events.jsonl`, TAIL)
       events = log.status === 'ok' ? log.text : ''
     }
@@ -94,7 +96,7 @@ async function gather($: EngineInterface, root: string): Promise<Panel> {
     u => u.rateLimits,
     () => undefined,
   )
-  return buildPanel({ now, plan, planName, cursor, events, loopMs, stateProblem, agents, limits })
+  return buildPanel({ now, plan, planName, cursor, asks, events, loopMs, stateProblem, agents, limits })
 }
 
 // One session, one panel: these start over when the module is loaded again.
@@ -199,7 +201,7 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'Pane', requestId: PANE }, ($, e) => {
     const { Box, Text } = $.ui.resolve(e)
-    const view = fit(panel.sections, e.props.scroll.bodyRows)
+    const view = fit(panel.sections, e.props.scroll.bodyRows, e.props.bodyColumns)
 
     return (
       <Box flexDirection="column">

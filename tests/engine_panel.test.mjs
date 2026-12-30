@@ -128,8 +128,9 @@ test('weekly usage: the session figure or "not known", never an old one', () => 
   const now = usageRow([{ kind: 'seven_day', percentUsed: 92, resetsAt: '2026-12-31T12:00:00Z' }], NOW)
   assert.equal(now.percent, 92)
   assert.equal(now.line.tone, 'warn')
-  assert.match(now.line.text, /^92% used · resets \w{3} \d+ (Dec|Jan) \d\d:\d\d \(UTC[+-]/)
-  assert.match(usageRow([{ kind: 'seven_day', percentUsed: 7 }], NOW).line.text, /reset time not known/)
+  assert.equal(now.line.text, '92% used as of the last answer')
+  assert.match(now.reset.text, /^resets \w{3} \d+ (Dec|Jan) \d\d:\d\d \(UTC[+-]/)
+  assert.equal(usageRow([{ kind: 'seven_day', percentUsed: 7 }], NOW).reset.text, 'reset time not known')
 })
 
 test('the plan: which file, which list, and an old one is not shown as the goal', () => {
@@ -195,6 +196,21 @@ test('a short pane shortens the agents first and says how many are hidden', () =
   const some = fit(panel.sections, 20)
   assert.match(some.sections[2].lines.at(-1).text, /^\+\d more$/)
   assert.equal(some.sections[3].lines.length, 4)
+})
+
+test('an ask says what it is about, with its number after it', () => {
+  const cursor = file('{"open_asks":{"a":1},"open_issue_asks":{"i":40}}')
+  const reg = registry('{"kind":"ask_raised","ask_id":"a","ask_kind":"other","pr":52}')
+  const asks = file(JSON.stringify({ asks: { a: { title: 'pick\u001b[31m a\nhost '.concat('x'.repeat(300)) }, i: { title: 'Which plan?' } } }))
+  const { lines } = askRows(cursor, reg, NOW, NOW, asks)
+  const shown = fit([{ id: 'asks', title: 'W', lines }], 20, 40).sections[0].lines.map(l => l.text)
+  assert.equal(shown[0], 'Which plan? · #40')
+  assert.equal(shown[1].length, 40)
+  assert.match(shown[1], /^pick a host x+… · PR #52$/)
+  for (const bad of [undefined, { status: 'missing' }, file('{"asks":{"a":'), file('{"asks":{"a":{"title":7}}}')]) {
+    const { lines: plain } = askRows(cursor, reg, NOW, NOW, bad)
+    assert.deepEqual(plain.map(l => l.text), ['Issue #40 is labelled needs-boss', 'PR #52: asks for you'])
+  }
 })
 
 test('an unavailable agent list is said', () => {

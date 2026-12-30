@@ -6,7 +6,7 @@ export type Source =
   | { status: 'missing' }
   | { status: 'unreadable' }
 
-export type Line = { text: string; tone?: 'dim' | 'warn' }
+export type Line = { text: string; tail?: string; tone?: 'dim' | 'warn' }
 
 export type Section = {
   id?: 'usage' | 'asks' | 'agents' | 'goal'
@@ -25,6 +25,7 @@ export type Panel = {
 export function fit(
   sections: readonly Section[],
   rows?: number,
+  columns?: number,
 ): { sections: { title: string; lines: Line[] }[]; isSpaced: boolean }
 
 export function jsonObject(source: Source): Record<string, unknown> | undefined
@@ -50,6 +51,7 @@ export function buildPanel(input: {
   plan: Source
   planName?: string
   cursor: Source
+  asks?: Source
   events: string
   loopMs?: number
   stateProblem?: string

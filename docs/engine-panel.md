@@ -8,7 +8,7 @@ fulcrumaxe Claude Code plugin and only reads.
 | Section | Where it comes from |
 |---|---|
 | Weekly usage | The session's own weekly rate-limit figure and its reset time in your time zone. "Not known yet" until the session has one. It is never estimated. |
-| Waiting for you | Open `needs-boss` items as the team-log poll last recorded them in the state folder, with the age of that record. |
+| Waiting for you | Open `needs-boss` items as the team-log poll last recorded them in the state folder, with the age of that record. Each one says what it is about, from `engine-asks.json` there: the words after "needs-boss", or a labelled issue's title, cut to 120 characters with anything that looks like a key or token masked. The poll writes that file (readable by you only) and nothing else reads it into events. |
 | Agents | This session's own agent list, with the Discussion number from the engine's `engine-events.jsonl`. Agents the engine recorded that are not in this session are listed once, marked as such. |
 | Today's goal | `.autonomous-team/PLAN-<today>.md`: the list under a heading with the word "goal", else the P0 list, else P1. With no plan for today, one line says which day the last one is from. |
 
@@ -17,11 +17,12 @@ the agents first, so that the headings stay in view:
 
 ```
 Weekly usage
-92% used · resets Thu 31 Dec 05:00 (UTC-7)
+92% used as of the last answer
+resets Thu 31 Dec 05:00 (UTC-7)
 
 Waiting for you (2)
-Issue #40 is labelled needs-boss
-PR #52: a merge is blocked
+Which hosting plan do we take? · #40
+the merge is blocked by a red check · PR #52
 record changed 3h 0m ago · loop last ran 10m ago
 
 Agents (6)

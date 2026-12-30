@@ -4,6 +4,8 @@
 Emits team_log_line, plus ask_raised for a needs-boss line; comment text is classified locally
 and dropped. The cursor lives in the state dir. An open ask is cleared (withdrawn) only when its
 comment is definitely gone (HTTP 404) or no longer says needs-boss; any other error keeps it.
+What each open ask is about, for the engine panel, goes to a mode 600 file of its own
+(engine-asks.json: a short masked title and its GitHub link), never into an event or the cursor.
 Test seams: ENGINE_TEAM_LOG_REPO, ENGINE_TEAM_LOG_ISSUE, ENGINE_TEAM_LOG_GH_TIMEOUT.
 """
 import hashlib
@@ -12,11 +14,22 @@ import os
 import re
 import subprocess
 import sys
+import unicodedata
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "lib"))
+sys.path.append(os.path.join(HERE, "..", "hooks"))
 import engine_emit  # noqa: E402
 
+try:
+    from log_redaction import clean as mask  # noqa: E402
+except ImportError:
+    mask = None  # no filter, no titles: text is never written unmasked
+
 CURSOR = "engine-team-log-cursor.json"
+TITLES = "engine-asks.json"
+TITLE_MAX = 120
+ANSI = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)?|[@-_])")
 FIRST_RUN_MAX = 100
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 LINE = re.compile(r"^\s*\[\d{1,2}:\d{2}\]\s+([A-Za-z][A-Za-z-]*?)(?:-\d+)?\s*:")
@@ -63,6 +76,56 @@ def h16(node_id):
     return hashlib.sha256(node_id.encode()).hexdigest()[:16]
 
 
+def title_of(text):
+    """*text* as one short printable line with secrets masked, or "" when it cannot be masked."""
+    if mask is None:
+        return ""
+    # Escape codes and invisible characters go first, so none of them can split a key.
+    text = ANSI.sub("", str(text))
+    text = "".join(ch for ch in text if ch in "\n\t" or unicodedata.category(ch)[0] != "C")
+    line = next((x for x in mask(text).splitlines() if x.strip(" \t:-\u2013\u2014*`")), "")
+    return " ".join(line.split()).lstrip(" :-\u2013\u2014*`")[:TITLE_MAX].rstrip()
+
+
+def about(repo, text, url):
+    """The entry kept for one ask, or None when there is nothing to show."""
+    title = title_of(text)
+    if not title:
+        return None
+    link = re.compile(r"https://github\.com/%s/(?:issues|pull)/\d+(?:#issuecomment-\d+)?" % re.escape(repo), re.I)
+    return {"title": title, "url": url if isinstance(url, str) and link.fullmatch(url) else None}
+
+
+def about_comment(repo, comment):
+    body = comment.get("body") or ""
+    m = NEEDS_BOSS.search(body)
+    return about(repo, body[m.end():], comment.get("html_url")) if m else None
+
+
+def write_titles(sdir, c, seen):
+    """Keep one entry per open ask: what this run saw, else what was there. A failure costs
+    only the titles, never the poll."""
+    path = os.path.join(sdir, TITLES)
+    old = {}
+    try:
+        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW)) as f:
+            old = json.load(f)["asks"]
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    if not isinstance(old, dict):
+        old = {}
+    now = {}
+    for ask_id in list(c["open_asks"]) + list(c.get("open_issue_asks", {})):
+        entry = seen[ask_id] if ask_id in seen else old.get(ask_id)
+        if entry:
+            now[ask_id] = entry
+    if now != old:
+        try:
+            engine_emit._write_atomic(path, {"asks": now}, ".asks-")
+        except OSError:
+            pass
+
+
 def read_cursor(path):
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
@@ -93,12 +156,14 @@ def locate():
     return repo, int(issue)
 
 
-def check_open_asks(repo, c, sdir):
+def check_open_asks(repo, c, sdir, seen):
     cleared = False
     for ask_id, cid in list(c["open_asks"].items()):
         try:
-            body = json.loads(gh(["api", "repos/%s/issues/comments/%d" % (repo, cid)])).get("body", "")
-            gone = not NEEDS_BOSS.search(body)
+            comment = json.loads(gh(["api", "repos/%s/issues/comments/%d" % (repo, cid)]))
+            gone = not NEEDS_BOSS.search(comment.get("body", ""))
+            if not gone:
+                seen[ask_id] = about_comment(repo, comment)
         except NotFound:
             gone = True
         except (RuntimeError, subprocess.SubprocessError, ValueError):
@@ -110,7 +175,7 @@ def check_open_asks(repo, c, sdir):
     return cleared
 
 
-def issue_asks(repo, c, sdir):
+def issue_asks(repo, c, sdir, seen):
     """Open issues labelled needs-boss are asks too: raise once, clear when closed or unlabelled."""
     asks = c.setdefault("open_issue_asks", {})
     try:  # REST, paginated: an ask past the first page is never mistaken for a closed one
@@ -120,6 +185,9 @@ def issue_asks(repo, c, sdir):
     except (RuntimeError, subprocess.SubprocessError, ValueError, TypeError):
         return False  # lookup failed: leave the open set untouched, no clears on error
     now = {h16("issue:%d" % r["number"]): r["number"] for r in rows if isinstance(r.get("number"), int)}
+    for r in rows:
+        if isinstance(r.get("number"), int):
+            seen[h16("issue:%d" % r["number"])] = about(repo, r.get("title") or "", r.get("html_url"))
     changed = False
     for aid, num in now.items():
         if aid not in asks:
@@ -148,6 +216,7 @@ def main():
     new = [x for x in flat if x["id"] > c["last_id"]]
     if first:
         new = new[-FIRST_RUN_MAX:]
+    seen = {}
     for x in new:
         body = x.get("body") or ""
         actor, cat, disc, pr = classify(body)
@@ -158,13 +227,15 @@ def main():
             engine_emit.emit("ask_raised", {"ask_id": lid, "ask_kind": ask_kind(body), "source": "team_log",
                                             "discussion": disc, "pr": pr}, sdir)
             c["open_asks"][lid] = x["id"]
+            seen[lid] = about_comment(repo, x)
         c["last_id"] = x["id"]
         write_cursor(cpath, c)
     # The cursor changes only when the source did: its mtime is the team_log age on the heartbeat.
-    changed = check_open_asks(repo, c, sdir)
-    changed = issue_asks(repo, c, sdir) or changed
+    changed = check_open_asks(repo, c, sdir, seen)
+    changed = issue_asks(repo, c, sdir, seen) or changed
     if changed or first:
         write_cursor(cpath, c)
+    write_titles(sdir, c, seen)
     return 0
 
 

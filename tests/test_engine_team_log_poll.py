@@ -196,3 +196,55 @@ def test_issue_lookup_error_clears_nothing(tmp_path):
     env["GH_ISSUES_ERR"] = "HTTP 502"
     assert run(env).returncode == 0
     assert [e for e in events(state) if e["kind"] == "ask_cleared"] == []
+
+
+def titles(state):
+    return json.load(open(state / "engine-asks.json"))["asks"]
+
+
+FAKE = "ghp_" + "A1b2C3d4" * 5
+URL = "https://github.com/o/r/issues/9#issuecomment-%d"
+
+
+def test_each_open_ask_keeps_a_short_masked_title_outside_the_events(tmp_path):
+    env, fixture, state = setup(tmp_path)
+    split = FAKE[:6] + "\x1b[0m\u200b" + FAKE[6:]
+    fixture.write_text(json.dumps([
+        {"id": 301, "node_id": "IC_t301", "html_url": URL % 301,
+         "body": "[10:00] team-lead: needs-boss \u2014 \x1b[31mWHICHPLAN\x07 " + split + " " + "y" * 300 + "\nsecond line"},
+        {"id": 302, "node_id": "IC_t302", "html_url": "https://evil.example/o/r/issues/9",
+         "body": "[10:01] team-lead: needs-boss:\n\nPICKAHOST today"}]))
+    env["GH_ISSUES"] = json.dumps([{"number": 31, "title": "ISSUETITLE\r\nmore",
+                                    "html_url": "https://github.com/o/r/issues/31"}])
+    assert run(env).returncode == 0
+    first, second, third = (titles(state)[h] for h in (
+        _h("IC_t301"), _h("IC_t302"), _h("issue:31")))
+    assert first["title"].startswith("WHICHPLAN ") and first["url"] == URL % 301
+    assert len(first["title"]) <= 120 and "second line" not in first["title"]
+    assert "A1b2C3d4" not in first["title"] and "\x1b" not in first["title"]
+    assert second == {"title": "PICKAHOST today", "url": None}
+    assert third == {"title": "ISSUETITLE", "url": "https://github.com/o/r/issues/31"}
+    assert stat.S_IMODE((state / "engine-asks.json").stat().st_mode) == 0o600
+    for name in ("engine-events.jsonl", "engine-team-log-cursor.json"):
+        raw = (state / name).read_text()
+        assert not any(w in raw for w in ("WHICHPLAN", "PICKAHOST", "ISSUETITLE", "A1b2C3d4"))
+
+
+def _h(node_id):
+    return hashlib.sha256(node_id.encode()).hexdigest()[:16]
+
+
+def test_a_withdrawn_ask_leaves_the_titles_and_an_older_cursor_gets_them(tmp_path):
+    env, fixture, state = setup(tmp_path)
+    run(env)
+    assert list(titles(state).values())[0]["title"] == "credential for D#12 expired"
+    (state / "engine-asks.json").unlink()  # as after an update: the ask is open, no file yet
+    assert run(dict(env, GH_COMMENT_ERR="Bad Gateway (HTTP 502)")).returncode == 0
+    assert not (state / "engine-asks.json").exists()
+    assert run(env).returncode == 0
+    assert list(titles(state)) == [_h("IC_kwDOaaa103")]
+    (state / "engine-asks.json").write_text("{half")
+    assert run(env).returncode == 0 and list(titles(state)) == [_h("IC_kwDOaaa103")]
+    fixture.write_text(json.dumps(COMMENTS[:2]))
+    assert run(env).returncode == 0
+    assert titles(state) == {}

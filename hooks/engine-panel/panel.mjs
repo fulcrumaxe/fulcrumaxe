@@ -8,7 +8,7 @@
  * @typedef {{ id: string, type: string, description: string, status: string,
  *   startTime: number, name?: string }} SessionAgent
  * @typedef {{ kind: string, percentUsed: number, resetsAt?: string }} RateLimit
- * @typedef {{ text: string, tone?: 'dim' | 'warn' }} Line
+ * @typedef {{ text: string, tail?: string, tone?: 'dim' | 'warn' }} Line
  * @typedef {{ id?: 'usage' | 'asks' | 'agents' | 'goal', title: string, lines: Line[],
  *   foot?: Line[], max?: number }} Section lines is a list that may be shortened to max or to
  *   the room there is; foot always shows.
@@ -221,8 +221,9 @@ export function agentRows(session, reg, now) {
 /** Open needs-boss items as the team-log poll last recorded them.
  * @param {Source} cursor engine-team-log-cursor.json @param {Registry} reg
  * @param {number | undefined} loopMs when the loop last ran @param {number} now
+ * @param {Source} [titles] engine-asks.json: what each ask is about
  * @returns {{ lines: Line[], foot?: Line[], waiting: number | undefined }} */
-export function askRows(cursor, reg, loopMs, now) {
+export function askRows(cursor, reg, loopMs, now, titles) {
   if (cursor.status === 'missing') {
     return { lines: [{ text: 'Nothing recorded here yet. The loop records it when it runs.', tone: 'dim' }], waiting: undefined }
   }
@@ -232,18 +233,35 @@ export function askRows(cursor, reg, loopMs, now) {
     return { lines: [{ text: 'The record cannot be read right now. Trying again shortly.', tone: 'dim' }], waiting: undefined }
   }
   const issues = data?.['open_issue_asks']
+  const kept = titles && jsonObject(titles)?.['asks']
+  /** @param {string} id @returns {string} the ask's title, or nothing */
+  const titleOf = id => {
+    const entry = kept && typeof kept === 'object' ? /** @type {Record<string, any>} */ (kept)[id] : undefined
+    return typeof entry?.title === 'string' ? clean(entry.title, 120) : ''
+  }
   /** @type {Line[]} */
   const lines = []
   if (issues && typeof issues === 'object') {
-    for (const number of Object.values(issues).filter(isNumber).sort((a, b) => b - a)) {
-      lines.push({ text: `Issue #${number} is labelled needs-boss`, tone: 'warn' })
+    const open = Object.entries(issues).flatMap(([id, n]) => (isNumber(n) ? [{ id, number: n }] : []))
+    for (const { id, number } of open.sort((a, b) => b.number - a.number)) {
+      const title = titleOf(id)
+      lines.push(
+        title
+          ? { text: title, tail: ` · #${number}`, tone: 'warn' }
+          : { text: `Issue #${number} is labelled needs-boss`, tone: 'warn' },
+      )
     }
   }
   for (const id of Object.keys(comments).reverse()) {
     const ask = reg.asks.get(id)
     const words = ASK_WORDS[ask?.kind ?? 'other'] ?? 'asks for you'
     const about = [ask?.pr && `PR #${ask.pr}`, ask?.discussion && `D#${ask.discussion}`].filter(Boolean).join(' ')
-    lines.push({ text: `${about || 'Team log'}: ${words}`, tone: 'warn' })
+    const title = titleOf(id)
+    lines.push(
+      title
+        ? { text: title, ...(about ? { tail: ` · ${about}` } : {}), tone: 'warn' }
+        : { text: `${about || 'Team log'}: ${words}`, tone: 'warn' },
+    )
   }
   const waiting = lines.length
   if (waiting === 0) lines.push({ text: 'Nothing open in the last record.' })
@@ -255,7 +273,7 @@ export function askRows(cursor, reg, loopMs, now) {
 
 /** The weekly window as the session reports it. Never an estimate.
  * @param {readonly RateLimit[] | undefined} limits @param {number} now
- * @returns {{ line: Line, percent: number | undefined }} */
+ * @returns {{ line: Line, reset?: Line, percent: number | undefined }} */
 export function usageRow(limits, now) {
   const week = limits?.find(l => l.kind === 'seven_day')
   if (!week || !isNumber(week.percentUsed)) return { line: { text: 'Not known yet.', tone: 'dim' }, percent: undefined }
@@ -265,7 +283,9 @@ export function usageRow(limits, now) {
   }
   const when = Number.isNaN(resets) ? 'reset time not known' : `resets ${localMoment(resets)}`
   const percent = week.percentUsed
-  return { line: { text: `${percent}% used · ${when}`, ...(percent >= 90 ? { tone: /** @type {const} */ ('warn') } : {}) }, percent }
+  /** @type {Line} */
+  const line = { text: `${percent}% used as of the last answer`, ...(percent >= 90 ? { tone: 'warn' } : {}) }
+  return { line, reset: { text: when, tone: 'dim' }, percent }
 }
 
 /** @param {Source} source @param {string} today @param {string | undefined} name @param {number} now
@@ -291,8 +311,16 @@ function planLines(source, today, name, now) {
 /** What fits in the pane: lists are shortened with "+n more", the agents first, so that no
  * heading and no line disappears below the pane's edge unsaid. Each line is one row.
  * @param {readonly Section[]} sections @param {number} [rows] the pane's body rows
+ * @param {number} [columns] its body width, to cut a title before its number
  * @returns {{ sections: { title: string, lines: Line[] }[], isSpaced: boolean }} */
-export function fit(sections, rows) {
+export function fit(sections, rows, columns) {
+  /** @param {Line} line @returns {Line} */
+  const joined = ({ tail, ...line }) => {
+    if (!tail) return line
+    const room = columns === undefined || columns <= 0 ? Infinity : Math.max(columns - tail.length, 12)
+    const text = line.text.length > room ? `${line.text.slice(0, room - 1)}…` : line.text
+    return { ...line, text: text + tail }
+  }
   const shown = sections.map(s => Math.min(s.lines.length, s.max ?? s.lines.length))
   let isSpaced = true
   const height = () =>
@@ -320,7 +348,7 @@ export function fit(sections, rows) {
       const hidden = s.lines.length - (shown[i] ?? 0)
       /** @type {Line[]} */
       const more = hidden > 0 ? [{ text: `+${hidden} more`, tone: 'dim' }] : []
-      return { title: s.title, lines: [...s.lines.slice(0, shown[i]), ...more, ...(s.foot ?? [])] }
+      return { title: s.title, lines: [...s.lines.slice(0, shown[i]).map(joined), ...more, ...(s.foot ?? [])] }
     }),
   }
 }
@@ -331,7 +359,7 @@ export function notice(sentence, isEngine = false) {
   return { sections: [{ title: 'Engine', lines: [{ text: sentence, tone: 'dim' }] }], short: '', isEngine }
 }
 
-/** @param {{ now: number, plan: Source, planName?: string, cursor: Source, events: string,
+/** @param {{ now: number, plan: Source, planName?: string, cursor: Source, asks?: Source, events: string,
  *   loopMs?: number, stateProblem?: string, agents: readonly SessionAgent[] | undefined,
  *   limits: readonly RateLimit[] | undefined }} input @returns {Panel} */
 export function buildPanel(input) {
@@ -341,7 +369,7 @@ export function buildPanel(input) {
   const agents = agentRows(input.agents ?? [], reg, now)
   const asks = input.stateProblem
     ? { lines: [{ text: clean(`Not known: ${input.stateProblem}.`), tone: /** @type {const} */ ('dim') }], waiting: undefined }
-    : askRows(input.cursor, reg, input.loopMs, now)
+    : askRows(input.cursor, reg, input.loopMs, now, input.asks)
   const usage = usageRow(input.limits, now)
   /** @type {Line[]} */
   const agentLines = agents.running ? agents.rows : [{ text: 'No agents running.', tone: 'dim' }]
@@ -350,7 +378,7 @@ export function buildPanel(input) {
     input.agents === undefined ? [{ text: `This session's agent list is not available.`, tone: 'dim' }] : []
   /** @type {Section[]} */
   const sections = [
-    { id: 'usage', title: 'Weekly usage', lines: [usage.line] },
+    { id: 'usage', title: 'Weekly usage', lines: [usage.line], foot: usage.reset ? [usage.reset] : [] },
     {
       id: 'asks',
       title: asks.waiting ? `Waiting for you (${asks.waiting})` : 'Waiting for you',
