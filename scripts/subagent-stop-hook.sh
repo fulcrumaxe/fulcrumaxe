@@ -249,6 +249,19 @@ else
   unset _ID_ROLE _ID_DISC
 fi
 
+# ── 3z. Measure the agent from its own transcript ────────────────────────────
+# Before the noise filter below: an agent with no report did its work too. Its
+# row is found by its real id, and post-agent-hook.sh is told that id.
+# A dry run with no state dir of its own would write into the real one: skip it.
+unset FX_REAL_AGENT_ID
+if [[ -n "$AGENT_ID" && -n "${OWN_TRANSCRIPT_PATH:-}" ]] \
+   && [[ "${SUBAGENT_STOP_DRY_RUN:-0}" != "1" || -n "${AUTONOMOUS_TEAM_STATE_DIR:-}" ]]; then
+  timeout 30 python3 "$SCRIPT_DIR/../fx_engine/agent_run_measured.py" stopped --payload-stdin \
+    --agent-id "$AGENT_ID" --transcript "$OWN_TRANSCRIPT_PATH" --role "$ROLE" \
+    --event-id "$SPAWN_EVENT_ID" --discussion "${DISCUSSION:-}" --pr "${PR:-}" \
+    <<<"$STDIN_JSON" >/dev/null 2>&1 && export FX_REAL_AGENT_ID="$AGENT_ID"
+fi
+
 # ── 3a. Engine bridge: agent_stopped (facts only; never changes this hook's exit status) ──
 # A dry run (tests) with no state dir of its own would write into the real one: skip it then.
 [[ "${SUBAGENT_STOP_DRY_RUN:-0}" == "1" && -z "${AUTONOMOUS_TEAM_STATE_DIR:-}" ]] && AGENT_ID_EMIT="" || AGENT_ID_EMIT="$AGENT_ID"

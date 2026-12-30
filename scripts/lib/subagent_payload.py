@@ -50,6 +50,7 @@ CLI usage:
     Reads the raw SubagentStop JSON on stdin, prints one resolved JSON
     object on stdout, exits 0 always.
 """
+import glob
 import json
 import os
 import re
@@ -254,6 +255,13 @@ def find_own_transcript(transcript_path, agent_id, session_id, repo_root):
                 candidate = os.path.join(tasks_dir, name)
                 if os.path.isfile(candidate):
                     return candidate
+
+        # Beside the parent's transcript, however the project folder is named.
+        own = os.path.join(glob.escape(os.path.splitext(transcript_path)[0]), "subagents",
+                           "**", "agent-%s.jsonl" % glob.escape(agent_id))
+        for candidate in sorted(glob.glob(own, recursive=True)):
+            if os.path.isfile(candidate):
+                return candidate
 
     if session_id:
         home = os.environ.get("HOME", "")

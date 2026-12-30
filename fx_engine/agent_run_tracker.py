@@ -332,6 +332,38 @@ def _validate_token_count(value: int | None, field: str) -> int | None:
     return value
 
 
+def _complete_measured(
+    conn: Any, real_agent_id: str, verdict, blocked_reason, first_write_turn,
+    routed_via, auto_routed, tool_uses,
+) -> bool:
+    """Add what a completion knows to the measured row of this agent, if any."""
+    has_column = conn.execute(
+        "SELECT count(*) FROM information_schema.columns "
+        "WHERE table_name = 'agent_run' AND column_name = 'real_agent_id'"
+    ).fetchone()[0]
+    if not has_column:
+        return False
+    row = conn.execute(
+        "SELECT agent_id FROM agent_run WHERE real_agent_id = ?", [real_agent_id]
+    ).fetchone()
+    if not row:
+        return False
+    conn.execute(
+        """
+        UPDATE agent_run SET
+            verdict          = COALESCE(?, verdict),
+            blocked_reason   = COALESCE(?, blocked_reason),
+            first_write_turn = COALESCE(?, first_write_turn),
+            routed_via       = COALESCE(?, routed_via),
+            auto_routed      = COALESCE(?, auto_routed),
+            tool_uses        = COALESCE(?, tool_uses)
+        WHERE agent_id = ?
+        """,
+        [verdict, blocked_reason, first_write_turn, routed_via, auto_routed, tool_uses, row[0]],
+    )
+    return True
+
+
 def complete_run(
     agent_id: str,
     end_ts: datetime | None = None,
@@ -352,8 +384,13 @@ def complete_run(
     discussion: int | None = None,
     start_ts: datetime | None = None,
     tool_uses: int | None = None,
+    real_agent_id: str | None = None,
 ) -> None:
     """UPSERT an agent_run row with completion data.
+
+    When *real_agent_id* has a measured row (fx_engine.agent_run_measured), that
+    row is this run: times, turns, tokens and model stay as measured and only
+    the rest is filled in.
 
     Uses INSERT ... ON CONFLICT (agent_id) DO UPDATE so the call is idempotent
     and works whether or not start_run() ran first.  When start_run() did run
@@ -437,6 +474,12 @@ def complete_run(
         conn = duckdb.connect(str(db))
         try:
             _ensure_schema(conn)
+
+            if real_agent_id and _complete_measured(
+                conn, real_agent_id, verdict, blocked_reason, first_write_turn,
+                routed_via, auto_routed, tool_uses,
+            ):
+                return
 
             # Look up any existing start_run() row for this agent_id. This tells
             # us (a) which UPSERT branch is about to fire — UPDATE if a row
@@ -1238,6 +1281,8 @@ def _build_parser() -> argparse.ArgumentParser:
     c.add_argument("--cache-write", type=int, default=None)
     c.add_argument("--cache-creation-tokens", type=int, default=None)
     c.add_argument("--blocked-reason", default=None)
+    c.add_argument("--real-agent-id", default=None,
+                   help="The agent's own id, when the stop hook measured it.")
     c.add_argument("--first-write-turn", type=int, default=None)
     c.add_argument("--total-turns", type=int, default=None)
     c.add_argument(
@@ -1363,6 +1408,7 @@ def main(argv: list[str] | None = None) -> int:
             discussion=args.discussion,
             start_ts=cli_start_ts,
             tool_uses=args.tool_uses,
+            real_agent_id=args.real_agent_id,
         )
         return 0
 

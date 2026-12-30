@@ -57,6 +57,7 @@ TOOL_USES=""
 SOURCES_COUNT=""; CLAIMED_ARTIFACT=""
 PR=""
 MODEL="claude-sonnet-4-20250514"
+MODEL_GIVEN=""  # the run record takes only a model somebody named
 FILES=""
 CONTENT=""
 EVENT_ID_ARG=""
@@ -83,7 +84,7 @@ while [[ $# -gt 0 ]]; do
     --sources-count)          SOURCES_COUNT="$2";          shift 2 ;;
     --claimed-artifact)       CLAIMED_ARTIFACT="$2";       shift 2 ;;
     --pr)                 PR="$2";                 shift 2 ;;
-    --model)              MODEL="$2";              shift 2 ;;
+    --model)              MODEL="$2"; MODEL_GIVEN="$2"; shift 2 ;;
     --files)              FILES="$2";              shift 2 ;;
     --content)            CONTENT="$2";            shift 2 ;;
     --event-id)           EVENT_ID_ARG="$2";       shift 2 ;;
@@ -411,7 +412,9 @@ if ! hook_event_has_step "complete_run"; then
   [[ "${TOTAL_CACHE_WRITE_TOKENS:-0}" -gt 0 ]] 2>/dev/null && _CR_ARGS+=(--cache-write "$TOTAL_CACHE_WRITE_TOKENS")
   [[ "${CACHE_CREATION_TOKENS:-0}"   -gt 0 ]] 2>/dev/null && _CR_ARGS+=(--cache-creation-tokens "$CACHE_CREATION_TOKENS")
   [[ -n "${BLOCKED_REASON:-}"  ]]                          && _CR_ARGS+=(--blocked-reason "$BLOCKED_REASON")
-  [[ -n "${MODEL:-}"           ]]                          && _CR_ARGS+=(--model "$MODEL")
+  [[ -n "${MODEL_GIVEN:-}"     ]]                          && _CR_ARGS+=(--model "$MODEL_GIVEN")
+  # The stop hook names the agent when it has measured it: that row is this run.
+  [[ -n "${FX_REAL_AGENT_ID:-}" ]]                         && _CR_ARGS+=(--real-agent-id "$FX_REAL_AGENT_ID")
   [[ -n "${FIRST_WRITE_TURN:-}" ]]                         && _CR_ARGS+=(--first-write-turn "$FIRST_WRITE_TURN")
   # Tri-state (D#1791): forward --tool-uses only when non-empty. An unset/
   # empty TOOL_USES means "not observed" and must reach complete_run() as
