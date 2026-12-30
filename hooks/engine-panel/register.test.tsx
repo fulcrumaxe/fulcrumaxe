@@ -15,12 +15,7 @@ const PANE = {
   },
 } as const
 
-const RUN = {
-  command: 'engine-panel',
-  args: '',
-  origin: { kind: 'composer' },
-  presentation: { isFullscreen: true, columns: 120 },
-} as const
+const RUN = { command: 'engine-panel' } as const
 
 // What stands beneath the plugin: a session in a folder holding `files`, with no agents.
 function engine(on: On, files: Record<string, string>) {
@@ -31,7 +26,7 @@ function engine(on: On, files: Record<string, string>) {
   on('session.repo', () => ({ value: null }))
   on('session.root', () => ({ value: '/work' }))
   on('session.usage', () => ({
-    value: { startedAt: 0, context: { percentUsed: 0, tokens: 0, window: 1 }, rateLimits: [] },
+    value: { startedAt: 0, context: { window: 200000 }, rateLimits: [] },
   }))
   on('agent.list', () => ({ value: [] }))
   on('fs.exists', (_, e) => ({ value: e.path in files }))
