@@ -38,6 +38,8 @@ What it is not is the full historical record. The history here starts at the see
 
 This installs fulcrumaxe as a Claude Code plugin — the 26 agent role definitions, the `/coldstart` and `/start-the-day` commands, and everything they call (`fx_engine/`, `scripts/`, `hooks/`, `loop-bootstrap/`) all ship inside the plugin, so there's nothing to `git clone` first. `/coldstart` runs the exact same two-phase population-then-provisioning sequence described below against whatever `--path` you give it.
 
+The plugin also carries a read-only panel that shows the day's goal, running agents, what waits for you and weekly usage beside the chat: see [docs/engine-panel.md](docs/engine-panel.md).
+
 What this route does **not** change: you still need the [prerequisites](#prerequisites) (Claude Code, a Claude credential, authenticated `gh`, Node/Python), your target still needs a real GitHub `origin` remote before a real (non-`--dry-run`) run, and the interview/label/report steps are identical either way. It also doesn't remove the need for a persistent engine checkout for day-to-day operation — running the dashboard (`AF_ROOT`, see [Updating](#updating)) and keeping `/loop` running long-term is still most convenient from a real clone of this repo, not the plugin's own install directory. This route replaces the clone-and-run-a-script onboarding step below; it isn't a different, lighter-weight product.
 
 ### From a clone

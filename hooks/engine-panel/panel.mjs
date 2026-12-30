@@ -1,0 +1,326 @@
+// The engine panel's logic: file texts and session values in, rows out. No I/O, no clock of
+// its own, so tests run it directly. Everything read from a file is data: cleaned and cut
+// before it is shown. An unknown value is said to be unknown, never shown as zero.
+
+/**
+ * @typedef {{ status: 'ok', text: string, mtimeMs: number }
+ *   | { status: 'missing' } | { status: 'unreadable' }} Source
+ * @typedef {{ id: string, type: string, description: string, status: string,
+ *   startTime: number, name?: string }} SessionAgent
+ * @typedef {{ kind: string, percentUsed: number, resetsAt?: string }} RateLimit
+ * @typedef {{ text: string, tone?: 'dim' | 'warn' }} Line
+ * @typedef {{ title: string, lines: Line[] }} Section
+ * @typedef {{ sections: Section[], short: string, isEngine: boolean }} Panel
+ * @typedef {{ role: string, discussion?: number, startedMs?: number }} Start
+ * @typedef {{ starts: Map<string, Start>, stopped: Set<string>,
+ *   asks: Map<string, { kind: string, discussion?: number, pr?: number }> }} Registry
+ */
+
+const MAX_LINE = 160
+const PLAN_ROWS = 5
+const AGENT_ROWS = 10
+const ASK_ROWS = 6
+const RUNNING = ['pending', 'running', 'waiting', 'idle']
+// An engine-recorded start older than this with no stop is taken for a lost stop record.
+const STALE_AGENT_MS = 24 * 60 * 60 * 1000
+
+const ASK_WORDS = /** @type {Record<string, string>} */ ({
+  owner_decision: 'needs your decision',
+  merge_blocked: 'a merge is blocked',
+  credential: 'needs a credential',
+  budget: 'budget or usage limit',
+  review_blocked: 'a review is blocked',
+  other: 'asks for you',
+})
+
+/** One line of plain text: no escape sequences, control or direction characters, cut to max.
+ * @param {unknown} value @param {number} [max] @returns {string} */
+export function clean(value, max = MAX_LINE) {
+  if (typeof value !== 'string') return ''
+  const flat = value
+    .slice(0, 4000)
+    .replace(/\u001b\][^\u0007\u001b]*(\u0007|\u001b\\)/g, '')
+    .replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, '')
+    .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ')
+    .replace(/[\u061c\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '')
+    .replace(/ {2,}/g, ' ')
+    .trim()
+  const chars = Array.from(flat)
+  return chars.length > max ? `${chars.slice(0, max - 1).join('')}…` : flat
+}
+
+/** @param {Source} source @returns {Record<string, unknown> | undefined} undefined when the
+ * text is not a JSON object, a half-written file included. */
+export function jsonObject(source) {
+  if (source.status !== 'ok') return undefined
+  try {
+    const value = JSON.parse(source.text)
+    return value !== null && typeof value === 'object' && !Array.isArray(value) ? value : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** @param {unknown} value @returns {value is number} */
+const isNumber = value => typeof value === 'number' && Number.isFinite(value)
+
+/** @param {number} ms @returns {string} */
+export function span(ms) {
+  const minutes = Math.floor(Math.max(0, ms) / 60000)
+  if (minutes < 1) return 'under a minute'
+  if (minutes < 60) return `${minutes}m`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 48) return `${hours}h ${minutes % 60}m`
+  return `${Math.floor(hours / 24)}d`
+}
+
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+/** @param {number} n */
+const two = n => String(n).padStart(2, '0')
+
+/** @param {number} ms @returns {string} YYYY-MM-DD in the local time zone. */
+export function localDay(ms) {
+  const d = new Date(ms)
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`
+}
+
+/** @param {number} ms @returns {string} weekday, date, time and offset in the local zone. */
+export function localMoment(ms) {
+  const d = new Date(ms)
+  const offset = -d.getTimezoneOffset()
+  const size = Math.abs(offset)
+  const minutes = size % 60 ? `:${two(size % 60)}` : ''
+  const zone = `UTC${offset < 0 ? '-' : '+'}${Math.floor(size / 60)}${minutes}`
+  return `${DAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]} ${two(d.getHours())}:${two(d.getMinutes())} (${zone})`
+}
+
+/** The state folder, resolved as the engine's scripts do: the environment variable, then
+ * project.json's state_dir, then (layout 1 only) the engine's default in the home folder.
+ * @param {{ envDir?: string, config?: Record<string, unknown>, home?: string, isLayout2: boolean }} at
+ * @returns {{ dir: string } | { problem: string }} */
+export function stateDir({ envDir, config, home, isLayout2 }) {
+  /** @param {string} path */
+  const expand = path => (home && (path === '~' || path.startsWith('~/')) ? home + path.slice(1) : path)
+  if (envDir !== undefined) {
+    const dir = expand(envDir)
+    return dir.startsWith('/') ? { dir } : { problem: 'AUTONOMOUS_TEAM_STATE_DIR is not an absolute path' }
+  }
+  const named = config?.['state_dir']
+  if (typeof named === 'string' && named.trim() !== '') {
+    const dir = expand(named)
+    return dir.startsWith('/') ? { dir } : { problem: 'state_dir in project.json is not an absolute path' }
+  }
+  if (isLayout2 || !home) return { problem: 'this project names no state folder' }
+  return { dir: `${home}/.autonomous-forever-state` }
+}
+
+/** Today's plan, else the newest one, as scripts/start-the-day.sh picks it.
+ * @param {readonly { name: string, mtimeMs: number }[]} entries @param {string} today
+ * @returns {string | undefined} */
+export function pickPlan(entries, today) {
+  const plans = entries.filter(e => /^PLAN-\d{4}-\d{2}-\d{2}\.md$/.test(e.name))
+  const todays = plans.find(e => e.name === `PLAN-${today}.md`)
+  return (todays ?? [...plans].sort((a, b) => b.mtimeMs - a.mtimeMs)[0])?.name
+}
+
+/** The plan's goal: the list under its "goal" heading, else its P0 list, else P1.
+ * @param {string} text @returns {{ heading: string, items: { text: string, isDone: boolean }[] }} */
+export function planGoal(text) {
+  /** @type {{ heading: string, items: { text: string, isDone: boolean }[] }[]} */
+  const found = []
+  const lines = text.replace(/<!--[\s\S]*?(-->|$)/g, '').split('\n')
+  for (const line of lines) {
+    const heading = /^#{1,4}\s+(.*)$/.exec(line)
+    if (heading) {
+      found.push({ heading: clean(heading[1], 60), items: [] })
+      continue
+    }
+    const item = /^(?:[-*]|\d+\.)\s+(?:\[([ xX])\]\s*)?(.*)$/.exec(line)
+    const words = clean(item?.[2])
+    if (item && words && words !== '(none yet)') {
+      found.at(-1)?.items.push({ text: words, isDone: item[1] === 'x' || item[1] === 'X' })
+    }
+  }
+  for (const wanted of [/\bgoals?\b/i, /^P0\b/i, /^P1\b/i]) {
+    const section = found.find(s => wanted.test(s.heading) && s.items.length > 0)
+    if (section) return section
+  }
+  return { heading: '', items: [] }
+}
+
+/** What the tail of engine-events.jsonl says. A line that does not parse (the cut first one,
+ * a half-written last one) is left out.
+ * @param {string} tail @returns {Registry} */
+export function registry(tail) {
+  /** @type {Registry} */
+  const out = { starts: new Map(), stopped: new Set(), asks: new Map() }
+  /** @type {Map<string, Start>} */
+  const spawns = new Map()
+  for (const line of tail.split('\n')) {
+    let event
+    try {
+      event = JSON.parse(line)
+    } catch {
+      continue
+    }
+    if (!event || typeof event !== 'object') continue
+    const discussion = isNumber(event.discussion) ? event.discussion : undefined
+    if (event.kind === 'agent_started' && typeof event.spawn_id === 'string') {
+      const startedMs = Date.parse(event.ts)
+      spawns.set(event.spawn_id, {
+        role: clean(event.role, 40),
+        discussion,
+        startedMs: Number.isNaN(startedMs) ? undefined : startedMs,
+      })
+    } else if (event.kind === 'agent_linked' && typeof event.agent_id === 'string') {
+      const start = spawns.get(event.spawn_id)
+      if (start) out.starts.set(event.agent_id, start)
+    } else if (event.kind === 'agent_stopped' && typeof event.agent_id === 'string') {
+      out.stopped.add(event.agent_id)
+    } else if (event.kind === 'ask_raised' && typeof event.ask_id === 'string') {
+      const pr = isNumber(event.pr) ? event.pr : undefined
+      out.asks.set(event.ask_id, { kind: String(event.ask_kind), discussion, pr })
+    }
+  }
+  return out
+}
+
+/** The session's own agents, with what the engine's records add, each agent once.
+ * @param {readonly SessionAgent[]} session @param {Registry} reg @param {number} now
+ * @returns {{ rows: Line[], running: number }} */
+export function agentRows(session, reg, now) {
+  const rows = []
+  for (const agent of session) {
+    if (!RUNNING.includes(agent.status)) continue
+    const start = reg.starts.get(agent.id)
+    const type = clean(agent.type, 40) || 'agent'
+    const name = clean(agent.name, 40)
+    const who = name && name !== type ? `${name} (${type})` : type
+    const on = start?.discussion ? ` D#${start.discussion}` : ''
+    const since = isNumber(agent.startTime) && agent.startTime > 0 ? ` · ${span(now - agent.startTime)}` : ''
+    const state = agent.status === 'running' ? '' : ` · ${agent.status}`
+    const what = clean(agent.description, 80)
+    rows.push({ text: clean(`${who}${on}${since}${state}${what ? ` · ${what}` : ''}`) })
+  }
+  const inSession = new Set(session.map(a => a.id))
+  for (const [id, start] of reg.starts) {
+    if (inSession.has(id) || reg.stopped.has(id)) continue
+    if (start.startedMs === undefined || now - start.startedMs > STALE_AGENT_MS) continue
+    const on = start.discussion ? ` D#${start.discussion}` : ''
+    rows.push({
+      text: `${start.role || 'agent'}${on} · ${span(now - start.startedMs)} · engine record, not in this session`,
+      tone: /** @type {const} */ ('dim'),
+    })
+  }
+  const running = rows.length
+  if (running > AGENT_ROWS) {
+    rows.splice(AGENT_ROWS, running, { text: `+${running - AGENT_ROWS} more`, tone: 'dim' })
+  }
+  return { rows, running }
+}
+
+/** Open needs-boss items as the team-log poll last recorded them.
+ * @param {Source} cursor engine-team-log-cursor.json @param {Registry} reg
+ * @param {number | undefined} loopMs when the loop last ran @param {number} now
+ * @returns {{ lines: Line[], waiting: number | undefined }} */
+export function askRows(cursor, reg, loopMs, now) {
+  if (cursor.status === 'missing') {
+    return { lines: [{ text: 'Nothing recorded here yet. The loop records it when it runs.', tone: 'dim' }], waiting: undefined }
+  }
+  const data = jsonObject(cursor)
+  const comments = data?.['open_asks']
+  if (cursor.status !== 'ok' || !comments || typeof comments !== 'object') {
+    return { lines: [{ text: 'The record cannot be read right now. Trying again shortly.', tone: 'dim' }], waiting: undefined }
+  }
+  const issues = data?.['open_issue_asks']
+  /** @type {Line[]} */
+  const lines = []
+  if (issues && typeof issues === 'object') {
+    for (const number of Object.values(issues).filter(isNumber).sort((a, b) => b - a)) {
+      lines.push({ text: `Issue #${number} is labelled needs-boss`, tone: 'warn' })
+    }
+  }
+  for (const id of Object.keys(comments).reverse()) {
+    const ask = reg.asks.get(id)
+    const words = ASK_WORDS[ask?.kind ?? 'other'] ?? 'asks for you'
+    const about = [ask?.pr && `PR #${ask.pr}`, ask?.discussion && `D#${ask.discussion}`].filter(Boolean).join(' ')
+    lines.push({ text: `${about || 'Team log'}: ${words}`, tone: 'warn' })
+  }
+  const waiting = lines.length
+  if (waiting === 0) lines.push({ text: 'Nothing open in the last record.' })
+  if (waiting > ASK_ROWS) lines.splice(ASK_ROWS, waiting, { text: `+${waiting - ASK_ROWS} more`, tone: 'dim' })
+  const ran = loopMs === undefined ? 'no loop run recorded' : `loop last ran ${span(now - loopMs)} ago`
+  lines.push({ text: `record changed ${span(now - cursor.mtimeMs)} ago · ${ran}`, tone: 'dim' })
+  return { lines, waiting }
+}
+
+/** The weekly window as the session reports it. Never an estimate.
+ * @param {readonly RateLimit[] | undefined} limits @param {number} now
+ * @returns {{ line: Line, percent: number | undefined }} */
+export function usageRow(limits, now) {
+  const week = limits?.find(l => l.kind === 'seven_day')
+  if (!week || !isNumber(week.percentUsed)) return { line: { text: 'Not known yet.', tone: 'dim' }, percent: undefined }
+  const resets = week.resetsAt === undefined ? Number.NaN : Date.parse(week.resetsAt)
+  if (resets <= now) {
+    return { line: { text: 'Not known yet: the last figure was from a week that has reset.', tone: 'dim' }, percent: undefined }
+  }
+  const when = Number.isNaN(resets) ? 'reset time not known' : `resets ${localMoment(resets)}`
+  const percent = week.percentUsed
+  return { line: { text: `${percent}% used · ${when}`, ...(percent >= 90 ? { tone: /** @type {const} */ ('warn') } : {}) }, percent }
+}
+
+/** @param {Source} source @param {string} today @param {string | undefined} name @param {number} now
+ * @returns {Line[]} */
+function planLines(source, today, name, now) {
+  if (name === undefined || source.status === 'missing') return [{ text: 'No plan for the day yet.', tone: 'dim' }]
+  if (source.status !== 'ok') return [{ text: 'The plan cannot be read right now.', tone: 'dim' }]
+  const goal = planGoal(source.text)
+  /** @type {Line[]} */
+  const lines = goal.items.slice(0, PLAN_ROWS).map(item => ({
+    text: `${item.isDone ? '[x]' : '[ ]'} ${item.text}`,
+    ...(item.isDone ? { tone: /** @type {const} */ ('dim') } : {}),
+  }))
+  if (goal.items.length > PLAN_ROWS) lines.push({ text: `+${goal.items.length - PLAN_ROWS} more`, tone: 'dim' })
+  if (lines.length === 0) lines.push({ text: 'The plan names no goal yet.', tone: 'dim' })
+  const date = name.slice(5, 15)
+  const old = date === today ? `today's plan` : `OLD plan, from ${date}`
+  lines.push({ text: `${old} · changed ${span(now - source.mtimeMs)} ago`, tone: date === today ? 'dim' : 'warn' })
+  return lines
+}
+
+/** A panel that is one calm sentence.
+ * @param {string} sentence @param {boolean} [isEngine] @returns {Panel} */
+export function notice(sentence, isEngine = false) {
+  return { sections: [{ title: 'Engine', lines: [{ text: sentence, tone: 'dim' }] }], short: '', isEngine }
+}
+
+/** @param {{ now: number, plan: Source, planName?: string, cursor: Source, events: string,
+ *   loopMs?: number, stateProblem?: string, agents: readonly SessionAgent[] | undefined,
+ *   limits: readonly RateLimit[] | undefined }} input @returns {Panel} */
+export function buildPanel(input) {
+  const { now } = input
+  const today = localDay(now)
+  const reg = registry(input.events)
+  const agents = agentRows(input.agents ?? [], reg, now)
+  const asks = input.stateProblem
+    ? { lines: [{ text: clean(`Not known: ${input.stateProblem}.`), tone: /** @type {const} */ ('dim') }], waiting: undefined }
+    : askRows(input.cursor, reg, input.loopMs, now)
+  const usage = usageRow(input.limits, now)
+  /** @type {Line[]} */
+  const agentLines = agents.running ? agents.rows : [{ text: 'No agents running.', tone: 'dim' }]
+  if (input.agents === undefined) agentLines.push({ text: `This session's agent list is not available.`, tone: 'dim' })
+  const sections = [
+    { title: `Today's goal`, lines: planLines(input.plan, today, input.planName, now) },
+    { title: agents.running ? `Agents (${agents.running})` : 'Agents', lines: agentLines },
+    { title: asks.waiting ? `Waiting for you (${asks.waiting})` : 'Waiting for you', lines: asks.lines },
+    { title: 'Weekly usage', lines: [usage.line] },
+    { title: '', lines: [{ text: `checked ${localMoment(now)}`, tone: /** @type {const} */ ('dim') }] },
+  ]
+  const short = [
+    `${agents.running} agent${agents.running === 1 ? '' : 's'}`,
+    asks.waiting === undefined ? 'waiting: not known' : `${asks.waiting} waiting for you`,
+    usage.percent === undefined ? 'week: not known' : `week ${usage.percent}%`,
+  ].join(' · ')
+  return { sections, short: `Engine: ${short} · /engine-panel`, isEngine: true }
+}
