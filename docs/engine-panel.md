@@ -22,7 +22,7 @@ worked, costs or quality scores: the engine does not measure them well enough.
 
 | Line | Counts | Does not count |
 |---|---|---|
-| PRs merged | Different PR numbers the post-merge hook recorded, the same count as the usage report's `prs_merged`. | Merges made without the hook. A hook run again on a later day counts that PR in the later period too. |
+| PRs merged | Different PR numbers, each counted when the post-merge hook first recorded it; the same count as the usage report's `prs_merged`. | Merges made without the hook. |
 | Median open to merge | Time from opening a PR to the hook's first record of it, for PRs first recorded in the 7 days. | PRs whose opening time was not known. |
 | Repair rounds per PR | How often the `code-review-needs-fix` label was put on each merged PR: the average, and how many never got it. Zeros are shown only once the store holds at least one repair. | Security or acceptance findings, fixes made without the label, PRs where the lookup failed. |
 
@@ -50,7 +50,7 @@ code-reviewer · 3m · Review PR 52
 +4 more
 
 Today's goal
-No plan for today yet. The last one is from 2026-12-21.
+No plan for today (last: 2026-12-21)
 
 Engine today / 7 days (5m ago)
 PRs merged: 2 today · 14 in 7 days

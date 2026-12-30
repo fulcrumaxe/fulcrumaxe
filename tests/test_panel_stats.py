@@ -69,11 +69,11 @@ def test_one_row_per_pr_and_local_midnight(state):
         *merge(2, 9999.0, 2.0, MIDNIGHT + AGO(hours=1)),   # the hook ran again
         *merge(3, 500.0, 0.0, NOW - AGO(days=2)),
         *merge(4, 0.0, -1.0, NOW - AGO(days=2)),           # nothing measured for this one
-        *merge(5, 7777.0, 5.0, NOW - AGO(days=20)),        # too old
+        *merge(5, 7777.0, 5.0, NOW - AGO(days=9)),         # too old
         *merge(5, 7777.0, 5.0, NOW - AGO(hours=1)),        # and run again today: still old
     ])
     out = written(state)
-    assert out["merged"] == {"today": 2, "week": 5}  # the usage report's count, by row time
+    assert out["merged"] == {"today": 1, "week": 4}  # PR 5, first recorded 9 days ago, is in neither
     assert out["merge_median_s"] == 300.0
     assert out["repairs"] == {"prs": 3, "average": 0.67, "none": 2}
 

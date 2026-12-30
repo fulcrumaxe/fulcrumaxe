@@ -297,7 +297,7 @@ function planLines(source, today, name, now) {
   if (source.status !== 'ok') return { lines: [{ text: 'The plan cannot be read right now.', tone: 'dim' }] }
   const date = name.slice(5, 15)
   // An old plan is not today's goal: say so instead of showing its list.
-  if (date !== today) return { lines: [{ text: `No plan for today yet. The last one is from ${date}.`, tone: 'dim' }] }
+  if (date !== today) return { lines: [{ text: `No plan for today (last: ${date})`, tone: 'dim' }] }
   const goal = planGoal(source.text)
   /** @type {Line[]} */
   const lines = goal.items.map(item => ({
