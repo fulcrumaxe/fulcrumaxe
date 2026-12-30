@@ -12,7 +12,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1983 |
+| engine | 1984 |
 | project | 421 |
 | unclear | 1311 |
 | files | 700 |
@@ -310,7 +310,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/migrate-orphan-worktree-rate-unit.sh | 1 | 0 | 1 |
 | scripts/migrate-status-new-discussions.py | 1 | 0 | 1 |
 | scripts/post-agent-hook.sh | 13 | 0 | 6 |
-| scripts/post-merge-hook.sh | 12 | 0 | 3 |
+| scripts/post-merge-hook.sh | 13 | 0 | 3 |
 | scripts/pr-browser-preview.sh | 3 | 0 | 3 |
 | scripts/pre-spawn-check.sh | 19 | 0 | 13 |
 | scripts/preflight-fast.sh | 6 | 2 | 1 |
