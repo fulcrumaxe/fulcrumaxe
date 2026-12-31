@@ -107,6 +107,13 @@ variable and must each check it: what lets a change past the gate reaches the
 handoff too, and a queue may use it to jump. It is refused for another pull
 request, printed, and written as a `merge_exception` audit row.
 
+A ruleset with GitHub's merge queue can ask for contexts that only report in
+the queue. With `merge_handoff` set, such a ruleset on the target branch, and
+your own `ci.required_checks` committed on the default branch, the CI gate
+requires your list; every other context the ruleset asks for refuses only when
+it is red or cancelled, and is otherwise named as left to the queue. Without all
+three, under `--check-only` and on the other plane, every context is required.
+
 With either setting the engine loops do not merge: use `merge-and-hook.sh`. A
 line says when the config or either script, as they count, differ from the main
 branch, also with neither set, and a name under `project_hooks` that is not a

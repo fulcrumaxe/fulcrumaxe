@@ -288,6 +288,9 @@ if [[ -n "$_HANDOFF" && ( "$FORCE_NO_CI" == "true" || "$FORCE_NO_TWO_GATE" == "t
   exit 1
 fi
 [[ -z "$_MERGE_GATE" ]] || MC_ALL="${MC_ALL/ same_head/ merge_gate same_head}"
+# A run that ends in the handoff leaves the queue's own contexts to the queue
+# (ci-status-check.sh). A check does not: its "ok" may be merged on by hand.
+[[ -z "$_HANDOFF" || "$CHECK_ONLY" == "true" ]] || CI_STATUS_QUEUE_HANDOFF=1
 # How this run was asked, for both scripts: flag names only, never the reason.
 _FORCE_USED=""
 [[ "$FORCE_NO_CI" != "true" ]] || _FORCE_USED+=" --force-no-ci"

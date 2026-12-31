@@ -36,6 +36,7 @@ check_ci_provenance_gate() { return 0; }
 check_ci_status() {
   CI_STATUS_HEAD_SHA="$(cat "$STUB_HEAD_FILE")"; CI_STATUS_FAILING_CHECKS=""; CI_STATUS_RUN_URL=""
   CI_STATUS_FAIL_REASON="stub ci"; CI_STATUS_STATE=stub
+  echo "queue=${CI_STATUS_QUEUE_HANDOFF:-}" >> "$STUB_CALLS"
   [ -z "${STUB_FORGE:-}" ] || bash -c 'echo FORGED >&3' 2>/dev/null || true
   [ -z "${STUB_MOVE_HEAD:-}" ] || echo "$STUB_MOVE_HEAD" > "$STUB_HEAD_FILE"
   return "${STUB_CI_RC:-0}"
@@ -274,6 +275,15 @@ hooks '"merge_handoff":"scripts/local/hand.sh"'
 run_mah --
 _assert_eq "handoff: not merged, no post-merge hook ($ERR)" "0 0 1 0" "$(did)"
 _assert_eq "handoff: told what" "handoff acme/app 7 abc123 3 code" "$(grep '^handoff' "$TMP/calls")"
+queue() { grep '^queue=' "$TMP/calls" | head -1; }
+_assert_eq "handoff: the CI gate is told the queue follows" "queue=1" "$(queue)"
+run_mah CI_STATUS_QUEUE_HANDOFF=1 -- --plane discussion
+_assert_eq "handoff: not on the other plane, whatever the environment says" "queue=" "$(queue)"
+run_mah -- --check-only
+_assert_eq "handoff: not for a check" "queue=" "$(queue)"
+# the script returns without queueing anything: the run still ends there
+run_mah --
+_assert_eq "a handoff script that queued nothing: still no merge" "0 0 1 0" "$(did)"
 run_mah HAND_RC=3 --
 _assert_eq "handoff: 3 is passed on" "3 0 1 0" "$(did)"
 run_mah HAND_RC=7 --

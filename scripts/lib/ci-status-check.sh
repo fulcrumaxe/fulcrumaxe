@@ -213,6 +213,10 @@ fi
 CI_ENGINE_REPOS=("${FX_ENGINE_REPOS[@]}")
 CI_REQUIRED_SOURCE=""
 CI_REQUIRED_SET=()
+# 1 only when the caller hands the merge to the project's queue script
+# (merge-and-hook.sh sets it). Cleared here so the environment cannot.
+CI_STATUS_QUEUE_HANDOFF=""
+CI_LEFT_TO_QUEUE=()
 
 _ci_is_engine_repo() {
   local repo r
@@ -433,12 +437,113 @@ _ci_inflight_runs() {
   printf '%s' "$pending"
 }
 
+# ── A merge handed to GitHub's merge queue ──────────────────────────────────
+# The queue enforces the ruleset's own required list, and some of its contexts
+# can only report there. With a handoff, the ruleset having the queue, and the
+# project's ci.required_checks committed on the default branch, the project's
+# list is what has to be green here. Every other context the ruleset asks for
+# refuses only when it is red or cancelled; absent or running, it is left to
+# the queue and named. Anything that cannot be told keeps the full set.
+
+# rc 0 = <branch>'s rulesets have a merge queue (read now).
+_ci_has_merge_queue() {
+  local repo="$1" branch="$2" out
+  [ -n "$branch" ] || return 1
+  out="$(gh api "repos/${repo}/rules/branches/${branch}" --jq '.[]? | select(.type=="merge_queue") | .type' 2>/dev/null)" || return 1
+  [ -n "$out" ]
+}
+
+# rc 0 = the default branch, as last fetched, holds the same required_checks
+# names as <names> (one a line).
+_ci_checks_committed() {
+  local names="$1" cfg root ref
+  cfg="$(_ci_config_file)"
+  root="${cfg%/.autonomous-team/config.json}"
+  [ "$root" != "$cfg" ] || return 1
+  for ref in origin/HEAD origin/main origin/master ""; do
+    [ -z "$ref" ] || ! git -C "$root" rev-parse -q --verify "$ref^{commit}" >/dev/null 2>&1 || break
+  done
+  [ -n "$ref" ] || return 1
+  git -C "$root" show "$ref:.autonomous-team/config.json" 2>/dev/null | python3 -c '
+import json, sys
+try:
+    names = json.load(sys.stdin)["ci"]["required_checks"]
+    here = sys.argv[1].split("\n")
+    ok = isinstance(names, list) and bool(names) and set(names) == set(here)
+except Exception:
+    ok = False
+sys.exit(0 if ok else 1)
+' "$names"
+}
+
+# The contexts branch protection (not a ruleset) requires: these stay required.
+_ci_classic_required_checks() {
+  gh api "repos/$1/branches/$2/protection/required_status_checks" \
+    --jq '([.contexts[]?] + [.checks[]?.context])[]' 2>/dev/null || true
+}
+
+# After the required set passed: look at what was left to the queue. rc 0 = none
+# is red or cancelled (they are named); rc 1 = refuse, reason set. Reads check
+# runs of any app and commit statuses; unreadable refuses.
+_ci_check_left_to_queue() {
+  local repo="$1" sha="$2" runs statuses out
+  [ "${#CI_LEFT_TO_QUEUE[@]}" -gt 0 ] || return 0
+  runs="$(_ci_gh api --paginate "repos/${repo}/commits/${sha}/check-runs?per_page=100" --jq '.check_runs[]' 2>/dev/null)" &&
+    statuses="$(_ci_gh api --paginate "repos/${repo}/commits/${sha}/statuses?per_page=100" --jq '.[]' 2>/dev/null)" || {
+    CI_STATUS_FAIL_REASON="could not read the check runs and commit statuses of this head for the contexts left to the queue — failing closed"
+    return 1
+  }
+  out="$(python3 -c '
+import json, sys
+
+def items(path):
+    text, dec, i = open(path).read(), json.JSONDecoder(), 0
+    while True:
+        while i < len(text) and text[i].isspace():
+            i += 1
+        if i == len(text):
+            return
+        obj, i = dec.raw_decode(text, i)
+        yield obj
+
+try:
+    red = set()
+    for run in items(sys.argv[1]):
+        if run.get("status") == "completed" and run.get("conclusion") not in ("success", "neutral", "skipped"):
+            red.add(run.get("name"))
+    seen = set()
+    for st in items(sys.argv[2]):  # newest first: the first of a context counts
+        ctx = st.get("context")
+        if ctx not in seen:
+            seen.add(ctx)
+            if st.get("state") in ("failure", "error"):
+                red.add(ctx)
+    print("OK" if not red.intersection(sys.argv[3:]) else "RED " + ", ".join(sorted(red.intersection(sys.argv[3:]))))
+except Exception:
+    print("UNREADABLE")
+' <(printf '%s' "$runs") <(printf '%s' "$statuses") "${CI_LEFT_TO_QUEUE[@]}")" || out="UNREADABLE"
+  case "$out" in
+    OK) ;;
+    "RED "*)
+      CI_STATUS_FAIL_REASON="required check(s) red or cancelled on this head: ${out#RED }"
+      CI_STATUS_FAILING_CHECKS="${out#RED }"
+      return 1 ;;
+    *)
+      CI_STATUS_FAIL_REASON="could not parse the check runs or commit statuses of this head — failing closed"
+      return 1 ;;
+  esac
+  local joined
+  joined="$(printf '%s, ' "${CI_LEFT_TO_QUEUE[@]}")"
+  echo "[ci-status] left to GitHub's queue: ${joined%, }" >&2
+}
+
 # Sets CI_REQUIRED_SOURCE (config|engine|protection|ran|none|pending) and CI_REQUIRED_SET.
 # rc 0 = a set was resolved; rc 1 = fail (CI_STATUS_FAIL_REASON set);
 # rc 4 = nothing to evaluate yet (workflows exist, no check-runs yet — retry).
 _ci_resolve_required() {
   local pr="$1" repo="$2" raw="$3" sha="${4:-}"
   CI_REQUIRED_SET=()
+  CI_LEFT_TO_QUEUE=()
   CI_STATUS_FAIL_REASON=""
   # Test seam: a mocked check-run list (CI_STATUS_OVERRIDE_<pr>, test mode only)
   # models the engine's own CI, so suites that drive the gate with fixture
@@ -492,7 +597,14 @@ _ci_resolve_required() {
       }
     fi
     CI_REQUIRED_SOURCE="config"
-    mapfile -t CI_REQUIRED_SET < <(printf '%s\n%s\n' "$configured" "$protected" | awk 'NF && !seen[$0]++')
+    local asked="$protected"
+    if [ "${CI_STATUS_QUEUE_HANDOFF:-}" = "1" ] && [ -n "$protected" ] &&
+       _ci_has_merge_queue "$repo" "$base" && _ci_checks_committed "$configured"; then
+      asked="$(_ci_classic_required_checks "$repo" "$base")"
+      mapfile -t CI_LEFT_TO_QUEUE < <(printf '%s\n' "$protected" |
+        grep -vxF -f <(printf '%s\n%s\n' "$configured" "$asked" | sed '/^$/d'))
+    fi
+    mapfile -t CI_REQUIRED_SET < <(printf '%s\n%s\n' "$configured" "$asked" | awk 'NF && !seen[$0]++')
     _ci_require_generated "$gen" "$ran" || return 4
     return 0
   fi
@@ -1252,6 +1364,10 @@ check_ci_status() {
 
     case "$status" in
       pass)
+        if ! _ci_check_left_to_queue "$repo" "$sha"; then
+          CI_STATUS_STATE="fail"
+          return 1
+        fi
         CI_STATUS_STATE="pass"
         # D#2271 PR-a: the positive-signal marker. Written here, once, on
         # the single branch that means the required checks were actually
