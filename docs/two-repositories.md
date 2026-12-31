@@ -51,8 +51,10 @@ docs/private/	team
 scripts/private/	team
 ```
 
-Nothing on the list is ever pushed to the public repository. A missing, empty or
-malformed list refuses; it is never read as "nothing is private".
+Nothing on the list is pushed to the public repository **through this tool**. A
+plain `git push` to that remote checks nothing: do not push there by hand. A
+missing, empty or malformed list refuses; it is never read as "nothing is
+private".
 
 Put on it:
 
@@ -90,8 +92,9 @@ run refuses.
 
 What these checks cannot do:
 
-- A copy of a private file with one changed byte is not recognised as a copy.
-  Only the project's own scan can catch it.
+- A copy of a private file with one changed byte is not recognised as a copy,
+  and neither is a title or body that holds part of one: only a whole file is.
+  Only the project's own scan can catch the rest.
 - Private files that are not committed are not compared.
 - A letter with a mark can be written as one character ("ü") or as the plain
   letter followed by a separate mark ("u" and then U+0308). The two look the
@@ -99,7 +102,8 @@ What these checks cannot do:
   alternative for each, the second one typed as the two characters.
 - Deleting a private file that was published by mistake does not remove it from
   the public repository's history.
-- Secrets are the business of the public repository's CI.
+- Secrets are the business of the public repository's CI, and its scan runs
+  after the push: a secret it finds is already public and has to be replaced.
 
 ## The scan hook
 

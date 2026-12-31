@@ -35,15 +35,17 @@ _po_first() {
 
 # What --rebase-onto-main may move: an open pull request's branch that is no
 # other pull request's base, and whose own base is the default branch, merged or
-# gone.
+# gone. "Merged" means a merged pull request whose head is the parent's old tip:
+# a branch name alone may belong to an older pull request.
 _po_may_rebase() {
-  local remote="$1" slug="$2" branch="$3" default="$4" base below merged rc=0
+  local remote="$1" slug="$2" branch="$3" default="$4" old_tip="$5" base below merged rc=0
   base="$(_po_first "$slug" baseRefName --head "$branch" --state open)" || { _po_err "could not ask for the pull request of '$branch' — refusing"; return 7; }
   if [[ -z "$base" ]]; then
     _po_err "--rebase-onto-main needs an open pull request for '$branch'; use a plain open"
     return 2
   fi
-  below="$(_po_first "$slug" number --base "$branch" --state open)" || { _po_err "could not check whether '$branch' is another pull request's base — refusing"; return 7; }
+  # A fork's pull request counts too: moving its base changes what it shows.
+  below="$(gh pr list --repo "$slug" --base "$branch" --state open --json number --jq '.[0].number // empty')" || { _po_err "could not check whether '$branch' is another pull request's base — refusing"; return 7; }
   if [[ -n "$below" ]]; then
     _po_err "'$branch' is the base of open pull request #$below — refusing to move it"
     return 2
@@ -55,9 +57,11 @@ _po_may_rebase() {
     _po_err "could not check whether '$base' still exists — refusing"
     return 7
   fi
-  merged="$(_po_first "$slug" number --head "$base" --state merged)" || { _po_err "could not ask whether '$base' was merged — refusing"; return 7; }
-  if [[ -z "$merged" ]]; then
-    _po_err "the pull request for '$branch' is still based on '$base', which exists and has no merged pull request — the parent has not merged; refusing"
+  old_tip="$(git rev-parse -q --verify "${old_tip}^{commit}")" || { _po_err "--base-ref is not a commit here — refusing"; return 2; }
+  merged="$(gh pr list --repo "$slug" --head "$base" --state merged --limit 100 --json isCrossRepository,headRefOid \
+    --jq '.[] | select(.isCrossRepository == false) | .headRefOid')" || { _po_err "could not ask whether '$base' was merged — refusing"; return 7; }
+  if ! grep -qx "$old_tip" <<<"$merged"; then
+    _po_err "the pull request for '$branch' is still based on '$base', which exists and has no merged pull request with head ${old_tip:0:12} (--base-ref: the parent's tip as it was merged) — the parent has not merged; refusing"
     return 2
   fi
 }
@@ -79,7 +83,7 @@ _po_open() {
           --body-file) body_file="$2" ;;
           --message) message="$2" ;;
           --base-ref) base_ref="$2" ;;
-          --label) labels+=(--label "$2") ;;
+          --label) labels+=(--label "$2"); printf '%s\n' "$2" >>"$tmp/labels" ;;
           --stack-on) stack="$2" ;;
           --expect) expect="$2" ;;
           --skip-guards) skip=true; skip_reason="$2" ;;
@@ -126,8 +130,10 @@ _po_open() {
   printf '%s\n' "$title" >"$tmp/title"
   printf '%s\n' "$message" >"$tmp/message"
   cp "$body_file" "$tmp/body" || return 2
-  if ! bash "$_PO_LIB_DIR/plane-scan.sh" text "pr-title=$tmp/title" "commit-message=$tmp/message" "pr-body=$tmp/body"; then
-    _po_err "the title, message or body failed the scan — nothing was pushed and no pull request opened"
+  local -a texts=("pr-title=$tmp/title" "commit-message=$tmp/message" "pr-body=$tmp/body")
+  [[ ! -f "$tmp/labels" ]] || texts+=("pr-labels=$tmp/labels")
+  if ! bash "$_PO_LIB_DIR/plane-scan.sh" text "${texts[@]}"; then
+    _po_err "the title, message, body or a label failed the scan — nothing was pushed and no pull request opened"
     return 5
   fi
 
@@ -137,7 +143,7 @@ _po_open() {
   default="$(_repo_config_field code_default_branch)"
   default="${default:-main}"
   if [[ "$rebase" == true ]]; then
-    _po_may_rebase "$remote" "$slug" "$branch" "$default" || return $?
+    _po_may_rebase "$remote" "$slug" "$branch" "$default" "$base_ref" || return $?
   fi
   target="${stack:-$default}"
   if ! _pp_net fetch --quiet --no-tags "$remote" "+refs/heads/${default}:refs/remotes/${remote}/${default}" \
@@ -160,6 +166,7 @@ _po_open() {
   if [[ -n "$stack" ]]; then build+=(--stack-on "$stack"); push+=(--stack-on "$stack"); fi
   if [[ "$skip" == true ]]; then build+=(--skip-guards "$skip_reason"); push+=(--skip-guards "$skip_reason"); fi
   [[ "$force" != true ]] || push+=(--force)
+  [[ "$rebase" != true ]] || build+=(--rebasing)
   [[ -z "$expect" ]] || push+=(--expect "$expect")
   sha="$(bash "$_PO_LIB_DIR/code-plane-pr.sh" build "${build[@]}" "${dels[@]}" "${extra[@]}" "${pairs[@]}")" || rc=$?
   if [[ "$rc" -ne 0 || ! "$sha" =~ ^[0-9a-f]{40,64}$ ]]; then
@@ -187,7 +194,11 @@ _po_open() {
     printf '%s\n' "$out"
     return 0
   fi
-  gh pr create --repo "$slug" --base "${stack:-$default}" --head "$branch" --title "$title" --body-file "$tmp/body" "${labels[@]}"
+  gh pr create --repo "$slug" --base "${stack:-$default}" --head "$branch" --title "$title" --body-file "$tmp/body" "${labels[@]}" || {
+    rc=$?
+    _po_err "the branch '$branch' is pushed, but the pull request was not opened; run the same command with --force to finish it"
+    return "$rc"
+  }
 }
 
 po_main() {

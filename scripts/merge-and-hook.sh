@@ -217,6 +217,7 @@ if [[ "$CHECK_ONLY" == "true" ]]; then
 fi
 
 pm_merge_config_ok "$TRUSTED_ROOT" || exit 1
+pm_pin_host "$TRUSTED_ROOT" || exit 1
 PLANE_ARG="$(pm_default_plane "$TRUSTED_ROOT" "$PLANE_ARG")" || exit 1
 if ! pr_plane_resolve "$PR" "$PLANE_ARG"; then
   exit 1

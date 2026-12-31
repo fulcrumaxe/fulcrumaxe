@@ -221,6 +221,8 @@ local ref, branch, index, or working tree.
           --stack-on <public-branch> (mirroring only; also on push): the branch
           must be the head of an open pull request of the code repository, and
           --target-ref its fetched tip; the commit is built on that tip.
+          --rebasing (open --rebase-onto-main passes it): the published commit's
+          parent is the old base, a stack parent that has since been merged.
           A path cannot be both listed and deleted.
           When config has code_branch_prefix (two-repo mode writes "fx/"), --branch
           must start with it and anything else is refused (exit 5); unset = unchecked,
@@ -929,10 +931,11 @@ code_plane_pr_build() {
   local -a pairs=()
   local -a mode_specs=()
   local -a dels=() merged=() allow_revert=()
-  local stack=""
+  local stack="" rebasing=false
 
   while [[ $# -gt 0 ]]; do
     case "$1" in
+      --rebasing)     rebasing=true;     shift ;;
       --base-ref)     base_ref="$2";     shift 2 ;;
       --target-ref)   target_ref="$2";   shift 2 ;;
       --branch)       branch="$2";       shift 2 ;;
@@ -1196,6 +1199,7 @@ code_plane_pr_build() {
     fi
     guard_args=(--stack-on "$stack" "${guard_args[@]}")
   fi
+  [[ "$rebasing" != true ]] || guard_args=(--rebasing "${guard_args[@]}")
   _cpp_plane_lib plane-build.sh guard "$target_sha" "$branch" "${default_branch#code-plane/}" "${guard_args[@]}" || guard_rc=$?
   if [[ "$guard_rc" -ne 0 ]]; then
     rm -rf "$scratch"
@@ -1612,7 +1616,13 @@ code_plane_pr() {
     extract) code_plane_pr_extract "$@" ;;
     default-ref) _cpp_default_ref ;;
     push)    code_plane_pr_push "$@" ;;
-    open) _cpp_plane_lib plane-open.sh "$@" || return $? ;;
+    open)
+      _cpp_plane_lib plane-open.sh "$@" || return $?
+      # A lone copy in a project that does not mirror has run nothing.
+      if [[ ! -f "$(dirname "${BASH_SOURCE[0]}")/plane-open.sh" ]]; then
+        _cpp_err "open is for a project that mirrors (plane_mirror); here use build, push and gh pr create"
+        return 5
+      fi ;;
     scan)
       # The base must be the public tip of now, else the scan misses what the
       # pull request shows.

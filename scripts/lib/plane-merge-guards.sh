@@ -30,6 +30,25 @@ pm_merge_config_ok() {
   fi
 }
 
+# pm_pin_host <root> — in a mirroring project every gh call of the merge, and of
+# what runs after it, goes to the configured host ("plane_mirror_host",
+# github.com when unset): GH_HOST from the environment must not choose. Setting
+# it covers `gh api` paths too, which cannot name a host. Without mirroring
+# nothing changes. "local" is a path remote, as in tests.
+pm_pin_host() {
+  local host
+  pc_mirror_wanted "$1" || return 0
+  host="$(python3 -I -c 'import json,re,sys
+h = str(json.load(open(sys.argv[1])).get("plane_mirror_host") or "github.com").strip().lower()
+if not re.fullmatch(r"[a-z0-9.-]+(:[0-9]+)?", h):
+    sys.exit(1)
+print(h)' "${1:-$(fx_own_project_root)}/.autonomous-team/config.json")" || {
+    echo "[merge-and-hook] ERROR: plane_mirror_host in config.json is not a host name. Refusing to merge." >&2
+    return 1
+  }
+  [[ "$host" == local ]] || export GH_HOST="$host"
+}
+
 # pm_default_plane <root> <plane-arg>: the plane to resolve a PR number on. An
 # explicit argument wins; else, when mirroring, "pr_plane_default": "code" saves
 # probing both repositories. Any other value refuses: a typo would silently

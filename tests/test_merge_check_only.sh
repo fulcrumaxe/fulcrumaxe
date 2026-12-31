@@ -136,4 +136,17 @@ run_mah STUB_DASHBOARD_RC=0 -- --check-only --force-no-browser-test --bypass-rea
 _assert_eq "browser test stepped over" "1 overridden" "$RC $(gate browser_test)"
 wrote_nothing "browser override"
 
+# ── in a mirroring project gh goes to the configured host, whatever GH_HOST says
+# pinned <config> — GH_HOST after pm_pin_host, with one set from outside.
+pinned() {
+  mkdir -p "$TMP/host/.autonomous-team"
+  printf '%s\n' "$1" >"$TMP/host/.autonomous-team/config.json"
+  GH_HOST=elsewhere.example bash -c 'source "$1/scripts/lib/plane-merge-guards.sh"; pm_pin_host "$2" >/dev/null 2>&1 || exit 1
+    echo "$GH_HOST"' x "$REPO_ROOT" "$TMP/host" || echo refused
+}
+_assert_eq "host: github.com when unset" "github.com" "$(pinned '{"plane_mirror": true}')"
+_assert_eq "host: the configured one" "ghe.example.com" "$(pinned '{"plane_mirror": true, "plane_mirror_host": "ghe.example.com"}')"
+_assert_eq "host: without mirroring nothing changes" "elsewhere.example" "$(pinned '{}')"
+_assert_eq "host: not a host name refuses" "refused" "$(pinned '{"plane_mirror": true, "plane_mirror_host": "a b/c"}')"
+
 summary
