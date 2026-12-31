@@ -159,6 +159,8 @@ source "$SCRIPT_DIR/lib/ci-status-check.sh"
 source "$SCRIPT_DIR/lib/pr-dependents.sh"
 # shellcheck source=scripts/lib/merge-gate-labels.sh
 source "$SCRIPT_DIR/lib/merge-gate-labels.sh"
+# shellcheck source=scripts/lib/plane-merge-guards.sh
+source "$SCRIPT_DIR/lib/plane-merge-guards.sh"
 
 # ── Argument parsing ──────────────────────────────────────────────────────────
 PR=""
@@ -196,10 +198,13 @@ fi
 # before every gate below (label check, freshness check, browser-test,
 # Two-Gate, mergeability, CI, the merge itself). Everything below uses
 # _PR_REPO exclusively; nothing downstream re-probes.
+pm_merge_config_ok "$TRUSTED_ROOT" || exit 1
+PLANE_ARG="$(pm_default_plane "$TRUSTED_ROOT" "$PLANE_ARG")" || exit 1
 if ! pr_plane_resolve "$PR" "$PLANE_ARG"; then
   exit 1
 fi
 _PR_REPO="${PR_PLANE_REPO:?plane unresolved}"
+pm_merge_guards "$TRUSTED_ROOT" "$PR" "$_PR_REPO" "$PR_PLANE_NAME" || exit 1
 
 # --force-no-ci suppresses the only machine signal that anything was verified.
 # An unexplained one leaves an audit row that records the act and nothing about

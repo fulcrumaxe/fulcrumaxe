@@ -27,18 +27,21 @@ source "$_PC_LIB_DIR/plane-parity.sh"
 
 pc_mirror_wanted() {
   _pp_load_resolvers
+  local root="${1:-$(fx_own_project_root)}"
   python3 -I -c '
 import json, sys
 try:
     with open(sys.argv[1]) as f:
         sys.exit(0 if json.load(f).get("plane_mirror") is True else 1)
-except (OSError, ValueError, AttributeError):
+except FileNotFoundError:
     sys.exit(1)
-' "$(fx_own_project_root)/.autonomous-team/config.json"
+except (OSError, ValueError, AttributeError):
+    sys.exit(2)  # there but unreadable: a merge does not take that for "off"
+' "$root/.autonomous-team/config.json"
 }
 
 pc_assert_mirror() {
-  pc_mirror_wanted || return 0
+  pc_mirror_wanted "$1" || return 0
   python3 -I - "$1/.autonomous-team/config.json" "$1/.autonomous-team/project.json" <<'PYEOF'
 import json
 import sys
