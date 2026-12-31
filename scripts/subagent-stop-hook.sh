@@ -152,7 +152,7 @@ PARSE_OK="${PARSE_OK:-false}"
 
 # A finished agent lets go of its files (scripts/lib/worktree-claims.sh).
 if [[ -n "${OWN_TRANSCRIPT_PATH:-}" ]]; then
-  bash "$SCRIPT_DIR/lib/worktree-claims.sh" mark-finished "$OWN_TRANSCRIPT_PATH" "$REPO_ROOT" "${AGENT_ID:-}" >/dev/null 2>&1 || true
+  timeout -k 2 "$READ_LIMIT" bash "$SCRIPT_DIR/lib/worktree-claims.sh" mark-finished "$OWN_TRANSCRIPT_PATH" "$REPO_ROOT" "${AGENT_ID:-}" >/dev/null 2>&1 || true
 fi
 
 # ── 3. Derive idempotent event-id ─────────────────────────────────────────────
@@ -187,7 +187,7 @@ if [[ -n "$_EVID_SRC" && -f "$_EVID_SRC" ]]; then
   # walking, since hook_event_id= arrives inside a tool_result payload, not
   # a text block) now lives in scripts/lib/transcript_event_id.py, shared
   # with scripts/cron/backfill-agent-runs.sh so the bug can't recur twice.
-  SPAWN_EVENT_ID=$(python3 "$SCRIPT_DIR/lib/transcript_event_id.py" "$_EVID_SRC" 2>/dev/null || echo "")
+  SPAWN_EVENT_ID=$(timeout -k 2 "$READ_LIMIT" python3 "$SCRIPT_DIR/lib/transcript_event_id.py" "$_EVID_SRC" 2>/dev/null || echo "")
 fi
 unset _EVID_SRC
 

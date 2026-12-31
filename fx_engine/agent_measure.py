@@ -39,11 +39,11 @@ def _count(value) -> int:
     return value if isinstance(value, int) and value > 0 else 0
 
 
-def measure(path: str) -> dict | None:
+def measure(path: str, until: float | None = None) -> dict | None:
     """Times, answers and tokens of the agent whose transcript is *path*.
 
     None when the file cannot be read or holds no dated line. A line that does
-    not parse (a half-written last one) is skipped.
+    not parse (a half-written last one) is skipped, as is one dated after *until*.
     """
     stamps: list[float] = []
     answers: dict[str, tuple[str | None, dict]] = {}
@@ -54,8 +54,11 @@ def measure(path: str) -> dict | None:
                     continue
                 try:
                     record = json.loads(line)
-                    stamps.append(datetime.fromisoformat(
-                        record["timestamp"].replace("Z", "+00:00")).timestamp())
+                    stamp = datetime.fromisoformat(
+                        record["timestamp"].replace("Z", "+00:00")).timestamp()
+                    if until is not None and stamp > until:
+                        continue
+                    stamps.append(stamp)
                 except (ValueError, KeyError, TypeError, AttributeError):
                     pass
                 message = record_message(line)

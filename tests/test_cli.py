@@ -270,12 +270,12 @@ def test_exit_code_propagated_from_delegate():
 
 
 def test_parser_has_all_subcommands():
-    """_build_parser() must expose all 9 subcommands."""
+    """_build_parser() must expose all 10 subcommands."""
     p = _build_parser()
     # argparse stores subcommand choices in the subparser action
     subcommands: set[str] = set()
     for action in p._actions:
         if hasattr(action, "_name_parser_map"):
             subcommands.update(action._name_parser_map.keys())
-    expected = {"status", "budget", "control", "kpi", "health", "registry", "agents", "blackboard", "serve"}
+    expected = {"status", "budget", "control", "kpi", "health", "registry", "agents", "blackboard", "serve", "stats"}
     assert expected == subcommands
