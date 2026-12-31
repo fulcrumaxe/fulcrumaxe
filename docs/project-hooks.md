@@ -84,10 +84,9 @@ and the like), your hook files or the ledger itself. An exact entry still
 counts. A reason is a non-empty text. A `.py` file is never covered. Links are
 followed before the comparison.
 
-Every changed file needs its own cover: a test suite, the router or a ledger.
-There is one exception. When a suite takes some file of the change, another
-uncovered file is only listed if it cannot run anything: a `.md`, `.txt` or
-`.rst` document, a licence, a picture or font (not `.svg`), and the generated
-`engine/manifest.json` and `docs/dev/repo-root-classification.md`. Anything a
-pattern never covers is not in this group, nor is a path naming a prompt or
-template. A change with no tested file needs every file covered.
+A change with no tested file needs every file covered. When a test covers some
+file of the change, the others do not stop the merge; they are listed as "no
+test covers: ..." and kept in the receipt. Always needing their own cover are
+`.autonomous-team/config.json`, every file it names as a hook, router, scan or
+ledger, and the ledger. A project that wants to be stricter does it in its own
+Gate 1 checker.

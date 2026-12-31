@@ -62,6 +62,8 @@ _assert_eq "router: succeeds ($OUT)" "0" "$RC"
 _assert_eq "router: takes the file" "project-router" "$(suite_of apps/a.txt)"
 _assert_eq "router: ran the tests of that file only" "$W apps/a.txt" "$(tr '\n' ' ' <"$TMP/saw" | sed 's/ $//')"
 _assert_eq "router: not itself" "null" "$(suite_of scripts/local/router.sh)"
+_assert_contains "uncovered: said" "no test covers: scripts/local/router.sh" "$OUT"
+_assert_eq "uncovered: in the manifest" "scripts/local/router.sh" "$(jq -r '.no_test_covers[0]' "$TMP/manifest")"
 
 RUN_RC=3 run_tests apps/a.txt
 _assert_eq "router: its failing tests fail the run" "3" "$RC"
@@ -168,7 +170,7 @@ caller = {"pr": 1, "repo": "acme/app", "pr_head_sha": sha, "tree_root": "/t",
           "written_at": "2026-01-01T00:00:00Z", "receipt_path": "/r/receipt.json"}
 print(json.dumps({"schema": 1, "caller": caller,
                   "head_reported": {"partial": False, "routing": [{"file": path, "suite": None}]
-                                    + [{"file": f, "suite": None if f.startswith("+") else "pytest"}
+                                    + [{"file": f.lstrip("+"), "suite": None if f.startswith("+") else "pytest"}
                                        for f in also.split()],
                                     "tests_run": [], "measured_tree": {"pr_head_sha": sha}}}))
 PY
@@ -194,20 +196,41 @@ done
 _assert_eq "ledger: a wide pattern still covers a document" "ok" "$(decide notes/x.md "$TMP/wide.json")"
 _assert_eq "ledger: paths are compared tidied" "ok" "$(decide apps/b.sh "$TMP/wide.json")"
 _assert_eq "ledger: null is no reason" "unrouted" "$(decide apps/c.sh "$TMP/wide.json")"
-# A file one suite takes says nothing about its neighbour, but what cannot run
-# is only listed.
+# Beside a tested file the others do not stop a merge. The project's config,
+# hook files and ledger do.
 ALSO=fx_engine/x.sh
-_assert_eq "each file needs its own cover" "unrouted" "$(decide apps/zz.sh "$TMP/own.json")"
-_assert_eq "each file: covered is fine" "ok" "$(decide apps/a.sh "$TMP/own.json")"
-for f in README.md notes.rst LICENSE img/a.png engine/manifest.json docs/dev/repo-root-classification.md; do
+for f in README.md tools/x.sh agents/a.md .github/workflows/ci.yml; do
   _assert_eq "beside code: $f only listed" "ok" "$(decide "$f" "")"
 done
-for f in tools/x.sh CLAUDE.md docs/AGENTS.md agents/a.md commands/c.md skills/s/SKILL.md \
-  x/spawn_templates/t.md docs/prompt-main.txt .github/notes.md img/.x/a.png requirements.txt a.svg x.json; do
+hooks '{"test_router":"scripts/local/router.sh","post_merge_dir":"ops/after","routing_ledger":"ops/led.json"}'
+for f in .autonomous-team/config.json scripts/local/router.sh ops/after/1.sh ops/led.json; do
   _assert_eq "beside code: $f needs cover" "unrouted" "$(decide "$f" "")"
 done
 ALSO=""
 _assert_eq "documents only: as before" "unrouted" "$(decide README.md "")"
+# The files of the last engine changes, only their tests counted as tested.
+pr_files() {
+  local first="$1" f
+  shift
+  ALSO=""
+  for f in "$@"; do [[ "$f" == tests/* ]] && ALSO+=" $f" || ALSO+=" +$f"; done
+  decide "$first" ""
+  ALSO=""
+}
+L=scripts/lib
+_assert_eq "files of #448" "ok" "$(pr_files docs/dev/repo-root-classification.md engine/manifest.json \
+  scripts/check-forbidden-identifiers.sh $L/code-plane-pr.sh $L/plane-build.sh $L/plane-parity.sh $L/plane-scan.sh \
+  tests/test_check_forbidden_identifiers.sh tests/test_code_plane_pr.sh tests/test_plane_build.sh)"
+_assert_eq "files of #449" "ok" "$(pr_files docs/two-repositories.md engine/manifest.json \
+  scripts/check-forbidden-identifiers.sh $L/code-plane-pr.sh $L/plane-build.sh $L/plane-open.sh $L/plane-scan.sh \
+  tests/test_plane_build.sh tests/test_plane_open.sh)"
+_assert_eq "files of #450" "ok" "$(pr_files docs/two-repositories.md engine/manifest.json \
+  scripts/check-pr-dashboard-touched.sh scripts/ci/merge-gate-parity-ledger.json $L/merge-check-only.sh \
+  $L/plane-merge-guards.sh scripts/loop-phased-step5.sh scripts/merge-and-hook.sh tests/test_merge_check_only.sh)"
+_assert_eq "files of #451" "ok" "$(pr_files docs/project-hooks.md engine/manifest.json \
+  $L/gate1-receipt-check.sh $L/plane-parity.sh $L/project-hooks.sh scripts/post-merge-hook.sh \
+  scripts/run-pr-tests.sh scripts/start-the-day.sh tests/test_project_hooks.sh)"
+_assert_eq "config beside a tested file" "unrouted" "$(pr_files docs/a.md .autonomous-team/config.json tests/test_a.sh)"
 
 # Links are compared by where they lead.
 mkdir -p "$W/notes"

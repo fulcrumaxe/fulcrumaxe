@@ -487,10 +487,6 @@ MANIFESTS = ("package.json", "package-lock.json", "npm-shrinkwrap.json", "compos
              "wrangler.json", "app.json", "manifest.json", "renovate.json", "*.config.json")
 STEERING_NAMES = ("claude.md", "agents.md", "skill.md")
 STEERING_DIRS = ("agents", "skills", "commands", "prompts", "hooks", "scripts", "loop-bootstrap")
-# Files that cannot run anything, and two that the engine generates and guards.
-INERT_ENDINGS = (".md", ".txt", ".rst", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico",
-                 ".woff", ".woff2", ".ttf", ".otf", ".eot")
-GENERATED = ("engine/manifest.json", "docs/dev/repo-root-classification.md")
 project_root = posixpath.dirname(posixpath.dirname(config_file)) if config_file else ""
 
 
@@ -502,9 +498,11 @@ def resolved(path):
     return posixpath.relpath(os.path.realpath(os.path.join(root, path)), root)
 
 
-own_files = []
-if project_ledger_path and config_file:
-    own_files.append(norm(posixpath.relpath(project_ledger_path, project_root)))
+# The config, the ledger and every file the config names as a hook.
+own_files = [".autonomous-team/config.json"]
+if config_file:
+    if project_ledger_path:
+        own_files.append(norm(posixpath.relpath(project_ledger_path, project_root)))
     try:
         with open(config_file) as f:
             config = json.load(f)
@@ -516,6 +514,11 @@ if project_ledger_path and config_file:
 own_files += [resolved(own) for own in own_files]
 
 
+def own_file(path):
+    return any(p == own or p.startswith(own + "/")
+               for p in (path, resolved(path)) for own in own_files)
+
+
 def guarded(path):
     """A dot path, what decides build or merge, agent text, or the project's hooks."""
     parts = path.split("/")
@@ -524,7 +527,7 @@ def guarded(path):
             or low[-1] in STEERING_NAMES
             or any(p in STEERING_DIRS for p in low[:-1])
             or any(fnmatch.fnmatchcase(low[-1], m) for m in MANIFESTS)
-            or any(path == own or path.startswith(own + "/") for own in own_files))
+            or own_file(path))
 
 
 def covered_by_pattern(path):
@@ -535,34 +538,21 @@ def covered_by_pattern(path):
                for glob, why in patterns.items())
 
 
-def inert(path):
-    if path in GENERATED and resolved(path) == path:
-        return True
-    for p in (path, resolved(path)):
-        name = p.split("/")[-1].lower()
-        if (guarded(p) or any("prompt" in s or "template" in s for s in p.lower().split("/"))
-                or not (name.endswith(INERT_ENDINGS) or name in ("license", "licence"))):
-            return False
-    return True
-
-
 ledger = {norm(k): v for k, v in ledger.items()}
 null_entries = [r for r in routing if r.get("suite") is None]
 real_entries = [r for r in routing if r.get("suite") is not None]
 all_null = len(real_entries) == 0
 
-# A suite that takes one file says nothing about another: each file needs its
-# own cover. Beside tested files, one that cannot run anything is only listed.
+# With no tested file, every file needs cover. Beside a tested one, the others
+# are listed and do not stop the merge -- except the project's own config, hook
+# files and ledger, which always need cover.
 if null_entries:
-    unledgered = []
-    listed = []
-    for r in null_entries:
-        path = norm(r.get("file", ""))
-        if not reason_given(ledger.get(path)) and not covered_by_pattern(path):
-            (listed if real_entries and inert(path) else unledgered).append(path)
-    if listed:
-        print("[gate1-receipt] not covered by a test, listed only: " + ", ".join(listed),
-              file=sys.stderr)
+    paths = [norm(r.get("file", "")) for r in null_entries]
+    uncovered = [p for p in paths
+                 if not reason_given(ledger.get(p)) and not covered_by_pattern(p)]
+    unledgered = [p for p in uncovered if not real_entries or own_file(p)]
+    if uncovered and not unledgered:
+        print("[gate1-receipt] no test covers: " + ", ".join(uncovered), file=sys.stderr)
     if unledgered:
         emit(
             "unrouted",

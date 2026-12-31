@@ -791,6 +791,17 @@ for f, s, r in zip(files, suites, reasons):
 print(json.dumps(out))
 ' "$(IFS=$'\x1e'; echo "${ROUTING_FILES[*]:-}")" "$(IFS=$'\x1e'; echo "${ROUTING_SUITES[*]:-}")" "$(IFS=$'\x1e'; echo "${ROUTING_REASONS[*]:-}")")
 
+# Files no test covers, beside tested ones: said, and kept in the receipt.
+NO_TEST_JSON="$(python3 -I -c '
+import json, sys
+routing = json.loads(sys.argv[1])
+none = [e["file"] for e in routing if e["suite"] is None]
+if none and len(none) < len(routing):
+    print("[run-pr-tests] no test covers: " + " ".join(none), file=sys.stderr)
+    print(",\"no_test_covers\":" + json.dumps(none))
+' "$ROUTING_JSON")"
+PROJECT_TESTS_JSON+="$NO_TEST_JSON"
+
 # Accumulate results as JSON array entries
 RESULTS=()
 AGGREGATE_EXIT=0
