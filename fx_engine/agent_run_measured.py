@@ -6,6 +6,10 @@ row instead of adding one: every stop recounts the whole transcript. Rows
 written before this carry no measured_at; measured_from() is the date from
 which the numbers are measured ones. Rows are never deleted.
 
+measured_at is when the row's counts were read. A transcript is written while
+the agent works, and its last answer may reach the file after the stop hook read
+it, so a later stop reads it once more, up to that same moment.
+
 An agent that was started and never reported a stop is in agent_seen with no
 measured row: its end was not seen. It is kept out of agent_run on purpose, as
 open rows there count against the spawn limits.
@@ -13,6 +17,7 @@ open rows there count against the spawn limits.
 CLI:
   agent_run_measured.py stopped --agent-id ID --transcript PATH [--role R]
                                 [--event-id E] [--discussion N] [--pr N]
+  agent_run_measured.py earlier [--skip ID]
   agent_run_measured.py seen    < PostToolUse(Agent) payload on stdin
 """
 
@@ -24,6 +29,7 @@ import logging
 import os
 import re
 import sys
+import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -37,9 +43,15 @@ from fx_engine import agent_measure, agent_run_tracker  # noqa: E402
 logger = logging.getLogger(__name__)
 
 _AGENT_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
+MAX_TRIES = 5  # of a write that did not fail because the store was held
 _ROLE = re.compile(r"[a-z][a-z-]{0,40}")
 _NEW_COLUMNS = {"real_agent_id": "VARCHAR", "active_s": "DOUBLE",
-                "model_usage": "VARCHAR", "measured_at": "TIMESTAMPTZ"}
+                "model_usage": "VARCHAR", "measured_at": "TIMESTAMPTZ",
+                "first_measured_at": "TIMESTAMPTZ"}
+_COUNTS = ("start_ts = ?, end_ts = ?, duration_s = ?, active_s = ?, total_turns = ?, "
+           "model = ?, model_usage = ?, input_tok = ?, output_tok = ?, cache_read = ?, "
+           "cache_write = ?, cache_creation_tokens = ?")
+SETTLE_AFTER_S = 60  # by then what was stamped before the read is in the file
 # A long agent passes 2^31 cache-read tokens.
 _WIDE_COLUMNS = ("input_tok", "output_tok", "cache_read", "cache_write", "cache_creation_tokens")
 _LOCK_TRIES, _LOCK_WAIT_S = 30, 0.2
@@ -103,17 +115,36 @@ def _row_for(conn, agent_id: str, event_id: str | None) -> tuple[str, bool]:
     return agent_id, False
 
 
+def _issue_number(value) -> int | None:
+    """A Discussion or PR number the column can hold, else None."""
+    return value if isinstance(value, int) and 0 < value < 2**31 else None
+
+
+def _counts(measured: dict) -> list:
+    """The values of _COUNTS."""
+    return [datetime.fromtimestamp(measured["start"], timezone.utc),
+            datetime.fromtimestamp(measured["end"], timezone.utc),
+            measured["end"] - measured["start"], measured["active_s"], measured["answers"],
+            measured["model"], json.dumps(measured["models"], sort_keys=True),
+            measured["input"], measured["output"], measured["cache_read"],
+            measured["cache_write"], measured["cache_write"]]
+
+
 def record_stopped(agent_id: str, transcript: str, role: str = "", event_id: str | None = None,
                    discussion: int | None = None, pr: int | None = None) -> bool:
     """Write what the transcript says about this agent. False when nothing was written."""
     if not _AGENT_ID.fullmatch(agent_id or ""):
         return False
+    measured_at = datetime.now(timezone.utc)  # before reading: what follows is not in it
     measured = agent_measure.measure(transcript) if transcript else None
     if measured is None:
         return False
+    if measured["bad_lines"]:
+        logger.warning("agent_run_measured: %s: skipped lines %s of %s", agent_id,
+                       measured["bad_lines"][:5], transcript)
     start = datetime.fromtimestamp(measured["start"], timezone.utc)
-    end = datetime.fromtimestamp(measured["end"], timezone.utc)
     role = role_name(role)
+    discussion, pr = _issue_number(discussion), _issue_number(pr)
     conn = _connect()
     try:
         ensure_schema(conn)
@@ -123,19 +154,12 @@ def record_stopped(agent_id: str, transcript: str, role: str = "", event_id: str
             conn.execute("INSERT INTO agent_run (agent_id, role, start_ts, event_id) "
                          "VALUES (?, ?, ?, ?)", [key, role, start, key])
         conn.execute(
-            """
-            UPDATE agent_run SET
-                real_agent_id = ?, start_ts = ?, end_ts = ?, duration_s = ?, active_s = ?,
-                total_turns = ?, model = ?, model_usage = ?, input_tok = ?, output_tok = ?,
-                cache_read = ?, cache_write = ?, cache_creation_tokens = ?,
-                discussion = COALESCE(discussion, ?), pr = COALESCE(pr, ?),
-                end_source = 'observed', measured_at = COALESCE(measured_at, ?)
-            WHERE agent_id = ?
-            """,
-            [agent_id, start, end, measured["end"] - measured["start"], measured["active_s"],
-             measured["answers"], measured["model"], json.dumps(measured["models"], sort_keys=True),
-             measured["input"], measured["output"], measured["cache_read"], measured["cache_write"],
-             measured["cache_write"], discussion, pr, datetime.now(timezone.utc), key])
+            f"UPDATE agent_run SET real_agent_id = ?, {_COUNTS}, "
+            "discussion = COALESCE(discussion, ?), pr = COALESCE(pr, ?), "
+            "end_source = 'observed', "
+            "first_measured_at = COALESCE(first_measured_at, measured_at, ?), measured_at = ? "
+            "WHERE agent_id = ?",
+            [agent_id, *_counts(measured), discussion, pr, measured_at, measured_at, key])
         conn.execute("COMMIT")
     finally:
         conn.close()
@@ -155,14 +179,38 @@ def record(kind: str, agent_id: str, **what) -> bool:
     if not _AGENT_ID.fullmatch(agent_id or ""):
         return False
     note = _pending_dir() / f"{kind}-{agent_id}.json"
-    note.parent.mkdir(parents=True, exist_ok=True)
-    note.write_text(json.dumps({"kind": kind, "agent_id": agent_id, **what}))
+    told = {"kind": kind, "agent_id": agent_id, **what}
+    _write_note(note, told)
     done = _WRITERS[kind](agent_id, **what)
-    note.unlink(missing_ok=True)
+    if done:
+        note.unlink(missing_ok=True)
+        if kind == "stopped":
+            _write_note(_pending_dir() / f"{agent_id}.settle",
+                        {"transcript": what["transcript"]})
+    else:
+        _count_try(note, told)
     return done
 
 
-def pending() -> list[Path]:
+def _write_note(note: Path, told: dict) -> None:
+    """Whole or not at all, and for this user only."""
+    note.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chmod(note.parent, 0o700)
+    fd, temporary = tempfile.mkstemp(dir=note.parent, suffix=".tmp")  # mode 600
+    with os.fdopen(fd, "w") as handle:
+        json.dump(told, handle)
+    os.replace(temporary, note)
+
+
+def _count_try(note: Path, told: dict) -> None:
+    """One more try that cannot have worked; after MAX_TRIES the note is dropped."""
+    told["tries"] = int(told.get("tries", 0)) + 1
+    _write_note(note, told)
+    if told["tries"] >= MAX_TRIES:
+        note.replace(note.with_suffix(".dropped"))
+
+
+def pending(folder: Path | None = None) -> list[Path]:
     """Notes of writes that have not happened yet, longest waiting first."""
     def age(path: Path) -> float:
         try:
@@ -170,25 +218,93 @@ def pending() -> list[Path]:
         except OSError:
             return 0.0
 
-    return sorted(_pending_dir().glob("*.json"), key=age)
+    return sorted((folder or _pending_dir()).glob("*.json"), key=age)
 
 
 def recount_pending(limit: int = 3) -> int:
     """Do up to *limit* of the writes that did not happen. Returns how many did."""
+    import duckdb  # noqa: PLC0415
+
     done = 0
     for note in pending()[:limit]:
         try:
-            what = json.loads(note.read_text())
-            os.utime(note)  # a note that keeps failing goes to the back
-            _WRITERS[what.pop("kind")](what.pop("agent_id"), **what)
-        except (ValueError, KeyError, TypeError):
-            note.unlink(missing_ok=True)  # not a note this can ever do
-        except Exception as exc:  # noqa: BLE001 - stays for a later stop
+            with agent_measure._regular_file(str(note)) as handle:  # no links, no pipes
+                told = json.loads(handle.read(1 << 16))
+            what = dict(told)
+            writer, agent_id = _WRITERS[what.pop("kind")], what.pop("agent_id")
+            what.pop("tries", None)
+        except (OSError, ValueError, KeyError, TypeError):
+            note.unlink(missing_ok=True)  # not a note
+            continue
+        try:
+            written = writer(agent_id, **what)
+        except duckdb.IOException as exc:  # the store is held: not the note's fault
             logger.warning("agent_run_measured: %s still not written: %s", note.stem, exc)
+            os.utime(note)  # to the back
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("agent_run_measured: %s not written: %s", note.stem, exc)
+            _count_try(note, told)
         else:
-            note.unlink(missing_ok=True)
-            done += 1
+            if written:
+                note.unlink(missing_ok=True)
+                done += 1
+            else:
+                _count_try(note, told)
     return done
+
+
+def settle_pending(skip: str = "", limit: int = 3) -> int:
+    """Read again the transcripts of earlier stops. Returns how many rows grew.
+
+    Only answers stamped up to the row's measured_at are counted, and a row is
+    never made smaller.
+    """
+    import duckdb  # noqa: PLC0415
+
+    aged = []
+    for note in _pending_dir().glob("*.settle"):
+        try:
+            written = note.stat().st_mtime
+        except OSError:
+            continue
+        if note.stem != skip and time.time() - written >= SETTLE_AFTER_S:
+            aged.append((written, note))
+    grew = 0
+    for _, note in sorted(aged)[:limit]:
+        try:
+            with agent_measure._regular_file(str(note)) as handle:
+                transcript = json.loads(handle.read(1 << 16))["transcript"]
+            grew += _settle(note.stem, str(transcript))
+        except duckdb.IOException as exc:  # the store is held: try again later
+            logger.warning("agent_run_measured: %s not read again: %s", note.stem, exc)
+            os.utime(note)
+            continue
+        except Exception as exc:  # noqa: BLE001 - the row stays as first read
+            logger.warning("agent_run_measured: %s not read again: %s", note.stem, exc)
+        note.unlink(missing_ok=True)
+    return grew
+
+
+def _settle(agent_id: str, transcript: str) -> bool:
+    conn = _connect()
+    try:
+        ensure_schema(conn)
+        row = conn.execute(
+            "SELECT epoch(measured_at), total_turns, output_tok FROM agent_run "
+            "WHERE real_agent_id = ?", [agent_id]).fetchone()
+        if row is None or row[0] is None:
+            return False
+        measured = agent_measure.measure(transcript, until=row[0])
+        if measured is None:
+            return False
+        now, before = (measured["answers"], measured["output"]), (row[1] or 0, row[2] or 0)
+        if now == before or now[0] < before[0] or now[1] < before[1]:
+            return False
+        conn.execute(f"UPDATE agent_run SET {_COUNTS} WHERE real_agent_id = ?",
+                     [*_counts(measured), agent_id])
+        return True
+    finally:
+        conn.close()
 
 
 def record_seen(agent_id: str, role: str = "") -> bool:
@@ -215,7 +331,8 @@ def end_not_seen(conn) -> list[tuple[str, str, datetime]]:
 
 def measured_from(conn) -> datetime | None:
     """When the first measured row was written; older rows are not comparable."""
-    return conn.execute("SELECT min(measured_at) FROM agent_run").fetchone()[0]
+    return conn.execute(
+        "SELECT min(COALESCE(first_measured_at, measured_at)) FROM agent_run").fetchone()[0]
 
 
 _WRITERS = {"stopped": record_stopped, "seen": record_seen}
@@ -247,9 +364,14 @@ def main(argv: list[str] | None = None) -> int:
     stopped.add_argument("--pr", default="")
     seen = sub.add_parser("seen")
     seen.add_argument("--agent-id", default="", help="else the payload's tool_response names it")
+    earlier = sub.add_parser("earlier", help="writes and re-reads left from earlier stops")
+    earlier.add_argument("--skip", default="", help="the agent that is stopping now")
     args = parser.parse_args(argv)
     try:
-        if args.command == "seen" and args.agent_id:
+        if args.command == "earlier":
+            recount_pending()
+            settle_pending(skip=args.skip)
+        elif args.command == "seen" and args.agent_id:
             record("seen", args.agent_id,
                    role=str(json.load(sys.stdin).get("agent_type") or ""))
         elif args.command == "seen":
@@ -263,7 +385,6 @@ def main(argv: list[str] | None = None) -> int:
                               for n in (args.discussion, args.pr))
             written = record("stopped", args.agent_id, transcript=args.transcript, role=role,
                              event_id=args.event_id or None, discussion=discussion, pr=pr)
-            recount_pending()
             if not written:
                 return 1
     except Exception as exc:  # noqa: BLE001 - a hook step: say it, never stop the agent

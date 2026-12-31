@@ -151,7 +151,35 @@ def test_an_impossible_count_is_not_measured_and_leaves_no_row(store, tmp_path):
     agent_run_tracker.complete_run("executor-0-bbb", role="executor", input_tok=2**70)
     assert rows(store, "SELECT agent_id, input_tok, end_ts IS NULL FROM agent_run") \
         == [("executor-0-bbb", None, False)]
+
+
+def test_a_write_that_can_never_work_is_dropped_after_a_few_tries(store, tmp_path):
+    assert not agent_run_measured.record("stopped", "aaa1", role="x",
+                                         transcript=str(tmp_path / "gone.jsonl"))
+    for _ in range(agent_run_measured.MAX_TRIES - 1):
+        assert agent_run_measured.recount_pending() == 0
     assert agent_run_measured.pending() == []
+    left = list((tmp_path / "agent-stats-pending").iterdir())
+    assert [p.name for p in left] == ["stopped-aaa1.dropped"]
+
+
+def test_notes_are_private_and_only_regular_files_are_read(store, tmp_path):
+    agent_run_measured.record("stopped", "aaa1", role="x", transcript=str(tmp_path / "no"))
+    folder = tmp_path / "agent-stats-pending"
+    assert folder.stat().st_mode & 0o777 == 0o700
+    assert (folder / "stopped-aaa1.json").stat().st_mode & 0o777 == 0o600
+    (folder / "stopped-aaa1.json").unlink()
+    elsewhere = write(tmp_path / "elsewhere.json", [{"kind": "seen", "agent_id": "bbb2"}])
+    (folder / "seen-bbb2.json").symlink_to(elsewhere)
+    os.mkfifo(folder / "seen-ccc3.json")
+    assert agent_run_measured.recount_pending() == 0
+    assert list(folder.iterdir()) == [] and elsewhere.exists()
+
+
+def test_a_number_too_large_for_its_column_is_left_out(store, tmp_path):
+    path = write(tmp_path / "t.jsonl", first_stretch())
+    assert agent_run_measured.record_stopped("aaa1", str(path), "x", discussion=2**40, pr=7)
+    assert rows(store, "SELECT discussion, pr FROM agent_run") == [(None, 7)]
 
 
 def test_a_write_that_fails_half_way_leaves_no_row(store, tmp_path, monkeypatch):
@@ -312,3 +340,85 @@ def test_the_linked_hook_notes_the_agent_as_started(tmp_path):
     assert (done.returncode, done.stdout) == (0, "")
     assert rows(tmp_path / "state" / "stats.duckdb",
                 "SELECT real_agent_id, role FROM agent_seen") == [("aaa1", "executor")]
+
+
+def age_notes(store: Path) -> None:
+    for note in (store.parent / "agent-stats-pending").glob("*.settle"):
+        os.utime(note, (1, 1))
+
+
+def counted(store: Path, agent: str) -> list[tuple]:
+    return rows(store, "SELECT total_turns, input_tok, output_tok FROM agent_run "
+                       f"WHERE real_agent_id = '{agent}'")
+
+
+def test_an_answer_written_after_the_stop_was_read_is_counted_later(store, tmp_path):
+    path = write(tmp_path / "t.jsonl", first_stretch())
+    assert agent_run_measured.record("stopped", "aaa1", transcript=str(path))
+    assert counted(store, "aaa1") == [(2, 3, 30)]
+    # Stamped before the read, in the file only afterwards.
+    write(path, first_stretch() + [said(61, "a3", SONNET)])
+    assert agent_run_measured.settle_pending() == 0  # too soon
+    age_notes(store)
+    assert agent_run_measured.settle_pending(skip="aaa1") == 0  # this very stop's own
+    assert agent_run_measured.settle_pending() == 1
+    assert counted(store, "aaa1") == [(3, 4, 40)]
+    assert not list((store.parent / "agent-stats-pending").glob("*.settle"))
+
+
+@pytest.mark.parametrize("kept", ["a later answer", "a shorter file"])
+def test_reading_again_adds_nothing_stamped_later_and_takes_nothing_away(store, tmp_path, kept):
+    path = write(tmp_path / "t.jsonl", first_stretch())
+    assert agent_run_measured.record("stopped", "aaa1", transcript=str(path))
+    later = said(0, "a3", SONNET) | {"timestamp": "2999-01-01T00:00:00Z"}
+    write(path, first_stretch() + [later] if kept == "a later answer" else first_stretch()[:2])
+    age_notes(store)
+    assert agent_run_measured.settle_pending() == 0
+    assert counted(store, "aaa1") == [(2, 3, 30)]
+
+
+def test_a_second_stop_moves_the_read_time_not_the_measured_date(store, tmp_path):
+    path = write(tmp_path / "t.jsonl", first_stretch())
+    assert agent_run_measured.record_stopped("aaa1", str(path), "executor")
+    first = rows(store, "SELECT measured_at FROM agent_run")[0][0]
+    assert agent_run_measured.record_stopped("aaa1", str(path), "executor")
+    again, kept = rows(store, "SELECT measured_at, first_measured_at FROM agent_run")[0]
+    assert again > first and kept == first
+    conn = duckdb.connect(str(store))
+    try:
+        assert agent_run_measured.measured_from(conn) == first
+    finally:
+        conn.close()
+
+
+def test_the_next_stop_reads_the_earlier_one_again(store, tmp_path):
+    early = write(tmp_path / "a.jsonl", first_stretch())
+    other = write(tmp_path / "b.jsonl", first_stretch())
+    assert agent_run_measured.main(["stopped", "--agent-id", "aaa1", "--transcript", str(early)]) == 0
+    write(early, first_stretch() + [said(61, "a3", SONNET)])
+    age_notes(store)
+    assert agent_run_measured.main(["stopped", "--agent-id", "bbb2", "--transcript", str(other)]) == 0
+    assert counted(store, "aaa1") == [(2, 3, 30)]  # the record step reads no earlier agent
+    assert agent_run_measured.main(["earlier", "--skip", "bbb2"]) == 0
+    assert counted(store, "aaa1") == [(3, 4, 40)]
+
+
+def test_slow_earlier_work_does_not_cost_the_agent_its_row_or_id(tmp_path):
+    project, env = _project(tmp_path)
+    module = project / "fx_engine" / "agent_run_measured.py"
+    module.write_text(module.read_text().replace(
+        '        if args.command == "earlier":\n',
+        '        if args.command == "earlier":\n            time.sleep(60)\n'))
+    (project / "scripts" / "post-agent-hook.sh").write_text(
+        '#!/bin/sh\nprintf %s "$FX_REAL_AGENT_ID" > "$TOLD"\n')
+    env["TOLD"] = str(tmp_path / "told")
+    session = tmp_path / "claude" / "s1"
+    write(session / "subagents" / "agent-aaa1.jsonl", first_stretch())
+    _hook(project / "scripts" / "subagent-stop-hook.sh",
+          {"hook_event_name": "SubagentStop", "session_id": "s1", "agent_id": "aaa1",
+           "agent_type": "executor", "transcript_path": f"{session}.jsonl",
+           "last_assistant_message": "<!-- AGENT_OUTPUT -->\n```json\n"
+           '{"agent": "executor", "verdict": "done"}\n```\n<!-- /AGENT_OUTPUT -->'}, env)
+    assert rows(tmp_path / "named" / "stats.duckdb",
+                "SELECT real_agent_id FROM agent_run") == [("aaa1",)]
+    assert (tmp_path / "told").read_text() == "aaa1"

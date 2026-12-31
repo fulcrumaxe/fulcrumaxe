@@ -224,6 +224,12 @@ def _delegate_blackboard(argv: list[str]) -> int:
     return result if isinstance(result, int) else 0
 
 
+def _delegate_stats(argv: list[str]) -> int:
+    from fx_engine.stats_check import main as stats_check_main
+
+    return stats_check_main(argv)
+
+
 def _delegate_serve(argv: list[str]) -> int:
     from fx_engine.api import main as api_main
 
@@ -279,8 +285,12 @@ def _build_parser() -> argparse.ArgumentParser:
     blackboard_p = sub.add_parser("blackboard", help="Blackboard read/write operations")
     blackboard_p.add_argument("args", nargs=argparse.REMAINDER, help="Subcommand args (read|write|list|cas|delete)")
 
+    # stats
+    stats_p = sub.add_parser("stats", help="Check the stored numbers against what happened")
+    stats_p.add_argument("args", nargs=argparse.REMAINDER, help="Subcommand args (check [--days N])")
+
     # serve
-    serve_p = sub.add_parser("serve", help="Start the API server")
+    serve_p =sub.add_parser("serve", help="Start the API server")
     serve_p.add_argument("args", nargs=argparse.REMAINDER, help="Server args (--port N --host H)")
 
     return p
@@ -299,6 +309,7 @@ _DISPATCH: dict[str, str] = {
     "registry": "_delegate_registry",
     "agents": "_delegate_agents",
     "blackboard": "_delegate_blackboard",
+    "stats": "_delegate_stats",
     "serve": "_delegate_serve",
 }
 
