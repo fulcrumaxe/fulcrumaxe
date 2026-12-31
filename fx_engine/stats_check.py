@@ -236,6 +236,7 @@ def _reviews_and_use(real: dict, store: dict, merged: dict | None, note: str) ->
     passed, back = found.count("pass"), found.count("needs-fix")
     if passed or back:
         lines.append(_line("code review of merged head", f"{passed} passed, {back} sent back",
+                           "reported by the reviewer; "
                            f"{len(found) - passed - back} of {len(found)} not measured"))
     else:
         lines.append(_line("code review of merged head", "not measured"))

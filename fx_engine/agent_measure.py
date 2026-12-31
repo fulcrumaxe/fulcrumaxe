@@ -29,7 +29,7 @@ _CACHE_SPLIT = {"cache_write_5m": "ephemeral_5m_input_tokens",
                 "cache_write_1h": "ephemeral_1h_input_tokens"}
 _VERDICTS = ("pass", "needs-fix", "fail", "skip")
 _SHA = re.compile(r"[0-9a-f]{40}")
-_ENVELOPE = re.compile(r"<!-- AGENT_OUTPUT -->(.*?)<!-- /AGENT_OUTPUT -->", re.DOTALL)
+_OPEN, _CLOSE = "<!-- AGENT_OUTPUT -->", "<!-- /AGENT_OUTPUT -->"
 
 
 def _regular_file(path: str):
@@ -56,7 +56,7 @@ def measure(path: str, until: float | None = None) -> dict | None:
     stamps: list[float] = []
     answers: dict[str, tuple[str | None, dict]] = {}
     bad_lines: list[int] = []
-    cwd, review = None, None
+    cwd, review, task = None, None, None
     try:
         with _regular_file(path) as handle:
             for number, line in enumerate(handle, 1):
@@ -76,8 +76,10 @@ def measure(path: str, until: float | None = None) -> dict | None:
                     stamps.append(stamp)
                     if cwd is None and isinstance(record.get("cwd"), str):
                         cwd = record["cwd"]
+                    if task is None and record.get("type") == "user":
+                        task = "\n".join(_texts(message))
                     if record.get("type") == "assistant" and "AGENT_OUTPUT" in line:
-                        review = _envelope(message) or review
+                        review = _envelope(message, task or "") or review
                 except RecursionError:
                     bad_lines.append(number)
                     continue
@@ -124,31 +126,55 @@ def measure(path: str, until: float | None = None) -> dict | None:
     }
 
 
-def _envelope(message: dict) -> dict | None:
-    """PR, reviewed head and verdict of the result block in an answer, if any.
-
-    Only these three fields are kept. A head that is not a full sha is None.
-    """
+def _texts(message: dict):
+    """The written text of a message: plain, in text parts, or handed to a tool."""
     content = message.get("content")
-    for part in reversed(content if isinstance(content, list) else []):
+    if isinstance(content, str):
+        yield content
+    for part in content if isinstance(content, list) else []:
         if not isinstance(part, dict):
             continue
         given = part.get("input")
         text = part.get("text") or (given.get("message") if isinstance(given, dict) else None)
-        found = _ENVELOPE.findall(text) if isinstance(text, str) else []
-        if not found:
-            continue
-        block = found[-1].strip().removeprefix("```json").removeprefix("```").removesuffix("```")
-        try:
-            told = json.loads(block)
-            verdict, pr, head = told.get("verdict"), told.get("pr"), told.get("head_sha")
-        except (ValueError, AttributeError, RecursionError):
-            continue
-        if verdict in _VERDICTS:
-            return {"pr": pr if type(pr) is int and 0 < pr < 2**31 else None,
+        if isinstance(text, str):
+            yield text
+
+
+def _blocks(text: str):
+    """What stands between each result block's two marks. One pass over *text*."""
+    for piece in text.split(_CLOSE)[:-1]:
+        at = piece.rfind(_OPEN)
+        if at >= 0:
+            yield piece[at + len(_OPEN):]
+
+
+def _envelope(message: dict, task: str = "") -> dict | None:
+    """PR, reviewed head and verdict of the agent's own result block, if any.
+
+    An answer may quote another agent's block beside its own: the one naming the
+    PR and head of *task* counts, and with nothing to tell them apart the first.
+    Only these three fields are kept. A head that is not a full sha is None.
+    """
+    found = []
+    for text in _texts(message):
+        for block in _blocks(text):
+            block = block.strip().removeprefix("```json").removeprefix("```").removesuffix("```")
+            try:
+                told = json.loads(block)
+                verdict, pr, head = told.get("verdict"), told.get("pr"), told.get("head_sha")
+            except (ValueError, AttributeError, RecursionError):
+                continue
+            if verdict in _VERDICTS:
+                found.append({
+                    "pr": pr if type(pr) is int and 0 < pr < 2**31 else None,
                     "head": head if isinstance(head, str) and _SHA.fullmatch(head) else None,
-                    "verdict": verdict}
-    return None
+                    "verdict": verdict})
+
+    def named(told: dict) -> int:
+        pr = told["pr"] and re.search(rf"(?:#|\bPR\s*|/pull/){told['pr']}\b", task)
+        return bool(pr) + bool(told["head"] and told["head"] in task)
+
+    return max(found, key=named) if found else None  # max keeps the first of equals
 
 
 def record_message(line: str) -> dict:
