@@ -209,6 +209,13 @@ except (IndexError, ValueError, RecursionError):
 if why:
     print(f"Gate 1: {why}. Fix it and run gate1-invoke.sh again.")
     sys.exit(1)
+# A pass against the merge base says what it let through.
+for entry in json.loads(sys.argv[1])["head_reported"]["tests_run"]:
+    try:
+        known = int(entry["baseline"]["compared"]["pr_failing"])
+    except (KeyError, TypeError, ValueError):
+        continue
+    print(f"[gate1-receipt] {known} known failures, 0 new (compared with the merge base)", file=sys.stderr)
 PYEOF
 }
 

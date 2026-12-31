@@ -31,10 +31,13 @@ if [ -z "$CODE_REPO" ]; then
   exit 2
 fi
 PR=""
+FILES_FROM=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --pr) PR="$2"; shift 2 ;;
+    # The caller's own list of the PR's files (run-pr-tests.sh knows its plane).
+    --changed-files) FILES_FROM="$2"; shift 2 ;;
     *) shift ;;
   esac
 done
@@ -45,7 +48,10 @@ if [[ -z "$PR" ]]; then
 fi
 
 # ── 1. Check if this PR touches dashboard_tui/** ──────────────────────────────
-if ! CHANGED_FILES=$(gh pr diff --name-only "$PR" --repo "$CODE_REPO" 2>/dev/null); then
+if [[ -n "$FILES_FROM" ]] && ! CHANGED_FILES=$(cat "$FILES_FROM"); then
+  echo "[tui-tester-pre-merge] ERROR: could not read $FILES_FROM — the check did not run" >&2
+  exit 2
+elif [[ -z "$FILES_FROM" ]] && ! CHANGED_FILES=$(gh pr diff --name-only "$PR" --repo "$CODE_REPO" 2>/dev/null); then
   echo "[tui-tester-pre-merge] ERROR: could not read the files of PR #$PR — the check did not run" >&2
   exit 2
 fi

@@ -285,6 +285,17 @@ else
   [[ "$PR_BASE_SHA" =~ ^[0-9a-f]{40}$ ]] || PR_BASE_SHA=""
 fi
 
+# gates.gate1_pytest_baseline compares with a base even when the project gate's
+# is dropped (the default branch moved since the PR's base was recorded): the
+# runner then takes the merge base of the head and that branch's tip.
+_DEFAULT_BRANCH="" _COMPARE_BASE=""
+if [ -z "$PR_BASE_SHA" ]; then
+  _DEFAULT_BRANCH="$(gh repo view "$REPO" --json defaultBranchRef --jq '.defaultBranchRef.name' 2>/dev/null || true)"
+  [ -z "$_DEFAULT_BRANCH" ] ||
+    _COMPARE_BASE="$(gh api "repos/$REPO/branches/$_DEFAULT_BRANCH" --jq '.commit.sha' 2>/dev/null || true)"
+  [[ "$_COMPARE_BASE" =~ ^[0-9a-f]{40}$ ]] || _COMPARE_BASE=""
+fi
+
 if [ -z "$PR_HEAD_SHA" ]; then
   echo "gate1-invoke: could not resolve PR #$PR_NUMBER's head sha (gh pr view --repo $REPO --json headRefOid, or pass --pr-head-sha) -- refusing to run any suite or write a receipt" >&2
   exit 1
@@ -419,6 +430,11 @@ RUNNER_ARGS=("$PR_NUMBER" --manifest-out "$MANIFEST_PATH" --pr-head-sha "$PR_HEA
 # An unresolved base is passed on explicitly: the runner derives a base itself
 # when none is given, and must not undo a doubt raised here (stacked PR).
 if [ -n "${PR_BASE_SHA:-}" ]; then RUNNER_ARGS+=(--pr-base-sha "$PR_BASE_SHA"); else RUNNER_ARGS+=(--no-pr-base); fi
+if [ -n "$_COMPARE_BASE" ]; then
+  git -C "$TREE_ROOT" cat-file -e "$_COMPARE_BASE^{commit}" 2>/dev/null ||
+    GIT_TERMINAL_PROMPT=0 git -C "$TREE_ROOT" fetch --quiet --no-tags "$_CODE_REMOTE" "$_DEFAULT_BRANCH" 2>/dev/null || true
+  RUNNER_ARGS+=(--compare-base "$_COMPARE_BASE")
+fi
 
 # _gate1_strip_gh_from_path — prints a PATH with every directory containing
 # an executable named `gh` removed. Used only to exercise, for verification,
@@ -509,7 +525,7 @@ else
   echo "gate1-invoke: no manifest produced at $MANIFEST_PATH (runner exit $rc) — skipping receipt write" >&2
 fi
 
-gate1_receipt_emit "$PR_NUMBER" "$PR_HEAD_SHA" "$rc" "$([ -s "$MANIFEST_PATH" ] && echo true || echo false)"
+gate1_receipt_emit "$PR_NUMBER" "$PR_HEAD_SHA" "$rc" "$([ -s "$MANIFEST_PATH" ] && echo true || echo false)" "$MANIFEST_PATH"
 [ "$_CHANGED_FILES_IS_TEMP" = "true" ] && rm -f "$CHANGED_FILES_FROM"
 [ "$_MANIFEST_IS_TEMP" = "true" ] && rm -f "$MANIFEST_PATH"
 
