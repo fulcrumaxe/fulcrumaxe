@@ -51,7 +51,8 @@ scripts/post-merge-hook.sh already fetches: `{"body": ..., "comments":
 "url": ...}, ...]}}`) from stdin, resolves the trust set via
 resolve_trust_allowlist(), and prints exactly one JSON line to stdout:
 
-    {"planned_prs": <int|null>, "comment_url": <str|null>, "warnings": [...]}
+    {"planned_prs": <int|null>, "comment_url": <str|null>, "warnings": [...],
+     "hold": <str|null>, "comments_text": <trusted authors' comment bodies>}
 
 Malformed input JSON exits non-zero with nothing on stdout. A trust-set
 resolution failure is caught and treated as an empty trust set (fail
@@ -154,12 +155,15 @@ def resolve_correction_override(comments: Any, trust_set: Any) -> dict:
       matching scripts/lib/pr_comment_trust.py::is_trusted_author).
 
     Returns {"planned_prs": int|None, "comment_url": str|None,
-             "warnings": [str, ...]}.
+             "warnings": [str, ...], "hold": str|None}. "hold" says why the
+    Discussion must not be closed: the newest trusted correction that speaks of
+    planned_prs cannot be read, so an older value would stay in force.
     """
     warnings: list[str] = []
     # (createdAt, C-number, value, url): latest createdAt wins, the higher
     # C-number breaks a tie.
     best: Optional[tuple[str, int, int, str]] = None
+    unreadable: Optional[tuple[str, int, str]] = None
 
     normalized_trust = {
         entry.casefold() for entry in (trust_set or []) if isinstance(entry, str) and entry
@@ -191,6 +195,11 @@ def resolve_correction_override(comments: Any, trust_set: Any) -> dict:
         # Fenced blocks and `>` quotes never carry the declared value.
         live_body = _live_text(body)
         matches = _PLANNED_PRS_LINE_RE.findall(live_body)
+        numbered = _HEADING_C_NUMBER_RE.search(first_line)
+        c_number = int(numbered.group(1)) if numbered else 0
+        if len(set(matches)) != 1 and "planned_prs" in body.lower():
+            if unreadable is None or (created_at, c_number) > unreadable[:2]:
+                unreadable = (created_at, c_number, url)
         if len(set(matches)) > 1:
             # Two different anchored values in one comment: a closer must hold
             # on doubt, never pick one.
@@ -230,14 +239,14 @@ def resolve_correction_override(comments: Any, trust_set: Any) -> dict:
             continue
 
         value = int(raw_value)
-        m = _HEADING_C_NUMBER_RE.search(first_line)
-        c_number = int(m.group(1)) if m else 0
         if best is None or (created_at, c_number) > (best[0], best[1]):
             best = (created_at, c_number, value, url)
 
-    if best is None:
-        return {"planned_prs": None, "comment_url": None, "warnings": warnings}
-    return {"planned_prs": best[2], "comment_url": best[3], "warnings": warnings}
+    hold = None
+    if unreadable and best and unreadable[:2] > best[:2]:
+        hold = f"the newest Correction comment on planned_prs cannot be read: {unreadable[2]}"
+    return {"planned_prs": best[2] if best else None, "comment_url": best[3] if best else None,
+            "warnings": warnings, "hold": hold}
 
 
 def _extract_comments(data: dict) -> list:
@@ -257,7 +266,7 @@ def _default_resolve_trust_allowlist():
     return resolve_trust_allowlist()
 
 
-def _resolve_trust_set(resolver=None) -> set:
+def _resolve_trust(resolver=None) -> tuple[set, bool]:
     """Fail closed: any exception here (a broken collaborators fetch, a
     missing config, an import error) yields an empty trust set rather than
     propagating — an override can only ever be withheld by that, never
@@ -270,14 +279,43 @@ def _resolve_trust_set(resolver=None) -> set:
     path without needing a live GitHub collaborators fetch to fail.
     """
     try:
-        allowlist, _status = (resolver or _default_resolve_trust_allowlist)()
-        return set(allowlist or [])
+        allowlist, status = (resolver or _default_resolve_trust_allowlist)()
+        return set(allowlist or []), status != "undetermined"
     except Exception as exc:  # noqa: BLE001 — fail closed, never crash the CLI
         sys.stderr.write(
             f"[planned_prs_correction] trust-set resolution failed ({exc}) — "
             "fail closed, no correction override\n"
         )
-        return set()
+        return set(), False
+
+
+def _resolve_trust_set(resolver=None) -> set:
+    return _resolve_trust(resolver)[0]
+
+
+def judge(comments: list, trust_set: set, known: bool) -> dict:
+    """What the hub needs: the override, why to hold, and the comment text a
+    planned_prs line may count from (trusted authors only). With the trust list
+    unreadable (*known* false), a correction or planned_prs line from someone
+    who could not be checked holds the close."""
+    result = resolve_correction_override(comments, trust_set)
+    trusted = {t.casefold() for t in trust_set if isinstance(t, str) and t}
+    text, unchecked = [], []
+    for comment in comments:
+        if not isinstance(comment, dict):
+            continue
+        body = comment.get("body") or ""
+        login = _extract_login(comment.get("author"))
+        if login and login.casefold() in trusted:
+            text.append(body)
+        elif (_CORRECTION_HEADING_RE.match(_first_nonempty_line(body))
+              or _PLANNED_PRS_OVERFLOW_RE.search(body)):
+            unchecked.append(comment.get("url") or "a comment")
+    if unchecked and not known:
+        result["hold"] = ("the trust list could not be read, so the author of a planned_prs "
+                          f"statement could not be checked: {unchecked[-1]}")
+    result["comments_text"] = "\n".join(text)
+    return result
 
 
 def main(argv: Optional[list] = None) -> int:
@@ -293,8 +331,8 @@ def main(argv: Optional[list] = None) -> int:
         return 1
 
     comments = _extract_comments(data)
-    trust_set = _resolve_trust_set()
-    result = resolve_correction_override(comments, trust_set)
+    trust_set, known = _resolve_trust()
+    result = judge(comments, trust_set, known)
     print(json.dumps(result))
     return 0
 

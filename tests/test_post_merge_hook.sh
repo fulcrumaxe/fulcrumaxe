@@ -662,6 +662,44 @@ run_two_planes "j1" 1600 977 "$CODE_FIXTURE_REPO"
 run_two_planes "j2" 1601 978 "example/project"
 rm -f "$SCRATCH_REPO/.autonomous-team/config.json"
 
+# ══════════════════════════════════════════════════════════════════════════
+# Cases (k)/(l): the mock's collaborator fetch always fails, so the trust list
+# is the base only. (k) a newer trusted Correction with no readable value
+# leaves an older one in force; (l) a planned_prs line from an author who
+# could not be checked. Both would close on the merge count alone: both hold.
+# ══════════════════════════════════════════════════════════════════════════
+run_held() {
+  local tag="$1" pr="$2" disc="$3"
+  MOCK_PR_BODY="Closes D#$disc"
+  MOCK_DISC_IDS="$disc"
+  MOCK_DISC_ID="mock_disc_node_id_$disc"
+  MOCK_DISC_BODY="planned_prs: 1"
+  run_hook "$tag" "$pr" "$disc"
+  _assert_eq "($tag) hook exits 0" "0" "$HOOK_RC"
+  _assert_not_contains "($tag) gh log has no closeDiscussion call" "closeDiscussion" "$(cat "$HOOK_LOG")"
+}
+
+MOCK_DISC_COMMENTS_JSON=$(python3 -c "
+import json
+def c(body, ts, n):
+    return {'body': body, 'author': {'login': 'mock-bot'}, 'createdAt': ts,
+            'url': 'https://github.com/example/project/discussions/1#discussioncomment-%d' % n}
+print(json.dumps([c('## Correction C1\\nplanned_prs: 1\\n', '2026-03-01T00:00:00Z', 1),
+                  c('## Correction C2\\nplanned_prs is now three\\n', '2026-03-02T00:00:00Z', 2)]))
+")
+run_held "k" 1700 981
+_assert_contains "(k) the hold names the unreadable comment" "discussioncomment-2" "$HOOK_OUT"
+
+MOCK_DISC_COMMENTS_JSON=$(python3 -c "
+import json
+print(json.dumps([{'body': 'planned_prs: 4\\n', 'author': {'login': 'a-collaborator'},
+                   'createdAt': '2026-03-01T00:00:00Z',
+                   'url': 'https://github.com/example/project/discussions/1#discussioncomment-3'}]))
+")
+run_held "l" 1701 982
+_assert_contains "(l) the hold says the author could not be checked" "could not be checked" "$HOOK_OUT"
+MOCK_DISC_COMMENTS_JSON=""
+
 # ── Summary ───────────────────────────────────────────────────────────────
 echo ""
 echo "Results: $PASS passed, $FAIL failed"

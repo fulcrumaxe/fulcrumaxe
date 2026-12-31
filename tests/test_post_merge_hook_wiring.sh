@@ -199,8 +199,9 @@ run_hook_fixture() {
   cp "$hook_src" "$stageroot/scripts/post-merge-hook.sh"
   cp -r "$TESTS_DIR/../scripts/lib" "$stageroot/scripts/lib"
   stage_script_with_libs "$stageroot" "post-merge-hook.sh" "$tmpdir/scripts"
-  # Run by path, not sourced, so the fixture helper does not see it.
-  cp "$stageroot/scripts/lib/read_discussion.py" "$tmpdir/scripts/lib/"
+  # Run by path, not sourced, so the fixture helper does not see them. Without
+  # the correction helper the hook holds every close.
+  cp "$stageroot"/scripts/lib/*.py "$tmpdir/scripts/lib/"
   rm -rf "$stageroot"
 
   local s
@@ -405,6 +406,9 @@ for n in 4001 4002 4003; do
   assert_log_contains "no --discussion: one line says #$n was left alone" \
     "references D#$n in its body but was merged without --discussion" "$FIXTURE_ROOT/mentioned/output.txt"
 done
+tail -n 3 "$FIXTURE_ROOT/mentioned/output.txt" > "$FIXTURE_ROOT/mentioned/last.txt"
+assert_log_contains "no --discussion: the last lines say what still works" \
+  "post-merge-hook.sh --pr 4242 --discussion 4001" "$FIXTURE_ROOT/mentioned/last.txt"
 
 echo ""
 echo "A partial read, and a body over the argument limit"

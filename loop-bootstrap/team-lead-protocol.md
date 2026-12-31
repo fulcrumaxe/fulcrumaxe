@@ -113,11 +113,16 @@ bash scripts/gate1-invoke.sh --pr <PR_NUMBER>
 Always use the merge wrapper — never `gh pr merge` directly:
 
 ```bash
-bash scripts/merge-and-hook.sh --pr <PR_NUMBER> [--discussion <DISC_NUMBER>]
+bash scripts/merge-and-hook.sh --pr <PR_NUMBER> --discussion <DISC_NUMBER>
 ```
 
 This squash-merges, deletes the branch, and runs post-merge bookkeeping
 (audit trail, team-log, Discussion close). Skipping it loses the audit record.
+
+`--discussion` is required for a planned PR: without it the PR is not counted
+toward `planned_prs` and the Discussion is not closed. Leave it out only for a PR
+that belongs to no Discussion. If it was forgotten, run after the merge:
+`bash scripts/post-merge-hook.sh --pr <PR_NUMBER> --discussion <DISC_NUMBER>`.
 
 ### Two Team Leads on one project
 

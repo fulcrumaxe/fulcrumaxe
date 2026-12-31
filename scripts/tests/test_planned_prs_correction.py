@@ -421,3 +421,24 @@ def test_with_c4_the_latest_governs_in_any_order():
         out = ppc.resolve_correction_override(order, TRUSTED)
         assert out["planned_prs"] == 9
         assert out["comment_url"] == "https://example.invalid/c4"
+
+
+def test_a_newer_unreadable_correction_holds_and_names_the_comment():
+    held = ppc.resolve_correction_override([_C1, _C2, _C3], TRUSTED)["hold"]
+    assert held and held.endswith(_C3["url"])
+    assert ppc.resolve_correction_override([_C1, _C2, _C3, _C4], TRUSTED)["hold"] is None
+
+
+def test_planned_prs_lines_count_only_from_trusted_authors():
+    mine = _comment("## Scope\nplanned_prs: 3\n", login="the-bot")
+    theirs = _comment("planned_prs: 1\n", login="outsider")
+    out = ppc.judge([mine, theirs], {"the-bot"}, True)
+    assert out["comments_text"] == mine["body"]
+    assert out["hold"] is None
+
+
+def test_an_unreadable_trust_list_holds_on_what_could_not_be_checked():
+    correction = _comment("## Correction C1\nplanned_prs: 9\n", login="a-maintainer")
+    out = ppc.judge([correction], {"the-bot"}, False)
+    assert "could not be checked" in out["hold"]
+    assert ppc.judge([_comment("no count here", login="x")], {"the-bot"}, False)["hold"] is None

@@ -240,12 +240,16 @@ _PR_REPO="${PR_PLANE_REPO:?plane unresolved}"
 # reference; this print is purely informational for whatever still reaches
 # this hook without --discussion (e.g. a direct/manual invocation).
 declare -a DISCUSSIONS=()
+# Printed where found and again as the last lines of the run, so it is not
+# lost among the step output.
+declare -a UNCOUNTED_HINTS=()
 if [[ -n "$DISCUSSION" ]]; then
   DISCUSSIONS=("$DISCUSSION")
 else
   while IFS= read -r CAND; do
     [[ -n "$CAND" ]] || continue
-    echo "[post-merge-hook] PR #$PR references D#$CAND in its body but was merged without --discussion — not counted toward planned_prs and not closed. Merge with --discussion $CAND if this PR is one of D#$CAND's planned PRs."
+    UNCOUNTED_HINTS+=("[post-merge-hook] PR #$PR references D#$CAND in its body but was merged without --discussion — not counted toward planned_prs and not closed. If it is one of D#$CAND's planned PRs, run now: bash scripts/post-merge-hook.sh --pr $PR --discussion $CAND")
+    echo "${UNCOUNTED_HINTS[-1]}"
   done < <(resolve_pr_discussion "$PR" "$_PR_REPO" "$_DISCUSSION_REPO" --all || true)
 fi
 
@@ -335,6 +339,7 @@ if ! hook_event_has_step "discussion_close"; then
   # `done` is the LAST Discussion's, not FIRST_DISCUSSION's. completion_block
   # (2b, below) needs the primary Discussion's own override.
   PRIMARY_CORRECTION_OVERRIDE=""
+  PRIMARY_CORRECTION_HOLD=""
   for DISCUSSION in "${DISCUSSIONS[@]}"; do
     # Fetch Discussion body and id together. An empty/unreadable body here
     # (fetch degraded but the node id still resolved) used to run the close
@@ -344,7 +349,7 @@ if ! hook_event_has_step "discussion_close"; then
     # planned_prs) as comments, and a body-only query never sees them.
     # read_discussion.py reads every comment page and says whether it got them
     # all. `complete` must be literally true; anything else holds the close.
-    # SPEC_COMMENTS_TEXT is newline-joined comment bodies; discussion-close-
+    # SPEC_COMMENTS_TEXT is newline-joined comment bodies (below); discussion-close-
     # guard.sh does the max-across-body-and-comments resolution, not this
     # hub file.
     DISC_DATA=$(python3 "$SCRIPT_DIR/lib/read_discussion.py" "$DISCUSSION" --repo "$_DISCUSSION_REPO" --with-authors) || DISC_DATA=""
@@ -354,12 +359,6 @@ if ! hook_event_has_step "discussion_close"; then
     fi
     DISC_ID=$(echo "$DISC_DATA" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('id',''))" 2>/dev/null || echo "")
     CURRENT_BODY=$(echo "$DISC_DATA" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('body',''))" 2>/dev/null || echo "")
-    SPEC_COMMENTS_TEXT=$(echo "$DISC_DATA" | python3 -c "
-import json, sys
-d = json.load(sys.stdin)
-nodes = (d.get('comments') or {}).get('nodes') or []
-print('\n'.join(n.get('body', '') for n in nodes))
-" 2>/dev/null || echo "")
     if [[ "$_DISC_PARTIAL" == "true" ]]; then
       echo "[post-merge-hook] Warning: Discussion #$DISCUSSION comment read was incomplete — not closing on a partial planned_prs read" >&2
     fi
@@ -370,10 +369,16 @@ print('\n'.join(n.get('body', '') for n in nodes))
     # helper failure (bad exit, unparsable output) fails closed to the
     # maximum rule computed by resolve_planned_prs inside
     # discussion_close_decision — CORRECTION_OVERRIDE stays empty, never a
-    # stale or invented value.
+    # stale or invented value — and holds any close.
+    # SPEC_COMMENTS_TEXT is the text of trusted authors' comments only: a
+    # planned_prs line from anyone else counts for nothing.
     CORRECTION_OVERRIDE=""
+    CORRECTION_HOLD="who wrote the planned_prs statements could not be checked"
+    SPEC_COMMENTS_TEXT=""
     CORRECTION_JSON=$(printf '%s' "$DISC_DATA" | python3 "$REPO_ROOT/scripts/lib/planned_prs_correction.py" 2>/dev/null) || CORRECTION_JSON=""
     if [[ -n "$CORRECTION_JSON" ]]; then
+      SPEC_COMMENTS_TEXT=$(printf '%s' "$CORRECTION_JSON" | python3 -c "import json,sys; print(json.load(sys.stdin)['comments_text'])" 2>/dev/null || echo "")
+      CORRECTION_HOLD=$(printf '%s' "$CORRECTION_JSON" | python3 -c "import json,sys; print(json.load(sys.stdin)['hold'] or '')" 2>/dev/null || echo "$CORRECTION_HOLD")
       CORRECTION_OVERRIDE=$(printf '%s' "$CORRECTION_JSON" | python3 -c "
 import json, sys
 try:
@@ -426,6 +431,10 @@ except Exception:
     if [[ "$_DISC_PARTIAL" == "true" && "$CLOSE_DECISION" == "close" ]]; then
       CLOSE_DECISION="hold"
       CLOSE_REASON="the comment read was incomplete, so a later planned_prs declaration may have been missed"
+    fi
+    if [[ -n "$CORRECTION_HOLD" && "$CLOSE_DECISION" == "close" ]]; then
+      CLOSE_DECISION="hold"
+      CLOSE_REASON="$CORRECTION_HOLD"
     fi
 
     if [[ "$CLOSE_DECISION" == "close" ]]; then
@@ -516,6 +525,7 @@ except Exception:
       PRIMARY_DISC_PARTIAL="$_DISC_PARTIAL"
       # Same first-iteration-only capture for the correction override.
       PRIMARY_CORRECTION_OVERRIDE="${CORRECTION_OVERRIDE:-}"
+      PRIMARY_CORRECTION_HOLD="${CORRECTION_HOLD:-}"
       PRIMARY_CAPTURED=true
     fi
     # END D#2372 discussion-targeting-fix
@@ -531,6 +541,7 @@ except Exception:
   CURRENT_BODY="$PRIMARY_CURRENT_BODY"
   _DISC_PARTIAL="$PRIMARY_DISC_PARTIAL"
   CORRECTION_OVERRIDE="$PRIMARY_CORRECTION_OVERRIDE"
+  CORRECTION_HOLD="$PRIMARY_CORRECTION_HOLD"
   # END D#2372 discussion-targeting-fix
 fi
 
@@ -609,6 +620,10 @@ if ! hook_event_has_step "completion_block"; then
     if [[ "${_DISC_PARTIAL:-true}" == "true" && "$CLOSE_DECISION" == "close" ]]; then
       CLOSE_DECISION="hold"
       CLOSE_REASON="the comment read was incomplete, so a later planned_prs declaration may have been missed"
+    fi
+    if [[ -n "${CORRECTION_HOLD:-}" && "$CLOSE_DECISION" == "close" ]]; then
+      CLOSE_DECISION="hold"
+      CLOSE_REASON="$CORRECTION_HOLD"
     fi
 
     WRITE_COMPLETION=true
@@ -1329,3 +1344,6 @@ fi
 
 hook_event_finish
 echo "[post-merge-hook] Done."
+for _hint in "${UNCOUNTED_HINTS[@]:-}"; do
+  [[ -z "$_hint" ]] || echo "$_hint"
+done

@@ -286,7 +286,7 @@
     "scripts/ollama-smoke-test.sh": "e96204779b8e46c7899ee64899d6cb12a90a1faa88173a1e8b5c516b5249a52d",
     "scripts/orchestrate.sh": "9e84031f2423e711359e2a2fd5f6e06ea70d10291158c7064795703a2ec2175c",
     "scripts/post-agent-hook.sh": "daa3e1517baccc199660d1fa3e492433067787f9bad65547e0474c69764b8fde",
-    "scripts/post-merge-hook.sh": "379cb6518999fa3901ee6cad8d5d9a4d03cdb32d6d9a29e66bb3234c08ff572e",
+    "scripts/post-merge-hook.sh": "0fc1ee99298067d0089276800eef973bd166ab5bf96f91384f4e3eb97fc511c0",
     "scripts/post-merge-wiki.sh": "065e20e2b68117069791c099ac4961d0471c78d5b2c5563435904786092b6bda",
     "scripts/pr-browser-preview.sh": "1ba0d130c16f5dcdf75ae1f3420414a00eb2f79bc241a828890c6ebcffe485ad",
     "scripts/pr-instruction-path-notice.sh": "9d4a2040e3b541d9fcb236a0af893c9254f35d8bd1e9867dc3369d20d3285809",
