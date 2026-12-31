@@ -786,22 +786,15 @@ print(json.dumps(out))
 ' "$(IFS=$'\x1e'; echo "${ROUTING_FILES[*]:-}")" "$(IFS=$'\x1e'; echo "${ROUTING_SUITES[*]:-}")" "$(IFS=$'\x1e'; echo "${ROUTING_REASONS[*]:-}")")
 
 # Said for the reader: files no suite claims, and (kept in the receipt) files no
-# test covers beside tested ones and tests the change removes. Names are quoted,
-# because the pull request chose them.
+# test covers beside tested ones. Names are quoted, because the pull request
+# chose them.
 NO_TEST_JSON="$(python3 -I -c '
-import json, os, sys
-routing, tree = json.loads(sys.argv[1]), sys.argv[2]
+import json, sys
+routing = json.loads(sys.argv[1])
 
 def say(what, names):
     quoted = ["\"%s\"" % "".join(c if c.isprintable() and c != "\"" else "?" for c in n) for n in names]
     print("[run-pr-tests] " + what + ": " + " ".join(quoted), file=sys.stderr)
-
-def is_test(path):
-    name = os.path.basename(path)
-    if name.endswith(".sh"):
-        return path.startswith("tests/")
-    return name.endswith(".py") and (name.startswith("test_") or name.endswith("_test.py")) \
-        and "fixtures" not in path.split("/")
 
 unclaimed = [e["file"] for e in routing if e["suite"] is None and not e.get("skipped")]
 if unclaimed:
@@ -811,13 +804,8 @@ none = [e["file"] for e in routing if e["suite"] is None]
 if none and len(none) < len(routing):
     say("no test covers", none)
     kept["no_test_covers"] = none
-removed = [e["file"] for e in routing
-           if is_test(e["file"]) and not os.path.lexists(os.path.join(tree, e["file"]))]
-if removed:
-    say("this change removes tests", removed)
-    kept["removes_tests"] = removed
 print("".join(",%s:%s" % (json.dumps(k), json.dumps(v)) for k, v in kept.items()))
-' "$ROUTING_JSON" "$REPO_ROOT")"
+' "$ROUTING_JSON")"
 PROJECT_TESTS_JSON+="$NO_TEST_JSON"
 
 # The changed files that run on this computer after the merge, kept in the receipt.

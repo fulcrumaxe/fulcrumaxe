@@ -380,6 +380,7 @@ _gh_merge() {
   # file; outside it, GH_MERGE is caught by the startup leaked-seam warning
   # above and ignored here, falling through to the real `gh pr merge` call
   # below.
+
   if [ "${GH_MERGE:-}" = "echo" ] && _step5_test_mode; then
     echo "GH_MERGE_ARGS: $*"
     return 0
@@ -1889,6 +1890,14 @@ ${_ci_gate_detail}"
           # before the squash-merge (decide engine_merge, key merge:<pr>:<head sha>). Operate off or
           # absent: the gate returns 0 at once and nothing here changes.
           _CLOUD_GATE_RC=0
+          # A project's own merge gate or handoff: this loop goes past both.
+          if [ -z "$TESTS_FAILED_REASON" ]; then
+            if ! source "$SCRIPT_DIR/lib/project-hooks.sh"; then
+              TESTS_FAILED_REASON="the project's settings cannot be read"
+            elif _HOOKS_WHY="$(ph_loop_refuses "$TRUSTED_ROOT")"; then
+              TESTS_FAILED_REASON="$_HOOKS_WHY"
+            fi
+          fi
           if [ -n "$TESTS_FAILED_REASON" ]; then
             : # Gate 1 refuses below. The cloud is not asked about a merge that cannot happen.
           elif [ -f "$SCRIPT_DIR/lib/cloud-merge-gate.sh" ]; then

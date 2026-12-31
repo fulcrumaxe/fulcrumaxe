@@ -35,6 +35,7 @@ case "$*" in
   *"--json baseRefOid"*) echo "$SHA" ;;
   *"--json baseRefName"*) echo main ;;
   *"--json body"*) echo "Gate 1: PASS" ;;
+  *"/pulls/7/files"*"removed"*) for f in ${REMOVED:-}; do echo "D:$f" | tr '|' '\t'; done ;;
   *"/pulls/7/files"*) [ -n "${FILES:-}" ] && printf '%s\n' "$FILES" ;;
   *) exit 1 ;;
 esac
@@ -71,13 +72,23 @@ _assert_eq "and it is recorded" '[".autonomous-team/config.json"]' "$(recorded a
 _assert_eq "and said" 'this change alters what runs on your computer after the merge: ".autonomous-team/config.json"' \
   "$GATE1_RECEIPT_CHECK_NOTICE"
 
-run tests/test_new.sh tests/test_old.sh
+REMOVED=tests/test_old.sh run tests/test_new.sh tests/test_old.sh
 _assert_eq "a renamed test script passes ($SAID)" "0 ok" "$STATE"
 _assert_eq "the old name is listed" '["tests/test_old.sh"]' "$(recorded no_test_covers)"
 _assert_eq "and said as removed" 'this change removes tests: "tests/test_old.sh"' "$GATE1_RECEIPT_CHECK_NOTICE"
 
-run tests/test_new.sh tests/test_gone.py
-_assert_eq "a removed pytest file is said too" 'this change removes tests: "tests/test_gone.py"' \
+REMOVED="a/x_test.go web/y.spec.ts web/__tests__/z.js spec/m.rb src/a.py tests/fixtures/f.py test/r.md" \
+  run tests/test_new.sh
+_assert_eq "test names of other languages, and nothing else" \
+  'this change removes tests: "a/x_test.go", "web/y.spec.ts", "web/__tests__/z.js", "spec/m.rb"' \
+  "$GATE1_RECEIPT_CHECK_NOTICE"
+rm -rf "$TMP/state/gate1-receipts"
+REMOVED="test_a.py|test_b.py test_off.py|off.py" run tests/test_new.sh
+_assert_eq "a test renamed to another test's name is not removed" 'this change removes tests: "test_off.py"' \
+  "$GATE1_RECEIPT_CHECK_NOTICE"
+rm -rf "$TMP/state/gate1-receipts"
+REMOVED=test_gone.py gate1_receipt_check 7 acme/app "$SHA" 2>/dev/null || true
+_assert_contains "without a receipt they are named too" 'this change removes tests: "test_gone.py"' \
   "$GATE1_RECEIPT_CHECK_NOTICE"
 
 # Without a receipt (the forced merge asks too) the pull request names the files.

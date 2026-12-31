@@ -107,6 +107,16 @@ bootstrap_deps_node() {
     return 0
   fi
 
+  # "npm ci" refuses a lock file that does not match package.json, which
+  # "npm install --no-save" would pass over. Its dry run changes nothing; it
+  # would still run the package's scripts without --ignore-scripts.
+  local out
+  if [[ "$cmd" == "npm install --no-save" ]] && ! out="$(cd "$path" && npm ci --dry-run --ignore-scripts 2>&1)"; then
+    printf '%s\n' "$out" >&2
+    echo "[bootstrap-deps] ERROR: in $dir/, package.json and package-lock.json do not agree, or npm could not compare them (see above). Nothing was installed; update the lock file with 'npm install' and re-run." >&2
+    return 1
+  fi
+
   echo "[bootstrap-deps] $dir/: running '$cmd'..."
   rm -f "$marker"
   if ! (cd "$path" && $cmd); then
@@ -164,21 +174,28 @@ bootstrap_deps_python() {
     return 0
   fi
 
+  # pip as a module, not .venv/bin/pip: that script names the folder the venv
+  # was made in and stops working when the project moves. -I keeps files in
+  # this folder from standing in for the module.
+  local -a pip=("$venv/bin/python3" -I -m pip)
+
   if [[ ! -x "$venv/bin/python3" ]]; then
     echo "[bootstrap-deps] python: creating venv at $venv..."
     if ! python3 -m venv "$venv"; then
       echo "[bootstrap-deps] ERROR: failed to create venv at $venv — is the python3 venv module installed?" >&2
       return 1
     fi
-  elif [[ ! -x "$venv/bin/pip" && ! -f "$venv/pyvenv.cfg" ]]; then
-    # Not a virtual environment at all: nothing is installed into it.
-    echo "[bootstrap-deps] python: WARNING: .venv/ is not a virtual environment with pip — left as it is, nothing installed or checked (remove it to get one)" >&2
-    _BD_UNCHECKED=1
-    return 0
-  elif [[ ! -x "$venv/bin/pip" ]]; then
-    # A venv whose creation stopped half way, or one made without pip. -I keeps
-    # files in this folder from standing in for the module.
-    "$venv/bin/python3" -I -m ensurepip --default-pip >/dev/null || {
+  elif [[ ! -f "$venv/pyvenv.cfg" ]]; then
+    # Not a venv: its python would install outside this folder.
+    if [[ ! -x "$venv/bin/pip" ]]; then
+      echo "[bootstrap-deps] python: WARNING: .venv/ is not a virtual environment with pip — left as it is, nothing installed or checked (remove it to get one)" >&2
+      _BD_UNCHECKED=1
+      return 0
+    fi
+    pip=("$venv/bin/pip")
+  elif ! "${pip[@]}" --version >/dev/null 2>&1; then
+    # A venv whose creation stopped half way, or one made without pip.
+    "$venv/bin/python3" -I -m ensurepip >/dev/null || {
       echo "[bootstrap-deps] ERROR: $venv has no pip and none could be added — remove .venv/ and re-run." >&2
       return 1
     }
@@ -186,7 +203,7 @@ bootstrap_deps_python() {
 
   echo "[bootstrap-deps] python: installing from $req..."
   rm -f "$marker"
-  if ! "$venv/bin/pip" install "${req_args[@]}"; then
+  if ! "${pip[@]}" install "${req_args[@]}"; then
     echo "[bootstrap-deps] ERROR: 'pip install -r $req' failed — see output above. .venv/ is left in place; running this again (online) repeats the install." >&2
     return 1
   fi

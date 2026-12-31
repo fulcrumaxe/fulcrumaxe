@@ -581,15 +581,16 @@ _g1rc_notice() {
   fi
 }
 
-# _g1rc_removed <receipt-json> — says which tests the runner saw the change remove.
+# _g1rc_removed <pr> <repo> — says which tests the pull request's file list
+# shows as deleted or renamed away, whatever receipt there is or is not.
 _g1rc_removed() {
-  local removed
-  removed="$(printf '%s' "$1" | python3 -I -c 'import json, sys
-sys.path.insert(0, sys.argv[1])
-from guarded_files import shown
-names = json.load(sys.stdin)["head_reported"]["measured_tree"].get("removes_tests") or []
-print(", ".join(map(shown, names)))' "$_G1RC_SCRIPT_DIR" 2>/dev/null)"
-  [ -z "$removed" ] || _g1rc_say "this change removes tests: $removed"
+  local names removed
+  if names="$(source "$_G1RC_SCRIPT_DIR/pr-files.sh" && pr_removed_names "$2" "$1" 2>/dev/null)" &&
+     removed="$(printf '%s' "$names" | python3 -I "$_G1RC_SCRIPT_DIR/guarded_files.py" --removed-tests)"; then
+    [ -z "$removed" ] || _g1rc_say "this change removes tests: $removed"
+  else
+    _g1rc_say "which tests this change removes was not checked"
+  fi
 }
 
 # The same from the pull request's own file list, for when no receipt names them.
@@ -624,6 +625,8 @@ _g1rc_check() {
       case "$_g1rc_var" in GATE1_RECEIPT_CHECK_*) ;; *) local -x "$_g1rc_var=" ;; esac
     done
   fi
+
+  _g1rc_removed "$pr" "$repo"
 
   # A caller that merges passes the one commit it is judging. The test-mode
   # stand-in still wins; outside test mode it has been cleared.
@@ -686,7 +689,6 @@ _g1rc_check() {
 r = json.load(sys.stdin)
 "source" in r or print(json.dumps(r["head_reported"]["routing"]))' 2>/dev/null)"
   [ -z "$routing" ] || _g1rc_notice "$routing"
-  _g1rc_removed "$receipt_json"
 
   # A receipt the engine did not write: only the project's own checker can vouch
   # for it, and without one it is refused below as before.

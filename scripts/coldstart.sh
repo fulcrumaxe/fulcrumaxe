@@ -676,4 +676,9 @@ EOF
 # is the one command that puts them there.
 python3 -I "$REPO_ROOT/scripts/lib/two_repo_gate.py" missing "$REPO_PATH" || true
 
+# The dependency step passed; without its marker it did not look at Python.
+if [[ -d "$REPO_ROOT/.venv" && ! -f "$REPO_ROOT/.venv/.fx-deps-installed" ]]; then
+  echo "[!] WARN: the Python packages were not installed or checked, so the engine may not run. Remove $REPO_ROOT/.venv and run: bash $REPO_ROOT/scripts/bootstrap-deps.sh" >&2
+fi
+
 exit 0

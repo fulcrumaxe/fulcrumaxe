@@ -13,7 +13,7 @@ TMP="$(mktemp -d "${TMPDIR:-/tmp}/project-hooks-XXXXXX")"
 trap 'rm -rf "$TMP"' EXIT
 export AUTONOMOUS_TEAM_STATE_DIR="$TMP/state" AUTONOMOUS_TEAM_REPO=acme/app
 mkdir -p "$TMP/state" "$TMP/bin"
-printf '#!/usr/bin/env bash\nexit 1\n' >"$TMP/bin/gh"
+printf '#!/usr/bin/env bash\ncase "$*" in *pulls*removed*) exit 0 ;; esac\nexit 1\n' >"$TMP/bin/gh"
 chmod +x "$TMP/bin/gh"
 export PATH="$TMP/bin:$PATH"
 
@@ -277,6 +277,15 @@ _assert_eq "notice: said with a project test command" \
   'this change alters what runs on your computer after the merge: "ops/bin/router.sh"' \
   "$(line src/a.py ops/bin/router.sh)"
 _assert_eq "notice: not for other files" "" "$(line src/a.py)"
+# The merge steps' setting: nothing when unset, refused when the script is missing.
+step() { RC=0; OUT="$(bash -c 'source "$0"; ph_script "$1" merge_gate 2>&1' "$SRC/scripts/lib/project-hooks.sh" "$1")" || RC=$?; }
+mkdir -p "$TMP/steps/.autonomous-team"
+printf '{}' >"$TMP/steps/.autonomous-team/config.json"; step "$TMP/steps"
+_assert_eq "a merge step that is not set is nothing" "0 " "$RC $OUT"
+printf '{"project_hooks":{"merge_gate":"g.sh"}}' >"$TMP/steps/.autonomous-team/config.json"; step "$TMP/steps"
+_assert_eq "one that names no script refuses" "2" "$RC"
+: >"$TMP/steps/g.sh"; step "$TMP/steps"
+_assert_eq "one that is there is named" "0 $TMP/steps/g.sh" "$RC $OUT"
 _assert_eq "notice: an empty list is not a check" \
   "what runs on your computer after the merge was not checked (the receipt lists no changed file)" "$(line)"
 _assert_eq "notice: no project folder is not a check" \

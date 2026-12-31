@@ -66,6 +66,73 @@ ph_path() {
   printf '%s/%s\n' "$1" "$value"
 }
 
+# ph_script <root> <key> — the script a step of the merge names, or nothing when
+# not set. 2, with the reason, when it is set and there is no such script.
+ph_script() {
+  local path rc=0
+  path="$(ph_path "$1" "$2")" || rc=$?
+  [[ "$rc" -ne 1 ]] || return 0
+  if [[ "$rc" -eq 0 && -f "$path" ]]; then
+    printf '%s\n' "$path"
+    return 0
+  fi
+  echo "[project-hooks] project_hooks.$2 cannot be used: there is no such script" >&2
+  return 2
+}
+
+# ph_unlike_main <root> [script...] — says it when the config or those scripts,
+# as they count here, are not what the main branch holds (as last fetched).
+# Never refuses.
+ph_unlike_main() {
+  local root="$1" ref file rel differ=""
+  shift
+  for ref in origin/HEAD origin/main origin/master ""; do
+    [[ -z "$ref" ]] || ! git -C "$root" rev-parse -q --verify "$ref^{commit}" >/dev/null 2>&1 || break
+  done
+  if [[ -z "$ref" ]]; then
+    echo "[project-hooks] the main checkout's config and scripts could not be compared with the main branch" >&2
+    return 0
+  fi
+  for file in "$root/.autonomous-team/config.json" "$@"; do
+    rel="${file#"$root"/}"
+    [[ -e "$root/$rel" ]] || git -C "$root" cat-file -e "$ref:$rel" 2>/dev/null || continue
+    git -C "$root" show "$ref:$rel" 2>/dev/null | cmp -s - "$root/$rel" || differ="$differ $rel"
+  done
+  [[ -z "$differ" ]] || echo "[project-hooks] in the main checkout, not as on $ref:$differ" >&2
+}
+
+# A misspelt name would be passed over in silence.
+ph_unknown_keys() {
+  python3 -I - "$1/.autonomous-team/config.json" <<'PYEOF' || true
+import json
+import sys
+
+KNOWN = {"gate1_checker", "merge_gate", "merge_handoff", "post_merge_dir", "routing_ledger",
+         "start_the_day_dir", "test_router", "timeout_seconds"}
+try:
+    with open(sys.argv[1]) as fh:
+        named = list(json.load(fh).get("project_hooks") or {})
+except Exception:
+    sys.exit(0)  # ph_value says what is wrong with the file
+for key in named:
+    if key not in KNOWN:
+        print(f"[project-hooks] WARNING: project_hooks.{key!a} is not a setting and does nothing", file=sys.stderr)
+PYEOF
+}
+
+# ph_loop_refuses <root> — 0, with the reason, when a loop must not merge: the
+# loops go past merge-and-hook.sh, which alone runs a project's merge gate and
+# handoff. So also 0 when the settings cannot be read.
+ph_loop_refuses() {
+  local gate handoff
+  ph_unknown_keys "$1"
+  if gate="$(ph_script "$1" merge_gate)" && handoff="$(ph_script "$1" merge_handoff)"; then
+    ph_unlike_main "$1" ${gate:+"$gate"} ${handoff:+"$handoff"}
+    [[ -n "$gate$handoff" ]] || return 1
+  fi
+  echo "project_hooks.merge_gate or merge_handoff is set or cannot be read; merge with scripts/merge-and-hook.sh"
+}
+
 # _ph_inside <root> <path> — 0 if the path, links followed, is inside the root.
 _ph_inside() {
   python3 -I -c 'import os, sys

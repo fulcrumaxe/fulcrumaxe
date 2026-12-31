@@ -80,8 +80,9 @@ echo "a node install counts only when it ended well"
 new_repo; : > "$R/dashboard/package-lock.json"; mkdir -p "$R/dashboard/node_modules/.bin"
 : > "$R/dashboard/node_modules/.bin/left-over"
 nrun() { : > "$T/calls.log"; run "$T/nobun"; CALLS="$(grep '^npm' "$T/calls.log")"; }
-mk_stub "$T/nobun" npm 1; nrun
-[[ $RC -ne 0 && "$CALLS" == "npm install --no-save "* ]] && ok "a left-over node_modules is not done, and is not emptied" \
+# The comparison with the lock file passes; the install itself fails.
+printf '#!/usr/bin/env bash\necho "npm $*" >> "%s"\n[[ "$1" == ci ]]\n' "$T/calls.log" > "$T/nobun/npm"; chmod +x "$T/nobun/npm"; nrun
+[[ $RC -ne 0 && "$CALLS" == *$'\n'"npm install --no-save"* ]] && ok "a left-over node_modules is not done, and is not emptied" \
   || bad "rc=$RC calls=$CALLS"
 [[ -f "$R/dashboard/node_modules/.bin/left-over" && ! -e "$R/dashboard/node_modules/.fx-deps-installed" ]] \
   && ok "kept, no marker" || bad "node_modules or marker wrong"
@@ -91,6 +92,14 @@ echo changed > "$R/dashboard/package-lock.json"; nrun
 [[ -n "$CALLS" ]] && ok "a new lockfile installs again" || bad "lockfile change skipped"
 rm -rf "$R/dashboard/node_modules"; nrun
 [[ "$CALLS" == "npm ci "* ]] && ok "a fresh folder still uses npm ci" || bad "calls=$CALLS"
+# An npm that, like the real one, refuses "ci --dry-run" for a stale lock file
+# and takes "install --no-save" all the same.
+mkdir -p "$R/dashboard/node_modules"; echo newer > "$R/dashboard/package-lock.json"
+printf '#!/usr/bin/env bash\necho "npm $*" >> "%s"\n[[ "$*" != "ci --dry-run --ignore-scripts" ]]\n' "$T/calls.log" > "$T/nobun/npm"
+rm -f "$R/dashboard/node_modules/.fx-deps-installed"; nrun
+[[ $RC -ne 0 && "$CALLS" == "npm ci --dry-run --ignore-scripts" ]] && grep -q 'do not agree' <<<"$OUT" \
+  && ok "a lock file that does not match stops the run" || bad "rc=$RC calls=$CALLS $OUT"
+mk_stub "$T/nobun" npm 0
 
 echo "a python install counts only when it ended well"
 # A python3 whose "-m venv" makes a venv with a pip of its own. Like the real
@@ -99,7 +108,7 @@ echo "a python install counts only when it ended well"
 cat > "$T/nobun/python3" <<STUB
 #!/usr/bin/env bash
 case "\$*" in
-  "-m venv "*) mkdir -p "\$3/bin"; cp "$T/venv-pip" "\$3/bin/pip"; cp "$T/venv-pip" "\$3/bin/python3" ;;
+  "-m venv "*) mkdir -p "\$3/bin"; : > "\$3/pyvenv.cfg"; cp "$T/venv-pip" "\$3/bin/pip"; cp "$T/venv-pip" "\$3/bin/python3" ;;
 esac
 STUB
 cat > "$T/venv-pip" <<STUB
@@ -128,6 +137,15 @@ echo keep > "$T/target"; rm "$M"; ln -s "$T/target" "$M"
 again; want 0 1 "a linked marker does not count"
 [[ "$(cat "$T/target")" == keep && -f "$M" && ! -L "$M" ]] && ok "and is not written through" || bad "link followed"
 rm "$M"; again --dry-run; want 0 0 "--dry-run runs no pip"
+# A moved project: .venv/bin/pip no longer starts.
+printf '#!/nowhere/python3\n' > "$R/.venv/bin/pip"; again; want 0 1 "a venv whose pip script is broken still installs"
+
+echo "coldstart says at its end that Python was not checked"
+warned() {
+  REPO_ROOT="$R" bash -c 'eval "$(sed -n "/^# The dependency step passed;/,/^fi/p" "$1")"' x "$REPO_ROOT/scripts/coldstart.sh" 2>&1
+}
+grep -q 'may not run' <<<"$(warned)" && bad "warned although installed" || ok "quiet when installed"
+rm "$M"; grep -q 'may not run' <<<"$(warned)" && ok "warns without the marker" || bad "no warning"
 
 echo ""
 echo "passed: $PASS failed: $FAIL"

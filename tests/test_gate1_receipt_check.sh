@@ -425,7 +425,9 @@ _tests_refused "tests: none run" '[]' 'none was run'
 # The loop's merge paths take a PR on its labels; they ask this instead.
 STATE_T="$(mktemp -d)"
 _recorded() {
-  STEP5_TEST_MODE=1 GATE1_RECEIPT_STATE_DIR="$STATE_T" GATE1_RECEIPT_HEAD_SHA_20031="$1" GATE1_RECEIPT_PR_BODY_20031="Gate 1: PASS" bash -c \
+  # A gh that answers nothing: the pull request's file list has no removed test.
+  printf '#!/bin/sh\nexit 0\n' >"$STATE_T/gh"; chmod +x "$STATE_T/gh"
+  PATH="$STATE_T:$PATH" STEP5_TEST_MODE=1 GATE1_RECEIPT_STATE_DIR="$STATE_T" GATE1_RECEIPT_HEAD_SHA_20031="$1" GATE1_RECEIPT_PR_BODY_20031="Gate 1: PASS" bash -c \
     'source "$0"; gate1_loop_refuses 20031 test/repo; rc=$?; printf "%s %s" "$rc" "$GATE1_RECEIPT_CHECK_REASON"' "$LIB" 2>&1
 }
 _receipt_for_loop() { # <tests_run> <partial>: written for PR 20031
@@ -472,8 +474,10 @@ STATE_BASE="$(mktemp -d)"
 STATE_T="$STATE_BASE/state [old] *"
 mkdir -p "$STATE_T" "$PROJ_T/.autonomous-team"
 git -C "$PROJ_T" init -q
+mkdir -p "$STATE_BASE/quiet"
+printf '#!/bin/sh\nexit 0\n' >"$STATE_BASE/quiet/gh"; chmod +x "$STATE_BASE/quiet/gh"
 _refuses() {
-  STEP5_TEST_MODE=1 GATE1_RECEIPT_STATE_DIR="$STATE_T" GATE1_RECEIPT_HEAD_SHA_20031="$1" GATE1_RECEIPT_PR_BODY_20031="Gate 1: PASS" bash -c \
+  PATH="$STATE_BASE/quiet:$PATH" STEP5_TEST_MODE=1 GATE1_RECEIPT_STATE_DIR="$STATE_T" GATE1_RECEIPT_HEAD_SHA_20031="$1" GATE1_RECEIPT_PR_BODY_20031="Gate 1: PASS" bash -c \
     'source "$0"; gate1_loop_refuses 20031 test/repo "$1"; rc=$?; printf "%s %s%s" "$rc" "$GATE1_LOOP_HEAD" "$GATE1_RECEIPT_CHECK_REASON"' "$LIB" "$PROJ_T" 2>&1
 }
 _expect() { # <name> <head> <glob for the answer>
