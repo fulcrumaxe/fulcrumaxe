@@ -321,6 +321,7 @@ if ! hook_event_has_step "discussion_close"; then
   # are restored to it right after the loop.
   PRIMARY_DISC_ID=""
   PRIMARY_CURRENT_BODY=""
+  PRIMARY_DISC_PARTIAL=true
   PRIMARY_CAPTURED=false
   # END D#2372 discussion-targeting-fix
   for DISCUSSION in "${DISCUSSIONS[@]}"; do
@@ -411,15 +412,14 @@ print('\n'.join(n.get('body', '') for n in nodes))
           UPDATED_BODY=$(printf '%s' "$CURRENT_BODY" | python3 "$REPO_ROOT/fx_engine/discussion_status.py" set-status --stdin DONE 2>/dev/null)
           SET_STATUS_RC=$?
           if [[ "$SET_STATUS_RC" -eq 0 && -n "$UPDATED_BODY" && "$UPDATED_BODY" != "$CURRENT_BODY" ]]; then
-            ESCAPED_BODY=$(printf '%s' "$UPDATED_BODY" | python3 -c "import json,sys; print(json.dumps(sys.stdin.read()))" 2>/dev/null || echo "")
-            if [[ -n "$ESCAPED_BODY" ]]; then
-              gh api graphql \
-                -f query="mutation { updateDiscussion(input:{discussionId:\"$DISC_ID\", body:$ESCAPED_BODY}) { discussion { id } } }" \
-                2>/dev/null \
-                || echo "[post-merge-hook] Warning: updateDiscussion STATUS mutation failed (non-fatal)" >&2
-              echo "[post-merge-hook] Discussion #$DISCUSSION STATUS updated to DONE"
-              CURRENT_BODY="$UPDATED_BODY"
-            fi
+            # The body goes on stdin: one argument is limited to 128 KiB.
+            printf '%s' "$UPDATED_BODY" | gh api graphql \
+              -f query='mutation($id:ID!,$body:String!){ updateDiscussion(input:{discussionId:$id, body:$body}) { discussion { id } } }' \
+              -f id="$DISC_ID" -F body=@- \
+              2>/dev/null \
+              || echo "[post-merge-hook] Warning: updateDiscussion STATUS mutation failed (non-fatal)" >&2
+            echo "[post-merge-hook] Discussion #$DISCUSSION STATUS updated to DONE"
+            CURRENT_BODY="$UPDATED_BODY"
           else
             echo "[post-merge-hook] Discussion #$DISCUSSION STATUS not updated (unanchored or set-status failed, rc=$SET_STATUS_RC — non-fatal)"
           fi
@@ -472,6 +472,7 @@ print('\n'.join(n.get('body', '') for n in nodes))
     if [[ "$PRIMARY_CAPTURED" != "true" ]]; then
       PRIMARY_DISC_ID="$DISC_ID"
       PRIMARY_CURRENT_BODY="$CURRENT_BODY"
+      PRIMARY_DISC_PARTIAL="$_DISC_PARTIAL"
       PRIMARY_CAPTURED=true
     fi
     # END D#2372 discussion-targeting-fix
@@ -485,6 +486,7 @@ print('\n'.join(n.get('body', '') for n in nodes))
   DISCUSSION="$FIRST_DISCUSSION"
   DISC_ID="$PRIMARY_DISC_ID"
   CURRENT_BODY="$PRIMARY_CURRENT_BODY"
+  _DISC_PARTIAL="$PRIMARY_DISC_PARTIAL"
   # END D#2372 discussion-targeting-fix
 fi
 
@@ -559,6 +561,12 @@ if ! hook_event_has_step "completion_block"; then
     detect_umbrella "$CURRENT_BODY"
     discussion_close_decision "$CURRENT_BODY" "$MERGED_FOR_CB" "$UMBRELLA_IS_UMBRELLA" "${SPEC_COMMENTS_TEXT:-}"
 
+    # The same hold as the close step: a partial read never writes the block.
+    if [[ "${_DISC_PARTIAL:-true}" == "true" && "$CLOSE_DECISION" == "close" ]]; then
+      CLOSE_DECISION="hold"
+      CLOSE_REASON="the comment read was incomplete, so a later planned_prs declaration may have been missed"
+    fi
+
     WRITE_COMPLETION=true
     if [[ "$CLOSE_DECISION" != "close" ]]; then
       echo "[post-merge-hook] Discussion #$DISCUSSION: skipping completion_block — $CLOSE_REASON"
@@ -595,24 +603,22 @@ except Exception as e:
             "$ACTUAL_HOURS" "$PR_MERGED_AT" "$PR")
 
           # Remove any existing COMPLETION block, then append fresh one
-          UPDATED_BODY=$(python3 -c "
+          UPDATED_BODY=$(printf '%s' "$CURRENT_BODY" | python3 -c "
 import sys, re
-body = sys.argv[1]
-block = sys.argv[2]
+body = sys.stdin.read()
+block = sys.argv[1]
 # Strip existing block (including optional leading newline)
 cleaned = re.sub(r'\n?<!-- COMPLETION -->.*?<!-- /COMPLETION -->', '', body, flags=re.DOTALL)
 print(cleaned.rstrip() + block)
-" "$CURRENT_BODY" "$COMPLETION_BLOCK" 2>/dev/null || echo "")
+" "$COMPLETION_BLOCK" 2>/dev/null || echo "")
 
           if [[ -n "$UPDATED_BODY" ]]; then
-            ESCAPED_BODY=$(printf '%s' "$UPDATED_BODY" | python3 -c "import json,sys; print(json.dumps(sys.stdin.read()))" 2>/dev/null || echo "")
-            if [[ -n "$ESCAPED_BODY" ]]; then
-              gh api graphql \
-                -f query="mutation { updateDiscussion(input:{discussionId:\"$DISC_ID\", body:$ESCAPED_BODY}) { discussion { id } } }" \
-                2>/dev/null \
-                || echo "[post-merge-hook] Warning: updateDiscussion COMPLETION block failed (non-fatal)" >&2
-              echo "[post-merge-hook] Discussion #$DISCUSSION COMPLETION block written (actual_hours=$ACTUAL_HOURS)"
-            fi
+            printf '%s' "$UPDATED_BODY" | gh api graphql \
+              -f query='mutation($id:ID!,$body:String!){ updateDiscussion(input:{discussionId:$id, body:$body}) { discussion { id } } }' \
+              -f id="$DISC_ID" -F body=@- \
+              2>/dev/null \
+              || echo "[post-merge-hook] Warning: updateDiscussion COMPLETION block failed (non-fatal)" >&2
+            echo "[post-merge-hook] Discussion #$DISCUSSION COMPLETION block written (actual_hours=$ACTUAL_HOURS)"
           fi
         else
           echo "[post-merge-hook] Warning: could not compute actual_hours for Discussion #$DISCUSSION (non-fatal)" >&2

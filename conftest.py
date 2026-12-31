@@ -74,6 +74,9 @@ except OSError:  # no home to write in
     _HOME = tempfile.mkdtemp(prefix="fx-test-home-")
 os.environ["HOME"] = _HOME
 os.environ.pop("XDG_CONFIG_HOME", None)
+# With that home git finds no login, and would open the desktop's password
+# window through SSH_ASKPASS: it fails instead.
+os.environ.update(GIT_TERMINAL_PROMPT="0", GIT_ASKPASS="true", SSH_ASKPASS="")
 # The same for runtime state: a shell that names the real state folder would
 # have the tests, and the servers they start, write to it (a budget reset among
 # other things).
@@ -163,3 +166,4 @@ else:
         return _client_ws(self, _urljoin("ws://127.0.0.1:18099", url), *args, **kwargs)
 
     _TestClient.__init__, _TestClient.websocket_connect = _init, _websocket_connect
+

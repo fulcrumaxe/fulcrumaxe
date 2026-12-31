@@ -106,6 +106,7 @@ def _run_auto_plan(tmp_path: Path, payload_text: str, date: str) -> tuple[int, s
     _write_stub_gh(bin_dir, payload_file)
 
     plan_file = REPO_ROOT / ".autonomous-team" / f"PLAN-{date}.md"
+    plan_file.parent.mkdir(exist_ok=True)  # absent in a fresh clone
     plan_file.unlink(missing_ok=True)
 
     env = dict(os.environ)

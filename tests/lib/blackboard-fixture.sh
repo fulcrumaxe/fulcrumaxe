@@ -29,6 +29,9 @@
 #   source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/blackboard-fixture.sh"
 #   BB_PR_STATE_DIR="$(blackboard_pr_state_dir "$REPO_ROOT")" || exit 1
 
+# No test may open the desktop's password window: git fails instead of asking.
+export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=true SSH_ASKPASS=
+
 blackboard_pr_state_dir() {
   local repo_root="${1:?blackboard_pr_state_dir: repo root argument required}"
   local root
