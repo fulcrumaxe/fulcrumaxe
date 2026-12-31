@@ -26,7 +26,7 @@ printf '{"repo":"acme/app"}\n' > "$ROOT/.autonomous-team/project.json"
 
 cat > "$ROOT/scripts/lib/two-gate-check.sh" <<'EOF'
 check_two_gate_markers() { TWO_GATE_FAIL_REASON="no markers"; return "${STUB_TWO_GATE_RC:-0}"; }
-gate1_receipt_check() { GATE1_RECEIPT_CHECK_STATE=ok; GATE1_RECEIPT_CHECK_REASON=""; }
+gate1_receipt_check() { GATE1_RECEIPT_CHECK_STATE=ok; GATE1_RECEIPT_CHECK_REASON=""; GATE1_RECEIPT_CHECK_NOTICE="${STUB_NOTICE:-}"; }
 EOF
 cat > "$ROOT/scripts/lib/ci-status-check.sh" <<'EOF'
 CI_MAX_WAIT_SECONDS=1
@@ -155,11 +155,14 @@ fi
 [ -n "${STUB_PAGES:-}" ] || exit 1
 [[ "$2" == repos/acme/app/pulls/7/files* ]] || exit 1
 while [ "$1" != --jq ]; do shift; done
-for page in $STUB_PAGES; do jq -r "$2" "$page" || exit 1; done
+for page in $STUB_PAGES; do
+  if [ "$page" = diffed ]; then jq -nr --arg f "$STUB_DIFF" "[{filename: \$f}] | $2"; else jq -r "$2" "$page" || exit 1; fi
+done
 EOF
 chmod +x "$TMP/diffbin/gh"
 _assert_eq "predicate: touched" "0" "$(_touched dashboard/a.ts)"
-_assert_eq "predicate: not touched" "1" "$(_touched src/a.ts)"
+_assert_eq "predicate: not touched" "1" "$(STUB_PAGES=diffed _touched src/a.ts)"
+_assert_eq "predicate: old names unread refuses" "2" "$(_touched src/a.ts)"
 _assert_eq "predicate: unreadable" "2" "$(_touched fail)"
 
 # The diff is refused above 300 files; the file list answers instead.
@@ -172,6 +175,15 @@ _assert_eq "406, list without dashboard" "1" "$(_listed "$TMP/p1.json" "$TMP/p2.
 _assert_eq "406, dashboard only on page 2" "0" "$(_listed "$TMP/p1.json" "$TMP/dash.json")"
 _assert_eq "406, a rename out of dashboard" "0" "$(_listed "$TMP/moved.json")"
 _assert_eq "diff and list both fail" "2" "$(_listed)"
+_page none 0
+_assert_eq "406, an empty list is not a read" "2" "$(_listed "$TMP/none.json")"
+_assert_eq "diff reads, a rename out of dashboard" "0" "$(STUB_PAGES="$TMP/moved.json" _touched src/a.ts)"
+# The names Gate 1 is given.
+_names() { env PATH="$TMP/diffbin:$PATH" STUB_DIFF=x STUB_PAGES="$*" bash -c \
+  'source "$0"; pr_changed_names acme/app 7' "$REPO_ROOT/scripts/lib/pr-files.sh" 2>/dev/null; echo "rc=$?"; }
+_page guard 0 notes/guard.md scripts/guard.sh
+_assert_eq "gate 1 gets both names of a rename" "notes/guard.md scripts/guard.sh rc=0 " "$(_names "$TMP/guard.json" | tr '\n' ' ')"
+_assert_eq "gate 1: an empty list is not a read" "rc=1" "$(_names "$TMP/none.json" | tail -1)"
 _assert_eq "3000 files may be incomplete: the label decides" "0" "$(_listed $(for _i in $(seq 30); do echo "$TMP/p1.json"; done))"
 _assert_eq "2999 files are a whole list" "1" "$(_listed $(for _i in $(seq 29); do echo "$TMP/p1.json"; done) <(jq -n '[range(99) | {filename: "x\(.)"}]'))"
 
@@ -204,6 +216,10 @@ run_mah -- --check-only --force-no-ci --bypass-reason why --force-no-two-gate
 _assert_eq "force flags" "1 overridden overridden false" "$RC $(gate ci) $(gate two_gate) $(field .ok)"
 _assert_eq "force flags listed" "--force-no-two-gate --force-no-ci" "$(field '.force_flags | join(" ")')"
 wrote_nothing "force flags"
+
+# The forced path asks the receipt check without the gate; the answer says it too.
+run_mah STUB_NOTICE=guarded -- --check-only --force-no-two-gate --bypass-reason why
+_assert_eq "the notice is in the answer" "guarded" "$(field .notice)"
 
 run_mah STUB_DASHBOARD_RC=0 STUB_LABELS="code-review-passed browser-test-passed" -- --check-only
 _assert_eq "dashboard PR with its label" "0 passed" "$RC $(gate browser_test)"

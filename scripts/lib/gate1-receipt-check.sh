@@ -220,7 +220,7 @@ PYEOF
 # itself needs more than one line — callers must not assume exactly two
 # lines back).
 _g1rc_decide() {
-  python3 - "$@" <<'PYEOF'
+  G1RC_LIB="$_G1RC_SCRIPT_DIR" python3 - "$@" <<'PYEOF'
 import fnmatch
 import json
 import os
@@ -487,36 +487,14 @@ MANIFESTS = ("package.json", "package-lock.json", "npm-shrinkwrap.json", "compos
              "wrangler.json", "app.json", "manifest.json", "renovate.json", "*.config.json")
 STEERING_NAMES = ("claude.md", "agents.md", "skill.md")
 STEERING_DIRS = ("agents", "skills", "commands", "prompts", "hooks", "scripts", "loop-bootstrap")
-project_root = posixpath.dirname(posixpath.dirname(config_file)) if config_file else ""
-
-
-def resolved(path):
-    """Where a path of the project really leads, links followed, from its root."""
-    if not project_root or not path:
-        return path
-    root = os.path.realpath(project_root)
-    return posixpath.relpath(os.path.realpath(os.path.join(root, path)), root)
-
+sys.path.insert(0, os.environ["G1RC_LIB"])
+from guarded_files import Guarded  # noqa: E402
 
 # The config, the ledger and every file the config names as a hook.
-own_files = [".autonomous-team/config.json"]
-if config_file:
-    if project_ledger_path:
-        own_files.append(norm(posixpath.relpath(project_ledger_path, project_root)))
-    try:
-        with open(config_file) as f:
-            config = json.load(f)
-        named = list((config.get("project_hooks") or {}).values())
-        named.append(config.get("plane_mirror_scan_hook"))
-        own_files += [norm(v) for v in named if isinstance(v, str)]
-    except Exception:
-        patterns = {}
-own_files += [resolved(own) for own in own_files]
-
-
-def own_file(path):
-    return any(p == own or p.startswith(own + "/")
-               for p in (path, resolved(path)) for own in own_files)
+own_files = Guarded(config_file)
+if not own_files.readable:
+    patterns = {}
+resolved = own_files.resolved
 
 
 def guarded(path):
@@ -527,7 +505,7 @@ def guarded(path):
             or low[-1] in STEERING_NAMES
             or any(p in STEERING_DIRS for p in low[:-1])
             or any(fnmatch.fnmatchcase(low[-1], m) for m in MANIFESTS)
-            or own_file(path))
+            or path in own_files)
 
 
 def covered_by_pattern(path):
@@ -550,7 +528,7 @@ if null_entries:
     paths = [norm(r.get("file", "")) for r in null_entries]
     uncovered = [p for p in paths
                  if not reason_given(ledger.get(p)) and not covered_by_pattern(p)]
-    unledgered = [p for p in uncovered if not real_entries or own_file(p)]
+    unledgered = [p for p in uncovered if not real_entries or p in own_files]
     if uncovered and not unledgered:
         print("[gate1-receipt] no test covers: " + ", ".join(uncovered), file=sys.stderr)
     if unledgered:
@@ -579,7 +557,42 @@ emit("ok", "authorized")
 PYEOF
 }
 
+# _g1rc_notice <routing-json> — sets and prints GATE1_RECEIPT_CHECK_NOTICE when
+# a changed file in it decides what runs on this computer, or when that cannot
+# be worked out.
+_g1rc_notice() {
+  local altered
+  _g1rc_noticed=1
+  if [ -z "$1" ] || ! altered="$(printf '%s' "$1" |
+    python3 -I "$_G1RC_SCRIPT_DIR/guarded_files.py" "$(_g1rc_project_config)" --shown)"; then
+    GATE1_RECEIPT_CHECK_NOTICE="what runs on your computer after the merge was not checked (the reason is above)"
+  elif [ -n "$altered" ]; then
+    GATE1_RECEIPT_CHECK_NOTICE="this change alters what runs on your computer after the merge: $altered"
+  else
+    return 0
+  fi
+  echo "[gate1-receipt] $GATE1_RECEIPT_CHECK_NOTICE" >&2
+}
+
+# The same from the pull request's own file list, for when no receipt names them.
+_g1rc_notice_from_pr() {
+  local names routing=""
+  if names="$(source "$_G1RC_SCRIPT_DIR/pr-files.sh" && pr_changed_names "$2" "$1")"; then
+    routing="$(printf '%s' "$names" |
+      python3 -I -c 'import json, sys; print(json.dumps([{"file": f} for f in sys.stdin.read().split("\n") if f]))')"
+  fi
+  _g1rc_notice "$routing"
+}
+
 gate1_receipt_check() {
+  GATE1_RECEIPT_CHECK_NOTICE=""
+  local _g1rc_noticed="" _g1rc_rc=0
+  _g1rc_check "$@" || _g1rc_rc=$?
+  [ -n "$_g1rc_noticed" ] || _g1rc_notice_from_pr "$1" "$2"
+  return "$_g1rc_rc"
+}
+
+_g1rc_check() {
   GATE1_RECEIPT_CHECK_REASON=""
   GATE1_RECEIPT_CHECK_STATE=""
   local pr="$1" repo="$2" pinned="${3:-}"
@@ -643,6 +656,13 @@ gate1_receipt_check() {
     GATE1_RECEIPT_CHECK_REASON="$(_g1rc_unpushed "")Gate 1 receipt absent for PR #$pr: $(_g1rc_run_line "$pr")"
     return 1
   fi
+
+  # Said whatever the verdict: a project's own test command takes every file,
+  # so for its guarded files this line is all there is.
+  local routing
+  routing="$(printf '%s' "$receipt_json" |
+    python3 -I -c 'import json, sys; print(json.dumps(json.load(sys.stdin)["head_reported"]["routing"]))' 2>/dev/null)"
+  [ -z "$routing" ] || _g1rc_notice "$routing"
 
   local ledger_path result state reason
   ledger_path="$(_g1rc_ledger_path)"
@@ -732,7 +752,9 @@ gate1_loop_refuses() {
     GATE1_RECEIPT_CHECK_REASON="$(_g1rc_unpushed "$root")$GATE1_RECEIPT_CHECK_REASON"
     return 0
   fi
-  if ! gate1_receipt_check "$pr" "$repo"; then
+  # Without the line about what runs after the merge: the merge check that
+  # follows a pass says it.
+  if ! _g1rc_check "$pr" "$repo"; then
     if [ "$GATE1_RECEIPT_CHECK_STATE" = "absent" ] && gate1_receipt_validate_sha "$GATE1_RECEIPT_CHECK_HEAD"; then
       GATE1_RECEIPT_CHECK_REASON="Gate 1: $(_g1rc_run_line "$pr")"
     fi

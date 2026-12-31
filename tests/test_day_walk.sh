@@ -81,6 +81,7 @@ case "$A" in
   "api repos/acme/widget/branches/main"*) git --git-dir="$STUB_ORIGIN" rev-parse main ;;
   *"--json files,changedFiles"*) echo '{"files":[],"changedFiles":0}' ;;
   "pr diff"*) echo README.md ;;
+  *"/pulls/"*"/files"*'"F:"'*) echo F:README.md ;;
   "pr merge"*) echo "$A" >> "$STUB_LOG/merged" ;;
   *) echo "gh stub: unhandled: $A" >&2; exit 1 ;;
 esac

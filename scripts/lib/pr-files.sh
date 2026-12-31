@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# scripts/lib/pr-files.sh — what a pull request changes. Sourced, defines
+# functions only.
+#
+# pr_changed_names <owner/name> <number> prints every changed path, the old name
+# of a rename too (`gh pr diff` leaves those out, is refused above 300 files and
+# `gh pr view --json files` stops at 100).
+#   0  the whole list
+#   1  not read, or nothing listed
+#   3  GitHub's limit of 3000 files is reached, so the list may be incomplete
+# Says why on stderr.
+
+pr_changed_names() {
+  local out line count=0
+  out="$(gh api "repos/$1/pulls/$2/files?per_page=100" --paginate \
+    --jq '.[] | "F:" + .filename, (if .previous_filename then "P:" + .previous_filename else empty end)')" \
+    || { echo "the files of PR #$2 could not be read from GitHub" >&2; return 1; }
+  [[ -n "$out" ]] || { echo "PR #$2 changes no file" >&2; return 1; }
+  while IFS= read -r line; do
+    case "$line" in
+      F:*) count=$((count + 1)) ;;
+      P:*) ;;
+      *) echo "PR #$2 has a file name that cannot be read line by line" >&2; return 1 ;;
+    esac
+    printf '%s\n' "${line:2}"
+  done <<<"$out"
+  [[ "$count" -lt 3000 ]] || { echo "PR #$2 has 3000 files or more, GitHub lists no further" >&2; return 3; }
+}

@@ -479,6 +479,18 @@ test_item9_generic_bash_suite_is_bounded() {
   teardown
 }
 
+test_guarded_file_is_named_in_the_manifest() {
+  setup
+  cp "$REPO_ROOT"/scripts/lib/{project-hooks.sh,project-root.sh,fx-paths.sh,guarded_files.py} "$TEST_DIR/scripts/lib/"
+  mkdir -p "$TEST_DIR/.autonomous-team" && echo '{}' >"$TEST_DIR/.autonomous-team/config.json"
+  GH_FILES=$'.autonomous-team/config.json\nREADME.md'
+  local got
+  got=$(manifest_json "$(run_script 2082)" | "$REAL_PYTHON3" -c 'import json, sys; print(json.load(sys.stdin).get("alters_what_runs"))')
+  if [ "$got" = "['.autonomous-team/config.json']" ]; then pass "a guarded file is named in the manifest"
+  else fail "a guarded file is named in the manifest" "got $got: $(tail -3 "$TEST_DIR/stderr.log")"; fi
+  teardown
+}
+
 test_item10_denylisted_suite_reported_skipped_with_reason() {
   setup
   # Real denylist entry baked into the copied script — no fixture needed,
@@ -928,6 +940,7 @@ test_d2634_item1_prompt_builder_routes_to_pytest_and_e2e
 test_d2634_item2_spawn_payload_and_spawn_agent_route_to_e2e
 test_d2634_item3_template_only_does_not_route_to_e2e
 test_d2634_item4_mutation_deleting_arm_turns_item1_red
+test_guarded_file_is_named_in_the_manifest
 
 REAL_ROWS_AFTER=$(real_flaky_history_rows)
 if [ "$REAL_ROWS_AFTER" = "$REAL_ROWS_BEFORE" ]; then

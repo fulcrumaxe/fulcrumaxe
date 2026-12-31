@@ -163,6 +163,13 @@ if (isinstance(measured_tree, dict)
         and (manifest.get("project_tests") or {}).get("gate_unreadable") is True):
     measured_tree = {**measured_tree, "project_gate_unreadable": True}
 
+# For the reader of the receipt; no verdict rests on them. Inside measured_tree,
+# which readers take keys from as they need: an older engine sharing the state
+# folder refuses a new key anywhere else.
+for key in ("no_test_covers", "alters_what_runs"):
+    if isinstance(measured_tree, dict) and manifest.get(key):
+        measured_tree = {**measured_tree, key: manifest[key]}
+
 head_reported = {
     "routing": manifest.get("routing", []),
     "tests_run": manifest.get("tests_run", []),

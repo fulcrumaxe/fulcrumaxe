@@ -49,6 +49,7 @@ case "$A" in
     printf 'HTTP/2.0 404 Not Found\r\n\r\n{"message":"Not Found"}\n'; exit 1 ;;
   "api repos/acme/widget/pulls/77 --jq .number") echo 77 ;;
   "api repos/acme/widget/pulls/77 --jq .head.sha") echo "$head_now" ;;
+  *"/pulls/77/files"*'"F:"'*) echo F:README.md ;;
   *"/pulls/77/files"*) echo "1 0 0" ;;
   *"actions/runs?head_sha="*) echo "1 1 0" ;;
   *"contents/.github/workflows/"*) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;

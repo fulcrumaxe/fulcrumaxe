@@ -692,6 +692,9 @@ jobs:
       - name: A merge is refused when the recorded tests failed
         run: AUTONOMOUS_TEAM_STATE_DIR="$(mktemp -d)" bash tests/test_gate1_receipt_check.sh
 
+      - name: The receipt check reads what the receipt writer wrote
+        run: bash tests/test_gate1_writer_and_check.sh
+
       - name: A test run without a result leaves no earlier one standing
         run: bash tests/test_gate1_invoke.sh
 

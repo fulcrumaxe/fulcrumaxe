@@ -39,24 +39,24 @@ fi
 
 # Read the whole list first: a failed read must not answer "not touched", and
 # with pipefail a `grep -q` that stops early can fail the pipeline too.
-if _FILES="$(gh pr diff --name-only "$PR" --repo "$_REPO")"; then
-  grep -q '^dashboard/' <<<"$_FILES" && exit 0 || exit 1
-fi
+_DIFF_RC=0
+_FILES="$(gh pr diff --name-only "$PR" --repo "$_REPO")" || _DIFF_RC=$?
+[[ "$_DIFF_RC" -ne 0 ]] || ! grep -q '^dashboard/' <<<"$_FILES" || exit 0
 
-# GitHub refuses that diff above 300 files. The file list goes to 3000, and
-# carries the old name of a rename. One line per page: files, dashboard ones.
-_unread() {
+# The diff shows only new names, and GitHub refuses it above 300 files. The file
+# list has the old names too.
+# shellcheck source=scripts/lib/pr-files.sh
+source "$SCRIPT_DIR/lib/pr-files.sh"
+_RC=0
+_NAMES="$(pr_changed_names "$_REPO" "$PR")" || _RC=$?
+if [[ "$_RC" -eq 3 ]]; then
+  echo "[check-pr-dashboard-touched] PR #${PR} is at GitHub's limit of 3000 files, so the list may be incomplete: it is treated as touching dashboard/. The browser-test-passed label settles it." >&2
+  exit 0
+fi
+if [[ "$_RC" -ne 0 ]]; then
+  # A diff that read and names nothing: there is nothing to have renamed.
+  [[ "$_DIFF_RC" -eq 0 && -z "$_FILES" ]] && exit 1
   echo "[check-pr-dashboard-touched] ERROR: could not read the changed files of PR #${PR}." >&2
   exit 2
-}
-_PAGES="$(gh api "repos/${_REPO}/pulls/${PR}/files?per_page=100" --paginate \
-  --jq '"\(length) \([.[] | select((.filename | startswith("dashboard/")) or ((.previous_filename // "") | startswith("dashboard/")))] | length)"')" || _unread
-_TOTAL=0 _HITS=0
-while read -r _n _h; do
-  [[ "$_n" =~ ^[0-9]+$ && "$_h" =~ ^[0-9]+$ ]] || _unread
-  _TOTAL=$((_TOTAL + _n)) _HITS=$((_HITS + _h))
-done <<<"$_PAGES"
-[ "$_HITS" -eq 0 ] || exit 0
-[ "$_TOTAL" -lt 3000 ] && exit 1
-echo "[check-pr-dashboard-touched] PR #${PR} lists ${_TOTAL} files, GitHub's limit, so the list may be incomplete: it is treated as touching dashboard/. The browser-test-passed label settles it." >&2
-exit 0
+fi
+grep -q '^dashboard/' <<<"$_NAMES" && exit 0 || exit 1
