@@ -56,6 +56,10 @@ PP_ERR=""
 _pp_err() { echo "plane-parity: $*" >&2; }
 
 _pp_load_resolvers() {
+  if ! declare -F fx_own_project_root >/dev/null 2>&1; then
+    # shellcheck source=scripts/lib/project-root.sh
+    source "$_PP_LIB_DIR/project-root.sh"
+  fi
   if ! declare -F _repo_config_field >/dev/null 2>&1; then
     # shellcheck source=scripts/lib/repo-resolve.sh
     source "$_PP_LIB_DIR/repo-resolve.sh"
@@ -67,7 +71,7 @@ _pp_load_resolvers() {
 pp_mirror_on() {
   _pp_load_resolvers
   local root code_repo
-  root="$(_repo_project_root)"
+  root="$(fx_own_project_root)"
   python3 -I -c '
 import json, sys
 try:
@@ -306,7 +310,7 @@ pp_check() {
 _pp_sync_hook() {
   local tree="$1" root hook out rc=0 changed path
   _pp_load_resolvers
-  root="$(_repo_project_root)"
+  root="$(fx_own_project_root)"
   hook="$(_repo_config_field plane_mirror_sync_hook)"
   if [[ -z "${hook//[[:space:]]/}" ]]; then
     printf '%s\n' "$tree"

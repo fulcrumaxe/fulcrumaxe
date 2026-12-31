@@ -51,6 +51,10 @@ if [[ -f "$SCRIPT_DIR/seed-memories.sh" && -d "$REPO_ROOT/templates/memory-seed"
   fi
 fi
 source "$SCRIPT_DIR/lib/repo-resolve.sh"
+# A project that mirrors a public repository must be completely set up for it.
+# shellcheck source=scripts/lib/plane-config.sh
+source "$SCRIPT_DIR/lib/plane-config.sh"
+pc_assert_mirror "$OWN_ROOT" || { echo "start-the-day: refusing to run (see above)." >&2; exit 1; }
 REPO="$(_resolve_repo)"
 REPO_OWNER="${REPO%%/*}"
 REPO_NAME="${REPO##*/}"
@@ -346,6 +350,9 @@ else
     exit 1
   fi
 fi
+
+# Silent unless "plane_mirror" is on; a difference is for the day to sort out.
+pc_parity_report "$OWN_ROOT" || true
 
 # ── 2. Verify external state dir intact ──────────────────────────────────────
 echo ""

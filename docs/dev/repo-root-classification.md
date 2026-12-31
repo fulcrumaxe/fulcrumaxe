@@ -12,10 +12,10 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 2007 |
+| engine | 2008 |
 | project | 423 |
-| unclear | 1322 |
-| files | 710 |
+| unclear | 1324 |
+| files | 711 |
 
 | File | engine | project | unclear |
 |---|---|---|---|
@@ -540,7 +540,8 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_own_folder_untouched.sh | 0 | 1 | 2 |
 | tests/test_panel_helpers_repo_scope.sh | 3 | 0 | 2 |
 | tests/test_panel_quorum.sh | 3 | 0 | 3 |
-| tests/test_plane_parity.sh | 4 | 0 | 0 |
+| tests/test_plane_config.sh | 2 | 0 | 1 |
+| tests/test_plane_parity.sh | 3 | 0 | 1 |
 | tests/test_plane_prose_ratchet.py | 1 | 2 | 1 |
 | tests/test_planned_prs_gate.sh | 2 | 0 | 1 |
 | tests/test_planned_prs_label.sh | 3 | 0 | 0 |

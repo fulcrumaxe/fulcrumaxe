@@ -87,7 +87,7 @@ new_world() {
   git -C "$W" fetch -q code-plane
   # The script reads the config of the project it sits in.
   mkdir -p "$W/scripts/lib"
-  cp "$LIB" "$REPO_ROOT/scripts/lib/repo-resolve.sh" "$W/scripts/lib/"
+  cp "$REPO_ROOT"/scripts/lib/{plane-parity,repo-resolve,project-root,fx-paths}.sh "$W/scripts/lib/"
   config "$ON"
 }
 config() { printf '%s\n' "$1" > "$W/.autonomous-team/config.json"; }
