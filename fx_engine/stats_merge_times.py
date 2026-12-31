@@ -8,7 +8,8 @@ page fails, nothing is changed. Running it again changes nothing more.
 A stored row carries only a number, and a second repository can use the same
 numbers, so a row is corrected only when it was written from five minutes
 before to two days after a merge of that number, from whichever repository
-merged it nearest to the row.
+merged it nearest to the row. Only when no merge fits that way may the row be
+up to 65 minutes early (some rows carry a clock an hour behind).
 
     python3 fx_engine/stats_merge_times.py
 """
@@ -27,6 +28,7 @@ if _ENGINE_ROOT not in sys.path:
 
 METRIC = "time_to_merge_seconds"
 BEFORE_S, AFTER_S = 300, 2 * 86400
+EARLY_S = 65 * 60  # the last resort, for a row no merge fits within BEFORE_S
 NEW_STORE_DAYS = 7  # with no row yet, how far back merged PRs are added
 
 
@@ -63,17 +65,22 @@ def repair(conn, merged: dict[int, tuple[float, float]],
              (datetime.now(timezone.utc) - timedelta(days=NEW_STORE_DAYS)).timestamp())
     conn.execute("BEGIN TRANSACTION")
     for written, ts, tags, value in rows:
-        number = str((json.loads(tags) if tags else {}).get("pr", ""))
-        if not number.isdigit():
+        try:
+            number = str(json.loads(tags).get("pr", "")) if tags else ""
+        except (ValueError, AttributeError):  # one odd row is skipped, not the repair
             continue
-        # The merge of this number, in either repository, nearest to the row.
-        near = [(abs(written - found[int(number)][0]), mine, found[int(number)][1])
+        if not (number.isascii() and number.isdigit()):
+            continue
+        # The merge of this number, in either repository, nearest to the row;
+        # one the row is early for by more than BEFORE_S comes last.
+        near = [(written < found[int(number)][0] - BEFORE_S,
+                 abs(written - found[int(number)][0]), mine, found[int(number)][1])
                 for mine, found in ((True, merged), (False, other))
                 if int(number) in found
-                and found[int(number)][0] - BEFORE_S <= written <= found[int(number)][0] + AFTER_S]
+                and found[int(number)][0] - EARLY_S <= written <= found[int(number)][0] + AFTER_S]
         if not near:
             continue
-        _, mine, seconds = min(near)
+        _, _, mine, seconds = min(near)
         if mine:
             have.add(int(number))
         if abs(value - seconds) >= 1:
@@ -96,7 +103,8 @@ def repair(conn, merged: dict[int, tuple[float, float]],
 
 
 def main() -> int:
-    from fx_engine import _repo, agent_run_measured, stats_check  # noqa: PLC0415
+    from fx_engine import _repo, stats_check, stats_writer  # noqa: PLC0415
+    from fx_engine.stats_connection import _connect_with_retry  # noqa: PLC0415
 
     try:
         db = stats_check.store_path()
@@ -109,8 +117,10 @@ def main() -> int:
         if merged is None or other is None:
             print("merge times: GitHub did not answer; nothing was changed", file=sys.stderr)
             return 3
-        conn = agent_run_measured._connect()
+        # The store just looked at, not whichever another default would open.
+        conn = _connect_with_retry(str(db), read_only=False, retry_budget_s=15)
         try:
+            stats_writer._ensure_schema(conn)  # a store with no rows yet has no table
             corrected, added = repair(conn, merged, other)
         finally:
             conn.close()

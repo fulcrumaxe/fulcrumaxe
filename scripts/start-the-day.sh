@@ -895,7 +895,11 @@ fi
 
 # ── Time to merge, as GitHub says it ─────────────────────────────────────────
 # Also adds pull requests merged without the post-merge hook. Never blocks.
-timeout --kill-after=5s 120 python3 "$REPO_ROOT/fx_engine/stats_merge_times.py" 2>&1 | sed 's/^/  /' || true
+MERGE_RC=0  # pipefail is on: the pipeline's status is the repair's
+timeout --kill-after=5s 120 python3 "$REPO_ROOT/fx_engine/stats_merge_times.py" 2>&1 | sed 's/^/  /' || MERGE_RC=$?
+if [[ $MERGE_RC -eq 124 || $MERGE_RC -eq 137 ]]; then
+  echo "  merge times: stopped at the 120 s limit; the next start of day tries again"
+fi
 
 # ── Auto-generate today's plan if absent ─────────────────────────────────────
 TODAY=$(date '+%Y-%m-%d')

@@ -98,7 +98,7 @@ def _write_stubs(repo_root: Path) -> None:
         "def record_many(rows):\n"
         '    out_dir = Path(os.environ["_STUB_OUT_DIR"])\n'
         "    out_dir.mkdir(parents=True, exist_ok=True)\n"
-        '    (out_dir / "record_many.json").write_text(json.dumps(rows))\n'
+        '    (out_dir / "record_many.json").write_text(json.dumps(rows, default=str))\n'
     )
     stats_dir = backend_dir / "stats"
     stats_dir.mkdir(parents=True, exist_ok=True)
@@ -264,6 +264,17 @@ def test_ordinary_values_produce_expected_metrics(tmp_path):
 
 
 # ── (d) empty DISC_TAG / COST_SOURCE: fallback to "unknown" / "none" ──────
+
+
+def test_the_merge_row_is_stamped_with_githubs_time_in_utc(tmp_path):
+    # The night the clocks go back: the row must not follow the local clock.
+    proc, out_dir = _run_case(tmp_path, {"TZ": "America/Boise",
+                                         "PR_CREATED_AT": "2026-11-01T04:52:57Z",
+                                         "PR_MERGED_STAMP": "2026-11-01T09:39:35Z"})
+    assert proc.returncode == 0, (proc.stdout, proc.stderr)
+    rows = json.loads((out_dir / "record_many.json").read_text())
+    row = next(r for r in rows if r["metric"] == "time_to_merge_seconds")
+    assert row["ts"] == "2026-11-01 09:39:35+00:00"
 
 
 def test_empty_disc_tag_and_cost_source_fall_back(tmp_path):
