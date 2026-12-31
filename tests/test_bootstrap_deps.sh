@@ -76,40 +76,42 @@ echo "bun present but failing still fails"
 new_repo; mk_stub "$T/withbun" bun 1; run "$T/withbun"
 [[ $RC -ne 0 ]] && ok "non-zero exit" || bad "exit 0 despite bun failure"
 
-echo "a failed pip install is repeated"
-# A python3 whose "-m venv" makes a venv with a python3 of its own; that one
-# answers "pip install" with the code in $T/pip.rc, and a dry run with "missing".
+echo "a python install counts only when it ended well"
+# A python3 whose "-m venv" makes a venv with a pip of its own. Like the real
+# pip, its --dry-run exits 0 although nothing is installed; "install" exits with
+# the code in $T/pip.rc.
 cat > "$T/nobun/python3" <<STUB
 #!/usr/bin/env bash
 case "\$*" in
-  "-m venv "*) mkdir -p "\$3/bin"; cp "$T/venv-python" "\$3/bin/python3" ;;
+  "-m venv "*) mkdir -p "\$3/bin"; cp "$T/venv-pip" "\$3/bin/pip"; cp "$T/venv-pip" "\$3/bin/python3" ;;
 esac
 STUB
-cat > "$T/venv-python" <<STUB
+cat > "$T/venv-pip" <<STUB
 #!/usr/bin/env bash
 case "\$*" in
-  *--dry-run*) exit "\$(cat "$T/dry.rc")" ;;
-  "-m pip install"*) echo pip-install >> "$T/calls.log"; exit "\$(cat "$T/pip.rc")" ;;
+  *--dry-run*) exit 0 ;;
+  *"install -r"*) echo pip-install >> "$T/calls.log"; exit "\$(cat "$T/pip.rc")" ;;
 esac
 STUB
-chmod +x "$T/nobun/python3" "$T/venv-python"
-ln -s "$(command -v cp)" "$T/nobun/cp"
+chmod +x "$T/nobun/python3" "$T/venv-pip"
+for tool in cp cksum mktemp mv; do ln -s "$(command -v "$tool")" "$T/nobun/$tool"; done
 installs() { grep -c '^pip-install' "$T/calls.log"; }
+again() { : > "$T/calls.log"; run "$T/nobun" "$@"; }
+want() { # rc installs label
+  [[ $RC -eq $1 && "$(installs)" -eq $2 ]] && ok "$3" || bad "$3: rc=$RC installs=$(installs): $OUT"
+}
 
-new_repo; echo "requests" > "$R/requirements.txt"
-echo 1 > "$T/pip.rc"; echo 1 > "$T/dry.rc"
-run "$T/nobun"
-[[ $RC -ne 0 ]] && ok "failed install: non-zero exit" || bad "exit 0 after a failed install: $OUT"
-echo 0 > "$T/pip.rc"; : > "$T/calls.log"
-run "$T/nobun"
-[[ $RC -eq 0 && "$(installs)" -eq 1 ]] && ok "second run installs again" || bad "rc=$RC installs=$(installs): $OUT"
-: > "$T/calls.log"; run "$T/nobun"
-[[ $RC -eq 0 && "$(installs)" -eq 0 ]] && ok "third run skips" || bad "rc=$RC installs=$(installs): $OUT"
-
-rm "$R/.venv/.fx-deps-installed"; echo 0 > "$T/dry.rc"; : > "$T/calls.log"
-run "$T/nobun"
-[[ $RC -eq 0 && "$(installs)" -eq 0 && -f "$R/.venv/.fx-deps-installed" ]] \
-  && ok "an earlier complete venv is not reinstalled" || bad "rc=$RC installs=$(installs): $OUT"
+new_repo; echo "requests" > "$R/requirements.txt"; M="$R/.venv/.fx-deps-installed"
+echo 1 > "$T/pip.rc"; again; want 1 1 "a failed install fails the run"
+again; want 1 1 "and is tried again"
+[[ ! -e "$M" && -x "$R/.venv/bin/python3" ]] && ok "no marker, .venv kept" || bad "marker or .venv wrong"
+echo 0 > "$T/pip.rc"; again; want 0 1 "a venv without a marker is installed, whatever a dry run says"
+again; want 0 0 "then skipped"
+echo "rich" >> "$R/requirements.txt"; again; want 0 1 "new requirements install again"
+echo keep > "$T/target"; rm "$M"; ln -s "$T/target" "$M"
+again; want 0 1 "a linked marker does not count"
+[[ "$(cat "$T/target")" == keep && -f "$M" && ! -L "$M" ]] && ok "and is not written through" || bad "link followed"
+rm "$M"; again --dry-run; want 0 0 "--dry-run runs no pip"
 
 echo ""
 echo "passed: $PASS failed: $FAIL"

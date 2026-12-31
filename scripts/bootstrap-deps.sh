@@ -118,22 +118,22 @@ bootstrap_deps_python() {
   # The installer leaves a user's own requirements.txt alone and writes the
   # engine's list to requirements-fulcrumaxe.txt; install it alongside.
   local sidecar="$REPO_ROOT/requirements-fulcrumaxe.txt"
-  local -a req_args=(-r "$req")
+  local -a req_args=(-r "$req") req_files=("$req")
   if [[ -f "$sidecar" && "$sidecar" != "$req" ]]; then
     req_args+=(-r "$sidecar")
+    req_files+=("$sidecar")
   fi
 
   # A .venv/ alone proves nothing: it is there after a failed install too. Done
-  # means the marker written below, or (a venv from before the marker, or made
-  # by hand) that pip, without the network, finds nothing left to install.
-  local marker="$venv/.fx-deps-installed"
-  if [[ -x "$venv/bin/python3" ]]; then
-    if [[ -f "$marker" ]] ||
-       "$venv/bin/python3" -m pip install --dry-run --no-index "${req_args[@]}" >/dev/null 2>&1; then
-      echo "[bootstrap-deps] python: .venv/ already installed — skip (remove .venv/ first to force a reinstall)"
-      [[ "$dry_run" -eq 1 ]] || : >"$marker"
-      return 0
-    fi
+  # means the marker written below, holding the checksum of these requirements
+  # files. Without it the normal install runs again, which is quick and needs no
+  # network when everything is already there. pip cannot be asked instead: its
+  # dry run also succeeds when it would install something.
+  local marker="$venv/.fx-deps-installed" sum
+  sum="$(cat "${req_files[@]}" | cksum)" || return 1
+  if [[ -x "$venv/bin/python3" && -f "$marker" && ! -L "$marker" && "$(cat "$marker")" == "$sum" ]]; then
+    echo "[bootstrap-deps] python: .venv/ already installed — skip (remove .venv/ first to force a reinstall)"
+    return 0
   fi
 
   if [[ "$dry_run" -eq 1 ]]; then
@@ -147,20 +147,27 @@ bootstrap_deps_python() {
       echo "[bootstrap-deps] ERROR: failed to create venv at $venv — is the python3 venv module installed?" >&2
       return 1
     fi
-  elif ! "$venv/bin/python3" -m pip --version >/dev/null 2>&1; then
-    # A venv whose creation stopped half way, or one made without pip.
-    "$venv/bin/python3" -m ensurepip >/dev/null || {
+  elif [[ ! -x "$venv/bin/pip" ]]; then
+    # A venv whose creation stopped half way, or one made without pip. -I keeps
+    # files in this folder from standing in for the module.
+    "$venv/bin/python3" -I -m ensurepip --default-pip >/dev/null || {
       echo "[bootstrap-deps] ERROR: $venv has no pip and none could be added — remove .venv/ and re-run." >&2
       return 1
     }
   fi
 
   echo "[bootstrap-deps] python: installing from $req..."
-  if ! "$venv/bin/python3" -m pip install "${req_args[@]}"; then
-    echo "[bootstrap-deps] ERROR: 'pip install -r $req' failed — see output above. Running this again repeats the install." >&2
+  rm -f "$marker"
+  if ! "$venv/bin/pip" install "${req_args[@]}"; then
+    echo "[bootstrap-deps] ERROR: 'pip install -r $req' failed — see output above. .venv/ is left in place; running this again (online) repeats the install." >&2
     return 1
   fi
-  : >"$marker"
+  # Temporary file and rename: never half written, never through a link.
+  local tmp
+  tmp="$(mktemp "$venv/.fx-deps.XXXXXX")" && printf '%s\n' "$sum" >"$tmp" && mv -f "$tmp" "$marker" || {
+    echo "[bootstrap-deps] ERROR: installed, but $marker could not be written; the next run installs again." >&2
+    return 1
+  }
   echo "[bootstrap-deps] python: done"
 }
 
