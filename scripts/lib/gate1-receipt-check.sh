@@ -193,6 +193,8 @@ def problem(receipt):
         if entry.get("ground_lost", False) is not False:
             return f"the tree vanished while a test ran: `{command}`"
         code = entry.get("exit_code")
+        if entry.get("skipped", False) is not False:
+            return f"a test was skipped and not run: `{command}` ({_show(entry.get('skip_reason', 'no reason recorded'))})"
         if type(code) is not int or code != 0:
             return f"a test failed: `{command}` exited {_show(json.dumps(code))}"
     if not tests and any(isinstance(r, dict) and r.get("suite") is not None for r in routing):
@@ -205,8 +207,24 @@ try:
 except (IndexError, ValueError, RecursionError):
     why = "the receipt cannot be read"
 if why:
+    # Compared with the merge base: which tests did not run.
+    try:
+        missing = [name for entry in json.loads(sys.argv[1])["head_reported"]["tests_run"]
+                   for name in (entry.get("baseline") or {}).get("compared", {}).get("not_run", [])]
+        if missing:
+            why += f"; these passed on the merge base and did not run: {', '.join(_show(n) for n in missing[:10])}"
+            why += " ..." if len(missing) > 10 else ""
+    except (AttributeError, KeyError, TypeError, ValueError):
+        pass
     print(f"Gate 1: {why}. Fix it and run gate1-invoke.sh again.")
     sys.exit(1)
+# A pass against the merge base says what it let through.
+for entry in json.loads(sys.argv[1])["head_reported"]["tests_run"]:
+    try:
+        known = int(entry["baseline"]["compared"]["pr_failing"])
+    except (KeyError, TypeError, ValueError):
+        continue
+    print(f"[gate1-receipt] {known} known failures, 0 new (compared with the merge base)", file=sys.stderr)
 PYEOF
 }
 

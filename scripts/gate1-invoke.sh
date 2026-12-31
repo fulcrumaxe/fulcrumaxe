@@ -36,9 +36,13 @@
 #   bash /abs/path/to/operator/checkout/scripts/gate1-invoke.sh \
 #     --pr PR_NUMBER --tree /abs/path/to/pr-head/tree \
 #     [--manifest-out PATH] [--pr-head-sha SHA] [--changed-files-from FILE] \
-#     [--receipt-path-out PATH]
+#     [--receipt-path-out PATH] [--plane code|discussion]
 #
-#   --manifest-out PATH        Where the runner's own manifest (`routing`,
+#   --plane code|discussion    Which of the project's repositories the PR is on
+#                               (default: code). The receipt is keyed by it; the
+#                               merge step asks for the same repository. Never a
+#                               repository name.
+#   --manifest-out PATH       Where the runner's own manifest (`routing`,
 #                               `tests_run`, `partial`, `measured_tree`)
 #                               gets written, independent of stdout — a
 #                               head-authored suite can still print
@@ -150,8 +154,13 @@ PR_HEAD_SHA_ARG=""
 PR_BASE_SHA_ARG=""
 CHANGED_FILES_FROM_ARG=""
 RECEIPT_PATH_OUT_ARG=""
+PLANE_ARG="code"
 while [ $# -gt 0 ]; do
   case "$1" in
+    --plane)
+      PLANE_ARG="${2:-}"
+      shift 2
+      ;;
     --pr)
       PR_NUMBER="${2:-}"
       shift 2
@@ -188,7 +197,7 @@ while [ $# -gt 0 ]; do
 done
 
 if [ -z "$PR_NUMBER" ]; then
-  echo "Usage: $0 --pr PR_NUMBER [--tree TREE_ROOT] [--manifest-out PATH] [--pr-head-sha SHA] [--changed-files-from FILE] [--receipt-path-out PATH]" >&2
+  echo "Usage: $0 --pr PR_NUMBER [--tree TREE_ROOT] [--manifest-out PATH] [--pr-head-sha SHA] [--changed-files-from FILE] [--receipt-path-out PATH] [--plane code|discussion]" >&2
   exit 1
 fi
 # Without --tree the wrapper makes its own copy of the pull request's head, from
@@ -230,7 +239,19 @@ fi
 echo "gate1_runner_copy=$RUNNER" >&2
 echo "gate1_tree_root=$TREE_ROOT" >&2
 
-REPO="$(_require_code_repo "gate1-invoke")" || exit 1
+case "$PLANE_ARG" in
+  code) REPO="$(_require_code_repo "gate1-invoke")" || exit 1 ;;
+  discussion)
+    # The same resolver the merge step uses; it also checks the PR is there.
+    source "$SCRIPT_DIR/lib/pr-plane.sh"
+    pr_plane_resolve "$PR_NUMBER" discussion || exit 1
+    REPO="${PR_PLANE_REPO:?plane unresolved}"
+    ;;
+  *)
+    echo "gate1-invoke: --plane takes code or discussion, not: $PLANE_ARG" >&2
+    exit 1
+    ;;
+esac
 
 # Resolve pr_head_sha and the changed-file list CALLER-SIDE (D#2566 change
 # 2): a contained uid holds no `gh` credential, so these can no longer be
@@ -264,6 +285,18 @@ else
   [[ "$PR_BASE_SHA" =~ ^[0-9a-f]{40}$ ]] || PR_BASE_SHA=""
 fi
 
+# gates.gate1_pytest_baseline compares with the merge base of the head and the
+# default branch. A derived base is that branch's tip; one that was passed in, or
+# none (the branch moved since the PR's base was recorded), means reading the tip.
+_DEFAULT_BRANCH="" _COMPARE_BASE="$PR_BASE_SHA"
+if [ -n "$PR_BASE_SHA_ARG" ] || [ -z "$PR_BASE_SHA" ]; then
+  _COMPARE_BASE=""
+  _DEFAULT_BRANCH="$(gh repo view "$REPO" --json defaultBranchRef --jq '.defaultBranchRef.name' 2>/dev/null || true)"
+  [ -z "$_DEFAULT_BRANCH" ] ||
+    _COMPARE_BASE="$(gh api "repos/$REPO/branches/$_DEFAULT_BRANCH" --jq '.commit.sha' 2>/dev/null || true)"
+  [[ "$_COMPARE_BASE" =~ ^[0-9a-f]{40}$ ]] || _COMPARE_BASE=""
+fi
+
 if [ -z "$PR_HEAD_SHA" ]; then
   echo "gate1-invoke: could not resolve PR #$PR_NUMBER's head sha (gh pr view --repo $REPO --json headRefOid, or pass --pr-head-sha) -- refusing to run any suite or write a receipt" >&2
   exit 1
@@ -291,7 +324,7 @@ if [ -f "$SCRIPT_DIR/lib/two_repo_gate.py" ]; then
   _TWO_REPO="$(python3 -I "$SCRIPT_DIR/lib/two_repo_gate.py" is)" || _TWO_REPO=""
 fi
 _CODE_REMOTE=origin
-[ "$_TWO_REPO" != yes ] || _CODE_REMOTE=code-plane
+[ "$_TWO_REPO" != yes ] || [ "$PLANE_ARG" = discussion ] || _CODE_REMOTE=code-plane
 if [ "$_TWO_REPO" = yes ] || [ -n "$_OWN_COPY" ]; then
   git -C "$TREE_ROOT" fetch --quiet --no-tags "$_CODE_REMOTE" 2>/dev/null || true
 fi
@@ -398,6 +431,11 @@ RUNNER_ARGS=("$PR_NUMBER" --manifest-out "$MANIFEST_PATH" --pr-head-sha "$PR_HEA
 # An unresolved base is passed on explicitly: the runner derives a base itself
 # when none is given, and must not undo a doubt raised here (stacked PR).
 if [ -n "${PR_BASE_SHA:-}" ]; then RUNNER_ARGS+=(--pr-base-sha "$PR_BASE_SHA"); else RUNNER_ARGS+=(--no-pr-base); fi
+if [ -n "$_COMPARE_BASE" ]; then
+  git -C "$TREE_ROOT" cat-file -e "$_COMPARE_BASE^{commit}" 2>/dev/null ||
+    GIT_TERMINAL_PROMPT=0 git -C "$TREE_ROOT" fetch --quiet --no-tags "$_CODE_REMOTE" ${_DEFAULT_BRANCH:+"$_DEFAULT_BRANCH"} 2>/dev/null || true
+  RUNNER_ARGS+=(--compare-base "$_COMPARE_BASE")
+fi
 
 # _gate1_strip_gh_from_path — prints a PATH with every directory containing
 # an executable named `gh` removed. Used only to exercise, for verification,
@@ -488,7 +526,7 @@ else
   echo "gate1-invoke: no manifest produced at $MANIFEST_PATH (runner exit $rc) — skipping receipt write" >&2
 fi
 
-gate1_receipt_emit "$PR_NUMBER" "$PR_HEAD_SHA" "$rc" "$([ -s "$MANIFEST_PATH" ] && echo true || echo false)"
+gate1_receipt_emit "$PR_NUMBER" "$PR_HEAD_SHA" "$rc" "$([ -s "$MANIFEST_PATH" ] && echo true || echo false)" "$MANIFEST_PATH"
 [ "$_CHANGED_FILES_IS_TEMP" = "true" ] && rm -f "$CHANGED_FILES_FROM"
 [ "$_MANIFEST_IS_TEMP" = "true" ] && rm -f "$MANIFEST_PATH"
 

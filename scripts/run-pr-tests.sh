@@ -108,6 +108,12 @@
 
 set -euo pipefail
 
+# Set only further down. Taken from the environment, the first names a folder
+# that is deleted after the pytest arm, the second a function that rewrites a
+# suite's exit code.
+_BASELINE_DIR=""
+RUN_SUITE_POST_FN=""
+
 # A variable whose name no shell can hold (a-b_TOKEN, npm's //registry/:_authToken)
 # cannot be unset from here, so it would reach every test. Start over without them.
 mapfile -d '' -t _ODD_ENV < <(python3 -I -c 'import os, re, sys
@@ -142,6 +148,7 @@ PR_NUMBER=""
 PR_HEAD_SHA_ARG=""
 PR_BASE_SHA_ARG=""
 NO_PR_BASE=false
+COMPARE_BASE_ARG=""
 CHANGED_FILES_FROM=""
 MANIFEST_OUT=""
 while [ $# -gt 0 ]; do
@@ -159,6 +166,12 @@ while [ $# -gt 0 ]; do
       # on a stacked PR it could not place): do not derive one here.
       NO_PR_BASE=true
       shift
+      ;;
+    --compare-base)
+      # Only for gates.gate1_pytest_baseline: the default branch's tip, as the
+      # caller read it.
+      COMPARE_BASE_ARG="${2:-}"
+      shift 2
       ;;
     --changed-files-from)
       CHANGED_FILES_FROM="${2:-}"
@@ -817,6 +830,108 @@ ALTERS="$(python3 -I "$SCRIPT_DIR/lib/guarded_files.py" \
 # Accumulate results as JSON array entries
 RESULTS=()
 AGGREGATE_EXIT=0
+
+# Two settings of the engine's own pytest arms, off unless exactly true. They
+# count once they are on the default branch: they are read from that branch's
+# commit in the operator's main checkout (as last fetched; its local branch only
+# where there is no remote), never from its working files, whatever it is on, or
+# from the tree under test: a PR must not widen its own exemptions. A checkout
+# that cannot be found, that is the tree under test itself, or whose default
+# branch has no config, leaves both off, the stricter run.
+#   gates.gate1_skip_engine_python_suites  the arms are not run; each is recorded
+#     as skipped with no exit code. The run's own exit code covers what did run;
+#     the receipt check refuses a receipt with a skipped test, so it is no pass.
+#   gates.gate1_pytest_baseline  a failing tree-wide run is repeated on the merge
+#     base with the default branch and fails only on failing ids that are new.
+#     Both run in clean copies that also hold the tree's untracked files (not the
+#     ignored ones, nor folders with a repository of their own). The copies so
+#     have no ignored files (.env, node_modules): a project whose tests need
+#     them should not switch this on. No base, a run that did not finish, or a
+#     test that passed on the base, did not run on the PR and is still defined
+#     there leaves it failed; one the PR removed is listed in the receipt. Ids
+#     are compared, not reasons: a test that already failed and now fails for
+#     another reason still counts as known.
+_SKIP_ENGINE_PYTHON=false
+_PYTEST_BASELINE=false
+_GATE_HOME="$(unset FX_ENGINE_DIR FX_PROJECT_ROOT FX_LAYOUT; source "$SCRIPT_DIR/lib/project-root.sh" 2>/dev/null && fx_trusted_main_root 2>/dev/null)" || _GATE_HOME=""
+if [ -n "$_GATE_HOME" ] &&
+   [ "$(readlink -f "$_GATE_HOME")" != "$(readlink -f "$REPO_ROOT")" ]; then
+  for _GATE_REF in origin/HEAD origin/main origin/master refs/heads/main refs/heads/master ""; do
+    [ -n "$_GATE_REF" ] && git -C "$_GATE_HOME" rev-parse -q --verify "$_GATE_REF^{commit}" >/dev/null 2>&1 && break
+  done
+  _GATE_SETTINGS="$([ -n "$_GATE_REF" ] && git -C "$_GATE_HOME" show "$_GATE_REF:./.autonomous-team/config.json" 2>/dev/null | python3 -I -c 'import json, sys
+try:
+    gates = json.load(sys.stdin)["gates"]
+    for key in ("gate1_skip_engine_python_suites", "gate1_pytest_baseline"):
+        if gates.get(key) is True:
+            print(key)
+except Exception:
+    pass')" || _GATE_SETTINGS=""
+  [[ "$_GATE_SETTINGS" != *gate1_skip_engine_python_suites* ]] || _SKIP_ENGINE_PYTHON=true
+  [[ "$_GATE_SETTINGS" != *gate1_pytest_baseline* ]] || _PYTEST_BASELINE=true
+  # One that is only in the working config.json is said, so it is not a puzzle.
+  for _GATE_KEY in gate1_skip_engine_python_suites gate1_pytest_baseline; do
+    [[ "$_GATE_SETTINGS" == *"$_GATE_KEY"* ]] ||
+      ! grep -Eq "\"$_GATE_KEY\"[[:space:]]*:[[:space:]]*true" "$_GATE_HOME/.autonomous-team/config.json" 2>/dev/null ||
+      echo "[run-pr-tests] gates.$_GATE_KEY does not count: it is in config.json here but not on the default branch" >&2
+  done
+fi
+
+_record_skipped_by_config() { # <command>
+  echo "[run-pr-tests] $1 skipped by gates.gate1_skip_engine_python_suites -- recorded as skipped, not as a pass" >&2
+  RESULTS+=("{\"command\":$(_json_str "$1"),\"exit_code\":null,\"duration_seconds\":0,\"skipped\":true,\"skip_reason\":\"skipped-by-config: gates.gate1_skip_engine_python_suites\"}")
+}
+
+# -x, --maxfail or --lf from the tree's settings or PYTEST_ADDOPTS must not end a
+# compared run early; the command line wins. xunit1 records each test's file.
+_PYTEST_COMPARED=(--maxfail=0 -o junit_family=xunit1)
+
+# _baseline_clone <commit> <folder>: that commit, with a repository (tests may ask
+# git about the tree) and the given tree's untracked files.
+_baseline_clone() {
+  git clone -q --shared --no-checkout "$REPO_ROOT" "$2" &&
+    git -C "$2" -c core.hooksPath=/dev/null checkout -q --detach "$1" &&
+    python3 -I "$SCRIPT_DIR/lib/pytest_new_failures.py" --copy-untracked "$REPO_ROOT" "$2"
+}
+
+# run_suite's verdict hook for the tree-wide arm: $1 is the run's exit code.
+# Sets POST_EXIT and POST_EXTRA_JSON.
+_pytest_baseline_post() {
+  POST_EXIT="$1"
+  [ "$1" = 1 ] || return 0 # green, or a timeout or crash that stays one
+  # The base is on the default branch: the tip the caller read, or the fetched
+  # one. Never --pr-base-sha, which can name a commit of the PR itself.
+  local base_sha="" base_rc=none found="" rc=0 ref="$COMPARE_BASE_ARG" pid
+  [ -n "$ref" ] || [ "$NO_PR_BASE" = true ] || ref="origin/HEAD origin/main origin/master"
+  for ref in $ref; do
+    base_sha="$(git -C "$REPO_ROOT" merge-base "$PR_HEAD_SHA" "$ref" 2>/dev/null)" && break
+    base_sha=""
+  done
+  # Compared with itself, every failure would be a known one.
+  if [ "$base_sha" = "$PR_HEAD_SHA" ] || [ "$base_sha" = "$TREE_HEAD_SHA" ]; then
+    echo "[run-pr-tests] the merge base is the commit under test itself; nothing to compare with" >&2
+    base_sha=""
+  fi
+  if [ -n "$base_sha" ] && _baseline_clone "$base_sha" "$_BASELINE_DIR/tree"; then
+    mkdir -p "$_BASELINE_DIR/state"
+    base_rc=0
+    echo "[run-pr-tests] running the failing suite again on the merge base $base_sha" >&2
+    (cd "$_BASELINE_DIR/tree" && timeout --kill-after=5s "${RUN_PR_TESTS_PYTEST_TIMEOUT:-900}" \
+      env -u RUN_SUITE_POST_FN -u RUN_SUITE_TIMEOUT_SECONDS AUTONOMOUS_TEAM_STATE_DIR="$_BASELINE_DIR/state" \
+      python3 -m pytest "${TEST_DIRS[@]}" -q "${_PYTEST_COMPARED[@]}" --junitxml="$_BASELINE_DIR/base.xml") >/dev/null 2>&1 &
+    pid=$!
+    _CURRENT_SUITE_PID="$pid"
+    wait "$pid" || base_rc=$?
+    _CURRENT_SUITE_PID=""
+  else
+    echo "[run-pr-tests] no merge base to compare with; the failure stands" >&2
+  fi
+  found="$(python3 -I "$SCRIPT_DIR/lib/pytest_new_failures.py" "$_BASELINE_DIR/pr.xml" "$_BASELINE_DIR/base.xml" "$base_rc" "$REPO_ROOT" "$base_sha" "$TREE_HEAD_SHA")" || rc=$?
+  [ "$rc" -ne 0 ] || [ -z "$found" ] || POST_EXIT=0
+  [ -n "$found" ] || found='{"reason":"incomplete"}'
+  POST_EXTRA_JSON=",\"baseline\":{\"base_sha\":\"$base_sha\",\"base_exit_code\":\"$base_rc\",\"pytest_exit_code\":1,\"compared\":$found}"
+  echo "[run-pr-tests] against the merge base: $found" >&2
+}
 # Dedup by display command — the generic tests/*.sh rule and the legacy
 # RUN_ORPHAN_TRIAGE/RUN_POST_MERGE_HOOK registries below can both claim the
 # same bash suite for the same PR; running it twice would double-count it
@@ -882,6 +997,8 @@ _emit_partial_manifest() {
   [ "$_MANIFEST_EMITTED" = "true" ] && exit 124
   _MANIFEST_EMITTED=true
   [ -n "$_CURRENT_SUITE_PID" ] && _kill_tree "$_CURRENT_SUITE_PID" TERM
+  # The compared copies hold the tree's untracked files, which may include keys.
+  [ -z "${_BASELINE_DIR:-}" ] || rm -rf "$_BASELINE_DIR"
   local _joined=""
   if [ ${#RESULTS[@]} -gt 0 ]; then
     _joined=$(IFS=,; echo "${RESULTS[*]}")
@@ -957,6 +1074,13 @@ run_suite() {
 
   # A targeted run says so in the receipt, so nobody reads it as the whole suite.
   [ "$label" != "pytest-targeted" ] || timed_out_field+=',"targeted":true'
+
+  if [ -n "${RUN_SUITE_POST_FN:-}" ]; then
+    local POST_EXIT="$exit_code" POST_EXTRA_JSON=""
+    "$RUN_SUITE_POST_FN" "$exit_code" || POST_EXIT=1
+    exit_code="$POST_EXIT"
+    timed_out_field+="$POST_EXTRA_JSON"
+  fi
 
   if [ "$ground_before" -eq 0 ] && [ "$ground_after" -ne 0 ]; then
     RESULTS+=("{\"command\":$json_cmd,\"exit_code\":$exit_code,\"duration_seconds\":$dur,\"ground_lost\":true${timed_out_field}}")
@@ -1040,7 +1164,9 @@ if [ "$PROJECT_MODE" = "true" ]; then
 fi
 
 # Python tests
-if [ "$RUN_PYTHON" = "true" ]; then
+if [ "$RUN_PYTHON" = "true" ] && [ "$_SKIP_ENGINE_PYTHON" = "true" ]; then
+  _record_skipped_by_config "python3 -m pytest (tree-wide)"
+elif [ "$RUN_PYTHON" = "true" ]; then
   TEST_DIRS=()
   [ -d "$REPO_ROOT/tests" ] && TEST_DIRS+=("tests/")
   [ -d "$REPO_ROOT/fx_engine/tests" ] && TEST_DIRS+=("fx_engine/tests/")
@@ -1063,15 +1189,30 @@ if [ "$RUN_PYTHON" = "true" ]; then
     # when that var is unset (see CLAUDE.md's AUTONOMOUS_TEAM_STATE_DIR note).
     PR_TESTS_TIMEOUT_SECONDS="${RUN_PR_TESTS_PYTEST_TIMEOUT:-900}"
     PYTEST_STATE_DIR=$(mktemp -d)
-    RUN_SUITE_TIMEOUT_SECONDS="$PR_TESTS_TIMEOUT_SECONDS" \
-      run_suite "pytest" "python3 -m pytest $PYTEST_ARGS -q" "$REPO_ROOT" \
-      env AUTONOMOUS_TEAM_STATE_DIR="$PYTEST_STATE_DIR" python3 -m pytest ${TEST_DIRS[@]} -q
+    _POST_FN="" _JUNIT=() _PYTEST_TREE="$REPO_ROOT"
+    if [ "$_PYTEST_BASELINE" = "true" ]; then
+      _BASELINE_DIR="$(mktemp -d)"
+      # The same kind of copy as the base gets, or the two cannot be compared.
+      if _baseline_clone "$TREE_HEAD_SHA" "$_BASELINE_DIR/pr-tree"; then
+        _PYTEST_TREE="$_BASELINE_DIR/pr-tree"
+        _POST_FN=_pytest_baseline_post
+        _JUNIT=("${_PYTEST_COMPARED[@]}" --junitxml="$_BASELINE_DIR/pr.xml")
+      else
+        echo "[run-pr-tests] no clean copy of the tree could be made; nothing is compared and a failure stands" >&2
+      fi
+    fi
+    RUN_SUITE_POST_FN="$_POST_FN" RUN_SUITE_TIMEOUT_SECONDS="$PR_TESTS_TIMEOUT_SECONDS" \
+      run_suite "pytest" "python3 -m pytest $PYTEST_ARGS -q" "$_PYTEST_TREE" \
+      env -u RUN_SUITE_POST_FN -u RUN_SUITE_TIMEOUT_SECONDS AUTONOMOUS_TEAM_STATE_DIR="$PYTEST_STATE_DIR" python3 -m pytest ${TEST_DIRS[@]} -q ${_JUNIT[@]+"${_JUNIT[@]}"}
+    [ -z "${_BASELINE_DIR:-}" ] || rm -rf "$_BASELINE_DIR"
   fi
 fi
 
 # The tests that belong to changed files under hooks/ and scripts/: same bound
 # and scratch state dir as the pytest arm above.
-if [ ${#TARGETED_TESTS[@]} -gt 0 ]; then
+if [ ${#TARGETED_TESTS[@]} -gt 0 ] && [ "$_SKIP_ENGINE_PYTHON" = "true" ]; then
+  _record_skipped_by_config "python3 -m pytest (targeted)"
+elif [ ${#TARGETED_TESTS[@]} -gt 0 ]; then
   mapfile -t TARGETED_TESTS < <(printf '%s\n' "${TARGETED_TESTS[@]}" | sort -u)
   RUN_SUITE_TIMEOUT_SECONDS="${RUN_PR_TESTS_PYTEST_TIMEOUT:-900}" \
     run_suite "pytest-targeted" "python3 -m pytest ${TARGETED_TESTS[*]} -q" "$REPO_ROOT" \
@@ -1215,10 +1356,15 @@ fi
 # TUI anti-pattern pre-merge gate — blocks on error-severity findings
 if [ "$RUN_TUI_ANTI_PATTERNS" = "true" ]; then
   echo "[run-pr-tests] dashboard_tui/** touched — running tui-tester pre-merge sweep" >&2
+  # The sweep gets this run's own file list: on its own it would read the code
+  # repository's pull request of that number, whichever plane this one is on.
+  _SWEEP_FILES="$(mktemp)"
+  printf '%s\n' "$CHANGED_FILES" >"$_SWEEP_FILES"
   run_suite "tui-anti-patterns" \
     "bash scripts/hooks/pre-merge.d/tui-tester-sweep.sh --pr $PR_NUMBER" \
     "$REPO_ROOT" \
-    bash scripts/hooks/pre-merge.d/tui-tester-sweep.sh --pr "$PR_NUMBER"
+    bash scripts/hooks/pre-merge.d/tui-tester-sweep.sh --pr "$PR_NUMBER" --changed-files "$_SWEEP_FILES"
+  rm -f "$_SWEEP_FILES"
 fi
 
 # Build JSON output. Disarm the termination trap first — a normal completion
