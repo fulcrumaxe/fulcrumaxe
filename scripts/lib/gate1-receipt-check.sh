@@ -558,21 +558,43 @@ PYEOF
 }
 
 # _g1rc_notice <routing-json> — sets and prints GATE1_RECEIPT_CHECK_NOTICE when
-# a changed file in it decides what runs on this computer.
+# a changed file in it decides what runs on this computer, or when that cannot
+# be worked out.
 _g1rc_notice() {
   local altered
-  altered="$(printf '%s' "$1" |
-    python3 -I "$_G1RC_SCRIPT_DIR/guarded_files.py" "$(_g1rc_project_config)" 2>/dev/null |
-    python3 -I -c 'import json, sys; print(", ".join(json.load(sys.stdin)))' 2>/dev/null)"
-  [ -n "$altered" ] || return 0
-  GATE1_RECEIPT_CHECK_NOTICE="this change alters what runs on your computer after the merge: $altered"
+  _g1rc_noticed=1
+  if [ -z "$1" ] || ! altered="$(printf '%s' "$1" |
+    python3 -I "$_G1RC_SCRIPT_DIR/guarded_files.py" "$(_g1rc_project_config)" --shown)"; then
+    GATE1_RECEIPT_CHECK_NOTICE="what runs on your computer after the merge was not checked (the reason is above)"
+  elif [ -n "$altered" ]; then
+    GATE1_RECEIPT_CHECK_NOTICE="this change alters what runs on your computer after the merge: $altered"
+  else
+    return 0
+  fi
   echo "[gate1-receipt] $GATE1_RECEIPT_CHECK_NOTICE" >&2
 }
 
+# The same from the pull request's own file list, for when no receipt names them.
+_g1rc_notice_from_pr() {
+  local names routing=""
+  if names="$(source "$_G1RC_SCRIPT_DIR/pr-files.sh" && pr_changed_names "$2" "$1")"; then
+    routing="$(printf '%s' "$names" |
+      python3 -I -c 'import json, sys; print(json.dumps([{"file": f} for f in sys.stdin.read().split("\n") if f]))')"
+  fi
+  _g1rc_notice "$routing"
+}
+
 gate1_receipt_check() {
+  GATE1_RECEIPT_CHECK_NOTICE=""
+  local _g1rc_noticed="" _g1rc_rc=0
+  _g1rc_check "$@" || _g1rc_rc=$?
+  [ -n "$_g1rc_noticed" ] || _g1rc_notice_from_pr "$1" "$2"
+  return "$_g1rc_rc"
+}
+
+_g1rc_check() {
   GATE1_RECEIPT_CHECK_REASON=""
   GATE1_RECEIPT_CHECK_STATE=""
-  GATE1_RECEIPT_CHECK_NOTICE=""
   GATE1_RECEIPT_CHECK_VOUCHER=""
   local pr="$1" repo="$2" pinned="${3:-}" receipt_path=""
 
@@ -638,8 +660,14 @@ gate1_receipt_check() {
 
   # Said whatever the verdict: a project's own test command takes every file,
   # so for its guarded files this line is all there is.
-  _g1rc_notice "$(printf '%s' "$receipt_json" |
-    python3 -I -c 'import json, sys; print(json.dumps(json.load(sys.stdin)["head_reported"]["routing"]))' 2>/dev/null)"
+  # A receipt the engine did not write need not list the files, so for it (and
+  # one without a list) gate1_receipt_check asks the pull request afterwards.
+  local routing
+  routing="$(printf '%s' "$receipt_json" |
+    python3 -I -c 'import json, sys
+r = json.load(sys.stdin)
+"source" in r or print(json.dumps(r["head_reported"]["routing"]))' 2>/dev/null)"
+  [ -z "$routing" ] || _g1rc_notice "$routing"
 
   # A receipt the engine did not write: only the project's own checker can vouch
   # for it, and without one it is refused below as before.
@@ -651,15 +679,6 @@ gate1_receipt_check() {
       checker="$(ph_path "$root" gate1_checker)" || rc=$?
     fi
     if [[ "$rc" -eq 0 ]]; then
-      # Its receipt need not list the files, so the pull request is asked.
-      local names
-      if ! names="$(source "$_G1RC_SCRIPT_DIR/pr-files.sh" && pr_changed_names "$repo" "$pr")"; then
-        GATE1_RECEIPT_CHECK_STATE="checker_refused"
-        GATE1_RECEIPT_CHECK_REASON="Gate 1: the files PR #$pr changes cannot be read in full"
-        return 1
-      fi
-      _g1rc_notice "$(printf '%s\n' "$names" |
-        python3 -I -c 'import json, sys; print(json.dumps([{"file": f} for f in sys.stdin.read().splitlines() if f]))')"
       g1x_check "$root" "$checker" "$pr" "$repo" "$head_sha" "$receipt_path" "$receipt_json" "$body"
       return
     elif [[ "$rc" -ne 1 ]]; then
@@ -757,7 +776,9 @@ gate1_loop_refuses() {
     GATE1_RECEIPT_CHECK_REASON="$(_g1rc_unpushed "$root")$GATE1_RECEIPT_CHECK_REASON"
     return 0
   fi
-  if ! gate1_receipt_check "$pr" "$repo"; then
+  # Without the line about what runs after the merge: the merge check that
+  # follows a pass says it.
+  if ! _g1rc_check "$pr" "$repo"; then
     if [ "$GATE1_RECEIPT_CHECK_STATE" = "absent" ] && gate1_receipt_validate_sha "$GATE1_RECEIPT_CHECK_HEAD"; then
       GATE1_RECEIPT_CHECK_REASON="Gate 1: $(_g1rc_run_line "$pr")"
     fi

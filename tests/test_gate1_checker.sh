@@ -71,8 +71,10 @@ _assert_contains "keeps it for the audit" "source ci_run" "$GATE1_RECEIPT_CHECK_
 
 _assert_eq "no notice for other files" "" "$GATE1_RECEIPT_CHECK_NOTICE"
 FILES=F:scripts/local/check.sh check
-_assert_eq "a changed checker is named" "this change alters what runs on your computer after the merge: scripts/local/check.sh" "$GATE1_RECEIPT_CHECK_NOTICE"
-FILES= check; _assert_eq "no file list" "1 checker_refused" "$STATE"
+_assert_eq "a changed checker is named" 'this change alters what runs on your computer after the merge: "scripts/local/check.sh"' "$GATE1_RECEIPT_CHECK_NOTICE"
+FILES= check
+_assert_eq "no file list: said that it was not checked" \
+  "what runs on your computer after the merge was not checked (the reason is above)" "$GATE1_RECEIPT_CHECK_NOTICE"
 
 CHECK_OK=false check; _assert_eq "ok false" "1 checker_refused" "$STATE"
 CHECK_OK='"true"' check; _assert_eq "ok as text" "1 checker_refused" "$STATE"
