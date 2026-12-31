@@ -1003,9 +1003,12 @@ if ! hook_event_has_step "stats_metrics"; then
       | grep -oP '^\[([A-Za-z]+)\]' | tr -d '[]' || echo "")
   fi
 
-  # PR creation time for time_to_merge calculation
+  # When GitHub says the PR was opened and merged, for time_to_merge: this
+  # hook's own clock can run well after the merge.
   PR_CREATED_AT=$(gh pr view "$PR" --repo "$_PR_REPO" \
     --json createdAt --jq '.createdAt' 2>/dev/null || echo "")
+  PR_MERGED_STAMP=$(gh pr view "$PR" --repo "$_PR_REPO" \
+    --json mergedAt --jq '.mergedAt // ""' 2>/dev/null || echo "")
 
   # Count fix cycles: times code-review-needs-fix was applied before merge.
   # `timelineItems` is a GraphQL field, not one `gh pr view --json` exposes —
@@ -1147,7 +1150,7 @@ PYEOF
   # atomically — all rows or none, never a partial prefix (D#2524 PR-a). One
   # of cost_per_merged_pr_usd / cost_attribution_unresolved_count is appended
   # below depending on resolver provenance (D#2282).
-  _PMH_REPO_ROOT="${REPO_ROOT:-}" _PMH_PR="${PR:-}" _PMH_DISC_TAG="${DISC_TAG:-}" _PMH_FIX_CYCLE_COUNT="${FIX_CYCLE_COUNT:-}" _PMH_COST_USD="${COST_USD:-}" _PMH_COST_SOURCE="${COST_SOURCE:-}" _PMH_CONFLICT_SCORE="${CONFLICT_SCORE:-}" _PMH_PR_CREATED_AT="${PR_CREATED_AT:-}" _PMH_SPEC_READY_TS="${SPEC_READY_TS:-}" _PMH_REVIEWER_ACCEPT_TS="${REVIEWER_ACCEPT_TS:-}" python3 - <<'PYEOF'
+  _PMH_REPO_ROOT="${REPO_ROOT:-}" _PMH_PR="${PR:-}" _PMH_DISC_TAG="${DISC_TAG:-}" _PMH_FIX_CYCLE_COUNT="${FIX_CYCLE_COUNT:-}" _PMH_COST_USD="${COST_USD:-}" _PMH_COST_SOURCE="${COST_SOURCE:-}" _PMH_CONFLICT_SCORE="${CONFLICT_SCORE:-}" _PMH_PR_CREATED_AT="${PR_CREATED_AT:-}" _PMH_MERGED_AT="${PR_MERGED_STAMP:-}" _PMH_SPEC_READY_TS="${SPEC_READY_TS:-}" _PMH_REVIEWER_ACCEPT_TS="${REVIEWER_ACCEPT_TS:-}" python3 - <<'PYEOF'
 import sys, os
 sys.path.insert(0, os.path.join(os.environ["_PMH_REPO_ROOT"], "fx_engine"))
 from stats_writer import record_many
@@ -1196,7 +1199,8 @@ def _parse_iso(s):
 
 # Phase 1 metrics
 created_dt = _parse_iso(pr_created)
-elapsed = max(0.0, (now_dt - created_dt).total_seconds()) if created_dt else 0.0
+merged_dt = _parse_iso(os.environ.get("_PMH_MERGED_AT", ""))
+elapsed = max(0.0, (merged_dt - created_dt).total_seconds()) if (created_dt and merged_dt) else None
 
 # Phase 2 metric: spec_to_first_pr_latency_seconds
 spec_dt = _parse_iso(spec_ready_ts_str)
@@ -1216,6 +1220,11 @@ rows = [
     # Phase 3 metric: fix_rounds_per_pr — raw per-PR round count for avg_fix_rounds_24h aggregation
     {"metric": "fix_rounds_per_pr",                  "value": float(fix_cycles), "unit": "count",   "tags": tags, "source": "post-merge-hook"},
 ]
+
+# GitHub did not say when it was opened or merged: no number, rather than a
+# zero. fx_engine/stats_merge_times.py adds it later.
+if elapsed is None:
+    rows = [r for r in rows if r["metric"] != "time_to_merge_seconds"]
 
 # Resolver provenance (D#2282): cost_tracker's by-discussion entry already
 # carries which resolver produced total_cost_usd — "agent_run" (authoritative),
@@ -1246,7 +1255,8 @@ except Exception as _mark_exc:
 
 record_many(rows)
 
-print(f"[post-merge-hook] stats: time_to_merge={elapsed:.0f}s fix_cycles={fix_cycles} cost={cost_usd:.4f} resolver={cost_source_str} conflict={conflict_score}")
+merge_time = "not measured" if elapsed is None else f"{elapsed:.0f}s"
+print(f"[post-merge-hook] stats: time_to_merge={merge_time} fix_cycles={fix_cycles} cost={cost_usd:.4f} resolver={cost_source_str} conflict={conflict_score}")
 print(f"[post-merge-hook] stats: spec_latency={spec_latency:.0f}s reviewer_latency={reviewer_latency:.0f}s")
 print(f"[post-merge-hook] stats: fix_rounds_per_pr={fix_cycles}")
 PYEOF

@@ -24,6 +24,12 @@ TOKEN_KINDS = tuple(_USAGE)
 SYNTHETIC = "<synthetic>"  # written by the client itself, not by a model
 MODEL_NAME = re.compile(r"[A-Za-z0-9._:/@<>\[\]-]{1,100}")
 LARGEST = 2**63 - 1  # what a store column holds
+# The two cache write prices differ, so the split is kept per model.
+_CACHE_SPLIT = {"cache_write_5m": "ephemeral_5m_input_tokens",
+                "cache_write_1h": "ephemeral_1h_input_tokens"}
+_VERDICTS = ("pass", "needs-fix", "fail", "skip")
+_SHA = re.compile(r"[0-9a-f]{40}")
+_ENVELOPE = re.compile(r"<!-- AGENT_OUTPUT -->(.*?)<!-- /AGENT_OUTPUT -->", re.DOTALL)
 
 
 def _regular_file(path: str):
@@ -50,6 +56,7 @@ def measure(path: str, until: float | None = None) -> dict | None:
     stamps: list[float] = []
     answers: dict[str, tuple[str | None, dict]] = {}
     bad_lines: list[int] = []
+    cwd, review = None, None
     try:
         with _regular_file(path) as handle:
             for number, line in enumerate(handle, 1):
@@ -67,6 +74,10 @@ def measure(path: str, until: float | None = None) -> dict | None:
                     if until is not None and stamp > until:
                         continue
                     stamps.append(stamp)
+                    if cwd is None and isinstance(record.get("cwd"), str):
+                        cwd = record["cwd"]
+                    if record.get("type") == "assistant" and "AGENT_OUTPUT" in line:
+                        review = _envelope(message) or review
                 except RecursionError:
                     bad_lines.append(number)
                     continue
@@ -84,10 +95,17 @@ def measure(path: str, until: float | None = None) -> dict | None:
         if not isinstance(usage, dict):
             continue
         name = model if isinstance(model, str) and MODEL_NAME.fullmatch(model) else "unknown"
-        seen = models.setdefault(name, dict.fromkeys(("answers",) + TOKEN_KINDS, 0))
+        # A faster or region-bound answer has its own price.
+        name += "/fast" if usage.get("speed") == "fast" else ""
+        name += "/us" if usage.get("inference_geo") == "us" else ""
+        seen = models.setdefault(name, dict.fromkeys(
+            ("answers",) + TOKEN_KINDS + tuple(_CACHE_SPLIT), 0))
         seen["answers"] += 1
         for kind, key in _USAGE.items():
             seen[kind] += _count(usage.get(key))
+        split = usage.get("cache_creation")
+        for kind, key in _CACHE_SPLIT.items():
+            seen[kind] += _count(split.get(key)) if isinstance(split, dict) else 0
     real = [m for m in models if m not in (SYNTHETIC, "unknown")]
     if any(sum(m[kind] for m in models.values()) > LARGEST for kind in TOKEN_KINDS):
         return None  # an impossible count: not measured
@@ -100,8 +118,37 @@ def measure(path: str, until: float | None = None) -> dict | None:
         "model": max(real, key=lambda m: models[m]["answers"]) if real else None,
         "models": models,
         "bad_lines": bad_lines,
+        "cwd": cwd,
+        "review": review or {"pr": None, "head": None, "verdict": None},
         **{kind: sum(m[kind] for m in models.values()) for kind in TOKEN_KINDS},
     }
+
+
+def _envelope(message: dict) -> dict | None:
+    """PR, reviewed head and verdict of the result block in an answer, if any.
+
+    Only these three fields are kept. A head that is not a full sha is None.
+    """
+    content = message.get("content")
+    for part in reversed(content if isinstance(content, list) else []):
+        if not isinstance(part, dict):
+            continue
+        given = part.get("input")
+        text = part.get("text") or (given.get("message") if isinstance(given, dict) else None)
+        found = _ENVELOPE.findall(text) if isinstance(text, str) else []
+        if not found:
+            continue
+        block = found[-1].strip().removeprefix("```json").removeprefix("```").removesuffix("```")
+        try:
+            told = json.loads(block)
+            verdict, pr, head = told.get("verdict"), told.get("pr"), told.get("head_sha")
+        except (ValueError, AttributeError, RecursionError):
+            continue
+        if verdict in _VERDICTS:
+            return {"pr": pr if type(pr) is int and 0 < pr < 2**31 else None,
+                    "head": head if isinstance(head, str) and _SHA.fullmatch(head) else None,
+                    "verdict": verdict}
+    return None
 
 
 def record_message(line: str) -> dict:

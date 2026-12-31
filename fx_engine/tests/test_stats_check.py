@@ -108,9 +108,13 @@ def test_wrong_tokens_model_and_times_are_named(project, capsys):
 def test_a_missing_row_counts_only_after_measuring_began(project, capsys):
     _, agent, check, _ = project
     agent("old1", start_ago=5000)  # ran before anything was measured
+    db = project[0]
     record("aaa1", agent("aaa1"))
-    time.sleep(0.05)
-    write(agent("new1"), transcript(-10))  # ran afterwards and was never recorded
+    conn = duckdb.connect(str(db))  # measuring began 70 minutes ago, after old1 ended
+    conn.execute("UPDATE agent_run SET first_measured_at = now() - INTERVAL 70 MINUTE")
+    conn.close()
+    write(agent("new1"), transcript(3600))  # ran afterwards and was never recorded
+    write(agent("run1"), transcript(100))  # no start note, wrote just now: still at work
     code, got = check(capsys)
     assert code == 1
     assert got["agents with their own row"] == "wrong for 1 of 2"

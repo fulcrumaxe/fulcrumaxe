@@ -208,6 +208,14 @@ def cmd_distribution(args: argparse.Namespace) -> None:
 
     where_sql = " AND ".join(where_parts)
 
+    source = "metric_event"
+    if args.metric == "time_to_merge_seconds":
+        # A second run of the post-merge hook writes the same merge again:
+        # one number with one duration is one merge.
+        source = ("(SELECT min(ts) AS ts, metric, value, arg_min(tags, ts) AS tags "
+                  "FROM metric_event GROUP BY metric, value, "
+                  "coalesce(json_extract_string(tags, '$.pr'), CAST(ts AS VARCHAR)))")
+
     try:
         agg = conn.execute(
             f"""
@@ -219,7 +227,7 @@ def cmd_distribution(args: argparse.Namespace) -> None:
                 APPROX_QUANTILE(value, 0.50) AS p50,
                 APPROX_QUANTILE(value, 0.90) AS p90,
                 APPROX_QUANTILE(value, 0.99) AS p99
-            FROM metric_event
+            FROM {source}
             WHERE {where_sql}
             """,
             params,

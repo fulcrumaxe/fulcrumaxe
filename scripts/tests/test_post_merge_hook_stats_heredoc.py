@@ -134,6 +134,7 @@ def _run_case(tmp_path: Path, overrides: dict[str, str]) -> tuple[subprocess.Com
         "COST_SOURCE": "none",
         "CONFLICT_SCORE": "0",
         "PR_CREATED_AT": "2026-01-02T00:00:00Z",
+        "PR_MERGED_STAMP": "2026-01-02T01:00:00Z",
         "SPEC_READY_TS": "2026-01-01T00:00:00Z",
         "REVIEWER_ACCEPT_TS": "2026-01-03T00:00:00Z",
         "_STUB_OUT_DIR": str(out_dir),
