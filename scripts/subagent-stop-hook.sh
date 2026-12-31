@@ -267,17 +267,19 @@ unset FX_REAL_AGENT_ID
 # The project names its state folder; without it the row would go to the default one.
 _agent_stats() {(
   [[ ! -f "$SCRIPT_DIR/lib/state-dir.sh" ]] || source "$SCRIPT_DIR/lib/state-dir.sh" || exit 1
-  timeout 30 python3 "$SCRIPT_DIR/../fx_engine/agent_run_measured.py" "$@" <<<"$STDIN_JSON" >/dev/null 2>&1
+  timeout -k 2 "$1" python3 "$SCRIPT_DIR/../fx_engine/agent_run_measured.py" "${@:2}" <<<"$STDIN_JSON" >/dev/null 2>&1
 )}
 if [[ -n "$AGENT_ID" ]] \
    && [[ "${SUBAGENT_STOP_DRY_RUN:-0}" != "1" || -n "${AUTONOMOUS_TEAM_STATE_DIR:-}" ]]; then
   if [[ -n "${OWN_TRANSCRIPT_PATH:-}" ]]; then
-    _agent_stats stopped --payload-stdin \
+    _agent_stats 30 stopped --payload-stdin \
       --agent-id "$AGENT_ID" --transcript "$OWN_TRANSCRIPT_PATH" --role "$ROLE" \
       --event-id "$SPAWN_EVENT_ID" --discussion "${DISCUSSION:-}" --pr "${PR:-}" \
       && export FX_REAL_AGENT_ID="$AGENT_ID"
+    # What earlier stops left over, on a short share of its own.
+    _agent_stats 8 earlier --skip "$AGENT_ID" || true
   elif [[ "$SEARCH_TIMED_OUT" == 1 ]]; then
-    _agent_stats seen --agent-id "$AGENT_ID"  # so it shows as "end not seen"
+    _agent_stats 30 seen --agent-id "$AGENT_ID"  # so it shows as "end not seen"
   fi
 fi
 

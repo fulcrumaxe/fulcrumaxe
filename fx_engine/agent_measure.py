@@ -44,26 +44,36 @@ def measure(path: str, until: float | None = None) -> dict | None:
 
     None when the file cannot be read or holds no dated line. A line that does
     not parse (a half-written last one) is skipped, as is one dated after *until*.
+    A line nested too deep to read, or with an answer id that is not text, is
+    skipped too and its number listed in "bad_lines".
     """
     stamps: list[float] = []
     answers: dict[str, tuple[str | None, dict]] = {}
+    bad_lines: list[int] = []
     try:
         with _regular_file(path) as handle:
-            for line in handle:
+            for number, line in enumerate(handle, 1):
                 if '"timestamp"' not in line:
                     continue
                 try:
+                    message = record_message(line)
+                    answer = message.get("id") if message.get("usage") else None
+                    if answer and not isinstance(answer, str):
+                        bad_lines.append(number)
+                        continue
                     record = json.loads(line)
                     stamp = datetime.fromisoformat(
                         record["timestamp"].replace("Z", "+00:00")).timestamp()
                     if until is not None and stamp > until:
                         continue
                     stamps.append(stamp)
+                except RecursionError:
+                    bad_lines.append(number)
+                    continue
                 except (ValueError, KeyError, TypeError, AttributeError):
                     pass
-                message = record_message(line)
-                if message.get("usage") and message.get("id"):
-                    answers[message["id"]] = (message.get("model"), message["usage"])
+                if answer:
+                    answers[answer] = (message.get("model"), message["usage"])
     except OSError:
         return None
     if not stamps:
@@ -89,6 +99,7 @@ def measure(path: str, until: float | None = None) -> dict | None:
         "answers": len(answers),
         "model": max(real, key=lambda m: models[m]["answers"]) if real else None,
         "models": models,
+        "bad_lines": bad_lines,
         **{kind: sum(m[kind] for m in models.values()) for kind in TOKEN_KINDS},
     }
 

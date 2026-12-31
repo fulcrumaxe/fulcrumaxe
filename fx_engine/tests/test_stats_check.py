@@ -210,3 +210,74 @@ def test_a_resumed_agent_is_compared_up_to_its_last_stop(project, capsys):
     code, got = check(capsys)
     assert code == 0
     assert got["answers (turns)"] == got["output tokens"] == got["end time"] == "right"
+
+
+def resumed_after_recording(project, first_column: str) -> None:
+    """A store as the earlier recorder left it: counts of a later stop, the time
+    of the first one, and no first_measured_at."""
+    db, agent, _, _ = project
+    path = agent("aaa1")
+    record("aaa1", path)
+    conn = duckdb.connect(str(db))
+    conn.execute("UPDATE agent_run SET measured_at = to_timestamp(?), first_measured_at = NULL",
+                 [time.time() - 950])
+    if first_column == "absent":
+        conn.execute("CREATE TABLE old AS SELECT * EXCLUDE (first_measured_at) FROM agent_run")
+        conn.execute("DROP TABLE agent_run")
+        conn.execute("ALTER TABLE old RENAME TO agent_run")
+    conn.close()
+
+
+@pytest.mark.parametrize("first_column", ["absent", "empty"])
+def test_a_row_from_the_earlier_recorder_is_not_called_wrong_or_right(project, capsys, first_column):
+    _, agent, check, _ = project
+    resumed_after_recording(project, first_column)
+    code, said = check(capsys)
+    assert code == 0
+    assert said["output tokens"] == said["end time"] == "not measured"
+    assert said["rows from an earlier version"] == "not measured"
+
+
+def test_a_row_with_no_transcript_left_is_said_not_to_be_checked(project, capsys):
+    _, agent, check, merged = project
+    record("aaa1", agent("aaa1"))
+    gone = agent("bbb2")
+    record("bbb2", gone)
+    gone.unlink()
+    check(capsys)
+    stats_check.main(["--transcripts", str(gone.parents[2]), "--merged-prs", str(merged)])
+    out = capsys.readouterr().out
+    assert "1 of 1; 1 more not checked" in out and "1: gone or unreadable" in out
+
+
+@pytest.mark.parametrize("line", [
+    '{"timestamp": "%s", "message": {"id": ["a"], "usage": {"output_tokens": 9}}}',
+    '{"timestamp": "%s", "x": ' + '[' * 100000 + ']' * 100000 + '}',
+])
+def test_a_line_that_cannot_be_read_is_skipped_counted_and_named(project, capsys, line):
+    _, agent, check, _ = project
+    path = agent("aaa1")
+    record("aaa1", path)
+    with path.open("a") as handle:
+        handle.write(line.replace("%s", stamp(900)) + "\n")
+    code, said = check(capsys)
+    assert code == 0 and said["output tokens"] == "right"
+    assert said["transcript lines skipped"] == "not measured"
+
+
+@pytest.mark.parametrize("trouble", ["no duckdb", "held", "a bug"])
+def test_a_check_that_cannot_run_is_not_a_wrong_number(project, capsys, monkeypatch, trouble):
+    _, agent, _, merged = project
+    record("aaa1", agent("aaa1"))
+    if trouble == "no duckdb":
+        monkeypatch.setitem(__import__("sys").modules, "duckdb", None)
+    else:
+        kind = duckdb.IOException if trouble == "held" else KeyError
+
+        def fail(*args, **kwargs):
+            raise kind("boom")
+
+        monkeypatch.setattr(stats_check, "read_store", fail)
+    assert stats_check.main(["--merged-prs", str(merged)]) == 3
+    err = capsys.readouterr().err
+    assert err.startswith("not measured: ") and len(err.strip().splitlines()) == 1

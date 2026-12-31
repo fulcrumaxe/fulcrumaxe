@@ -17,6 +17,7 @@ open rows there count against the spawn limits.
 CLI:
   agent_run_measured.py stopped --agent-id ID --transcript PATH [--role R]
                                 [--event-id E] [--discussion N] [--pr N]
+  agent_run_measured.py earlier [--skip ID]
   agent_run_measured.py seen    < PostToolUse(Agent) payload on stdin
 """
 
@@ -138,6 +139,9 @@ def record_stopped(agent_id: str, transcript: str, role: str = "", event_id: str
     measured = agent_measure.measure(transcript) if transcript else None
     if measured is None:
         return False
+    if measured["bad_lines"]:
+        logger.warning("agent_run_measured: %s: skipped lines %s of %s", agent_id,
+                       measured["bad_lines"][:5], transcript)
     start = datetime.fromtimestamp(measured["start"], timezone.utc)
     role = role_name(role)
     discussion, pr = _issue_number(discussion), _issue_number(pr)
@@ -360,9 +364,14 @@ def main(argv: list[str] | None = None) -> int:
     stopped.add_argument("--pr", default="")
     seen = sub.add_parser("seen")
     seen.add_argument("--agent-id", default="", help="else the payload's tool_response names it")
+    earlier = sub.add_parser("earlier", help="writes and re-reads left from earlier stops")
+    earlier.add_argument("--skip", default="", help="the agent that is stopping now")
     args = parser.parse_args(argv)
     try:
-        if args.command == "seen" and args.agent_id:
+        if args.command == "earlier":
+            recount_pending()
+            settle_pending(skip=args.skip)
+        elif args.command == "seen" and args.agent_id:
             record("seen", args.agent_id,
                    role=str(json.load(sys.stdin).get("agent_type") or ""))
         elif args.command == "seen":
@@ -376,8 +385,6 @@ def main(argv: list[str] | None = None) -> int:
                               for n in (args.discussion, args.pr))
             written = record("stopped", args.agent_id, transcript=args.transcript, role=role,
                              event_id=args.event_id or None, discussion=discussion, pr=pr)
-            recount_pending()
-            settle_pending(skip=args.agent_id)
             if not written:
                 return 1
     except Exception as exc:  # noqa: BLE001 - a hook step: say it, never stop the agent

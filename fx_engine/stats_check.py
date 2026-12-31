@@ -10,7 +10,8 @@ reads; it writes nothing.
     python3 fx_engine/stats_check.py [--days 7] [--json]
                                      [--transcripts DIR] [--merged-prs FILE]
 
-Exit status: 0 when no number is wrong, 1 when one is, 2 when there is no store.
+Exit status: 0 when no number is wrong, 1 when one is, 2 when there is no store,
+3 when the check could not be done (no duckdb, the store held, an error).
 """
 
 from __future__ import annotations
@@ -86,10 +87,14 @@ def read_store(db: Path, since: datetime) -> dict:
             for row in conn.execute(
                     "SELECT real_agent_id, epoch(start_ts), epoch(end_ts), duration_s, active_s, "
                     "total_turns, model, input_tok, output_tok, cache_read, cache_write, "
-                    "epoch(measured_at) FROM agent_run WHERE real_agent_id IS NOT NULL").fetchall():
+                    "epoch(measured_at), "
+                    + ("epoch(first_measured_at)" if "first_measured_at" in columns["agent_run"]
+                       else "NULL")
+                    + " FROM agent_run WHERE real_agent_id IS NOT NULL").fetchall():
                 store["rows"][row[0]] = dict(zip(
                     ("start", "end", "duration", "active_s", "answers", "model",
-                     "input", "output", "cache_read", "cache_write", "measured_at"), row[1:]))
+                     "input", "output", "cache_read", "cache_write", "measured_at",
+                     "first_measured_at"), row[1:]))
             earliest = "measured_at"
             if "first_measured_at" in columns["agent_run"]:  # a resumed agent moves measured_at
                 earliest = "COALESCE(first_measured_at, measured_at)"
@@ -169,6 +174,10 @@ def compare(truth: dict, store: dict, merged: dict | None) -> list[dict]:
     begun = store["measured_from"]
     rows, lines = store["rows"], []
     real, missing, unseen_end, before, grew = {}, [], set(store["unstopped"]), 0, 0
+    # Rows no transcript is left for, and rows whose counts have no known moment.
+    gone = sum(1 for agent, row in rows.items()
+               if agent not in truth and (row["end"] or 0) >= store.get("since", 0))
+    undated = 0
     for agent, whole in sorted(truth.items()):
         row = rows.get(agent)
         if row is None and (begun is None or whole["end"] < begun):
@@ -177,6 +186,11 @@ def compare(truth: dict, store: dict, merged: dict | None) -> list[dict]:
             unseen_end.add(agent)
         elif row is None:
             missing.append(agent)
+        elif row["measured_at"] is not None and whole["end"] > row["measured_at"] \
+                and row["first_measured_at"] is None:
+            # An earlier version kept the time of the first reading only, so
+            # up to when these counts go is not known.
+            undated += 1
         elif row["measured_at"] is not None and whole["end"] > row["measured_at"]:
             upto = agent_measure.measure(whole["path"], until=row["measured_at"])
             if upto:
@@ -185,6 +199,8 @@ def compare(truth: dict, store: dict, merged: dict | None) -> list[dict]:
         else:
             real[agent] = whole
     note = f"; {grew} grew since, compared up to when recorded" if grew else ""
+    if gone + undated:
+        note += f"; {gone + undated} more not checked"
     lines.append(_each("agents with their own row", len(real) + len(missing),
                        [f"{a[:8]} has none" for a in missing]))
 
@@ -232,9 +248,18 @@ def compare(truth: dict, store: dict, merged: dict | None) -> list[dict]:
              "the next stop writes them"),
             (store.get("dropped", 0), "runs given up",
              f"could not be written in {agent_run_measured.MAX_TRIES} tries"),
-            (store["untied"], "rows tied to no agent", "written before measuring")):
+            (store["untied"], "rows tied to no agent", "written before measuring"),
+            (gone, "agents with no transcript", "gone or unreadable, not checked"),
+            (undated, "rows from an earlier version",
+             "worked on since, and up to when they were counted is not known")):
         if count:
             lines.append(_line(number, "not measured", f"{count}: {why}"))
+    bad = [f"{agent[:8]} line {number}" for agent, whole in sorted(truth.items())
+           for number in whole.get("bad_lines", ())]
+    if bad:
+        lines.append(_line("transcript lines skipped", "not measured",
+                           f"{len(bad)}: " + "; ".join(bad[:NAMED])
+                           + (f"; and {len(bad) - NAMED} more" if len(bad) > NAMED else "")))
     return lines
 
 
@@ -247,7 +272,21 @@ def main(argv: list[str] | None = None) -> int:
                         help="JSON list with number, createdAt, mergedAt (default: ask GitHub)")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
+    # 1 means a number is wrong, so whatever keeps the check from running is 3.
+    try:
+        return _run(args)
+    except ImportError as exc:
+        why = f"this needs the Python package {exc.name or 'duckdb'}"
+    except Exception as exc:  # noqa: BLE001 - said in a sentence, not a traceback
+        if type(exc).__name__ == "IOException":  # duckdb's: held, or not a store
+            why = "the stats store is held by another process or cannot be opened; try again"
+        else:
+            why = f"the check itself failed ({type(exc).__name__}: {exc})"
+    print(f"not measured: {why}", file=sys.stderr)
+    return 3
 
+
+def _run(args: argparse.Namespace) -> int:
     db = store_path()
     if not db.exists():
         print(f"not measured: there is no stats store at {db}", file=sys.stderr)
@@ -259,6 +298,7 @@ def main(argv: list[str] | None = None) -> int:
     store["waiting"] = sum(p.name.startswith("stopped-")
                            for p in agent_run_measured.pending(notes))
     store["dropped"] = len(list(notes.glob("*.dropped")))
+    store["since"] = since.timestamp()
     lines = compare(truth, store, read_merged(args.merged_prs, since))
     begun = store["measured_from"]
     begun = datetime.fromtimestamp(begun, timezone.utc).isoformat(timespec="seconds") \

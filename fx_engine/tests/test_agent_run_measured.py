@@ -398,4 +398,27 @@ def test_the_next_stop_reads_the_earlier_one_again(store, tmp_path):
     write(early, first_stretch() + [said(61, "a3", SONNET)])
     age_notes(store)
     assert agent_run_measured.main(["stopped", "--agent-id", "bbb2", "--transcript", str(other)]) == 0
+    assert counted(store, "aaa1") == [(2, 3, 30)]  # the record step reads no earlier agent
+    assert agent_run_measured.main(["earlier", "--skip", "bbb2"]) == 0
     assert counted(store, "aaa1") == [(3, 4, 40)]
+
+
+def test_slow_earlier_work_does_not_cost_the_agent_its_row_or_id(tmp_path):
+    project, env = _project(tmp_path)
+    module = project / "fx_engine" / "agent_run_measured.py"
+    module.write_text(module.read_text().replace(
+        '        if args.command == "earlier":\n',
+        '        if args.command == "earlier":\n            time.sleep(60)\n'))
+    (project / "scripts" / "post-agent-hook.sh").write_text(
+        '#!/bin/sh\nprintf %s "$FX_REAL_AGENT_ID" > "$TOLD"\n')
+    env["TOLD"] = str(tmp_path / "told")
+    session = tmp_path / "claude" / "s1"
+    write(session / "subagents" / "agent-aaa1.jsonl", first_stretch())
+    _hook(project / "scripts" / "subagent-stop-hook.sh",
+          {"hook_event_name": "SubagentStop", "session_id": "s1", "agent_id": "aaa1",
+           "agent_type": "executor", "transcript_path": f"{session}.jsonl",
+           "last_assistant_message": "<!-- AGENT_OUTPUT -->\n```json\n"
+           '{"agent": "executor", "verdict": "done"}\n```\n<!-- /AGENT_OUTPUT -->'}, env)
+    assert rows(tmp_path / "named" / "stats.duckdb",
+                "SELECT real_agent_id FROM agent_run") == [("aaa1",)]
+    assert (tmp_path / "told").read_text() == "aaa1"
