@@ -52,6 +52,7 @@ if [[ "$ARGS" == *"--json baseRefName"* ]]; then echo "main"; exit 0; fi
 if [[ "$ARGS" == *"--json files,changedFiles"* ]]; then echo '{"files":[],"changedFiles":0}'; exit 0; fi
 if [[ "$ARGS" == *"graphql"* ]]; then echo "D_kwDOFake"; exit 0; fi
 if [[ "$ARGS" == *"pr diff"* ]]; then echo "README.md"; exit 0; fi
+if [[ "$ARGS" == *"/pulls/77/files"* ]]; then echo "F:README.md"; exit 0; fi
 if [[ "$ARGS" == *"check-runs"* ]]; then printf '%s' '[{"name":"tui","status":"completed","conclusion":"success","app":{"slug":"github-actions"},"html_url":""},{"name":"dashboard","status":"completed","conclusion":"success","app":{"slug":"github-actions"},"html_url":""},{"name":"ts-backend","status":"completed","conclusion":"success","app":{"slug":"github-actions"},"html_url":""},{"name":"backend (import-smoke)","status":"completed","conclusion":"success","app":{"slug":"github-actions"},"html_url":""},{"name":"preflight (always-on gates)","status":"completed","conclusion":"success","app":{"slug":"github-actions"},"html_url":""},{"name":"publish denylist","status":"completed","conclusion":"success","app":{"slug":"github-actions"},"html_url":""},{"name":"PR link policy","status":"completed","conclusion":"success","app":{"slug":"github-actions"},"html_url":""},{"name":"PR mutation evidence","status":"completed","conclusion":"success","app":{"slug":"github-actions"},"html_url":""},{"name":"bootstrap-suite (loop-bootstrap)","status":"completed","conclusion":"success","app":{"slug":"github-actions"},"html_url":""},{"name":"install-layouts (both layouts)","status":"completed","conclusion":"success","app":{"slug":"github-actions"},"html_url":""},{"name":"open-source export audit","status":"completed","conclusion":"success","app":{"slug":"github-actions"},"html_url":""}]'; exit 0; fi
 if [[ "$ARGS" == *"pr merge"* ]]; then echo "MERGE-CALLED: $ARGS"; exit 0; fi
 echo "{}"; exit 0
@@ -69,7 +70,7 @@ chmod +x "$BIN/python3"
 copy_engine() {
   local e="$1"
   mkdir -p "$e/scripts/lib" "$e/scripts/ci"
-  cp "$REPO_ROOT"/scripts/lib/*.sh "$e/scripts/lib/"
+  cp "$REPO_ROOT"/scripts/lib/*.sh "$REPO_ROOT"/scripts/lib/*.py "$e/scripts/lib/"
   cp "$REPO_ROOT/scripts/merge-and-hook.sh" "$REPO_ROOT/scripts/gate1-invoke.sh" \
      "$REPO_ROOT/scripts/check-pr-dashboard-touched.sh" "$e/scripts/"
   cp "$REPO_ROOT/scripts/ci/gate1-routing-ledger.json" "$e/scripts/ci/"

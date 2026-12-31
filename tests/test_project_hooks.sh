@@ -245,6 +245,39 @@ _assert_eq "router: the target of its link is itself ($OUT)" "project-router nul
   "$(suite_of apps/a.txt) $(suite_of apps/real-router.sh)"
 rm "$W/scripts/local/linked.sh" "$W/apps/real-router.sh"
 
+# A folder above a guarded file is that file: it can be replaced by a link.
+hooks '{"test_router":"ops/bin/router.sh"}'
+ALSO=fx_engine/x.sh
+_assert_eq "beside code: a folder above the router" "unrouted" "$(decide ops/bin "")"
+ALSO=""
+# guarded <changed path...> — the guarded ones among them
+guarded() {
+  jq -n '$ARGS.positional | map({file: .})' --args "$@" |
+    python3 -I "$SRC/scripts/lib/guarded_files.py" "$W/.autonomous-team/config.json"
+}
+_assert_eq "guarded: config, folder above, not a neighbour" '[".autonomous-team/config.json", "ops"]' \
+  "$(guarded .autonomous-team/config.json ops ops/bin/other.sh opsx)"
+hooks '{"post_merge_dir":"ops/after"}'
+_assert_eq "shown: quoted, without control or direction marks" '"ops/after/a?b?.sh"' \
+  "$(jq -n --arg f $'ops/after/a\rb\u202e.sh' '[{file: $f}]' |
+    python3 -I "$SRC/scripts/lib/guarded_files.py" "$W/.autonomous-team/config.json" --shown)"
+hooks '{"test_router":"ops/bin/router.sh"}'
+# With the project's own test command this line is all there is.
+line() {
+  local receipt
+  receipt="$(jq -n --args '{head_reported: {routing: ($ARGS.positional | map({file: ., suite: "project-tests"}))}}' "$@")"
+  GATE1_RECEIPT_JSON_1="$receipt" MERGE_GATE_TEST_MODE=1 GATE1_RECEIPT_HEAD_SHA_1="$HEAD_SHA" \
+    GATE1_RECEIPT_PR_BODY_1="Gate 1: PASS" bash -c 'source "$0"; ph_root() { echo "$1"; }
+      _g1rc_project_config() { printf "%s" "$W/.autonomous-team/config.json"; }
+      gate1_receipt_check 1 acme/app >/dev/null 2>&1; printf "%s" "$GATE1_RECEIPT_CHECK_NOTICE"' \
+    "$SRC/scripts/lib/gate1-receipt-check.sh"
+}
+export W
+_assert_eq "notice: said with a project test command" \
+  'this change alters what runs on your computer after the merge: "ops/bin/router.sh"' \
+  "$(line src/a.py ops/bin/router.sh)"
+_assert_eq "notice: not for other files" "" "$(line src/a.py)"
+
 echo '{' >"$TMP/broken.json"
 _assert_eq "ledger: a broken one covers nothing" "unrouted" "$(decide apps/a.sh "$TMP/broken.json")"
 

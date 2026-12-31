@@ -40,7 +40,7 @@ git init -q "$SANDBOX"
 cp "$REPO_ROOT/scripts/merge-and-hook.sh"            "$SANDBOX/scripts/merge-and-hook.sh"
 cp "$REPO_ROOT/scripts/check-pr-dashboard-touched.sh" "$SANDBOX/scripts/check-pr-dashboard-touched.sh"
 # Every shell library, not a list of them: a new one must not break this copy.
-cp "$REPO_ROOT"/scripts/lib/*.sh "$SANDBOX/scripts/lib/"
+cp "$REPO_ROOT"/scripts/lib/*.sh "$REPO_ROOT"/scripts/lib/*.py "$SANDBOX/scripts/lib/"
 # The post-merge hook is bookkeeping after the merge and not under test.
 cat > "$SANDBOX/scripts/post-merge-hook.sh" <<'EOF'
 #!/usr/bin/env bash

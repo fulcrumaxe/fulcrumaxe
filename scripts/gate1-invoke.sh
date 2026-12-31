@@ -329,9 +329,11 @@ if [ -n "$CHANGED_FILES_FROM_ARG" ]; then
 else
   CHANGED_FILES_FROM="$(mktemp)"
   _CHANGED_FILES_IS_TEMP=true
-  gh pr diff "$PR_NUMBER" --repo "$REPO" --name-only >"$CHANGED_FILES_FROM" 2>/dev/null || true
-  if [ ! -s "$CHANGED_FILES_FROM" ]; then
-    gh pr view "$PR_NUMBER" --repo "$REPO" --json files --jq '[.files[].path] | .[]' >"$CHANGED_FILES_FROM" 2>/dev/null || true
+  # Old names of renames count as changed files too.
+  source "$SCRIPT_DIR/lib/pr-files.sh" || exit 1
+  if ! pr_changed_names "$REPO" "$PR_NUMBER" >"$CHANGED_FILES_FROM"; then
+    echo "gate1-invoke: no suite is run for PR #$PR_NUMBER, for the reason above" >&2
+    exit 1
   fi
 fi
 

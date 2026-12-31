@@ -73,11 +73,12 @@ root, path = (os.path.realpath(p) for p in sys.argv[1:])
 sys.exit(0 if path.startswith(root.rstrip("/") + "/") else 1)' "$1" "$2"
 }
 
-# ph_differs <path> <path> — 0 only if they surely lead to different places,
-# links followed.
+# ph_differs <path> <file> — 0 only if the path surely leads neither to the file
+# nor to a folder above it, links followed.
 ph_differs() {
   python3 -I -c 'import os, sys
-sys.exit(0 if os.path.realpath(sys.argv[1]) != os.path.realpath(sys.argv[2]) else 1)' "$1" "$2"
+path, file = (os.path.realpath(p) for p in sys.argv[1:])
+sys.exit(1 if file == path or file.startswith(path.rstrip("/") + "/") else 0)' "$1" "$2"
 }
 
 # Exit 126, with the reason, when the script is not run at all.

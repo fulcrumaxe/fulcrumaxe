@@ -81,14 +81,14 @@ _mc_report() {
     [[ "${_MC[$gate]:-}" != "overridden" ]] || ok=false
   done
   python3 -I - "${_PR_REPO:-}" "${PR:-}" "$_MC_HEAD" "$_MC_BASE" "${PR_PLANE_NAME:-}" "$ok" \
-    "${_MC_FORCED[*]:-}" "$_MC_REASON" "${states[@]}" <<'PYEOF' >&3 || rc=1
+    "${_MC_FORCED[*]:-}" "$_MC_REASON" "${GATE1_RECEIPT_CHECK_NOTICE:-}" "${states[@]}" <<'PYEOF' >&3 || rc=1
 import json
 import sys
 
-repo, pr, head, base, plane, ok, forced, reason, *states = sys.argv[1:]
+repo, pr, head, base, plane, ok, forced, reason, notice, *states = sys.argv[1:]
 print(json.dumps({"repo": repo, "pr": int(pr) if pr.isdigit() else pr, "head_sha": head,
                   "base": base, "plane": plane, "ok": ok == "true",
-                  "force_flags": forced.split(), "reason": reason,
+                  "force_flags": forced.split(), "reason": reason, "notice": notice,
                   "gates": dict(s.split("=", 1) for s in states)}))
 PYEOF
   if [[ "$ok" != "true" && "$rc" -eq 0 ]]; then

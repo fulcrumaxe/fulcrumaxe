@@ -154,6 +154,12 @@ if [[ "$ARGS" == *"pr diff"* ]]; then
   exit 0
 fi
 
+# The same pull request's file list, as scripts/lib/pr-files.sh asks for it.
+if [[ "$ARGS" == *"/pulls/"*"/files"* ]]; then
+  printf '%s\n' "${STUB_PR_DIFF_FILES:-README.md}" | sed 's/^/F:/'
+  exit 0
+fi
+
 # `gh pr view <PR> --repo ... --json files,changedFiles` (D#1614 provenance
 # gate; D#2630 fix round 2 — one combined fetch replaces the old separate
 # `--json files` / `--json changedFiles` calls). Builds a JSON object from
@@ -335,7 +341,8 @@ PYEOF
   # different list, which is the defect this gate exists to close.
   cp "$MERGE_GATE_LABELS_LIB" "$tmpdir/scripts/lib/merge-gate-labels.sh"
   # The mirroring guards and what they source; off without "plane_mirror".
-  cp "$(dirname "$MERGE_GATE_LABELS_LIB")"/{plane-merge-guards,plane-config,plane-parity,merge-check-only}.sh "$tmpdir/scripts/lib/"
+  cp "$(dirname "$MERGE_GATE_LABELS_LIB")"/{plane-merge-guards,plane-config,plane-parity,merge-check-only,pr-files}.sh "$tmpdir/scripts/lib/"
+  cp "$(dirname "$MERGE_GATE_LABELS_LIB")/guarded_files.py" "$tmpdir/scripts/lib/"
   # D#2566 PR-2: two-gate-check.sh sources gate1-receipt-check.sh relative to
   # its own copied path, and that in turn sources gate1-receipt.sh the same
   # way — both have to sit right beside it here too, or sourcing itself

@@ -84,9 +84,22 @@ and the like), your hook files or the ledger itself. An exact entry still
 counts. A reason is a non-empty text. A `.py` file is never covered. Links are
 followed before the comparison.
 
+A guarded file is `.autonomous-team/config.json` or a file the config names as a
+hook, router, scan or ledger, or is in a named folder. A folder above one counts
+as that file, and a rename counts under both names. Whenever a change touches
+one, the merge check says "this change alters what runs on your computer after
+the merge: ...", also in the receipt and in the `--check-only` answer
+(`notice`). "Always need their own cover" below holds in a project without a
+test command of its own. With one, that command takes every file, so this line
+is all there is and the reviewer decides.
+
+A deleted test script, or the old name of a renamed one, runs nothing and needs
+cover like any file no test claims. Not covered: names that differ only in upper
+and lower case count as different files, though a Mac's disk treats them as one.
+
 A change with no tested file needs every file covered. When a test covers some
 file of the change, the others do not stop the merge; they are listed as "no
 test covers: ..." and kept in the receipt. Always needing their own cover are
 `.autonomous-team/config.json`, every file it names as a hook, router, scan or
 ledger, and the ledger. A project that wants to be stricter does it in its own
-Gate 1 checker.
+Gate 1 checker. A renamed file counts under its old name too.
