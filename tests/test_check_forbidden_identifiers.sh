@@ -646,6 +646,51 @@ else
 fi
 assert_contains "one parse error naming the offending key" "IDENTITIES entry for 'EMPTY_TOKEN' has an empty value" "$OUT"
 
+echo "=== H. a letter outside ASCII is one letter, with or without broken bytes on the line ==="
+u="$(printf '\303\274')"
+for rule in "J[u$u]rgen" 'J.rgen' 'J[[:alpha:]]rgen'; do
+  R="$(make_repo "umlaut$RANDOM$RANDOM")"
+  write_synthetic_rules "$R" "$rule"
+  BASE="$(commit_baseline "$R")"
+  { printf 'J%srgen\n' "$u"; printf '\377 J%srgen\n' "$u"; printf 'J%srgen \377\n' "$u"; printf '\303 J%srgen \303\n' "$u"; } >>"$R/src/app.txt"
+  OUT="$(run_scan "$R" "$BASE")"; RC=$?
+  assert_rc "$rule -> rc 1" 1 "$RC" "$OUT"
+  HIT_LINE_COUNT="$(grep -ac 'forbidden identifier added at' <<<"$OUT")"
+  if [[ "$HIT_LINE_COUNT" -eq 4 ]]; then
+    ok "$rule: all four lines, each once"
+  else
+    bad "$rule: all four lines, each once" "got $HIT_LINE_COUNT: $OUT"
+  fi
+done
+
+echo "=== H. no UTF-8 locale available ==="
+# A grep that behaves as where no UTF-8 locale is installed: every locale is C.
+mkdir -p "$SCRATCH/nolocale-bin"
+printf '#!/bin/sh\nLC_ALL=C exec %s "$@"\n' "$(command -v grep)" >"$SCRATCH/nolocale-bin/grep"
+chmod +x "$SCRATCH/nolocale-bin/grep"
+R="$(make_repo noutf_ascii)"
+write_synthetic_rules "$R" 'J.rgen' 'zzword'
+BASE="$(commit_baseline "$R")"
+printf 'zzword J%srgen\n' "$u" >>"$R/src/app.txt"
+OUT="$(PATH="$SCRATCH/nolocale-bin:$PATH" run_scan "$R" "$BASE")"; RC=$?
+assert_rc "ASCII rules still scan -> rc 1" 1 "$RC" "$OUT"
+assert_contains "says letters are matched byte by byte" "matched only byte by byte" "$OUT"
+assert_contains "as a warning, which a push shows" "WARNING: no UTF-8 locale" "$OUT"
+# A grep that finds nothing when it scans.
+mkdir -p "$SCRATCH/blind-bin"
+printf '#!/bin/sh\ncase "$1" in -qaE|-anE) exit 1 ;; esac\nexec %s "$@"\n' "$(command -v grep)" >"$SCRATCH/blind-bin/grep"
+chmod +x "$SCRATCH/blind-bin/grep"
+OUT="$(PATH="$SCRATCH/blind-bin:$PATH" run_scan "$R" "$BASE")"; RC=$?
+assert_rc "a grep that finds nothing is refused -> rc 1" 1 "$RC" "$OUT"
+assert_contains "and says why" "does not find a word that is there" "$OUT"
+R="$(make_repo noutf_letter)"
+write_synthetic_rules "$R" "J[u$u]rgen"
+BASE="$(commit_baseline "$R")"
+OUT="$(PATH="$SCRATCH/nolocale-bin:$PATH" run_scan "$R" "$BASE")"; RC=$?
+assert_rc "a rule with a letter outside ASCII is refused -> rc 1" 1 "$RC" "$OUT"
+assert_contains "and says why" "no UTF-8 locale works here" "$OUT"
+assert_not_contains "does not report PASS" "PASS (" "$OUT"
+
 echo
 echo "passed=$PASS failed=$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

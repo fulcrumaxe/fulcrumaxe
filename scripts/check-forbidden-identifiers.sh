@@ -274,10 +274,41 @@ parse_block() {
 
 HITS=0
 COMMIT_ADDS=0
-# Lines are read and matched byte for byte, so that a broken UTF-8 byte cannot
-# swallow a line or hide a hit. No pattern is matched ignoring case, so no
-# letter loses its other case here; a class such as \w covers ASCII only.
+# Lines are read byte for byte, so that a broken UTF-8 byte cannot swallow a
+# line. Each pattern is then matched twice, in the C locale and in a UTF-8 one,
+# and a hit from either counts: C sees past broken bytes, UTF-8 knows that a
+# letter outside ASCII is one letter ("J.rgen"). The UTF-8 locale is found by
+# trying a match that only a real one makes, not by its name.
+UTF8_LOCALE=""
+for candidate in "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" C.UTF-8 en_US.UTF-8; do
+  if [[ -n "$candidate" ]] && { printf 'J\303\274rgen\n' | LC_ALL="$candidate" grep -qE '^J[[:alpha:]]rgen$'; } 2>/dev/null; then
+    UTF8_LOCALE="$candidate"
+    break
+  fi
+done
 export LC_ALL=C
+
+# grep_either <pattern> <file> — the matching lines as "number:text" in
+# GREP_OUT, each line once, from the C locale and the UTF-8 one together.
+# Status as grep's; a pattern that either locale cannot read is an error.
+grep_either() {
+  local rc_c rc_u=1
+  grep -anE -- "$1" "$2" >"$GREP_OUT" 2>"$GREP_ERR"
+  rc_c=$?
+  if [[ -n "$UTF8_LOCALE" ]]; then
+    LC_ALL="$UTF8_LOCALE" grep -anE -- "$1" "$2" >>"$GREP_OUT" 2>>"$GREP_ERR"
+    rc_u=$?
+  fi
+  [[ "$rc_c" -lt 2 && "$rc_u" -lt 2 ]] || return 2
+  [[ "$rc_c" -eq 0 || "$rc_u" -eq 0 ]] || return 1
+  sort -t: -k1,1n -u -o "$GREP_OUT" "$GREP_OUT" 2>>"$GREP_ERR" || return 2
+}
+
+# line_matches <pattern> <text> — whether either locale finds it.
+line_matches() {
+  grep -qaE -- "$1" <<<"$2" 2>/dev/null && return 0
+  [[ -n "$UTF8_LOCALE" ]] && LC_ALL="$UTF8_LOCALE" grep -qaE -- "$1" <<<"$2" 2>/dev/null
+}
 
 # --- IDENTITIES ---
 declare -A IDENTITIES
@@ -491,6 +522,20 @@ if [[ "${#PATTERNS[@]}" -eq 0 ]]; then
   exit 1
 fi
 
+# A grep that finds nothing would pass everything: it has to find a known word.
+if ! printf 'a known word\n' | grep -qaE 'known word' 2>/dev/null; then
+  echo "FAIL: grep does not find a word that is there — nothing would be checked"
+  exit 1
+fi
+
+if [[ -z "$UTF8_LOCALE" ]]; then
+  if printf '%s\n' "${ALL_PATTERNS[@]}" | grep -qa $'[\x80-\xff]'; then
+    echo "FAIL: no UTF-8 locale works here and the rules hold letters outside ASCII, which would not be matched properly — install one (C.UTF-8 or en_US.UTF-8)"
+    exit 1
+  fi
+  echo "WARNING: no UTF-8 locale works here: letters outside ASCII are matched only byte by byte"
+fi
+
 # --- ALLOWLIST ---
 # path:anchor:reason, content-anchored (D#2186). The five fail-closed rules
 # are preserved from identifier-gate.sh: exactly 2 colons, no purely-numeric
@@ -558,7 +603,7 @@ while IFS= read -r t; do
   resolved_text="${anchor_lines[0]#*:}"
   still_forbidden=0
   for p in "${ALL_PATTERNS[@]}"; do
-    if grep -qE -- "$p" <<<"$resolved_text" 2>/dev/null; then
+    if line_matches "$p" "$resolved_text"; then
       still_forbidden=1
       break
     fi
@@ -802,9 +847,9 @@ if [[ "$ADDED_LINES" -gt 0 ]]; then
     # reachable: 0 = matches, 1 = none, 2+ = the pattern itself errored.
     # Swallowing 2+ means a broken pattern checks nothing and nobody can
     # tell (D#1844 security review, warning 4).
-    # -a and the C locale: a line with a broken UTF-8 byte is matched like any
-    # other, not reported as "binary file matches" with nothing to read.
-    LC_ALL=C grep -anE -- "$pattern" "$CONTENT_FILE" >"$GREP_OUT" 2>"$GREP_ERR"
+    # -a: a line with a broken UTF-8 byte is matched like any other, not
+    # reported as "binary file matches" with nothing to read.
+    grep_either "$pattern" "$CONTENT_FILE"
     grep_rc=$?
     if [[ "$grep_rc" -eq 0 && ! -s "$GREP_OUT" ]]; then
       echo "FAIL: grep reported a match and printed none, treating as a hard failure: $(redact_self_login "$pattern")"
