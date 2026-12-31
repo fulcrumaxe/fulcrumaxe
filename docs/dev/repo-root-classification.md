@@ -13,7 +13,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | Class | Uses |
 |---|---|
 | engine | 2013 |
-| project | 424 |
+| project | 423 |
 | unclear | 1326 |
 | files | 712 |
 
@@ -184,7 +184,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/build-public-seed.sh | 6 | 2 | 1 |
 | scripts/capture-proof.sh | 9 | 1 | 1 |
 | scripts/check-bun-test-timeout.sh | 1 | 1 | 0 |
-| scripts/check-forbidden-identifiers.sh | 2 | 6 | 5 |
+| scripts/check-forbidden-identifiers.sh | 2 | 5 | 5 |
 | scripts/check-no-hardcoded-checkout-paths.sh | 1 | 1 | 0 |
 | scripts/check-prompt-drift.sh | 2 | 0 | 1 |
 | scripts/check-subsystems-index.sh | 3 | 0 | 1 |

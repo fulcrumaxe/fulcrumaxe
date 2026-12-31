@@ -728,6 +728,9 @@ cur_line=0
 in_hunks=0
 scanned_files=0
 declare -A seen_files
+# Files that are not there at the base: PATH_EXEMPT does not cover them.
+declare -A new_files
+file_is_new=0
 while IFS= read -r line; do
   # `in_hunks` disambiguates a file header from content. An ADDED line whose
   # own text starts with "++" arrives as "+++ b/..." and is indistinguishable
@@ -738,11 +741,16 @@ while IFS= read -r line; do
       cur_file=""
       cur_line=0
       in_hunks=0
+      file_is_new=0
       continue
       ;;
   esac
   if [[ "$in_hunks" -eq 0 ]]; then
     case "$line" in
+      "new file mode "*)
+        file_is_new=1
+        continue
+        ;;
       '+++ "'*)
         if [[ -n "$COMMIT_SHA" ]]; then
           echo "FAIL: a path in the diff is quoted by git (a quote, backslash or control character) and cannot be scanned: refused"
@@ -752,6 +760,7 @@ while IFS= read -r line; do
         ;;
       "+++ b/"*)
         cur_file="${line#+++ b/}"
+        [[ "$file_is_new" -eq 0 ]] || new_files["$cur_file"]=1
         if is_excluded_path "$cur_file"; then
           cur_file=""
           continue
@@ -809,6 +818,7 @@ while IFS= read -r untracked; do
     seen_files["$untracked"]=1
     scanned_files=$((scanned_files + 1))
   fi
+  new_files["$untracked"]=1
   n=0
   while IFS= read -r content || [[ -n "$content" ]]; do
     n=$((n + 1))
@@ -878,10 +888,10 @@ if [[ "$ADDED_LINES" -gt 0 ]]; then
       # PATH_EXEMPT: the working-tree scan only, and only for a file that
       # already exists at the base.
       px_skip=0
-      if [[ -z "$COMMIT_SHA" && "$TEXT_ONLY" -eq 0 ]]; then
+      if [[ -z "$COMMIT_SHA" && "$TEXT_ONLY" -eq 0 && -z "${new_files[$hit_path]+x}" ]]; then
         for i in "${!PX_FILLED[@]}"; do
           [[ "${PX_FILLED[$i]}" == "$pattern" && "$hit_path" == "${PX_PREFIX[$i]}"* ]] || continue
-          if git -C "$REPO_ROOT" cat-file -e "${BASE_REF}:${hit_path}" 2>/dev/null; then px_skip=1; fi
+          px_skip=1
           break
         done
       fi
