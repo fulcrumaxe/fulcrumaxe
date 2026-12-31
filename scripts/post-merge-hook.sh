@@ -1082,22 +1082,22 @@ PYEOF
   # atomically — all rows or none, never a partial prefix (D#2524 PR-a). One
   # of cost_per_merged_pr_usd / cost_attribution_unresolved_count is appended
   # below depending on resolver provenance (D#2282).
-  python3 - <<PYEOF
+  _PMH_REPO_ROOT="${REPO_ROOT:-}" _PMH_PR="${PR:-}" _PMH_DISC_TAG="${DISC_TAG:-}" _PMH_FIX_CYCLE_COUNT="${FIX_CYCLE_COUNT:-}" _PMH_COST_USD="${COST_USD:-}" _PMH_COST_SOURCE="${COST_SOURCE:-}" _PMH_CONFLICT_SCORE="${CONFLICT_SCORE:-}" _PMH_PR_CREATED_AT="${PR_CREATED_AT:-}" _PMH_SPEC_READY_TS="${SPEC_READY_TS:-}" _PMH_REVIEWER_ACCEPT_TS="${REVIEWER_ACCEPT_TS:-}" python3 - <<'PYEOF'
 import sys, os
-sys.path.insert(0, "$REPO_ROOT/fx_engine")
+sys.path.insert(0, os.path.join(os.environ["_PMH_REPO_ROOT"], "fx_engine"))
 from stats_writer import record_many
 from stats.batch_attempt import mark_batch_attempt
 import datetime
 
-pr = "$PR"
-disc_tag = "$DISC_TAG" or "unknown"
-fix_cycles_str = "$FIX_CYCLE_COUNT"
-cost_usd_str = "$COST_USD"
-cost_source_str = "$COST_SOURCE" or "none"
-conflict_str = "$CONFLICT_SCORE"
-pr_created = "$PR_CREATED_AT"
-spec_ready_ts_str = "$SPEC_READY_TS"
-reviewer_accept_ts_str = "$REVIEWER_ACCEPT_TS"
+pr = os.environ.get("_PMH_PR", "")
+disc_tag = os.environ.get("_PMH_DISC_TAG", "") or "unknown"
+fix_cycles_str = os.environ.get("_PMH_FIX_CYCLE_COUNT", "")
+cost_usd_str = os.environ.get("_PMH_COST_USD", "")
+cost_source_str = os.environ.get("_PMH_COST_SOURCE", "") or "none"
+conflict_str = os.environ.get("_PMH_CONFLICT_SCORE", "")
+pr_created = os.environ.get("_PMH_PR_CREATED_AT", "")
+spec_ready_ts_str = os.environ.get("_PMH_SPEC_READY_TS", "")
+reviewer_accept_ts_str = os.environ.get("_PMH_REVIEWER_ACCEPT_TS", "")
 
 fix_cycles = int(fix_cycles_str) if fix_cycles_str.strip().lstrip('-').isdigit() else -1
 cost_usd = float(cost_usd_str) if cost_usd_str.strip().replace('.','',1).isdigit() else 0.0
@@ -1153,7 +1153,6 @@ rows = [
 ]
 
 # Resolver provenance (D#2282): cost_tracker's by-discussion entry already
-# (no backticks in this block: the shell expands the heredoc and would run them).
 # carries which resolver produced total_cost_usd — "agent_run" (authoritative),
 # "budget_blackboard" (a different, lossier instrument), or no entry at all
 # (mapped to "none" above). Emitting all three as the same cost_per_merged_pr_usd

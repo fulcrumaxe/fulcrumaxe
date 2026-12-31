@@ -12,10 +12,10 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1989 |
+| engine | 1990 |
 | project | 423 |
-| unclear | 1314 |
-| files | 703 |
+| unclear | 1317 |
+| files | 704 |
 
 | File | engine | project | unclear |
 |---|---|---|---|
@@ -311,7 +311,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/migrate-orphan-worktree-rate-unit.sh | 1 | 0 | 1 |
 | scripts/migrate-status-new-discussions.py | 1 | 0 | 1 |
 | scripts/post-agent-hook.sh | 13 | 0 | 6 |
-| scripts/post-merge-hook.sh | 13 | 0 | 3 |
+| scripts/post-merge-hook.sh | 12 | 0 | 5 |
 | scripts/pr-browser-preview.sh | 3 | 0 | 3 |
 | scripts/pre-spawn-check.sh | 19 | 0 | 13 |
 | scripts/preflight-fast.sh | 6 | 2 | 1 |
@@ -364,6 +364,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/tests/test_auto_plan_exported_out.py | 2 | 2 | 0 |
 | scripts/tests/test_event_id_containment.py | 3 | 0 | 0 |
 | scripts/tests/test_hook_event_init_failure_reporting.py | 2 | 0 | 0 |
+| scripts/tests/test_post_merge_hook_stats_heredoc.py | 2 | 0 | 1 |
 | scripts/tests/test_pre_spawn_card_check.py | 2 | 1 | 0 |
 | scripts/tests/test_subagent_stop_dial_audit.py | 0 | 0 | 3 |
 | scripts/triage-orphan-diffs.sh | 0 | 15 | 5 |
