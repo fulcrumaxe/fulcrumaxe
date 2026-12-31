@@ -1,0 +1,443 @@
+#!/usr/bin/env bash
+# scripts/lib/plane-parity.sh — check that a private main is still a public
+# code-plane main plus a private overlay.
+#
+# This is for a "mirror" setup only: the private repository's main is always the
+# public tree + the overlay. It is off unless .autonomous-team/config.json says
+# "plane_mirror": true AND "code_repo" names the public repository. A code_repo
+# alone is not enough: two repositories with unrelated trees are also a setup.
+#
+# "Overlay" is whatever scripts/ci/publish-denylist.local of the private tree
+# lists. A missing or malformed list is an error, never "no overlay".
+#
+# Usage (execute):
+#   plane-parity.sh check [opts]   exit 0 iff (private tree minus overlay) ==
+#                                  (public tree). Read-only; fetches nothing.
+#   plane-parity.sh sync  [opts]   fetch both remotes, then push to private
+#                                  main a merge commit whose tree is the public
+#                                  non-overlay entries + the private overlay
+#                                  entries. Plumbing only: the checkout, its
+#                                  index and its HEAD are never touched.
+# Options (each also settable through the environment variable shown):
+#   --private-remote R  PP_PRIVATE_REMOTE (default origin)
+#   --private-branch B  PP_PRIVATE_BRANCH (default main)
+#   --public-remote R   PP_PUBLIC_REMOTE  (default code-plane)
+#   --public-branch B   PP_PUBLIC_BRANCH  (default main)
+#   --overlay-file F    PP_OVERLAY_FILE   (default: the list as committed at
+#                                          the private ref)
+#
+# Exit codes:
+#   0  in parity (check) / synced and re-checked clean (sync)
+#   1  the trees differ; the differing paths are printed
+#   2  usage or environment error: mirroring is off, a missing remote or ref, a
+#      missing or malformed overlay list, git failure, or the private and public
+#      remote being the same repository (name, URL, or the configured code_repo)
+#   3  sync refused: private main's non-overlay tree differs from the public
+#      tree at the last sync. Nothing was changed.
+#   4  sync: the push was rejected twice (once, then again after a refetch)
+#   5  sync refused: the configured sync hook (see _pp_sync_hook) failed
+#
+# Sourceable: `source plane-parity.sh` defines the pp_* functions only (no
+# option changes, no side effects).
+#
+# Overlay list format: one entry per line, <path><TAB><authority>. A path
+# ending in "/" is a prefix; any other path is exact. No globs. A line whose
+# first non-blank character is "#" is a comment; blank lines are skipped.
+# Anything else malformed (no tab, empty field, a third field, a glob
+# character, an absolute path, "." / ".." segments) is an error.
+
+_PP_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PP_OVERLAY_PATH="scripts/ci/publish-denylist.local"
+PP_OVERLAY_PREFIXES=()
+PP_OVERLAY_EXACT=()
+PP_OVERLAY_LOADED=0
+PP_ERR=""
+
+_pp_err() { echo "plane-parity: $*" >&2; }
+
+_pp_load_resolvers() {
+  if ! declare -F _repo_config_field >/dev/null 2>&1; then
+    # shellcheck source=scripts/lib/repo-resolve.sh
+    source "$_PP_LIB_DIR/repo-resolve.sh"
+  fi
+}
+
+# pp_mirror_on — 0 iff config.json has "plane_mirror": true (the JSON boolean,
+# not a string) and a non-empty "code_repo". Anything unreadable is off.
+pp_mirror_on() {
+  _pp_load_resolvers
+  local root code_repo
+  root="$(_repo_project_root)"
+  python3 -I -c '
+import json, sys
+try:
+    with open(sys.argv[1]) as f:
+        sys.exit(0 if json.load(f).get("plane_mirror") is True else 1)
+except (OSError, ValueError, AttributeError):
+    sys.exit(1)
+' "$root/.autonomous-team/config.json" || return 1
+  code_repo="$(_repo_config_field code_repo)"
+  [[ -n "${code_repo//[[:space:]]/}" ]]
+}
+
+# _pp_path_ok <path> — a literal repo-relative path or prefix: no glob or
+# backslash characters, not absolute, no "." / ".." / empty segments, no
+# leading or trailing blanks.
+_pp_path_ok() {
+  local p="$1"
+  case "$p" in
+    *'*'*|*'?'*|*'['*|*']'*|*'\'*|/*|*//*|./*|*/./*|*/.|.|../*|*/../*|*/..|..) return 1 ;;
+  esac
+  [[ "$p" == "${p#"${p%%[![:space:]]*}"}" && "$p" == "${p%"${p##*[![:space:]]}"}" ]]
+}
+
+# pp_overlay_parse — read the list on stdin into PP_OVERLAY_*. Returns 1 and
+# sets PP_ERR on the first malformed line, and on a list with no entry: an
+# empty list is never read as "no overlay".
+pp_overlay_parse() {
+  PP_OVERLAY_PREFIXES=()
+  PP_OVERLAY_EXACT=()
+  PP_OVERLAY_LOADED=0
+  PP_ERR=""
+  local line n=0 path auth stripped
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    n=$((n + 1))
+    line="${line%$'\r'}"
+    stripped="${line#"${line%%[![:space:]]*}"}"
+    [[ -z "$stripped" || "$stripped" == \#* ]] && continue
+    if [[ "$line" != *$'\t'* ]]; then
+      PP_ERR="overlay list line $n is malformed (expected <path><TAB><authority>): $line"
+      return 1
+    fi
+    path="${line%%$'\t'*}"
+    auth="${line#*$'\t'}"
+    if [[ "$auth" == *$'\t'* ]]; then
+      PP_ERR="overlay list line $n is malformed (more than two tab-separated fields): $line"
+      return 1
+    fi
+    if [[ -z "${path//[[:space:]]/}" || -z "${auth//[[:space:]]/}" ]]; then
+      PP_ERR="overlay list line $n is malformed (empty path or authority): $line"
+      return 1
+    fi
+    if ! _pp_path_ok "$path"; then
+      PP_ERR="overlay list line $n is malformed (globs, backslashes, absolute or dotted paths and surrounding blanks are not allowed): $line"
+      return 1
+    fi
+    if [[ "$path" == */ ]]; then
+      PP_OVERLAY_PREFIXES+=("$path")
+    else
+      PP_OVERLAY_EXACT+=("$path")
+    fi
+  done
+  if [[ ${#PP_OVERLAY_PREFIXES[@]} -eq 0 && ${#PP_OVERLAY_EXACT[@]} -eq 0 ]]; then
+    PP_ERR="overlay list has no entries — refusing to treat that as 'no overlay'"
+    return 1
+  fi
+  PP_OVERLAY_LOADED=1
+  return 0
+}
+
+# pp_overlay_load <file> — parse a list from disk. Missing file -> return 1.
+pp_overlay_load() {
+  local f="$1"
+  if [[ ! -f "$f" ]]; then
+    PP_OVERLAY_LOADED=0
+    PP_ERR="overlay list not found: $f (plane parity needs it)"
+    return 1
+  fi
+  pp_overlay_parse < "$f"
+}
+
+# pp_is_overlay <path> — 0 iff the path is covered by a loaded list. A caller
+# that never loaded one gets 2, never a silent "not overlay".
+pp_is_overlay() {
+  local p="$1" e
+  [[ "$PP_OVERLAY_LOADED" == "1" ]] || return 2
+  for e in ${PP_OVERLAY_EXACT[@]+"${PP_OVERLAY_EXACT[@]}"}; do
+    [[ "$p" == "$e" ]] && return 0
+  done
+  for e in ${PP_OVERLAY_PREFIXES[@]+"${PP_OVERLAY_PREFIXES[@]}"}; do
+    [[ "$p" == "$e"* ]] && return 0
+  done
+  return 1
+}
+
+# _pp_ls <ref> — NUL-separated "<mode> <type> <sha>\t<path>" records of every
+# blob/gitlink in the ref's tree.
+_pp_ls() { git ls-tree -r -z "$1"; }
+
+# _pp_filter <overlay|plain> — stdin/stdout: keep only the overlay (or only the
+# non-overlay) records of an ls-tree -z stream. Prints NUL-terminated records.
+_pp_filter() {
+  local want="$1" rec path rc
+  while IFS= read -r -d '' rec; do
+    path="${rec#*$'\t'}"
+    rc=0
+    pp_is_overlay "$path" || rc=$?
+    if [[ "$rc" -eq 2 ]]; then return 2; fi
+    if [[ "$want" == "overlay" && "$rc" -eq 0 ]] || [[ "$want" == "plain" && "$rc" -eq 1 ]]; then
+      printf '%s\0' "$rec"
+    fi
+  done
+}
+
+# _pp_tree_of_records — write a tree object from an ls-tree -z stream on stdin.
+_pp_tree_of_records() {
+  local idx rc=0
+  idx="$(mktemp "${TMPDIR:-/tmp}/pp-index-XXXXXX")" || return 1
+  rm -f "$idx"
+  {
+    local rec mode rest sha path
+    while IFS= read -r -d '' rec; do
+      mode="${rec%% *}"
+      rest="${rec#* }"; rest="${rest#* }"
+      sha="${rest%%$'\t'*}"
+      path="${rest#*$'\t'}"
+      printf '%s %s\t%s\0' "$mode" "$sha" "$path"
+    done
+  } | GIT_INDEX_FILE="$idx" git update-index -z --index-info || rc=$?
+  if [[ "$rc" -eq 0 ]]; then
+    GIT_INDEX_FILE="$idx" git write-tree || rc=$?
+  fi
+  rm -f "$idx"
+  return "$rc"
+}
+
+_pp_plain_tree_of() { _pp_ls "$1" | _pp_filter plain | _pp_tree_of_records; }
+
+# _pp_url_slug <git url> — "owner/repo" of a GitHub-style remote URL; for any
+# other URL the last two path components. Lower-cased.
+_pp_url_slug() {
+  local u="$1" repo owner
+  u="${u%/}"
+  u="${u%.git}"
+  u="${u//://}"
+  repo="${u##*/}"
+  u="${u%/*}"
+  owner="${u##*/}"
+  printf '%s/%s' "$owner" "$repo" | tr '[:upper:]' '[:lower:]'
+}
+
+# _pp_refuse_same_repo — the two remotes must be two different repositories: a
+# push meant for the private one must never reach the public one.
+_pp_refuse_same_repo() {
+  local priv_url pub_url priv_slug pub_slug code_repo
+  if [[ "$PP_PRIVATE_REMOTE" == "$PP_PUBLIC_REMOTE" ]]; then
+    _pp_err "the private and public remote are the same ('$PP_PRIVATE_REMOTE') — refusing."
+    return 2
+  fi
+  priv_url="$(git remote get-url "$PP_PRIVATE_REMOTE" 2>/dev/null)" || return 2
+  pub_url="$(git remote get-url "$PP_PUBLIC_REMOTE" 2>/dev/null)" || return 2
+  priv_slug="$(_pp_url_slug "$priv_url")"
+  pub_slug="$(_pp_url_slug "$pub_url")"
+  if [[ "$priv_url" == "$pub_url" || "$priv_slug" == "$pub_slug" ]]; then
+    _pp_err "remotes '$PP_PRIVATE_REMOTE' and '$PP_PUBLIC_REMOTE' point at the same repository ($priv_slug) — refusing."
+    return 2
+  fi
+  _pp_load_resolvers
+  code_repo="$(_repo_config_field code_repo | tr '[:upper:]' '[:lower:]')"
+  code_repo="${code_repo//[[:space:]]/}"
+  if [[ -n "$code_repo" && "$priv_slug" == "$code_repo" ]]; then
+    _pp_err "the private remote '$PP_PRIVATE_REMOTE' is the public code repo ($code_repo) — refusing."
+    return 2
+  fi
+  return 0
+}
+
+# _pp_resolve_refs — set _PP_PRIV / _PP_PUB (full ref names), or fail with a
+# message naming the missing remote/ref.
+_pp_resolve_refs() {
+  if ! git remote get-url "$PP_PRIVATE_REMOTE" >/dev/null 2>&1; then
+    _pp_err "git remote '$PP_PRIVATE_REMOTE' is not configured — cannot find private main."
+    return 2
+  fi
+  if ! git remote get-url "$PP_PUBLIC_REMOTE" >/dev/null 2>&1; then
+    _pp_err "git remote '$PP_PUBLIC_REMOTE' is not configured — add it (git remote add $PP_PUBLIC_REMOTE <public repo url>) and fetch it."
+    return 2
+  fi
+  _pp_refuse_same_repo || return 2
+  _PP_PRIV="refs/remotes/$PP_PRIVATE_REMOTE/$PP_PRIVATE_BRANCH"
+  _PP_PUB="refs/remotes/$PP_PUBLIC_REMOTE/$PP_PUBLIC_BRANCH"
+  local r
+  for r in "$_PP_PRIV" "$_PP_PUB"; do
+    if ! git rev-parse --verify --quiet "$r^{commit}" >/dev/null; then
+      _pp_err "ref $r does not exist — fetch it first (git fetch ${r#refs/remotes/}; the remote's branch must exist)."
+      return 2
+    fi
+  done
+}
+
+# _pp_load_overlay_for_run — --overlay-file / PP_OVERLAY_FILE if given, else
+# the list as committed at the private ref.
+_pp_load_overlay_for_run() {
+  if [[ -n "$PP_OVERLAY_FILE" ]]; then
+    pp_overlay_load "$PP_OVERLAY_FILE" || { _pp_err "$PP_ERR"; return 2; }
+    return 0
+  fi
+  local blob
+  if ! blob="$(git cat-file blob "$_PP_PRIV:$PP_OVERLAY_PATH" 2>/dev/null)"; then
+    _pp_err "overlay list $PP_OVERLAY_PATH not found at ${_PP_PRIV#refs/remotes/} (plane parity needs it and will not guess)."
+    return 2
+  fi
+  pp_overlay_parse <<<"$blob" || { _pp_err "$PP_ERR"; return 2; }
+}
+
+pp_check() {
+  _pp_resolve_refs || return 2
+  _pp_load_overlay_for_run || return 2
+  local priv_tree pub_tree diff
+  priv_tree="$(_pp_plain_tree_of "$_PP_PRIV")" || { _pp_err "could not build the private tree"; return 2; }
+  pub_tree="$(git rev-parse "$_PP_PUB^{tree}")" || return 2
+  if [[ "$priv_tree" == "$pub_tree" ]]; then
+    echo "planes in parity"
+    return 0
+  fi
+  diff="$(git diff-tree -r --no-renames --name-only "$priv_tree" "$pub_tree")" || { _pp_err "git diff-tree failed"; return 2; }
+  echo "planes differ (private main minus overlay vs ${_PP_PUB#refs/remotes/}):"
+  printf '%s\n' "$diff"
+  return 1
+}
+
+# _pp_sync_hook <tree> — print the tree to sync. A project may rebuild private
+# files that are generated from public ones: config.json "plane_mirror_sync_hook"
+# names a script of the checkout, run as `bash <script> <tree>`, which prints the
+# tree to use. It may change overlay paths only. Named and missing, failing or
+# saying anything else refuses (return 5); unnamed, the tree stays as it is.
+_pp_sync_hook() {
+  local tree="$1" root hook out rc=0 changed path
+  _pp_load_resolvers
+  root="$(_repo_project_root)"
+  hook="$(_repo_config_field plane_mirror_sync_hook)"
+  if [[ -z "${hook//[[:space:]]/}" ]]; then
+    printf '%s\n' "$tree"
+    return 0
+  fi
+  if [[ ! -f "$root/$hook" ]]; then
+    _pp_err "sync hook $hook is configured but not there; refusing to sync."
+    return 5
+  fi
+  local run=(bash "$root/$hook" "$tree")
+  command -v timeout >/dev/null 2>&1 && run=(timeout "${PP_SYNC_HOOK_TIMEOUT:-300}" "${run[@]}")
+  out="$("${run[@]}")" || rc=$?
+  if [[ "$rc" -ne 0 ]]; then
+    _pp_err "sync hook $hook exited $rc; refusing to sync."
+    return 5
+  fi
+  if [[ ! "$out" =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ || "$(git cat-file -t "$out" 2>/dev/null)" != "tree" ]]; then
+    _pp_err "sync hook $hook did not print a tree; refusing to sync."
+    return 5
+  fi
+  changed="$(git -c core.quotePath=false diff-tree -r --no-renames --name-only "$tree" "$out")" || return 5
+  while IFS= read -r path; do
+    [[ -z "$path" ]] && continue
+    if ! pp_is_overlay "$path"; then
+      _pp_err "sync hook $hook changed $path, which is not an overlay path; refusing to sync."
+      return 5
+    fi
+  done <<<"$changed"
+  printf '%s\n' "$out"
+}
+
+# _pp_sync_once — one attempt. Returns 0 synced, 1 post-push re-check differs,
+# 2 error, 3 drift, 4 push rejected, 5 sync hook refused.
+_pp_sync_once() {
+  git fetch --quiet "$PP_PRIVATE_REMOTE" || { _pp_err "fetch of $PP_PRIVATE_REMOTE failed"; return 2; }
+  git fetch --quiet "$PP_PUBLIC_REMOTE" || { _pp_err "fetch of $PP_PUBLIC_REMOTE failed"; return 2; }
+  _pp_resolve_refs || return 2
+  _pp_load_overlay_for_run || return 2
+
+  local priv_sha pub_sha priv_plain base base_tree
+  priv_sha="$(git rev-parse "$_PP_PRIV^{commit}")" || return 2
+  pub_sha="$(git rev-parse "$_PP_PUB^{commit}")" || return 2
+  priv_plain="$(_pp_plain_tree_of "$_PP_PRIV")" || { _pp_err "could not build the private tree"; return 2; }
+
+  # The last sync point: the newest public commit private main already
+  # contains. Before the first sync the two histories are unrelated, and the
+  # point is the public root commit (the seed).
+  if base="$(git merge-base "$priv_sha" "$pub_sha" 2>/dev/null)" && [[ -n "$base" ]]; then
+    :
+  else
+    base="$(git rev-list --max-parents=0 "$pub_sha" | tail -n 1)"
+  fi
+  [[ -n "$base" ]] || { _pp_err "cannot find the last sync point on ${_PP_PUB#refs/remotes/}"; return 2; }
+  base_tree="$(git rev-parse "$base^{tree}")" || return 2
+
+  if [[ "$priv_plain" != "$base_tree" ]]; then
+    _pp_err "drift: private main changed non-overlay paths since the last sync (${base:0:12}); refusing to overwrite them. Changed:"
+    git diff-tree -r --no-renames --name-only "$base_tree" "$priv_plain" >&2 || true
+    _pp_err "Port the change to the public repo as a PR, or revert it on private main, then sync again. Nothing was changed."
+    return 3
+  fi
+
+  # Already contains the public tip: nothing to record.
+  if git merge-base --is-ancestor "$pub_sha" "$priv_sha" 2>/dev/null; then
+    echo "plane-parity: private main already contains ${pub_sha:0:12}; nothing to sync."
+    pp_check
+    return $?
+  fi
+
+  local new_tree commit
+  new_tree="$({ _pp_ls "$_PP_PUB" | _pp_filter plain; _pp_ls "$_PP_PRIV" | _pp_filter overlay; } | _pp_tree_of_records)" \
+    || { _pp_err "could not build the sync tree"; return 2; }
+  new_tree="$(_pp_sync_hook "$new_tree")" || return 5
+  commit="$(printf 'Sync private main with %s (%s)\n' "${_PP_PUB#refs/remotes/}" "${pub_sha:0:12}" \
+    | git commit-tree "$new_tree" -p "$priv_sha" -p "$pub_sha")" \
+    || { _pp_err "could not create the sync commit (is user.name/user.email set?)"; return 2; }
+
+  if ! git push --quiet "$PP_PRIVATE_REMOTE" "$commit:refs/heads/$PP_PRIVATE_BRANCH" 2>/dev/null; then
+    return 4
+  fi
+  echo "plane-parity: pushed sync commit ${commit:0:12} to $PP_PRIVATE_REMOTE/$PP_PRIVATE_BRANCH."
+  git fetch --quiet "$PP_PRIVATE_REMOTE" || { _pp_err "re-fetch after push failed"; return 2; }
+  pp_check
+}
+
+pp_sync() {
+  local rc=0
+  _pp_sync_once || rc=$?
+  if [[ "$rc" -eq 4 ]]; then
+    _pp_err "push to $PP_PRIVATE_REMOTE/$PP_PRIVATE_BRANCH was rejected; refetching and retrying once."
+    rc=0
+    _pp_sync_once || rc=$?
+    if [[ "$rc" -eq 4 ]]; then
+      _pp_err "push rejected again — giving up. Someone else is moving private main; run sync again."
+    fi
+  fi
+  return "$rc"
+}
+
+pp_main() {
+  PP_PRIVATE_REMOTE="${PP_PRIVATE_REMOTE:-origin}"
+  PP_PRIVATE_BRANCH="${PP_PRIVATE_BRANCH:-main}"
+  PP_PUBLIC_REMOTE="${PP_PUBLIC_REMOTE:-code-plane}"
+  PP_PUBLIC_BRANCH="${PP_PUBLIC_BRANCH:-main}"
+  PP_OVERLAY_FILE="${PP_OVERLAY_FILE:-}"
+  local mode="${1:-}"
+  [[ $# -gt 0 ]] && shift
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --private-remote) PP_PRIVATE_REMOTE="${2:?}"; shift 2 ;;
+      --private-branch) PP_PRIVATE_BRANCH="${2:?}"; shift 2 ;;
+      --public-remote)  PP_PUBLIC_REMOTE="${2:?}";  shift 2 ;;
+      --public-branch)  PP_PUBLIC_BRANCH="${2:?}";  shift 2 ;;
+      --overlay-file)   PP_OVERLAY_FILE="${2:?}";   shift 2 ;;
+      *) _pp_err "unknown argument: $1"; return 2 ;;
+    esac
+  done
+  if [[ "$mode" != "check" && "$mode" != "sync" ]]; then
+    echo "usage: plane-parity.sh check|sync [--private-remote R] [--private-branch B] [--public-remote R] [--public-branch B] [--overlay-file F]" >&2
+    return 2
+  fi
+  if ! pp_mirror_on; then
+    _pp_err "plane mirroring is off (config.json needs \"plane_mirror\": true and \"code_repo\")."
+    return 2
+  fi
+  "pp_$mode"
+}
+
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  set -euo pipefail
+  rc=0
+  pp_main "$@" || rc=$?
+  exit "$rc"
+fi
