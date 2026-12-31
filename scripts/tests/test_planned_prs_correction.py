@@ -442,3 +442,13 @@ def test_an_unreadable_trust_list_holds_on_what_could_not_be_checked():
     out = ppc.judge([correction], {"the-bot"}, False)
     assert "could not be checked" in out["hold"]
     assert ppc.judge([_comment("no count here", login="x")], {"the-bot"}, False)["hold"] is None
+
+
+def test_an_unchecked_planned_prs_line_with_words_after_the_number_holds():
+    line = _comment("planned_prs: 9 (was 4)\n", login="a-maintainer")
+    assert "could not be checked" in ppc.judge([line], {"the-bot"}, False)["hold"]
+
+
+def test_a_trusted_correction_in_prose_only_holds_with_no_older_value():
+    prose = _comment("## Correction C1\nplanned_prs rises from 6 to 7.\n", login="the-pm")
+    assert "cannot be read" in ppc.resolve_correction_override([prose], TRUSTED)["hold"]

@@ -108,7 +108,6 @@ class TestRegisteredMetricsCoversAllWatched:
         # opposite: that it is unmonitored, same as "bootstrap_ping".
         live_metrics = [
             "cost_per_merged_pr_usd",
-            "fix_cycle_count",
             "fix_rounds_per_pr",
             "hard_rule_violation_count",
             "impersonation_rate",
@@ -118,7 +117,6 @@ class TestRegisteredMetricsCoversAllWatched:
             "reviewer_acceptance_latency_seconds",
             "role_verdict",
             "scan_to_spawn_ratio",
-            "spec_to_first_pr_latency_seconds",
             "time_to_merge_seconds",
             "wasted_tokens_ratio",
         ]

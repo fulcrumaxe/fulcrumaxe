@@ -210,9 +210,8 @@ def test_hostile_numeric_and_timestamp_inputs_fall_back_safely(tmp_path):
     assert not canary.exists(), "hostile numeric/timestamp value executed a command"
 
     by_metric = {r["metric"]: r for r in _recorded_rows(out_dir)}
-    assert by_metric["fix_cycle_count"]["value"] == -1.0
+    assert by_metric["fix_rounds_per_pr"]["value"] == -1.0
     assert by_metric["pr_file_conflict_score"]["value"] == 0.0
-    assert by_metric["spec_to_first_pr_latency_seconds"]["value"] == -1.0
     assert by_metric["reviewer_acceptance_latency_seconds"]["value"] == -1.0
 
 
@@ -241,19 +240,16 @@ def test_ordinary_values_produce_expected_metrics(tmp_path):
     names = {r["metric"] for r in rows}
     assert names == {
         "time_to_merge_seconds",
-        "fix_cycle_count",
         "pr_file_conflict_score",
-        "spec_to_first_pr_latency_seconds",
         "reviewer_acceptance_latency_seconds",
         "fix_rounds_per_pr",
         "cost_per_merged_pr_usd",
     }
 
     by_metric = {r["metric"]: r for r in rows}
-    assert by_metric["fix_cycle_count"]["value"] == 2.0
+    assert by_metric["fix_rounds_per_pr"]["value"] == 2.0
     assert by_metric["pr_file_conflict_score"]["value"] == 3.0
     assert by_metric["cost_per_merged_pr_usd"]["value"] == 1.25
-    assert by_metric["spec_to_first_pr_latency_seconds"]["value"] > 0
     assert by_metric["reviewer_acceptance_latency_seconds"]["value"] > 0
 
     for name, row in by_metric.items():

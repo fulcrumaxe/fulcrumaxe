@@ -251,7 +251,7 @@ else
   while IFS= read -r CAND; do
     [[ -n "$CAND" ]] || continue
     UNCOUNTED_HINTS+=("[post-merge-hook] PR #$PR references D#$CAND in its body but was merged without --discussion — not counted toward planned_prs and not closed. If it is one of D#$CAND's planned PRs, run now: bash scripts/post-merge-hook.sh --pr $PR --discussion $CAND")
-    echo "${UNCOUNTED_HINTS[-1]}"
+    echo "${UNCOUNTED_HINTS[${#UNCOUNTED_HINTS[@]}-1]}"  # [-1] needs bash 4.3
   done < <(resolve_pr_discussion "$PR" "$_PR_REPO" "$_DISCUSSION_REPO" --all || true)
 fi
 
@@ -547,58 +547,28 @@ except Exception:
   # END D#2372 discussion-targeting-fix
 fi
 
-# ── 2a. Cost comment — post per-Discussion spend to the closed Discussion ──────
-# Calls cost_tracker.py by-discussion --discussion N --json and formats the
-# result as a markdown table, then posts it as a Discussion comment.
-# Non-fatal: silently logs and skips when no spend is recorded or when the
-# cost_tracker or cost_formatter exits nonzero.
+# ── 2a. AI use comment — post the estimate to the closed Discussion ────────────
+# ai_use_report.py prints nothing when no agent of the Discussion was measured.
+# Non-fatal: logs and skips.
 if ! hook_event_has_step "cost_comment"; then
   if [[ -n "$DISCUSSION" && -n "${DISC_ID:-}" ]]; then
-    COST_JSON=$(python3 "${REPO_ROOT}/fx_engine/cost_tracker.py" \
-      by-discussion --discussion "$DISCUSSION" --json 2>/dev/null || echo "")
+    COST_MD=$(python3 "${REPO_ROOT}/fx_engine/ai_use_report.py" --discussion "$DISCUSSION" 2>/dev/null || echo "")
 
-    if [[ -n "$COST_JSON" && "$COST_JSON" != "null" ]]; then
-      COST_TOTAL=$(python3 -c "
-import json, sys
-try:
-    d = json.loads(sys.argv[1])
-    print(d.get('total_cost_usd', 0) if d else 0)
-except Exception:
-    print(0)
-" "$COST_JSON" 2>/dev/null || echo "0")
-
-      # Only post when there is actual recorded spend
-      if python3 -c "import sys; sys.exit(0 if float(sys.argv[1]) > 0 else 1)" "$COST_TOTAL" 2>/dev/null; then
-        COST_MD=$(python3 "${REPO_ROOT}/fx_engine/cost_formatter.py" <<< "$COST_JSON" 2>/dev/null || echo "")
-
-        if [[ -n "$COST_MD" ]]; then
-          ESCAPED_MD=$(python3 -c "import json,sys; print(json.dumps(sys.argv[1]))" "$COST_MD" 2>/dev/null || echo "")
-          if [[ -n "$ESCAPED_MD" ]]; then
-            # D#2372: `gh api` has no --repo flag (measured, gh 2.96.0:
-            # `unknown flag: --repo`, rc=1), so this call has never once
-            # succeeded — the cost comment has never posted. Repaired by
-            # dropping the flag rather than removing the call: the mutation
-            # addresses the Discussion by its global `discussionId` node id,
-            # exactly like the closeDiscussion/updateDiscussion/
-            # addDiscussionComment (hold-reason) mutations elsewhere in this
-            # same loop, none of which carry --repo and all of which work.
-            # No repo context was ever needed here; the flag was just wrong.
-            gh api graphql \
-              -f query="mutation { addDiscussionComment(input:{discussionId:\"$DISC_ID\", body:$ESCAPED_MD}) { comment { id } } }" \
-              2>/dev/null \
-              && echo "[post-merge-hook] Cost comment posted to Discussion #$DISCUSSION (total: \$$COST_TOTAL)" \
-              || echo "[post-merge-hook] Warning: cost comment GraphQL mutation failed (non-fatal)" >&2
-          else
-            echo "[post-merge-hook] Warning: cost_formatter produced unescapable output — skipping cost comment" >&2
-          fi
-        else
-          echo "[post-merge-hook] Warning: cost_formatter returned empty output for Discussion #$DISCUSSION (non-fatal)" >&2
-        fi
+    if [[ -n "$COST_MD" ]]; then
+      ESCAPED_MD=$(python3 -c "import json,sys; print(json.dumps(sys.argv[1]))" "$COST_MD" 2>/dev/null || echo "")
+      if [[ -n "$ESCAPED_MD" ]]; then
+        # No --repo: `gh api` has no such flag, and the mutation addresses the
+        # Discussion by its global node id (D#2372).
+        gh api graphql \
+          -f query="mutation { addDiscussionComment(input:{discussionId:\"$DISC_ID\", body:$ESCAPED_MD}) { comment { id } } }" \
+          2>/dev/null \
+          && echo "[post-merge-hook] AI use comment posted to Discussion #$DISCUSSION" \
+          || echo "[post-merge-hook] Warning: AI use comment GraphQL mutation failed (non-fatal)" >&2
       else
-        echo "[post-merge-hook] cost_comment: total_cost=0 for Discussion #$DISCUSSION — skipping comment"
+        echo "[post-merge-hook] Warning: AI use comment could not be escaped — skipping" >&2
       fi
     else
-      echo "[post-merge-hook] cost_comment: no spend record for Discussion #$DISCUSSION — skipping"
+      echo "[post-merge-hook] cost_comment: AI use of Discussion #$DISCUSSION not measured — skipping"
     fi
   else
     echo "[post-merge-hook] cost_comment: no Discussion linked or DISC_ID missing — skipping"
@@ -1038,41 +1008,14 @@ if ! hook_event_has_step "stats_metrics"; then
     FIX_CYCLE_COUNT="-1"
   fi
 
-  # Cost for this Discussion in USD — via cost_tracker.py, the single source
-  # of truth for cost. (This used to shell out to `budget.py status` and
-  # re-price by hand with an inline copy of the pricing table; that read a
-  # store — budget/agents/ — that could silently stop being written, and it
-  # duplicated pricing rates that already lived in cost_tracker.py.)
-  #
-  # cost_tracker already puts a `source` field on the returned entry
-  # ("agent_run" | "budget_blackboard", or the entry is absent entirely when
-  # nothing matches) — see fx_engine/cost_tracker.py's by_discussion loop. Read
-  # it here instead of discarding it: `budget_blackboard` and "no match" are
-  # a different instrument than `agent_run`, in the same USD field, and a
-  # reader comparing two cost_per_merged_pr_usd rows has no way to tell them
-  # apart unless the resolver travels with the number (D#2282).
-  COST_USD="0"
+  # Estimated AI use of this Discussion, at list prices. Empty unless every one
+  # of its agents was measured: a part of it is not stored as the whole.
+  COST_USD=""
   COST_SOURCE="none"
   if [[ -n "$DISCUSSION" ]]; then
-    COST_JSON_FOR_STATS=$(python3 "${REPO_ROOT}/fx_engine/cost_tracker.py" \
-      by-discussion --discussion "$DISCUSSION" --json 2>/dev/null || echo "")
-    COST_USD=$(python3 -c "
-import json, sys
-try:
-    d = json.loads(sys.argv[1]) if sys.argv[1] else None
-    print(d.get('total_cost_usd', 0) if d else 0)
-except Exception:
-    print(0)
-" "$COST_JSON_FOR_STATS" 2>/dev/null || echo "0")
-    COST_SOURCE=$(python3 -c "
-import json, sys
-try:
-    d = json.loads(sys.argv[1]) if sys.argv[1] else None
-    print(d.get('source') or 'none') if d else print('none')
-except Exception:
-    print('none')
-" "$COST_JSON_FOR_STATS" 2>/dev/null || echo "none")
-    [[ -z "$COST_SOURCE" ]] && COST_SOURCE="none"
+    COST_USD=$(python3 "${REPO_ROOT}/fx_engine/ai_use_report.py" \
+      --discussion "$DISCUSSION" --total 2>/dev/null || echo "")
+    [[ -n "$COST_USD" ]] && COST_SOURCE="agent_run"
   fi
 
   # pr_file_conflict_score: overlap with PRs merged in previous 6h
@@ -1125,21 +1068,6 @@ PYEOF
   )
   CONFLICT_SCORE="${CONFLICT_SCORE:-0}"
 
-  # Fetch extra data needed for Phase 2 metrics
-  # spec_to_first_pr_latency_seconds: SPEC_READY timestamp from Discussion body
-  SPEC_READY_TS=""
-  if [[ -n "$DISCUSSION" ]]; then
-    DISC_BODY=$(gh api graphql \
-      -f query="query { repository(owner:\"${_DISCUSSION_OWNER}\", name:\"${_DISCUSSION_NAME}\") { discussion(number:${DISCUSSION}) { body } } }" \
-      --jq '.data.repository.discussion.body' 2>/dev/null || echo "")
-    # [^>]* rather than a literal space: BLOCKED-BY: sits between STATUS: and
-    # SINCE: on the canonical line (wiki/Discussion-Status-Protocol.md), and
-    # requiring adjacency silently zeroed this metric for exactly the
-    # Discussions that adopt the field. [^>]* cannot cross the closing --> so
-    # it still can't reach a second STATUS comment on the same line.
-    SPEC_READY_TS=$(echo "$DISC_BODY" | grep -oP 'STATUS:SPEC_READY[^>]*SINCE:\K[^\s>]+' | head -1 || echo "")
-  fi
-
   # reviewer_acceptance_latency_seconds: PR open -> first code-review-passed label
   REVIEWER_ACCEPT_TS=$(gh api "repos/$_PR_REPO/issues/${PR}/timeline" \
     --jq '[.[] | select(.event == "labeled" and .label.name == "code-review-passed")] | first | .created_at' \
@@ -1163,7 +1091,7 @@ PYEOF
   # atomically — all rows or none, never a partial prefix (D#2524 PR-a). One
   # of cost_per_merged_pr_usd / cost_attribution_unresolved_count is appended
   # below depending on resolver provenance (D#2282).
-  _PMH_REPO_ROOT="${REPO_ROOT:-}" _PMH_PR="${PR:-}" _PMH_DISC_TAG="${DISC_TAG:-}" _PMH_FIX_CYCLE_COUNT="${FIX_CYCLE_COUNT:-}" _PMH_COST_USD="${COST_USD:-}" _PMH_COST_SOURCE="${COST_SOURCE:-}" _PMH_CONFLICT_SCORE="${CONFLICT_SCORE:-}" _PMH_PR_CREATED_AT="${PR_CREATED_AT:-}" _PMH_MERGED_AT="${PR_MERGED_STAMP:-}" _PMH_SPEC_READY_TS="${SPEC_READY_TS:-}" _PMH_REVIEWER_ACCEPT_TS="${REVIEWER_ACCEPT_TS:-}" python3 - <<'PYEOF'
+  _PMH_REPO_ROOT="${REPO_ROOT:-}" _PMH_PR="${PR:-}" _PMH_DISC_TAG="${DISC_TAG:-}" _PMH_FIX_CYCLE_COUNT="${FIX_CYCLE_COUNT:-}" _PMH_COST_USD="${COST_USD:-}" _PMH_COST_SOURCE="${COST_SOURCE:-}" _PMH_CONFLICT_SCORE="${CONFLICT_SCORE:-}" _PMH_PR_CREATED_AT="${PR_CREATED_AT:-}" _PMH_MERGED_AT="${PR_MERGED_STAMP:-}" _PMH_REVIEWER_ACCEPT_TS="${REVIEWER_ACCEPT_TS:-}" python3 - <<'PYEOF'
 import sys, os
 sys.path.insert(0, os.path.join(os.environ["_PMH_REPO_ROOT"], "fx_engine"))
 from stats_writer import record_many
@@ -1177,7 +1105,6 @@ cost_usd_str = os.environ.get("_PMH_COST_USD", "")
 cost_source_str = os.environ.get("_PMH_COST_SOURCE", "") or "none"
 conflict_str = os.environ.get("_PMH_CONFLICT_SCORE", "")
 pr_created = os.environ.get("_PMH_PR_CREATED_AT", "")
-spec_ready_ts_str = os.environ.get("_PMH_SPEC_READY_TS", "")
 reviewer_accept_ts_str = os.environ.get("_PMH_REVIEWER_ACCEPT_TS", "")
 
 fix_cycles = int(fix_cycles_str) if fix_cycles_str.strip().lstrip('-').isdigit() else -1
@@ -1215,10 +1142,6 @@ created_dt = _parse_iso(pr_created)
 merged_dt = _parse_iso(os.environ.get("_PMH_MERGED_AT", ""))
 elapsed = max(0.0, (merged_dt - created_dt).total_seconds()) if (created_dt and merged_dt) else None
 
-# Phase 2 metric: spec_to_first_pr_latency_seconds
-spec_dt = _parse_iso(spec_ready_ts_str)
-spec_latency = max(0.0, (created_dt - spec_dt).total_seconds()) if (spec_dt and created_dt) else -1.0
-
 # Phase 2 metric: reviewer_acceptance_latency_seconds
 reviewer_dt = _parse_iso(reviewer_accept_ts_str)
 reviewer_latency = max(0.0, (reviewer_dt - created_dt).total_seconds()) if (reviewer_dt and created_dt) else -1.0
@@ -1226,9 +1149,7 @@ reviewer_latency = max(0.0, (reviewer_dt - created_dt).total_seconds()) if (revi
 tags = {"pr": pr, "tag": disc_tag}
 rows = [
     {"metric": "time_to_merge_seconds",              "value": elapsed,           "unit": "seconds", "tags": tags, "source": "post-merge-hook"},
-    {"metric": "fix_cycle_count",                    "value": float(fix_cycles), "unit": "count",   "tags": tags, "source": "post-merge-hook"},
     {"metric": "pr_file_conflict_score",             "value": float(conflict_score), "unit": "count","tags": tags, "source": "post-merge-hook"},
-    {"metric": "spec_to_first_pr_latency_seconds",   "value": spec_latency,      "unit": "seconds", "tags": tags, "source": "post-merge-hook"},
     {"metric": "reviewer_acceptance_latency_seconds","value": reviewer_latency,  "unit": "seconds", "tags": tags, "source": "post-merge-hook"},
     # Phase 3 metric: fix_rounds_per_pr — raw per-PR round count for avg_fix_rounds_24h aggregation
     {"metric": "fix_rounds_per_pr",                  "value": float(fix_cycles), "unit": "count",   "tags": tags, "source": "post-merge-hook"},
@@ -1269,8 +1190,9 @@ except Exception as _mark_exc:
 record_many(rows)
 
 merge_time = "not measured" if elapsed is None else f"{elapsed:.0f}s"
-print(f"[post-merge-hook] stats: time_to_merge={merge_time} fix_cycles={fix_cycles} cost={cost_usd:.4f} resolver={cost_source_str} conflict={conflict_score}")
-print(f"[post-merge-hook] stats: spec_latency={spec_latency:.0f}s reviewer_latency={reviewer_latency:.0f}s")
+ai_use = f"{cost_usd:.4f}" if cost_source_str == "agent_run" else "not-measured"
+print(f"[post-merge-hook] stats: time_to_merge={merge_time} estimated_ai_use={ai_use} resolver={cost_source_str} conflict={conflict_score}")
+print(f"[post-merge-hook] stats: reviewer_latency={reviewer_latency:.0f}s")
 print(f"[post-merge-hook] stats: fix_rounds_per_pr={fix_cycles}")
 PYEOF
   STATS_METRICS_RC=$?
