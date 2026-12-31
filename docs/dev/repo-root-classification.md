@@ -12,10 +12,10 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 2008 |
-| project | 423 |
+| engine | 2013 |
+| project | 427 |
 | unclear | 1324 |
-| files | 711 |
+| files | 712 |
 
 | File | engine | project | unclear |
 |---|---|---|---|
@@ -184,7 +184,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/build-public-seed.sh | 6 | 2 | 1 |
 | scripts/capture-proof.sh | 9 | 1 | 1 |
 | scripts/check-bun-test-timeout.sh | 1 | 1 | 0 |
-| scripts/check-forbidden-identifiers.sh | 2 | 5 | 3 |
+| scripts/check-forbidden-identifiers.sh | 2 | 9 | 3 |
 | scripts/check-no-hardcoded-checkout-paths.sh | 1 | 1 | 0 |
 | scripts/check-prompt-drift.sh | 2 | 0 | 1 |
 | scripts/check-subsystems-index.sh | 3 | 0 | 1 |
@@ -541,6 +541,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_panel_helpers_repo_scope.sh | 3 | 0 | 2 |
 | tests/test_panel_quorum.sh | 3 | 0 | 3 |
 | tests/test_plane_config.sh | 2 | 0 | 1 |
+| tests/test_plane_merge_guards.sh | 5 | 0 | 0 |
 | tests/test_plane_parity.sh | 3 | 0 | 1 |
 | tests/test_plane_prose_ratchet.py | 1 | 2 | 1 |
 | tests/test_planned_prs_gate.sh | 2 | 0 | 1 |
