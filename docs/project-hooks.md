@@ -111,8 +111,11 @@ A ruleset with GitHub's merge queue can ask for contexts that only report in
 the queue. With `merge_handoff` set, such a ruleset on the target branch, and
 your own `ci.required_checks` committed on the default branch, the CI gate
 requires your list; every other context the ruleset asks for refuses only when
-it is red or cancelled, and is otherwise named as left to the queue. Without all
-three, under `--check-only` and on the other plane, every context is required.
+it is red or cancelled, and is otherwise named as left to the queue. A skipped
+one is left to the queue too. Without all three, when branch protection cannot be
+read, under `--check-only` and on the other plane, every context is required.
+Your handoff script must not use a token that may go around the ruleset: what is
+left to the queue is only checked if the merge goes through it.
 
 With either setting the engine loops do not merge: use `merge-and-hook.sh`. A
 line says when the config or either script, as they count, differ from the main

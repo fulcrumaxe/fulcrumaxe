@@ -231,12 +231,20 @@ _ci_is_engine_repo() {
 # Echoes required context names (one per line) from branch protection and from
 # rulesets on <branch>; returns 1 when neither yields any name (or neither is
 # readable — 403/404 both mean "not available to us", fall through to step 2).
+# With <classic-file>, the branch protection (not ruleset) names of this one read
+# are written there under a first line "read"; a read that failed with anything
+# but a 404 writes nothing, so no caller takes it for "none".
 _ci_protection_required_checks() {
-  local repo="$1" branch="$2" out=""
+  local repo="$1" branch="$2" classic="${3:-}" out=""
   [ -n "$branch" ] || return 1
-  local a b
-  a="$(gh api "repos/${repo}/branches/${branch}/protection/required_status_checks" \
-        --jq '([.contexts[]?] + [.checks[]?.context])[]' 2>/dev/null)" || a=""
+  local a b err="${3:+$3.err}"
+  if a="$(gh api "repos/${repo}/branches/${branch}/protection/required_status_checks" \
+        --jq '([.contexts[]?] + [.checks[]?.context])[]' 2>"${err:-/dev/null}")"; then
+    [ -z "$classic" ] || printf 'read\n%s\n' "$a" > "$classic"
+  else
+    a=""
+    [ -z "$classic" ] || ! grep -q 'HTTP 404' "$err" || printf 'read\n' > "$classic"
+  fi
   b="$(gh api "repos/${repo}/rules/branches/${branch}" \
         --jq '.[]? | select(.type=="required_status_checks") | .parameters.required_status_checks[]?.context' 2>/dev/null)" || b=""
   out="$(printf '%s\n%s\n' "$a" "$b" | sed '/^$/d' | sort -u)"
@@ -476,62 +484,56 @@ sys.exit(0 if ok else 1)
 ' "$names"
 }
 
-# The contexts branch protection (not a ruleset) requires: these stay required.
-_ci_classic_required_checks() {
-  gh api "repos/$1/branches/$2/protection/required_status_checks" \
-    --jq '([.contexts[]?] + [.checks[]?.context])[]' 2>/dev/null || true
-}
-
 # After the required set passed: look at what was left to the queue. rc 0 = none
-# is red or cancelled (they are named); rc 1 = refuse, reason set. Reads check
-# runs of any app and commit statuses; unreadable refuses.
+# is red or cancelled (they are named); rc 1 = refuse, reason set. Check runs of
+# any app, each app's by the evaluator's own newest-run rule, and commit
+# statuses; unreadable refuses.
 _ci_check_left_to_queue() {
-  local repo="$1" sha="$2" runs statuses out
+  local repo="$1" sha="$2" runs statuses out red=""
   [ "${#CI_LEFT_TO_QUEUE[@]}" -gt 0 ] || return 0
   runs="$(_ci_gh api --paginate "repos/${repo}/commits/${sha}/check-runs?per_page=100" --jq '.check_runs[]' 2>/dev/null)" &&
     statuses="$(_ci_gh api --paginate "repos/${repo}/commits/${sha}/statuses?per_page=100" --jq '.[]' 2>/dev/null)" || {
     CI_STATUS_FAIL_REASON="could not read the check runs and commit statuses of this head for the contexts left to the queue — failing closed"
     return 1
   }
-  out="$(python3 -c '
+  out="$(printf '%s' "$runs" | python3 -c "$_CI_EVAL_PY" left "${CI_LEFT_TO_QUEUE[@]}")" || out=""
+  case $'\n'"$out"$'\n' in
+    *$'\nSTATUS=pass\n'*) ;;
+    *$'\nSTATUS=fail\n'*) red="$(sed -n 's/^FAILING=//p' <<< "$out")" ;;
+  esac
+  if [[ $'\n'"$out"$'\n' != *$'\nSTATUS=pass\n'* && -z "$red" ]]; then
+    CI_STATUS_FAIL_REASON="could not parse the check runs of this head — failing closed"
+    return 1
+  fi
+  out="$(printf '%s' "$statuses" | python3 -c '
 import json, sys
-
-def items(path):
-    text, dec, i = open(path).read(), json.JSONDecoder(), 0
+try:
+    text, dec, i, seen, red = sys.stdin.read(), json.JSONDecoder(), 0, set(), []
     while True:
         while i < len(text) and text[i].isspace():
             i += 1
         if i == len(text):
-            return
-        obj, i = dec.raw_decode(text, i)
-        yield obj
-
-try:
-    red = set()
-    for run in items(sys.argv[1]):
-        if run.get("status") == "completed" and run.get("conclusion") not in ("success", "neutral", "skipped"):
-            red.add(run.get("name"))
-    seen = set()
-    for st in items(sys.argv[2]):  # newest first: the first of a context counts
+            break
+        st, i = dec.raw_decode(text, i)
         ctx = st.get("context")
-        if ctx not in seen:
+        if ctx not in seen:  # newest first: the first of a context counts
             seen.add(ctx)
-            if st.get("state") in ("failure", "error"):
-                red.add(ctx)
-    print("OK" if not red.intersection(sys.argv[3:]) else "RED " + ", ".join(sorted(red.intersection(sys.argv[3:]))))
+            if st.get("state") in ("failure", "error") and ctx in sys.argv[1:]:
+                red.append(ctx)
+    print("OK" + ",".join(red))
 except Exception:
     print("UNREADABLE")
-' <(printf '%s' "$runs") <(printf '%s' "$statuses") "${CI_LEFT_TO_QUEUE[@]}")" || out="UNREADABLE"
-  case "$out" in
-    OK) ;;
-    "RED "*)
-      CI_STATUS_FAIL_REASON="required check(s) red or cancelled on this head: ${out#RED }"
-      CI_STATUS_FAILING_CHECKS="${out#RED }"
-      return 1 ;;
-    *)
-      CI_STATUS_FAIL_REASON="could not parse the check runs or commit statuses of this head — failing closed"
-      return 1 ;;
-  esac
+' "${CI_LEFT_TO_QUEUE[@]}")" || out="UNREADABLE"
+  if [[ "$out" != OK* ]]; then
+    CI_STATUS_FAIL_REASON="could not parse the commit statuses of this head — failing closed"
+    return 1
+  fi
+  [ "$out" = OK ] || red="${red:+$red,}${out#OK}"
+  if [ -n "$red" ]; then
+    CI_STATUS_FAIL_REASON="required check(s) red or cancelled on this head: ${red}"
+    CI_STATUS_FAILING_CHECKS="$red"
+    return 1
+  fi
   local joined
   joined="$(printf '%s, ' "${CI_LEFT_TO_QUEUE[@]}")"
   echo "[ci-status] left to GitHub's queue: ${joined%, }" >&2
@@ -585,11 +587,13 @@ _ci_resolve_required() {
     }
   fi
   if [ "$crc" = 0 ]; then
-    local protected=""
-    if ! protected="$(_ci_protection_required_checks "$repo" "$base")"; then
+    local protected="" classic="" asked_classic=""
+    [ "${CI_STATUS_QUEUE_HANDOFF:-}" != "1" ] || classic="$(mktemp)" || classic=""
+    if ! protected="$(_ci_protection_required_checks "$repo" "$base" "$classic")"; then
       # Without branch protection a named check comes from the PR's own
       # workflow files, so an edit to them is refused as it is without the list.
       protected=""
+      [ -z "$classic" ] || rm -f "$classic" "$classic.err"
       local edited
       edited="$(_ci_pr_workflow_edit "$pr" "$repo")" || {
         CI_STATUS_FAIL_REASON="$edited"
@@ -598,12 +602,13 @@ _ci_resolve_required() {
     fi
     CI_REQUIRED_SOURCE="config"
     local asked="$protected"
-    if [ "${CI_STATUS_QUEUE_HANDOFF:-}" = "1" ] && [ -n "$protected" ] &&
+    if [ -n "$classic" ] && [ -n "$protected" ] && [ "$(head -n 1 "$classic")" = read ] &&
        _ci_has_merge_queue "$repo" "$base" && _ci_checks_committed "$configured"; then
-      asked="$(_ci_classic_required_checks "$repo" "$base")"
+      asked="$(tail -n +2 "$classic")"
       mapfile -t CI_LEFT_TO_QUEUE < <(printf '%s\n' "$protected" |
         grep -vxF -f <(printf '%s\n%s\n' "$configured" "$asked" | sed '/^$/d'))
     fi
+    [ -z "$classic" ] || rm -f "$classic" "$classic.err"
     mapfile -t CI_REQUIRED_SET < <(printf '%s\n%s\n' "$configured" "$asked" | awk 'NF && !seen[$0]++')
     _ci_require_generated "$gen" "$ran" || return 4
     return 0
@@ -960,7 +965,10 @@ _print = print
 def print(*a, **k):  # noqa: A001
     _print(*(str(x).replace("\r", " ").replace("\n", " ") for x in a), **k)
 
-required = sys.argv[1:]
+# "left" looks only for red among <required>: absent, running or skipped is the
+# merge queue's to judge.
+left = sys.argv[1] == "left"
+required = sys.argv[2:]
 
 # D#2463: an empty required set is never a legitimate "nothing is required"
 # configuration in this codebase — CI_REQUIRED_CHECKS is a single hardcoded,
@@ -983,7 +991,14 @@ if not required:
 
 try:
     raw = sys.stdin.read()
-    runs = json.loads(raw) if raw.strip() else []
+    if left:  # --paginate gives a stream of runs, not one list
+        runs, dec, i = [], json.JSONDecoder(), 0
+        while raw[i:].strip():
+            i = len(raw) - len(raw[i:].lstrip())
+            run, i = dec.raw_decode(raw, i)
+            runs.append(run)
+    else:
+        runs = json.loads(raw) if raw.strip() else []
     if not isinstance(runs, list):
         runs = runs.get("check_runs", []) if isinstance(runs, dict) else []
 except Exception as e:  # noqa: BLE001 — malformed/garbled response is a hard block
@@ -998,10 +1013,10 @@ except Exception as e:  # noqa: BLE001 — malformed/garbled response is a hard 
 # check-run under a required name — this filter rejects it (D#1614 AC-5).
 trusted = [
     r for r in runs
-    if isinstance(r, dict) and (r.get("app") or {}).get("slug") == "github-actions"
+    if isinstance(r, dict) and (left or (r.get("app") or {}).get("slug") == "github-actions")
 ]
 
-if not trusted:
+if not trusted and not left:
     # Fail-closed (AC-6/AC-7): zero registered check-runs is "pending", NEVER "pass".
     print("STATUS=pending")
     print("REASON=no github-actions check-runs registered yet for this head")
@@ -1185,6 +1200,17 @@ def _surviving_candidates(entries, name):
 # "did not run".
 _GENERATED_CHECK = "fulcrumaxe-ci / test"
 
+if left:
+    groups = {}
+    for name, entries in by_name.items():
+        for r in entries:
+            groups.setdefault((name, (r.get("app") or {}).get("slug")), []).append(r)
+    red = sorted({name for (name, _), entries in groups.items()
+                  if _bucket(min(_surviving_candidates(entries, name), key=lambda r: _BUCKET_RANK[_bucket(r)])) == "failing"})
+    print("STATUS=" + ("fail" if red else "pass"))
+    print("FAILING=" + ",".join(red))
+    sys.exit(0)
+
 missing, pending, failing, did_not_run = [], [], [], []
 # Whether every pending check is still `queued` (nothing has picked it up).
 # It only feeds a message in the wait loop, never STATUS.
@@ -1258,7 +1284,7 @@ else:
 PYEOF
 
 _ci_evaluate() {
-  python3 -c "$_CI_EVAL_PY" "$@"
+  python3 -c "$_CI_EVAL_PY" required "$@"
 }
 
 # ── Public: check_ci_status <pr> <repo> [--wait] ────────────────────────────

@@ -33,7 +33,10 @@ case "$args" in
   "pr view"*"headRefOid"*) echo "abc123" ;;
   "pr view"*"baseRefName"*) echo "main" ;;
   *"/contents/.github/workflows/fulcrumaxe-ci.yml"*) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
-  *"/protection/required_status_checks"*) answer protection.json ;;
+  *"/protection/required_status_checks"*)
+    [ ! -f "$STUB/protection.fail" ] || { echo "gh: Server Error (HTTP $(cat "$STUB/protection.fail"))" >&2; exit 1; }
+    [ -f "$STUB/protection.json" ] || { echo "gh: Branch not protected (HTTP 404)" >&2; exit 1; }
+    answer protection.json ;;
   *"/rules/branches/"*) answer rules.json ;;
   *"/commits/abc123/check-runs"*) answer runs.json ;;
   *"/commits/abc123/statuses"*) answer statuses.json ;;
@@ -101,6 +104,15 @@ reset; runs "$(run_json check completed '"success"')" "$(run_json e2e completed 
 expect_eq "a cancelled one" "$OUT" "1 fail"
 reset; runs "$(run_json check completed '"success"')" "$(run_json e2e completed '"timed_out"' other-app)"; gate 1
 expect_eq "another app's red run" "$OUT" "1 fail"
+suite() { printf '{"name":"e2e","status":"completed","conclusion":"%s","app":{"slug":"github-actions"},"html_url":"","check_suite":{"id":%s}}' "$1" "$2"; }
+reset; runs "$(run_json check completed '"success"')" "$(suite cancelled 1)" "$(suite success 2)"; gate 1
+expect_eq "cancelled in an older suite, green in the newest" "$OUT" "0 pass"
+reset; runs "$(run_json check completed '"success"')" "$(suite success 1)" "$(suite cancelled 2)"; gate 1
+expect_eq "green in an older suite, cancelled in the newest" "$OUT" "1 fail"
+reset; runs "$(run_json check completed '"success"')" "$(suite failure 1)" '{"name":"e2e","status":"completed","conclusion":"success","app":{"slug":"other-app"},"check_suite":{"id":9}}'; gate 1
+expect_eq "another app's newer green does not cover a red run" "$OUT" "1 fail"
+reset; runs "$(run_json check completed '"success"')" "$(run_json e2e completed '"skipped"')"; gate 1
+expect_eq "a skipped one is left to the queue" "$OUT" "0 pass"
 reset; echo '[{"context":"fx-gate1","state":"failure"}]' > "$STUB/statuses.json"; gate 1
 expect_eq "a red commit status" "$OUT" "1 fail"
 reset; echo '[{"context":"fx-gate1","state":"success"},{"context":"fx-gate1","state":"failure"}]' > "$STUB/statuses.json"; gate 1
@@ -126,6 +138,9 @@ expect_eq "no list of the project's own" "$OUT" "1 fail"
 reset; echo '{"contexts":["legacy"],"checks":[]}' > "$STUB/protection.json"; gate 1
 expect_eq "a classic branch protection context stays required" "$OUT" "1 fail"
 expect_contains "named" "$ERR" "legacy"
+reset; rules 1 check e2e legacy; echo 500 > "$STUB/protection.fail"; gate 1
+expect_eq "branch protection that cannot be read leaves nothing to the queue" "$OUT" "1 fail"
+expect_contains "so every context is required" "$ERR" "e2e"
 
 echo ""
 echo "Results: $PASS passed, $FAIL failed"
