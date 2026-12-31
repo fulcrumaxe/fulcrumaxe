@@ -5,7 +5,13 @@
 #                                        [--force-no-two-gate [--bypass-reason <text>]]
 #                                        [--force-no-ci [--bypass-reason <text>]]
 #                                        [--force-no-browser-test --bypass-reason <text>]
-#                                        [--plane code|discussion]
+#                                        [--plane code|discussion] [--check-only]
+#
+# --check-only runs every gate below exactly as before a merge, then stops: no
+# merge, no branch deleted, no post-merge hook, no audit row, nothing written on
+# GitHub. stdout is one JSON line saying what each gate said for the head it
+# checked (scripts/lib/merge-check-only.sh); everything else goes to stderr.
+# Exit 0 only if it says "ok": true.
 #
 # 00. Resolves which repo plane --pr's number lives on (D#2563): --plane pins
 #    it explicitly; omitted means probe both planes (see
@@ -161,6 +167,8 @@ source "$SCRIPT_DIR/lib/pr-dependents.sh"
 source "$SCRIPT_DIR/lib/merge-gate-labels.sh"
 # shellcheck source=scripts/lib/plane-merge-guards.sh
 source "$SCRIPT_DIR/lib/plane-merge-guards.sh"
+# shellcheck source=scripts/lib/merge-check-only.sh
+source "$SCRIPT_DIR/lib/merge-check-only.sh"
 
 # ── Argument parsing ──────────────────────────────────────────────────────────
 PR=""
@@ -170,6 +178,7 @@ FORCE_NO_TWO_GATE=false
 FORCE_NO_CI=false
 FORCE_NO_BROWSER_TEST=false
 BYPASS_REASON=""
+CHECK_ONLY=false
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -180,9 +189,10 @@ while [[ $# -gt 0 ]]; do
     --force-no-ci)      FORCE_NO_CI=true;    shift 1 ;;
     --force-no-browser-test) FORCE_NO_BROWSER_TEST=true; shift 1 ;;
     --bypass-reason)    BYPASS_REASON="$2"; shift 2 ;;
+    --check-only)       CHECK_ONLY=true;     shift 1 ;;
     *)
       echo "[merge-and-hook] unknown argument: $1" >&2
-      echo "Usage: $0 --pr <PR_NUMBER> [--discussion <DISC_NUMBER>] [--force-no-two-gate [--bypass-reason <text>]] [--force-no-ci [--bypass-reason <text>]] [--force-no-browser-test --bypass-reason <text>] [--plane code|discussion]" >&2
+      echo "Usage: $0 --pr <PR_NUMBER> [--discussion <DISC_NUMBER>] [--force-no-two-gate [--bypass-reason <text>]] [--force-no-ci [--bypass-reason <text>]] [--force-no-browser-test --bypass-reason <text>] [--plane code|discussion] [--check-only]" >&2
       exit 1
       ;;
   esac
@@ -198,13 +208,28 @@ fi
 # before every gate below (label check, freshness check, browser-test,
 # Two-Gate, mergeability, CI, the merge itself). Everything below uses
 # _PR_REPO exclusively; nothing downstream re-probes.
+if [[ "$CHECK_ONLY" == "true" ]]; then
+  _FORCED=()
+  [[ "$FORCE_NO_TWO_GATE" != "true" ]] || _FORCED+=(--force-no-two-gate)
+  [[ "$FORCE_NO_CI" != "true" ]] || _FORCED+=(--force-no-ci)
+  [[ "$FORCE_NO_BROWSER_TEST" != "true" ]] || _FORCED+=(--force-no-browser-test)
+  mc_start ${_FORCED[@]+"${_FORCED[@]}"}
+fi
+
 pm_merge_config_ok "$TRUSTED_ROOT" || exit 1
+pm_pin_host "$TRUSTED_ROOT" || exit 1
 PLANE_ARG="$(pm_default_plane "$TRUSTED_ROOT" "$PLANE_ARG")" || exit 1
 if ! pr_plane_resolve "$PR" "$PLANE_ARG"; then
   exit 1
 fi
 _PR_REPO="${PR_PLANE_REPO:?plane unresolved}"
+_PM_GATE=author_trusted
+[[ "$PR_PLANE_NAME" != "discussion" ]] || _PM_GATE=overlay_only
+mc_gate "$_PM_GATE"
 pm_merge_guards "$TRUSTED_ROOT" "$PR" "$_PR_REPO" "$PR_PLANE_NAME" || exit 1
+# Without mirroring the guard does nothing, so it has not run.
+if pc_mirror_wanted "$TRUSTED_ROOT"; then mc_pass; fi
+mc_gate ""
 
 # --force-no-ci suppresses the only machine signal that anything was verified.
 # An unexplained one leaves an audit row that records the act and nothing about
@@ -238,6 +263,7 @@ if [[ -z "$_HEAD" ]]; then
   exit 1
 fi
 CI_STATUS_PIN="$_HEAD"
+[[ "$CHECK_ONLY" != "true" ]] || mc_head "$_HEAD" "$PR" "$_PR_REPO"
 
 # Ends the run unless the PR's head is still the one the run began with.
 _require_same_head() {
@@ -267,6 +293,7 @@ _require_same_head() {
 # unreadable head branch refuses as well, since "could not tell" must not read
 # as "not a product PR".
 if [[ "${PR_PLANE_NAME:-}" == "discussion" || ( -n "$_DISCUSSION_REPO" && "$_PR_REPO" == "$_DISCUSSION_REPO" ) ]]; then
+  mc_gate product_branch
   _HEAD_REF_RC=0
   _HEAD_REF="$(gh pr view "$PR" --repo "$_PR_REPO" --json headRefName --jq .headRefName 2>/dev/null)" || _HEAD_REF_RC=$?
   if [[ "$_HEAD_REF_RC" -ne 0 || -z "$_HEAD_REF" ]]; then
@@ -278,6 +305,7 @@ if [[ "${PR_PLANE_NAME:-}" == "discussion" || ( -n "$_DISCUSSION_REPO" && "$_PR_
     echo "[merge-and-hook] fx/ is reserved for the cloud's install: its install and update pull requests are merged by the owner, never by this script. If this is the engine's own work, its branch was named wrongly; use another prefix (for example engine/<name> or <name>) and open the PR again from that branch. scripts/lib/branch-name-guard.sh check <branch> says whether a name is allowed." >&2
     exit 1
   fi
+  mc_pass
 fi
 
 LOG_DIR="${MERGE_AND_HOOK_LOG_DIR:-$PROJECT_ROOT/.autonomous-team/dashboard-logs}"
@@ -316,6 +344,7 @@ LOG_FILE="$LOG_DIR/manual-merge-${PR}.log"
 # decision. The mergeability probe below already has no --force for the same
 # shape of reason. This makes the two hold-only labels un-overridable on this
 # path, which is the correct answer for two labels that mean nothing else.
+mc_gate labels
 _GATE_LABELS="$(gh pr view "$PR" --repo "$_PR_REPO" --json labels --jq '.labels[].name' 2>/dev/null || echo "")"
 
 _NACK_FOUND=""
@@ -346,6 +375,8 @@ if [[ -n "$_REQUIRED_MISSING" ]]; then
   exit 1
 fi
 echo "[merge-and-hook] merge-gate labels OK for PR #$PR — no blocking label present, every required label present."
+mc_pass
+mc_gate label_freshness
 
 # ── Step 0-b: pass-label freshness check (D#2462) ─────────────────────────────
 # A review label is applied to the PR, not pinned to a commit. If the head
@@ -407,6 +438,8 @@ if [[ -n "$_STALE_AFTER_TS" ]]; then
   done
   echo "[merge-and-hook] pass-label freshness OK for PR #$PR — every required pass label postdates the most recent $_STALE_AFTER_EVENT ($_STALE_AFTER_TS)."
 fi
+mc_pass
+mc_gate browser_test
 
 # ── Step 0a: browser-test gate (D#2332) ───────────────────────────────────────
 # This runs before every other gate on purpose. It is two API calls at most, it
@@ -435,6 +468,7 @@ fi
 if bash "$_BROWSER_GATE_SCRIPT" "$PR" "$_PR_REPO"; then
   _BROWSER_LABELS="$(gh pr view "$PR" --repo "$_PR_REPO" --json labels --jq '.labels[].name' 2>/dev/null || echo "")"
   if grep -qx "browser-test-passed" <<<"$_BROWSER_LABELS"; then
+    mc_pass
     echo "[merge-and-hook] PR #$PR touches dashboard/ and carries browser-test-passed — browser-test gate satisfied."
   elif [[ "$FORCE_NO_BROWSER_TEST" == "true" ]]; then
     echo "[merge-and-hook] WARNING: --force-no-browser-test used for PR #$PR — merging a dashboard PR that was never browser-tested!" >&2
@@ -444,6 +478,7 @@ if bash "$_BROWSER_GATE_SCRIPT" "$PR" "$_PR_REPO"; then
     # escapes the reason text properly and resolves the same audit path every
     # other row in this script lands in. The kind is what carries the meaning.
     ci_write_audit "manual_merge_browser_test_bypass" "$PR" "" "" "" "$BYPASS_REASON"
+    mc_override browser_test
     echo "[merge-and-hook] Audit row written: kind=manual_merge_browser_test_bypass pr=$PR" >&2
   else
     echo "[merge-and-hook] ERROR: PR #$PR touches dashboard/ but does not carry the browser-test-passed label. Refusing to merge." >&2
@@ -454,7 +489,10 @@ if bash "$_BROWSER_GATE_SCRIPT" "$PR" "$_PR_REPO"; then
 fi
 
 # ── Step 0: Two-Gate marker check ─────────────────────────────────────────────
-if [[ "$FORCE_NO_TWO_GATE" == "true" ]]; then
+mc_gate two_gate
+if [[ "$FORCE_NO_TWO_GATE" == "true" && "$CHECK_ONLY" == "true" ]]; then
+  mc_override two_gate
+elif [[ "$FORCE_NO_TWO_GATE" == "true" ]]; then
   # Escape hatch — log loudly and write audit row, then continue.
   echo "[merge-and-hook] WARNING: --force-no-two-gate used for PR #$PR — bypassing Two-Gate check!" >&2
   echo "[merge-and-hook] WARNING: This bypass is logged to the audit trail. Use sparingly." >&2
@@ -505,7 +543,9 @@ else
     exit 1
   fi
   echo "[merge-and-hook] Two-Gate check passed for PR #$PR."
+  mc_pass
 fi
+mc_gate security_review
 
 # ── Step 0b: HG-7 (D#1588 Batch B) — external-provenance forces security review ──
 # A PR whose originating Discussion is provenance:external is NOT eligible for
@@ -570,6 +610,8 @@ if [[ "$_EXTERNAL_FORCES_SEC" == "true" ]]; then
   fi
   echo "[merge-and-hook] security-review-passed present — HG-7 requirement satisfied."
 fi
+mc_pass
+mc_gate mergeable
 
 # ── Step 0c: mergeability probe (D#2339) ──────────────────────────────────────
 # A CONFLICTING PR gets zero check-runs from GitHub, so the CI wait below can
@@ -603,6 +645,8 @@ if [[ "$CI_MERGE_PROBE" == "unknown" ]]; then
   # computed yet" is the expected answer for a branch pushed moments ago, and
   # the CI-status gate below re-checks on timeout anyway.
   echo "[merge-and-hook] mergeability probe inconclusive for PR #$PR (${CI_MERGE_PROBE_REASON:-no reason given}) — proceeding; the CI-status gate re-checks mergeability before reporting a timeout." >&2
+else
+  mc_pass
 fi
 
 # ── Step 0d: CI-status gate (D#1614) ──────────────────────────────────────────
@@ -620,6 +664,7 @@ _CI_AUDIT_WRITTEN=false
 # D#1588 intake-approved human gate has cleared. This gate runs on every
 # merge, --force-no-ci included; the flag overrides only the CI status
 # result checked further down, never this gate.
+mc_gate ci_provenance
 if ! check_ci_provenance_gate "$PR" "$_PR_REPO" "$_RESOLVED_DISC"; then
   echo "[merge-and-hook] ERROR: CI-status gate refused for PR #$PR: $CI_STATUS_FAIL_REASON" >&2
   ci_write_audit "ci_gate_block" "$PR" "" "" "" "$CI_STATUS_FAIL_REASON"
@@ -636,6 +681,8 @@ fi
 if [[ "$FORCE_NO_CI" != "true" ]]; then
   echo "[merge-and-hook] waiting on CI status for PR #$PR (bounded, up to ${CI_MAX_WAIT_SECONDS}s)..."
 fi
+mc_pass ci_provenance
+mc_gate ci
 _CI_RC=0
 if [[ "$FORCE_NO_CI" == "true" ]]; then
   check_ci_status "$PR" "$_PR_REPO" || _CI_RC=$?
@@ -650,6 +697,7 @@ if [[ "$FORCE_NO_CI" == "true" ]]; then
   echo "[merge-and-hook] Overriding CI state=${CI_STATUS_STATE:-unknown} at sha=${CI_STATUS_HEAD_SHA:-unknown}: ${CI_STATUS_FAIL_REASON:-none}" >&2
   ci_write_audit "manual_merge_ci_bypass" "$PR" "$CI_STATUS_HEAD_SHA" "$CI_STATUS_FAILING_CHECKS" "$CI_STATUS_RUN_URL" "$BYPASS_REASON"
   _CI_AUDIT_WRITTEN=true
+  mc_override ci
   echo "[merge-and-hook] Audit row written: kind=manual_merge_ci_bypass pr=$PR" >&2
 elif [[ "$_CI_RC" -eq 2 ]]; then
   # Stand-down, not a pass. CI is switched off at the repo variable, so no
@@ -698,7 +746,9 @@ elif [[ "$_CI_RC" -ne 0 ]]; then
 else
   _CI_GREEN_SHA="$CI_STATUS_HEAD_SHA"
   echo "[merge-and-hook] CI-status gate passed for PR #$PR at sha=$_CI_GREEN_SHA."
+  [[ "$_CI_GREEN_SHA" != "$_HEAD" ]] || mc_pass ci
 fi
+mc_gate same_head
 
 # ── Step 1: Merge (SHA-pinned, TOCTOU-safe) ───────────────────────────────────
 # The merge is of the commit that was checked, or of nothing.
@@ -714,7 +764,7 @@ _MERGE_SHA="$_HEAD"
 # top of the file, not a line number that will drift on the next edit).
 _DELETE_BRANCH_MODE="delete"
 _DEP_RC=0
-pr_dependents_list "$PR" "$_PR_REPO" || _DEP_RC=$?
+[[ "$CHECK_ONLY" == "true" ]] || pr_dependents_list "$PR" "$_PR_REPO" || _DEP_RC=$?
 if [[ "$_DEP_RC" -ne 0 ]]; then
   echo "[merge-and-hook] pr-dependents lookup failed (${PR_DEP_REASON:-unknown reason}) — keeping branch as a precaution, merge proceeds." >&2
   _DELETE_BRANCH_MODE="keep"
@@ -725,7 +775,7 @@ fi
 
 # Engine bridge: lane states as closed-shape events. Never changes this script's exit status.
 _engine_lane() { timeout 10 bash "$SCRIPT_DIR/engine-emit.sh" merge_lane --pr "$PR" --state "$1" ${_RESOLVED_DISC:+--discussion "$_RESOLVED_DISC"} >/dev/null 2>&1 || true; }
-_engine_lane queued
+[[ "$CHECK_ONLY" == "true" ]] || _engine_lane queued
 
 # Engine bridge: with cloud_bridge.operate true the cloud must say act or announce for THIS head
 # before the squash-merge (scripts/hooks/pre-merge.d/cloud-decide.sh). Exit 3 ask, 4 halted, 5 cloud
@@ -748,6 +798,24 @@ _cloud_decide_gate() {
     exit "$rc"
   fi
 }
+
+# ── --check-only ends here: the last two checks, and no merge ─────────────────
+if [[ "$CHECK_ONLY" == "true" ]]; then
+  mc_gate cloud_decide
+  _cloud_decide_gate
+  # With operate off there is no such gate, so it has not run.
+  if declare -F cloud_merge_gate_operate_on >/dev/null && CLOUD_MERGE_GATE_ROOT="$TRUSTED_ROOT" cloud_merge_gate_operate_on; then
+    mc_pass
+  fi
+  mc_gate same_head
+  _require_same_head
+  if ! mc_same_base "$PR" "$_PR_REPO"; then
+    echo "[merge-and-hook] ERROR: the base of PR #$PR changed or could not be read, start again." >&2
+    exit 1
+  fi
+  mc_pass
+  exit 0
+fi
 echo "[merge-and-hook] merging PR #$PR (squash, delete-branch=$([[ "$_DELETE_BRANCH_MODE" == "delete" ]] && echo yes || echo no), sha=$_MERGE_SHA)..."
 # Bounded: at most one 409 re-gate retry (two attempts total), never open-ended.
 _MERGE_OK=false
