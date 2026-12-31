@@ -12,9 +12,9 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 2021 |
+| engine | 2022 |
 | project | 423 |
-| unclear | 1332 |
+| unclear | 1334 |
 | files | 714 |
 
 | File | engine | project | unclear |
@@ -235,7 +235,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/coldstart-interview/tests/test_generate.py | 4 | 4 | 1 |
 | scripts/coldstart-project.sh | 2 | 0 | 1 |
 | scripts/coldstart-unified.sh | 2 | 0 | 1 |
-| scripts/coldstart.sh | 9 | 0 | 1 |
+| scripts/coldstart.sh | 9 | 0 | 3 |
 | scripts/compute-pr-defect-density.sh | 1 | 0 | 1 |
 | scripts/count-claim-scan-git-calls.sh | 0 | 0 | 1 |
 | scripts/cron/backfill-agent-runs.sh | 1 | 0 | 2 |
@@ -414,7 +414,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_bash_suite_denylist_grammar.sh | 2 | 0 | 6 |
 | tests/test_bash_suite_state_isolation.sh | 4 | 0 | 0 |
 | tests/test_blackboard_fixture_helper.sh | 3 | 2 | 5 |
-| tests/test_bootstrap_deps.sh | 2 | 0 | 0 |
+| tests/test_bootstrap_deps.sh | 3 | 0 | 0 |
 | tests/test_bootstrap_labels_discussions_enable.sh | 2 | 0 | 0 |
 | tests/test_bootstrap_layout2.sh | 4 | 0 | 0 |
 | tests/test_bootstrap_paths_generated.sh | 4 | 0 | 0 |
