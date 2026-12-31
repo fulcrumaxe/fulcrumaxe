@@ -12,10 +12,10 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1984 |
+| engine | 1987 |
 | project | 421 |
-| unclear | 1313 |
-| files | 701 |
+| unclear | 1314 |
+| files | 703 |
 
 | File | engine | project | unclear |
 |---|---|---|---|
@@ -520,6 +520,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_merge_gate_label_lane.sh | 2 | 0 | 0 |
 | tests/test_metrics.py | 1 | 2 | 0 |
 | tests/test_muse_spawn_prompt.sh | 3 | 1 | 2 |
+| tests/test_no_bearer_in_curl_argv.sh | 3 | 0 | 0 |
 | tests/test_no_dead_role_refs.py | 2 | 4 | 3 |
 | tests/test_no_dead_team_lead_address.py | 3 | 4 | 3 |
 | tests/test_no_duplicate_test_basenames.py | 1 | 0 | 1 |
@@ -641,6 +642,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_self_observe_transcript_discovery.sh | 9 | 0 | 20 |
 | tests/test_selfheal_leaves_tracked_config_clean.sh | 9 | 2 | 4 |
 | tests/test_set_ci_kill_switch.sh | 2 | 0 | 0 |
+| tests/test_setup_state_dir_project_json.sh | 0 | 0 | 1 |
 | tests/test_shipped_dir_inventory.sh | 2 | 0 | 0 |
 | tests/test_shipped_extensions.sh | 2 | 0 | 0 |
 | tests/test_shipped_to_listed.sh | 2 | 0 | 0 |

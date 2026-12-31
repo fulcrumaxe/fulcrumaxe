@@ -28,13 +28,21 @@ done
 
 FROM_AGENT="${CLAUDE_AGENT_EVENT_ID:-unknown}"
 TOKEN="${A2A_TOKEN:-}"
+case "$TOKEN" in *$'\n'*|*$'\r'*) echo "A2A_TOKEN holds a line break; refusing to send it" >&2; exit 1 ;; esac
+
+# The bearer goes to curl as a config on stdin, never as a -H argument: an argument shows in the process list.
+auth_cfg() {
+  case "$TOKEN" in *$'\n'*|*$'\r'*) return 1 ;; esac
+  local t="${TOKEN//\\/\\\\}"
+  t="${t//\"/\\\"}"
+  printf 'header = "Authorization: Bearer %s"\n' "$t"
+}
 
 if [[ -z "$TOKEN" || -z "$STATUS_TEXT" ]]; then
   exit 0
 fi
 
-curl -sf -X POST "$A2A_BASE/a2a/message" \
-  -H "Authorization: Bearer $TOKEN" \
+auth_cfg | curl -sf -K - -X POST "$A2A_BASE/a2a/message" \
   -H "Content-Type: application/json" \
   -d "{\"from\":\"$FROM_AGENT\",\"to\":\"$TO_AGENT\",\"kind\":\"status\",\"body\":$(printf '%s' "$STATUS_TEXT" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))')}" \
   -o /dev/null \

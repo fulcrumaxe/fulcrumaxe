@@ -31,6 +31,15 @@ done
 
 FROM_AGENT="${CLAUDE_AGENT_EVENT_ID:-unknown}"
 TOKEN="${A2A_TOKEN:-}"
+case "$TOKEN" in *$'\n'*|*$'\r'*) echo "A2A_TOKEN holds a line break; refusing to send it" >&2; exit 1 ;; esac
+
+# The bearer goes to curl as a config on stdin, never as a -H argument: an argument shows in the process list.
+auth_cfg() {
+  case "$TOKEN" in *$'\n'*|*$'\r'*) return 1 ;; esac
+  local t="${TOKEN//\\/\\\\}"
+  t="${t//\"/\\\"}"
+  printf 'header = "Authorization: Bearer %s"\n' "$t"
+}
 
 if [[ -z "$TOKEN" ]]; then
   # Broker-down / unconfigured — silent no-op
@@ -42,8 +51,7 @@ if [[ -z "$QUESTION" ]]; then
 fi
 
 # Post the question
-MSG_ID=$(curl -sf -X POST "$A2A_BASE/a2a/message" \
-  -H "Authorization: Bearer $TOKEN" \
+MSG_ID=$(auth_cfg | curl -sf -K - -X POST "$A2A_BASE/a2a/message" \
   -H "Content-Type: application/json" \
   -d "{\"from\":\"$FROM_AGENT\",\"to\":\"$TO_AGENT\",\"kind\":\"question\",\"body\":$(printf '%s' "$QUESTION" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))')}" \
   2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("id",""))' 2>/dev/null)
@@ -56,8 +64,7 @@ fi
 # Poll for an answer
 DEADLINE=$(( $(date +%s) + TIMEOUT ))
 while [[ $(date +%s) -lt $DEADLINE ]]; do
-  RESP=$(curl -sf \
-    -H "Authorization: Bearer $TOKEN" \
+  RESP=$(auth_cfg | curl -sf -K - \
     "$A2A_BASE/a2a/inbox/$FROM_AGENT" 2>/dev/null)
   if [[ -n "$RESP" ]]; then
     ANSWER=$(python3 -c "
