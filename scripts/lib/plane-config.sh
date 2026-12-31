@@ -27,18 +27,14 @@ source "$_PC_LIB_DIR/plane-parity.sh"
 
 pc_mirror_wanted() {
   _pp_load_resolvers
-  python3 -I -c '
-import json, sys
-try:
-    with open(sys.argv[1]) as f:
-        sys.exit(0 if json.load(f).get("plane_mirror") is True else 1)
-except (OSError, ValueError, AttributeError):
-    sys.exit(1)
-' "$(fx_own_project_root)/.autonomous-team/config.json"
+  local root="${1:-$(fx_own_project_root)}"
+  # 2: there but unreadable, which a merge does not take for "off"; the reason
+  # names the file and the line.
+  _pp_config_mirror "$root/.autonomous-team/config.json"
 }
 
 pc_assert_mirror() {
-  pc_mirror_wanted || return 0
+  pc_mirror_wanted "$1" || return 0
   python3 -I - "$1/.autonomous-team/config.json" "$1/.autonomous-team/project.json" <<'PYEOF'
 import json
 import sys
@@ -91,7 +87,7 @@ pc_parity_report() {
   if ! out="$(cd "$root" && _pp_fetch "$remote" 2>&1)"; then
     echo "  🔴 could not fetch the '$remote' remote — plane parity not checked."
     echo "     Add it with: git remote add $remote <public repo url>"
-    printf '%s\n' "$out" | sed 's/^/     /'
+    printf '%s\n' "$out" | sed -e 's#//[^/@[:space:]]*@#//#g' -e 's/^/     /'
     return 2
   fi
   out="$(cd "$root" && bash "$_PC_LIB_DIR/plane-parity.sh" check 2>&1)" || rc=$?

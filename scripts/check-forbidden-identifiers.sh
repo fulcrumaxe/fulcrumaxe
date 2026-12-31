@@ -49,8 +49,21 @@
 # line verbatim, so editing a pattern there without editing the exemption
 # is a hard failure rather than a silently stale exemption.
 #
+# COMMIT MODE (--commit <sha> --base <ref>). Scans only the lines that
+# `git diff <base> <sha>` adds, read from git objects: the working tree and the
+# index are never read. For a commit about to be pushed from a private checkout
+# to a public repository, so it fails closed: no path is excluded, a binary file
+# and a path git has to quote are refused, a failing diff is a failure, and an
+# allowlist entry is resolved against the file as it is in <sha>.
+#
+# TEXT MODE (--text <label>=<file>, repeatable). Scans every line of each file,
+# hits named <label>:<line>. For a PR title, body or commit message. Alone it
+# reads no repository state and skips the allowlist.
+#
 # Usage:
 #   bash scripts/check-forbidden-identifiers.sh [--base <ref>]
+#   bash scripts/check-forbidden-identifiers.sh --commit <sha> --base <ref>
+#   bash scripts/check-forbidden-identifiers.sh --text <label>=<file> [--text ...]
 #   bash scripts/check-forbidden-identifiers.sh --list-patterns
 #
 # Exit 0 = clean: at least one pattern was parsed and applied, every
@@ -76,9 +89,17 @@ source "$SCRIPT_DIR/lib/identity-resolve.sh"
 # shellcheck source=scripts/lib/identifier-rules-resolve.sh
 source "$SCRIPT_DIR/lib/identifier-rules-resolve.sh"
 RULES_FILE_CANDIDATE="$REPO_ROOT/open-source/IDENTIFIER-RULES.txt"
+# A commit being scanned lives in the project's repository, which in an installed
+# layout is not the folder this script sits in.
+# shellcheck source=scripts/lib/project-root.sh
+source "$SCRIPT_DIR/lib/project-root.sh"
+GIT_ROOT="$(fx_own_project_root)"
 
 BASE_REF=""
 LIST_ONLY=0
+COMMIT_SHA=""
+TEXT_SPECS=()
+TEXT_ONLY=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --base)
@@ -87,6 +108,22 @@ while [[ $# -gt 0 ]]; do
         echo "error: --base requires a ref" >&2
         exit 2
       fi
+      shift 2
+      ;;
+    --commit)
+      COMMIT_SHA="${2:-}"
+      if [[ -z "$COMMIT_SHA" ]]; then
+        echo "error: --commit requires a sha" >&2
+        exit 2
+      fi
+      shift 2
+      ;;
+    --text)
+      if [[ "${2:-}" != *=* || -z "${2%%=*}" || -z "${2#*=}" ]]; then
+        echo "error: --text requires <label>=<file>" >&2
+        exit 2
+      fi
+      TEXT_SPECS+=("$2")
       shift 2
       ;;
     --list-patterns)
@@ -103,6 +140,23 @@ while [[ $# -gt 0 ]]; do
       ;;
   esac
 done
+
+if [[ "${#TEXT_SPECS[@]}" -gt 0 && -z "$COMMIT_SHA" && -z "$BASE_REF" ]]; then TEXT_ONLY=1; fi
+if [[ -n "$COMMIT_SHA" && -z "$BASE_REF" && "$LIST_ONLY" -eq 0 ]]; then
+  echo "error: --commit requires --base <ref> (the commit's parent); refusing to guess a base" >&2
+  exit 2
+fi
+
+# What is published is the project's, so its own rules and login come first: in
+# an installed layout the folder this script sits in has none.
+SELF_ROOT="$REPO_ROOT"
+if [[ -n "$COMMIT_SHA" || "$TEXT_ONLY" -eq 1 ]]; then
+  SELF_ROOT="$GIT_ROOT"
+  if [[ -f "$GIT_ROOT/open-source/IDENTIFIER-RULES.txt" ]]; then
+    REPO_ROOT="$GIT_ROOT"
+    RULES_FILE_CANDIDATE="$GIT_ROOT/open-source/IDENTIFIER-RULES.txt"
+  fi
+fi
 
 # D#2399: resolve through the shared state resolver instead of a bare
 # [[ -f ]]. "missing" covers both no-file-at-all and a file that says
@@ -168,6 +222,8 @@ SCAN_EXCLUDE_PREFIXES=(
 
 is_excluded_path() {
   local p="$1" prefix
+  # A commit bound for a public repository is scanned whole.
+  [[ -n "$COMMIT_SHA" ]] && return 1
   for prefix in "${SCAN_EXCLUDE_PREFIXES[@]}"; do
     [[ "$p" == "$prefix"* ]] && return 0
   done
@@ -200,6 +256,42 @@ parse_block() {
 }
 
 HITS=0
+COMMIT_ADDS=0
+# Lines are read byte for byte, so that a broken UTF-8 byte cannot swallow a
+# line. Each pattern is then matched twice, in the C locale and in a UTF-8 one,
+# and a hit from either counts: C sees past broken bytes, UTF-8 knows that a
+# letter outside ASCII is one letter ("J.rgen"). The UTF-8 locale is found by
+# trying a match that only a real one makes, not by its name.
+UTF8_LOCALE=""
+for candidate in "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" C.UTF-8 en_US.UTF-8; do
+  if [[ -n "$candidate" ]] && { printf 'J\303\274rgen\n' | LC_ALL="$candidate" grep -qE '^J[[:alpha:]]rgen$'; } 2>/dev/null; then
+    UTF8_LOCALE="$candidate"
+    break
+  fi
+done
+export LC_ALL=C
+
+# grep_either <pattern> <file> — the matching lines as "number:text" in
+# GREP_OUT, each line once, from the C locale and the UTF-8 one together.
+# Status as grep's; a pattern that either locale cannot read is an error.
+grep_either() {
+  local rc_c rc_u=1
+  grep -anE -- "$1" "$2" >"$GREP_OUT" 2>"$GREP_ERR"
+  rc_c=$?
+  if [[ -n "$UTF8_LOCALE" ]]; then
+    LC_ALL="$UTF8_LOCALE" grep -anE -- "$1" "$2" >>"$GREP_OUT" 2>>"$GREP_ERR"
+    rc_u=$?
+  fi
+  [[ "$rc_c" -lt 2 && "$rc_u" -lt 2 ]] || return 2
+  [[ "$rc_c" -eq 0 || "$rc_u" -eq 0 ]] || return 1
+  sort -t: -k1,1n -u -o "$GREP_OUT" "$GREP_OUT" 2>>"$GREP_ERR" || return 2
+}
+
+# line_matches <pattern> <text> — whether either locale finds it.
+line_matches() {
+  grep -qaE -- "$1" <<<"$2" 2>/dev/null && return 0
+  [[ -n "$UTF8_LOCALE" ]] && LC_ALL="$UTF8_LOCALE" grep -qaE -- "$1" <<<"$2" 2>/dev/null
+}
 
 # --- IDENTITIES ---
 declare -A IDENTITIES
@@ -267,7 +359,7 @@ redact_self_login() {
 # engine-side IDENTITIES entries are what build-public-seed.sh's leak check
 # depends on seeing filled.
 SELF_LOGIN_RESOLVED=""
-if [[ "$LIST_ONLY" -eq 0 ]] && SELF_LOGIN_RESOLVED="$(resolve_self_login)"; then
+if [[ "$LIST_ONLY" -eq 0 ]] && SELF_LOGIN_RESOLVED="$(resolve_self_login "$SELF_ROOT")"; then
   IDENTITIES["SELF_LOGIN"]="$SELF_LOGIN_RESOLVED"
 fi
 
@@ -376,6 +468,14 @@ if [[ "${#PATTERNS[@]}" -eq 0 ]]; then
   exit 1
 fi
 
+if [[ -z "$UTF8_LOCALE" ]]; then
+  if printf '%s\n' "${ALL_PATTERNS[@]}" | grep -qa $'[\x80-\xff]'; then
+    echo "FAIL: no UTF-8 locale works here and the rules hold letters outside ASCII, which would not be matched properly — install one (C.UTF-8 or en_US.UTF-8)"
+    exit 1
+  fi
+  echo "NOTE: no UTF-8 locale works here: letters outside ASCII are matched only byte by byte"
+fi
+
 # --- ALLOWLIST ---
 # path:anchor:reason, content-anchored (D#2186). The five fail-closed rules
 # are preserved from identifier-gate.sh: exactly 2 colons, no purely-numeric
@@ -391,7 +491,9 @@ fi
 # line here. Same rule, checked head-on instead of inferred.
 declare -A ALLOWLIST_KEY
 ALLOWLIST_COUNT=0
+ANCHOR_TMP=()
 while IFS= read -r t; do
+  [[ "$TEXT_ONLY" -eq 1 ]] && continue
   colon_count="$(grep -o ':' <<<"$t" | wc -l)"
   if [[ "$colon_count" -ne 2 ]]; then
     echo "FAIL: allowlist entry has $colon_count colon(s), need exactly 2 (path:anchor:reason): $t"
@@ -413,6 +515,13 @@ while IFS= read -r t; do
     continue
   fi
   anchor_file="$REPO_ROOT/$path"
+  if [[ -n "$COMMIT_SHA" ]]; then
+    # A path that is not in the commit cannot be hit by it: skipped, not stale.
+    git -C "$GIT_ROOT" cat-file -e "${COMMIT_SHA}:${path}" 2>/dev/null || continue
+    anchor_file="$(mktemp)"
+    ANCHOR_TMP+=("$anchor_file")
+    git -C "$GIT_ROOT" show "${COMMIT_SHA}:${path}" >"$anchor_file" 2>/dev/null
+  fi
   if [[ ! -f "$anchor_file" ]]; then
     echo "FAIL: allowlist entry references a path not found in the tree: $path"
     HITS=$((HITS + 1))
@@ -434,7 +543,7 @@ while IFS= read -r t; do
   resolved_text="${anchor_lines[0]#*:}"
   still_forbidden=0
   for p in "${ALL_PATTERNS[@]}"; do
-    if grep -qE -- "$p" <<<"$resolved_text" 2>/dev/null; then
+    if line_matches "$p" "$resolved_text"; then
       still_forbidden=1
       break
     fi
@@ -463,7 +572,7 @@ done < <(parse_block ALLOWLIST)
 # being that defect when it is the gate's own. run_always_gates() passes no
 # arguments and so never hit it — but a CI job naturally passes an explicit
 # base, which is exactly how the next phase of this work will call it.
-if [[ -z "$BASE_REF" ]]; then
+if [[ -z "$BASE_REF" && "$TEXT_ONLY" -eq 0 ]]; then
   if git -C "$REPO_ROOT" rev-parse --verify --quiet "origin/main^{commit}" >/dev/null 2>&1; then
     BASE_REF="origin/main"
   elif git -C "$REPO_ROOT" rev-parse --verify --quiet "HEAD~1^{commit}" >/dev/null 2>&1; then
@@ -474,7 +583,12 @@ if [[ -z "$BASE_REF" ]]; then
   fi
 fi
 
-if ! git -C "$REPO_ROOT" rev-parse --verify --quiet "${BASE_REF}^{commit}" >/dev/null 2>&1; then
+if [[ -n "$COMMIT_SHA" ]] && ! git -C "$GIT_ROOT" rev-parse --verify --quiet "${COMMIT_SHA}^{commit}" >/dev/null 2>&1; then
+  echo "FAIL: --commit '$COMMIT_SHA' does not resolve to a commit in this checkout. Refusing to report an empty diff as \"no lines added\"."
+  exit 1
+fi
+
+if [[ "$TEXT_ONLY" -eq 0 ]] && ! git -C "$REPO_ROOT" rev-parse --verify --quiet "${BASE_REF}^{commit}" >/dev/null 2>&1; then
   echo "FAIL: diff base '$BASE_REF' does not resolve to a commit in this checkout. Refusing to report an empty diff as \"no lines added\" — a scan with an unresolvable base reads exactly like a clean tree."
   exit 1
 fi
@@ -494,9 +608,61 @@ HIT_LINES=()
 CONTENT_FILE="$(mktemp)"
 GREP_OUT="$(mktemp)"
 GREP_ERR="$(mktemp)"
-cleanup() { rm -f "$CONTENT_FILE" "$GREP_OUT" "$GREP_ERR"; }
+cleanup() { rm -f "$CONTENT_FILE" "$GREP_OUT" "$GREP_ERR" "${DIFF_FILE:-}" "${ANCHOR_TMP[@]}"; }
 trap cleanup EXIT
 
+# The diff goes to a file so that its exit status is reachable.
+DIFF_FILE="$(mktemp)"
+DIFF_OPTS=(-c core.quotepath=off diff -U0 --no-color --no-ext-diff --no-renames
+  --no-textconv --no-relative --src-prefix=a/ --dst-prefix=b/)
+# A commit is read with plumbing, which personal git settings do not reach.
+TREE_OPTS=(-c core.quotepath=off diff-tree -r --no-renames --no-relative --no-textconv
+  --no-ext-diff --no-color --ignore-submodules=none)
+diff_rc=0
+if [[ -n "$COMMIT_SHA" ]]; then
+  git -C "$GIT_ROOT" "${TREE_OPTS[@]}" -p -U0 --src-prefix=a/ --dst-prefix=b/ "$BASE_REF" "$COMMIT_SHA" >"$DIFF_FILE" 2>"$GREP_ERR" || diff_rc=$?
+elif [[ "$TEXT_ONLY" -eq 0 ]]; then
+  git -C "$REPO_ROOT" "${DIFF_OPTS[@]}" "$BASE_REF" -- . >"$DIFF_FILE" 2>"$GREP_ERR" || diff_rc=$?
+fi
+if [[ "$diff_rc" -ne 0 ]]; then
+  echo "FAIL: git diff failed — refusing to report an empty diff as \"no lines added\""
+  exit 1
+fi
+if [[ -n "$COMMIT_SHA" ]]; then
+  # A binary file has no hunks in a -U0 diff, so it cannot be scanned: refused.
+  if ! git -C "$GIT_ROOT" "${TREE_OPTS[@]}" --numstat -z "$BASE_REF" "$COMMIT_SHA" >"$GREP_OUT" 2>"$GREP_ERR"; then
+    echo "FAIL: git diff --numstat failed — refusing to report a clean scan"
+    exit 1
+  fi
+  while IFS= read -r -d '' numstat_rec; do
+    if [[ "$numstat_rec" == $'-\t-\t'* ]]; then
+      echo "FAIL: binary file in the commit cannot be scanned and is refused: ${numstat_rec#$'-\t-\t'}"
+      HITS=$((HITS + 1))
+      continue
+    fi
+    numstat_added="${numstat_rec%%$'\t'*}"
+    COMMIT_ADDS=$((COMMIT_ADDS + numstat_added))
+  done < "$GREP_OUT"
+  # git calls a file binary only for an early NUL byte. A later one, as in
+  # UTF-16 text, would pass through the line scan unread: refused.
+  if ! git -C "$GIT_ROOT" "${TREE_OPTS[@]}" --raw -z --no-abbrev "$BASE_REF" "$COMMIT_SHA" >"$GREP_OUT" 2>"$GREP_ERR"; then
+    echo "FAIL: git diff --raw failed — refusing to report a clean scan"
+    exit 1
+  fi
+  while IFS= read -r -d '' raw_meta && IFS= read -r -d '' raw_path; do
+    read -r _ raw_mode _ raw_blob _ <<<"$raw_meta"
+    # Deletions and submodule pointers have no content here.
+    [[ "$raw_blob" == *[!0]* && "$raw_mode" != 160000 ]] || continue
+    raw_size="$(git -C "$GIT_ROOT" cat-file -s "$raw_blob")" || { echo "FAIL: cannot read $raw_path in the commit"; exit 1; }
+    raw_clean="$(git -C "$GIT_ROOT" cat-file blob "$raw_blob" | tr -d '\000' | wc -c)"
+    if [[ "${raw_clean//[[:space:]]/}" != "$raw_size" ]]; then
+      echo "FAIL: a NUL byte in a file of the commit (binary or UTF-16) cannot be scanned and is refused: $raw_path"
+      HITS=$((HITS + 1))
+    fi
+  done < "$GREP_OUT"
+fi
+
+commit_seen=0
 cur_file=""
 cur_line=0
 in_hunks=0
@@ -517,6 +683,13 @@ while IFS= read -r line; do
   esac
   if [[ "$in_hunks" -eq 0 ]]; then
     case "$line" in
+      '+++ "'*)
+        if [[ -n "$COMMIT_SHA" ]]; then
+          echo "FAIL: a path in the diff is quoted by git (a quote, backslash or control character) and cannot be scanned: refused"
+          HITS=$((HITS + 1))
+        fi
+        continue
+        ;;
       "+++ b/"*)
         cur_file="${line#+++ b/}"
         if is_excluded_path "$cur_file"; then
@@ -549,9 +722,16 @@ while IFS= read -r line; do
       HIT_LINES+=("$cur_line")
       printf '%s\n' "${line:1}" >> "$CONTENT_FILE"
       cur_line=$((cur_line + 1))
+      commit_seen=$((commit_seen + 1))
       ;;
   esac
-done < <(git -C "$REPO_ROOT" diff -U0 --no-color --no-ext-diff --no-renames "$BASE_REF" -- . 2>/dev/null)
+done < "$DIFF_FILE"
+
+# Every line git says the commit adds has to have been read above.
+if [[ -n "$COMMIT_SHA" && "$commit_seen" -ne "$COMMIT_ADDS" ]]; then
+  echo "FAIL: the commit adds $COMMIT_ADDS line(s) but the scan saw $commit_seen — refusing to report a clean scan"
+  HITS=$((HITS + 1))
+fi
 
 # Untracked files are absent from `git diff` entirely, so a brand-new file
 # carrying a forbidden identifier would read as clean right up until the
@@ -576,10 +756,30 @@ while IFS= read -r untracked; do
     HIT_LINES+=("$n")
     printf '%s\n' "$content" >> "$CONTENT_FILE"
   done < "$REPO_ROOT/$untracked"
-done < <(git -C "$REPO_ROOT" ls-files --others --exclude-standard 2>/dev/null)
+done < <(
+  # Commit and text mode never read the working tree.
+  [[ -n "$COMMIT_SHA" || "$TEXT_ONLY" -eq 1 ]] || git -C "$REPO_ROOT" ls-files --others --exclude-standard 2>/dev/null
+)
+
+for text_spec in "${TEXT_SPECS[@]}"; do
+  text_label="${text_spec%%=*}"
+  text_file="${text_spec#*=}"
+  if [[ ! -f "$text_file" ]]; then
+    echo "FAIL: --text file for '$text_label' not found — refusing to report unread text as clean"
+    exit 1
+  fi
+  scanned_files=$((scanned_files + 1))
+  n=0
+  while IFS= read -r content || [[ -n "$content" ]]; do
+    n=$((n + 1))
+    HIT_PATHS+=("$text_label")
+    HIT_LINES+=("$n")
+    printf '%s\n' "$content" >> "$CONTENT_FILE"
+  done < "$text_file"
+done
 
 ADDED_LINES="${#HIT_PATHS[@]}"
-SUMMARY="base=$BASE_REF patterns=${#PATTERNS[@]}/${#ALL_PATTERNS[@]} allowlist=$ALLOWLIST_COUNT files=$scanned_files added_lines=$ADDED_LINES"
+SUMMARY="base=$BASE_REF${COMMIT_SHA:+ commit=${COMMIT_SHA:0:12}} patterns=${#PATTERNS[@]}/${#ALL_PATTERNS[@]} allowlist=$ALLOWLIST_COUNT files=$scanned_files added_lines=$ADDED_LINES"
 
 if [[ "$ADDED_LINES" -gt 0 ]]; then
   for pattern in "${PATTERNS[@]}"; do
@@ -587,8 +787,15 @@ if [[ "$ADDED_LINES" -gt 0 ]]; then
     # reachable: 0 = matches, 1 = none, 2+ = the pattern itself errored.
     # Swallowing 2+ means a broken pattern checks nothing and nobody can
     # tell (D#1844 security review, warning 4).
-    grep -nE -- "$pattern" "$CONTENT_FILE" >"$GREP_OUT" 2>"$GREP_ERR"
+    # -a: a line with a broken UTF-8 byte is matched like any other, not
+    # reported as "binary file matches" with nothing to read.
+    grep_either "$pattern" "$CONTENT_FILE"
     grep_rc=$?
+    if [[ "$grep_rc" -eq 0 && ! -s "$GREP_OUT" ]]; then
+      echo "FAIL: grep reported a match and printed none, treating as a hard failure: $(redact_self_login "$pattern")"
+      HITS=$((HITS + 1))
+      continue
+    fi
     if [[ "$grep_rc" -ge 2 ]]; then
       echo "FAIL: pattern errored during scan (grep exit $grep_rc), treating as a hard failure rather than a silent skip: $(redact_self_login "$pattern")"
       if [[ -s "$GREP_ERR" ]]; then

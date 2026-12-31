@@ -84,6 +84,67 @@ except (OSError, ValueError, AttributeError):
   [[ -n "${code_repo//[[:space:]]/}" ]]
 }
 
+# _pp_config_mirror <config.json> — 0 it says "plane_mirror": true, 1 it does
+# not (or there is no such file), 2 that cannot be known; says why and where.
+_pp_config_mirror() {
+  python3 -I -c '
+import json, os, sys
+path = sys.argv[1]
+def refuse(why):
+    print(f"ERROR: {path} {why}. Fix the file; until then it is not known whether this project mirrors a public repository.", file=sys.stderr)
+    sys.exit(2)
+if not os.path.exists(path):
+    sys.exit(1)
+try:
+    with open(path, encoding="utf-8") as f:
+        data = json.load(f)
+except json.JSONDecodeError as e:
+    refuse(f"is not valid JSON: line {e.lineno}, column {e.colno} ({e.msg})")
+except (OSError, UnicodeDecodeError) as e:
+    refuse(f"cannot be read ({type(e).__name__})")
+if not isinstance(data, dict):
+    refuse("does not hold a JSON object")
+value = data.get("plane_mirror", False)
+if not isinstance(value, bool):
+    refuse("has a \"plane_mirror\" that is neither true nor false")
+sys.exit(0 if value else 1)
+' "$1"
+}
+
+# pp_push_mirror — does the project this push comes from mirror? Asked for what
+# leaves the checkout, so more than the engine's own config.json is read: the
+# one of the current worktree, of its main checkout and the file
+# AUTONOMOUS_TEAM_CONFIG names. Any of them can switch the checks on; none can
+# switch them off for another.
+#   0  mirrors
+#   1  does not
+#   2  refuse: plane_mirror is not true or false, a config cannot be read, or
+#      the engine running is another project's than the one pushed from.
+pp_push_mirror() {
+  _pp_load_resolvers
+  local own top common main="" rc=0 theirs ours
+  own="$(fx_own_project_root)"
+  top="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+  common="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+  [[ "$common" == */.git ]] && main="${common%/.git}"
+  local file on=1
+  for file in "$own/.autonomous-team/config.json" "${top:+$top/.autonomous-team/config.json}" \
+    "${main:+$main/.autonomous-team/config.json}" "${AUTONOMOUS_TEAM_CONFIG:-}"; do
+    [[ -n "$file" ]] || continue
+    rc=0
+    _pp_config_mirror "$file" || rc=$?
+    [[ "$rc" -le 1 ]] || return 2
+    [[ "$rc" -eq 0 ]] && on=0
+  done
+  [[ "$on" -eq 0 ]] || return 1
+  ours="$(_fx_git -C "$own" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+  theirs="$common"
+  if [[ -z "$ours" || "$ours" != "$theirs" ]]; then
+    _pp_err "the engine running here belongs to $own, not to the repository being pushed from — refusing; run the project's own copy"
+    return 2
+  fi
+}
+
 # _pp_path_ok <path> — a literal repo-relative path or prefix: no glob or
 # backslash characters, not absolute, no "." / ".." / empty segments, no
 # leading or trailing blanks.
@@ -212,7 +273,8 @@ _pp_plain_tree_of() { _pp_ls "$1" | _pp_filter plain | _pp_tree_of_records; }
 # _pp_url_slug <git url> — "owner/repo" of a GitHub-style remote URL; for any
 # other URL the last two path components. Lower-cased.
 _pp_url_slug() {
-  local u="$1" repo owner
+  # Whatever stands before an "@" may be a token: it is never kept or printed.
+  local u="${1##*@}" repo owner
   u="${u%/}"
   u="${u%.git}"
   u="${u//://}"
@@ -222,22 +284,56 @@ _pp_url_slug() {
   printf '%s/%s' "$owner" "$repo" | tr '[:upper:]' '[:lower:]'
 }
 
-# _pp_fetch <remote> — a fetch that cannot hang the day or a merge. Without a
-# `timeout` command there is no limit.
-_pp_fetch() {
-  local run=(git fetch --quiet "$1")
-  command -v timeout >/dev/null 2>&1 && run=(timeout "${PP_FETCH_TIMEOUT:-120}" "${run[@]}")
+# _pp_url_host <git url> — the host it names, lower-cased; "local" for a path.
+_pp_url_host() {
+  local u="$1"
+  case "$u" in
+    file://*) u=local ;;
+    # The path is cut off first: an "@" in it is not the one before a host.
+    *://*) u="${u#*://}"; u="${u%%/*}"; u="${u##*@}"; u="${u%%:*}" ;;
+    /*|./*|../*) u=local ;;
+    # "host:path" as git reads it: no slash before the first colon.
+    *:*) u="${u%%:*}"
+         if [[ "$u" == */* ]]; then u=local; else u="${u##*@}"; fi ;;
+    *) u=local ;;
+  esac
+  printf '%s' "$u" | tr '[:upper:]' '[:lower:]'
+}
+
+# _pp_on_host <remote> <url> — the same owner/name on another host is another
+# repository. config.json "plane_mirror_host", github.com when unset.
+_pp_on_host() {
+  local want host
+  want="$(_pp_slug_of_config plane_mirror_host)"
+  host="$(_pp_url_host "$2")"
+  [[ "$host" == "${want:-github.com}" ]] && return 0
+  _pp_err "the remote '$1' is on $host, not on the configured host (${want:-github.com}; config.json plane_mirror_host) — refusing."
+  return 2
+}
+
+# _pp_net <git arguments> — a git call that talks to a remote. It never asks for
+# a password, in a terminal or in a window, and cannot hang the day or a merge
+# (without a `timeout` command there is no time limit).
+_pp_net() {
+  local run=(env GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=true SSH_ASKPASS= SSH_ASKPASS_REQUIRE=never GCM_INTERACTIVE=never git "$@")
+  command -v timeout >/dev/null 2>&1 && run=(timeout "${PP_NET_TIMEOUT:-120}" "${run[@]}")
   "${run[@]}"
 }
 
-# _pp_slug_of_config <key>... — the first of those config.json keys that is set,
+_pp_fetch() { _pp_net fetch --quiet "$1"; }
+
+# _pp_slug_of_config <key>... — the first of those keys that is set, in
+# config.json, then in project.json (the two files pc_assert_mirror reads),
 # lower-cased and without blanks.
 _pp_slug_of_config() {
-  local key value
-  for key in "$@"; do
-    value="$(_repo_config_field "$key" | tr '[:upper:]' '[:lower:]')"
-    value="${value//[[:space:]]/}"
-    [[ -n "$value" ]] && break
+  local root file key value=""
+  root="$(_repo_project_root)"
+  for file in config project; do
+    for key in "$@"; do
+      value="$(_repo_json_field "$root/.autonomous-team/$file.json" "$key" | tr '[:upper:]' '[:lower:]')"
+      value="${value//[[:space:]]/}"
+      [[ -n "$value" ]] && break 2
+    done
   done
   printf '%s' "$value"
 }
@@ -263,7 +359,7 @@ _pp_refuse_same_repo() {
   code_repo="$(_pp_slug_of_config code_repo)"
   discussion="$(_pp_slug_of_config discussion_repo repo)"
   if [[ -z "$code_repo" || -z "$discussion" || "$code_repo" == "$discussion" ]]; then
-    _pp_err "config.json must name the private repository (discussion_repo or repo) and a different code_repo — refusing."
+    _pp_err "config.json (or project.json) must name the private repository (discussion_repo or repo), and config.json a different code_repo — refusing."
     return 2
   fi
   if [[ "$pub_slug" != "$code_repo" ]]; then
@@ -285,7 +381,9 @@ _pp_refuse_same_repo() {
     _pp_err "the private remote '$PP_PRIVATE_REMOTE' pushes to $(_pp_url_slug "$push_urls"), not to the configured private repository ($discussion) — refusing."
     return 2
   fi
-  return 0
+  _pp_on_host "$PP_PUBLIC_REMOTE" "$pub_url" || return 2
+  _pp_on_host "$PP_PRIVATE_REMOTE" "$priv_url" || return 2
+  _pp_on_host "$PP_PRIVATE_REMOTE" "$push_urls" || return 2
 }
 
 # _pp_resolve_refs — set _PP_PRIV / _PP_PUB (full ref names), or fail with a
@@ -438,9 +536,15 @@ _pp_sync_once() {
     | git commit-tree "$new_tree" -p "$priv_sha" -p "$pub_sha")" \
     || { _pp_err "could not create the sync commit (is user.name/user.email set?)"; return 2; }
 
-  if ! git push --quiet "$PP_PRIVATE_REMOTE" "$commit:refs/heads/$PP_PRIVATE_BRANCH" 2>/dev/null; then
-    return 4
+  # Asked again right before the push: the sync hook ran in between.
+  _pp_refuse_same_repo || return 2
+  local push_rc=0
+  _pp_net push --quiet "$PP_PRIVATE_REMOTE" "$commit:refs/heads/$PP_PRIVATE_BRANCH" 2>/dev/null || push_rc=$?
+  if [[ "$push_rc" -eq 124 ]]; then
+    _pp_err "push to $PP_PRIVATE_REMOTE took too long; run sync again."
+    return 2
   fi
+  [[ "$push_rc" -eq 0 ]] || return 4
   echo "plane-parity: pushed sync commit ${commit:0:12} to $PP_PRIVATE_REMOTE/$PP_PRIVATE_BRANCH."
   _pp_fetch "$PP_PRIVATE_REMOTE" || { _pp_err "re-fetch after push failed"; return 2; }
   pp_check
@@ -460,7 +564,32 @@ pp_sync() {
   return "$rc"
 }
 
+# pp_push_host <remote> — for code-plane-pr.sh: in a project that mirrors, every
+# address of the remote is on the configured host. Nothing to do otherwise.
+pp_push_host() {
+  local rc=0 urls url code
+  pp_push_mirror || rc=$?
+  [[ "$rc" -eq 1 ]] && return 0
+  [[ "$rc" -eq 0 ]] || return 2
+  # The project's own code_repo: no other config file can name another target.
+  code="$(_repo_config_field code_repo | tr '[:upper:]' '[:lower:]')"
+  code="${code//[[:space:]]/}"
+  if [[ -z "$code" ]]; then
+    _pp_err "this project says plane_mirror but its config.json names no code_repo — refusing."
+    return 2
+  fi
+  urls="$(git remote get-url --push --all "$1" && git remote get-url "$1")" || return 2
+  while IFS= read -r url; do
+    if ! [[ "${url,,}" =~ [:/]"$code"(\.git)?/?$ ]]; then
+      _pp_err "an address of remote '$1' is not the project's code_repo ($code) — refusing."
+      return 2
+    fi
+    _pp_on_host "$1" "$url" || return 2
+  done <<<"$urls"
+}
+
 pp_main() {
+  if [[ "${1:-}" == "push-host" ]]; then pp_push_host "${2:?remote}"; return; fi
   PP_PRIVATE_REMOTE="${PP_PRIVATE_REMOTE:-origin}"
   PP_PRIVATE_BRANCH="${PP_PRIVATE_BRANCH:-main}"
   PP_PUBLIC_REMOTE="${PP_PUBLIC_REMOTE:-code-plane}"
