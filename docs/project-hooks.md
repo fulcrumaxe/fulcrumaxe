@@ -80,7 +80,8 @@ either differs in the main checkout from the main branch, one line says so.
 ## merge_gate and merge_handoff
 
 Both run `bash <script> <repo> <pr> <head-sha> <discussion> <plane>` in the main
-checkout, within `timeout_seconds`, with your environment.
+checkout, within `timeout_seconds`, with your environment. What they print goes
+to stderr: stdout is the wrapper's own.
 
 `merge_gate` is a check of your own after all of the engine's, also under
 `--check-only`. Anything but exit 0 refuses.

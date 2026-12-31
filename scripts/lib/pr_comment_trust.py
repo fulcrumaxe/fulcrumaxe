@@ -108,7 +108,9 @@ merely available upstream. Stated here rather than left as an unremarked gap.
 
 CLI
 ---
-    python3 scripts/lib/pr_comment_trust.py <PR_NUMBER> [--repo SLUG] [--json]
+    python3 scripts/lib/pr_comment_trust.py <PR_NUMBER> [--plane code|discussion | --repo SLUG] [--json]
+
+Without --plane or --repo the code repo is read, and one line on stderr says so.
 
 Exit 0 = the partition was produced. Exit 1 = it was not (the trust set or
 the comments could not be resolved) — and in that case NOTHING is printed
@@ -147,6 +149,18 @@ def _default_code_repo() -> str:
     from fx_engine._repo import CODE_REPO  # noqa: PLC0415
 
     return CODE_REPO
+
+
+def _plane_repo(plane: str) -> str:
+    """The repo of one plane. An unresolved one is an error, never the other."""
+    if plane == "code":
+        return _default_code_repo()
+    sys.path.insert(0, str(_REPO_ROOT))
+    from fx_engine._repo import DISCUSSION_REPO  # noqa: PLC0415
+
+    if not DISCUSSION_REPO:
+        raise ValueError("this project has no Discussion repo configured")
+    return DISCUSSION_REPO
 
 
 def _gh_json(args: list) -> list:
@@ -344,18 +358,23 @@ def main(argv: Optional[list] = None) -> int:
         description="Partition a PR's comments by GitHub-authenticated author trust.",
     )
     parser.add_argument("pr", type=int, help="pull request number")
-    parser.add_argument("--repo", default=None, help="owner/name of the CODE repo (default: fx_engine._repo.CODE_REPO)")
+    where = parser.add_mutually_exclusive_group()
+    where.add_argument("--repo", default=None, help="owner/name of the repo holding the PR (default: the code repo)")
+    where.add_argument("--plane", choices=("code", "discussion"), help="which of the two repos holds the PR")
     parser.add_argument("--json", action="store_true", help="emit the partition as JSON instead of a report")
     args = parser.parse_args(argv)
 
     try:
         # Two different questions, two different planes (D#2415): the
-        # comments live on the CODE repo and are fetched from there, always.
+        # comments are fetched from the repo that holds the PR.
         # Trust — who gets treated as an operator — is answered separately,
         # against resolve_trust_allowlist()'s own plane, regardless of what
-        # --repo says. Collapsing these into one slug is the exact defect
-        # this split exists to prevent.
-        slug = args.repo or _default_code_repo()
+        # --repo or --plane says. Collapsing these into one slug is the exact
+        # defect this split exists to prevent.
+        slug = args.repo or _plane_repo(args.plane or "code")
+        if not (args.repo or args.plane):
+            # The same number on the other repo is a different PR.
+            sys.stderr.write(f"[pr_comment_trust] PR #{args.pr} on the code plane ({slug}); --plane discussion reads the other\n")
         allowlist, trust_status = resolve_trust_allowlist()
         comments = fetch_pr_comments(args.pr, slug)
     except Exception as exc:  # noqa: BLE001 — fail closed and print nothing to stdout

@@ -638,9 +638,13 @@ else
     if [ "$has_code_review" -gt 0 ]; then
       log "Merging PR #$pr_num: $pr_title"
       # A project's own merge gate or handoff: this loop goes past both.
-      _why="the project's settings cannot be read"
-      if ! source "$SCRIPT_DIR/lib/project-hooks.sh" || _why="$(ph_loop_refuses "$TRUSTED_ROOT")"; then
-        log "PR #$pr_num: not merging: $_why"
+      # Only its plain "no", status 1, lets the loop go on.
+      _why="" _rc=0
+      if source "$SCRIPT_DIR/lib/project-hooks.sh"; then
+        _why="$(ph_loop_refuses "$TRUSTED_ROOT")" || _rc=$?
+      fi
+      if [ "$_rc" -ne 1 ]; then
+        log "PR #$pr_num: not merging: ${_why:-the settings of the project cannot be read}"
         continue
       fi
       # A label does not stand in for a test run of this head (gate1_loop_refuses).

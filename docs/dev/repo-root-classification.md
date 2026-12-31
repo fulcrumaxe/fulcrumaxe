@@ -14,7 +14,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 |---|---|
 | engine | 2022 |
 | project | 423 |
-| unclear | 1333 |
+| unclear | 1335 |
 | files | 714 |
 
 | File | engine | project | unclear |
@@ -287,7 +287,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/lib/panel-helpers.sh | 2 | 0 | 2 |
 | scripts/lib/panel-quorum.sh | 2 | 0 | 1 |
 | scripts/lib/planned-prs-gate.sh | 0 | 1 | 0 |
-| scripts/lib/pr_comment_trust.py | 2 | 0 | 1 |
+| scripts/lib/pr_comment_trust.py | 2 | 0 | 2 |
 | scripts/lib/pr_head_baseline.py | 1 | 1 | 1 |
 | scripts/lib/pr_intake_gate.py | 2 | 0 | 2 |
 | scripts/lib/preflight-common.sh | 15 | 0 | 0 |
@@ -337,7 +337,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/smoke-test.sh | 1 | 3 | 0 |
 | scripts/spawn-agent.sh | 22 | 0 | 15 |
 | scripts/spawn-browser-tester.sh | 4 | 0 | 3 |
-| scripts/spawn-hourly-stats.sh | 5 | 0 | 0 |
+| scripts/spawn-hourly-stats.sh | 5 | 0 | 1 |
 | scripts/spawn-run-analyst-if-stale.sh | 3 | 0 | 0 |
 | scripts/spec-acceptance-lint.py | 2 | 0 | 1 |
 | scripts/spec-context-oracle.py | 1 | 0 | 1 |

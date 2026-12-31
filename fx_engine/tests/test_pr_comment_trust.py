@@ -446,3 +446,41 @@ def test_human_report_states_undetermined_rather_than_a_confident_count(monkeypa
     out = capsys.readouterr().out
     assert rc == 0
     assert "COULD NOT BE RESOLVED" in out
+
+
+@pytest.mark.parametrize("plane,slug", [("discussion", "example-org/planning"), ("code", "example-org/product")])
+def test_plane_picks_where_the_comments_are_read(monkeypatch, capsys, plane, slug):
+    import fx_engine._repo as repo_mod
+
+    monkeypatch.setattr(repo_mod, "CODE_REPO", "example-org/product")
+    monkeypatch.setattr(repo_mod, "DISCUSSION_REPO", "example-org/planning")
+    monkeypatch.setattr(trust, "resolve_trust_allowlist", lambda: (set(_ALLOWLIST), gate.TRUST_STATUS_RESOLVED))
+    seen = []
+    monkeypatch.setattr(trust, "fetch_pr_comments", lambda pr, repo: seen.append(repo) or [])
+
+    assert trust.main(["12", "--plane", plane]) == 0
+    assert seen == [slug]
+    assert capsys.readouterr().err == ""
+
+
+def test_an_unnamed_plane_is_said_on_stderr(monkeypatch, capsys):
+    import fx_engine._repo as repo_mod
+
+    monkeypatch.setattr(repo_mod, "CODE_REPO", "example-org/product")
+    monkeypatch.setattr(trust, "resolve_trust_allowlist", lambda: (set(_ALLOWLIST), gate.TRUST_STATUS_RESOLVED))
+    monkeypatch.setattr(trust, "fetch_pr_comments", lambda pr, repo: [])
+
+    assert trust.main(["12"]) == 0
+    assert "code plane (example-org/product)" in capsys.readouterr().err
+
+
+def test_an_unresolved_discussion_repo_reads_nothing(monkeypatch, capsys):
+    import fx_engine._repo as repo_mod
+
+    monkeypatch.setattr(repo_mod, "DISCUSSION_REPO", "")
+    seen = []
+    monkeypatch.setattr(trust, "fetch_pr_comments", lambda pr, repo: seen.append(repo) or [])
+
+    assert trust.main(["12", "--plane", "discussion"]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == "" and seen == []

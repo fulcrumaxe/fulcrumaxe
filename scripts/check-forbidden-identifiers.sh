@@ -396,7 +396,8 @@ RAW_PATTERNS=()
 ALL_PATTERNS=()
 while IFS= read -r t; do
   filled="$(fill_tokens "$t")"
-  if [[ "$filled" == *"{"*"}"* ]]; then
+  # A {TOKEN} is a brace around a name; a regex repeat such as {20,} is not one.
+  if [[ "$filled" =~ \{[A-Za-z_][A-Za-z0-9_]*\} ]]; then
     if [[ "$t" == "{SELF_LOGIN}" ]]; then
       if [[ "$LIST_ONLY" -eq 1 ]]; then
         # D4: list mode always emits the token literally, resolvable or not.

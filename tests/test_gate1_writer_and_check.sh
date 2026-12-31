@@ -87,6 +87,10 @@ REMOVED="test_a.py|test_b.py test_off.py|off.py" run tests/test_new.sh
 _assert_eq "a test renamed to another test's name is not removed" 'this change removes tests: "test_off.py"' \
   "$GATE1_RECEIPT_CHECK_NOTICE"
 rm -rf "$TMP/state/gate1-receipts"
+REMOVED="tests/test_a.sh|tests/test_a.sh.off tests/test_b.py|tests/b_off.py tests/lib/h.sh|tests/lib/i.sh" run tests/test_new.sh
+_assert_eq "renamed to a name no runner collects, a test is named" \
+  'this change removes tests: "tests/test_a.sh", "tests/test_b.py"' "$GATE1_RECEIPT_CHECK_NOTICE"
+rm -rf "$TMP/state/gate1-receipts"
 REMOVED=test_gone.py gate1_receipt_check 7 acme/app "$SHA" 2>/dev/null || true
 _assert_contains "without a receipt they are named too" 'this change removes tests: "test_gone.py"' \
   "$GATE1_RECEIPT_CHECK_NOTICE"

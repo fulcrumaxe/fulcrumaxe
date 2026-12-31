@@ -61,13 +61,32 @@ def is_test(path):
                 or {"test", "tests", "spec", "__tests__"} & set(folders))
 
 
+def is_collected(path):
+    """By its name, or the folder convention, a test runner picks this file up."""
+    *folders, name = path.split("/")
+    return is_test(path) and bool(
+        re.search(r"^test_.*\.(py|sh)$|_(test|spec)\.(py|sh|go|rb|rs|exs|dart|[cm]?[jt]sx?)$"
+                  r"|\.(test|spec)\.[cm]?[jt]sx?$|Tests?\.(java|kt|cs|swift|php)$", name)
+        or ("tests" in folders and name.endswith(".rs"))
+        or ("__tests__" in folders and re.search(r"\.[cm]?[jt]sx?$", name)))
+
+
+def still_a_test(old, new):
+    """Whether a test renamed from old to new is run as it was."""
+    if not new or not is_test(new):
+        return False
+    if is_collected(old):
+        return is_collected(new)
+    return posixpath.splitext(new)[1] == posixpath.splitext(old)[1]
+
+
 def main():
     if sys.argv[1:] == ["--removed-tests"]:
         gone = []
         for line in sys.stdin.read().split("\n"):
             old, _, new = line[2:].partition("\t")
-            # A test renamed to another test's name is still there.
-            if line.startswith("D:") and is_test(old) and not (new and is_test(new)):
+            # A test renamed to a name its runner still collects is still there.
+            if line.startswith("D:") and is_test(old) and not still_a_test(old, new):
                 gone.append(shown(old))
         print(", ".join(gone))
         return

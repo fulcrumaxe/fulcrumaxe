@@ -40,7 +40,7 @@ def _load_oracle(tmp_path: Path, monkeypatch):
     spec.loader.exec_module(mod)
     mod.STATE_DIR = tmp_path
     mod.AUDIT_LOG = tmp_path / "audit.jsonl"
-    mod._retros_file = lambda _p=tmp_path / "agent-retros.jsonl": _p
+    mod._retros_files = lambda _p=tmp_path / "agent-retros.jsonl": [_p]
     mod._project_root = lambda: tmp_path
     # Reload state_paths to original
     importlib.reload(sp)
@@ -266,7 +266,7 @@ class TestGatherDiscussionContext:
 
 class TestGatherClassifierSignals:
     def test_counts_classifiers(self, oracle, tmp_path, tmp_retros):
-        oracle._retros_file = lambda _p=tmp_retros: _p
+        oracle._retros_files = lambda _p=tmp_retros: [_p]
         budget = oracle.Budget(10.0)
         result = oracle.gather_classifier_signals([], budget)
 
@@ -274,7 +274,7 @@ class TestGatherClassifierSignals:
         assert result["wrong_premise_retry"] == 1
 
     def test_returns_empty_when_no_retros(self, oracle, tmp_path):
-        oracle._retros_file = lambda _p=tmp_path / "nonexistent.jsonl": _p
+        oracle._retros_files = lambda _p=tmp_path / "nonexistent.jsonl": [_p]
         budget = oracle.Budget(10.0)
         result = oracle.gather_classifier_signals([], budget)
         assert result == {}
@@ -287,10 +287,24 @@ class TestGatherClassifierSignals:
                 "ts": "2020-01-01T00:00:00Z",
                 "classifier": "old_classifier",
             }) + "\n")
-        oracle._retros_file = lambda _p=retros_path: _p
+        oracle._retros_files = lambda _p=retros_path: [_p]
         budget = oracle.Budget(10.0)
         result = oracle.gather_classifier_signals([], budget)
         assert "old_classifier" not in result
+
+    def test_reads_the_file_the_writer_writes(self, tmp_path, monkeypatch):
+        state = tmp_path / "state" / "agent-retros.jsonl"
+        state.parent.mkdir()
+        now = datetime.now(timezone.utc).isoformat()
+        state.write_text(json.dumps({"ts": now, "classifier": "written_to_state"}) + "\n")
+        real = _load_oracle(tmp_path, monkeypatch)
+        spec = importlib.util.spec_from_file_location("oracle_unpatched", real.__file__)
+        unpatched = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(unpatched)
+        monkeypatch.setenv("FX_PROJECT_ROOT", str(tmp_path))
+        monkeypatch.setenv("AF_RETROS_FILE", str(state))
+        result = unpatched.gather_classifier_signals([], unpatched.Budget(10.0))
+        assert result == {"written_to_state": 1}
 
 
 # ---------------------------------------------------------------------------

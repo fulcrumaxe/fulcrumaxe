@@ -15,6 +15,35 @@ THRESHOLD=2400
 
 _log() { echo "[rotate-team-log] $*" >&2; }
 
+# _guard_repo: every subcommand writes (even "current" closes spare logs), so
+# the repo is checked first. A project.json that names another repo, or cannot
+# be read, refuses: exit 3, nothing sent. Without the file there is nothing to
+# compare with.
+_guard_repo() {
+  if [[ -z "$REPO" ]]; then
+    _log "ERROR: no repo resolved — nothing sent"
+    exit 3
+  fi
+  if ! _repo_project_allows "$REPO"; then
+    _log "ERROR: project.json does not allow writing to '$REPO' — nothing sent"
+    exit 3
+  fi
+}
+_guard_repo
+
+# _refuse_if_pull_request <n>: the log is an Issue. A comment on a pull request
+# goes where anyone who reads the code can see it. Returns 1 when the number's
+# kind cannot be read, and exits 3 when it is a pull request.
+_refuse_if_pull_request() {
+  local kind
+  kind=$(gh api "repos/$REPO/issues/$1" --jq 'has("pull_request")' 2>/dev/null) || kind=""
+  if [[ "$kind" == "true" ]]; then
+    _log "ERROR: #$1 is a pull request, not the team log — nothing sent"
+    exit 3
+  fi
+  [[ "$kind" == "false" ]]
+}
+
 # _close_old_logs: if multiple team-log issues are open, close all but the newest
 # (highest issue number). This handles historical drift from parallel log creation.
 _close_old_logs() {
@@ -138,6 +167,11 @@ cmd_comment() {
 
   if [[ -z "$n" || "$n" == "null" ]]; then
     _log "WARN: could not determine active team-log Issue — message dropped: $msg"
+    return 0
+  fi
+
+  if ! _refuse_if_pull_request "$n"; then
+    _log "WARN: could not tell whether #$n is an Issue — message dropped: $msg"
     return 0
   fi
 
