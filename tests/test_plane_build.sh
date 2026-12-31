@@ -168,6 +168,82 @@ _assert_eq "stale: deleting a file the base changed is refused" "8" "$RC"
 TARGET="$NEW" build --allow-revert docs/x.md "apps/a.txt=$both"
 _assert_eq "stale: --allow-revert of a file not listed is an error" "2" "$RC"
 
+# ── a rebuild against what the base really did ───────────────────────────────
+ORIG='one\ntwo\nthree\nfour\nfive\nsix\nseven\n'
+# published <branch> — public main back at BASE, the branch published with SEVEN.
+published() {
+  git -C "$PUB" update-ref refs/heads/main "$BASE"
+  B="$1" build "apps/a.txt=$(file pub 'one\ntwo\nthree\nfour\nfive\nsix\nSEVEN\n')"
+  git -C "$W" push -q "$PUB" "$SHA:refs/heads/$1"
+}
+# main_has <path> <content or -> — a commit on BASE that the public main becomes.
+main_has() {
+  git -C "$W" read-tree "$BASE"
+  if [[ "$2" == - ]]; then
+    git -C "$W" update-index --force-remove "$1"
+  else
+    git -C "$W" update-index --add --cacheinfo "100644,$(printf '%b' "$2" | git -C "$W" hash-object -w --stdin),$1"
+  fi
+  NEW="$(git -C "$W" commit-tree "$(git -C "$W" write-tree)" -p "$BASE" -m moved)"
+  git -C "$W" push -q -f "$PUB" "$NEW:refs/heads/main"
+}
+rebuild() { B="$1" TARGET="$NEW" build "${@:2}"; }
+
+published twice
+main_has apps/a.txt 'one\nfive\nthree\nfour\nfive\nsix\nseven\n'
+rebuild twice "apps/a.txt=$(file f 'one\ntwo\nthree\nfour\nfive\nsix\nSEVEN\n')"
+_assert_eq "count: a changed line whose new text was there already is missed by no one" "8" "$RC"
+_assert_contains "count: says so" "missing 1 of 1" "$OUT"
+rebuild twice "apps/a.txt=$(file f 'one\nfive\nthree\nfour\nfive\nsix\nSEVEN\n')"
+_assert_eq "count: the merged file passes" "0" "$RC"
+
+published removed
+main_has apps/a.txt 'one\ntwo\nfour\nfive\nsix\nseven\n'
+stale="apps/a.txt=$(file f 'one\ntwo\nthree\nfour\nfive\nsix\nSEVEN\n')"
+rebuild removed "$stale"
+_assert_eq "removed: a line the base removed does not come back" "8" "$RC"
+_assert_contains "removed: says so" "brings back 1 of 1" "$OUT"
+rebuild removed --allow-revert apps/a.txt "$stale"
+_assert_eq "removed: --allow-revert accepts it" "0" "$RC"
+rebuild removed "apps/a.txt=$(file f 'one\ntwo\nfour\nfive\nsix\nSEVEN\n')"
+_assert_eq "removed: the merged file passes" "0" "$RC"
+
+published gone
+main_has apps/a.txt -
+rebuild gone "$stale"
+_assert_eq "deleted: a file the base deleted does not come back" "8" "$RC"
+_assert_contains "deleted: says so" "was deleted on the base" "$OUT"
+rebuild gone --allow-revert apps/a.txt "$stale"
+_assert_eq "deleted: --allow-revert accepts it" "0" "$RC"
+
+published web
+git -C "$W" read-tree "$SHA"
+git -C "$W" update-index --add --cacheinfo "100644,$(printf 'from the web\n' | git -C "$W" hash-object -w --stdin),apps/a.txt"
+FOREIGN="$(git -C "$W" commit-tree "$(git -C "$W" write-tree)" -p "$SHA" -m web)"
+git -C "$W" push -q "$PUB" "$FOREIGN:refs/heads/web"
+NEW="$BASE"
+rebuild web "$stale"
+_assert_eq "web: a second commit on the branch is no stale base" "0" "$RC"
+_assert_contains "web: it is named" "holds 2 commits (newest ${FOREIGN:0:12})" "$OUT"
+main_has docs/x.md 'moved\n'
+rebuild web "$stale"
+_assert_eq "web: nor after the base moved elsewhere" "0" "$RC"
+
+git -C "$PUB" update-ref refs/heads/main "$BASE"
+build --delete apps/
+_assert_eq "delete: a folder is refused" "2" "$RC"
+_assert_contains "delete: and called a folder" "is a folder" "$OUT"
+build --delete apps/a.txt "apps/a.txt=$(file f "$ORIG")"
+_assert_eq "delete: a path both listed and deleted is refused" "2" "$RC"
+_assert_contains "delete: says so" "both listed and deleted" "$OUT"
+
+mkdir -p "$TMP/lone"
+cp "$W/scripts/lib/code-plane-pr.sh" "$TMP/lone/"
+config '{"plane_mirror": true, "plane_mirror": false}'
+RC=0; OUT="$(cd "$W" && bash "$TMP/lone/code-plane-pr.sh" scan HEAD HEAD 2>&1)" || RC=$?
+_assert_eq "lone copy: the switch named twice, once true, refuses" "5" "$RC"
+git -C "$PUB" update-ref refs/heads/main "$NEW"
+
 # ── not mirroring: none of this ──────────────────────────────────────────────
 config '{"code_repo": "acme/public"}'
 build "apps/a.txt=$mine"
@@ -195,6 +271,13 @@ git -C "$W" checkout -q -- apps/a.txt
 git -C "$W" commit -qm exempt docs/x.md
 check --commit HEAD --base "$BASE"
 _assert_eq "exempt: --commit mode has no exemptions" "1" "$RC"
+printf 'fine\n' >"$W/apps/q\"x.txt"
+check --base HEAD
+_assert_eq "names: an untracked file git quotes is refused, not skipped" "1" "$RC"
+git -C "$W" add apps
+check --base HEAD
+_assert_eq "names: a staged one too" "1" "$RC"
+git -C "$W" reset -q --hard HEAD
 check --list-path-exemptions
 _assert_eq "exempt: the list is printed" "$word	docs/" "$OUT"
 rules "=== PATH_EXEMPT_START ===

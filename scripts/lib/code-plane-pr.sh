@@ -216,7 +216,12 @@ local ref, branch, index, or working tree.
           freshly fetched default branch of the code repository, refuses a
           rebuild of an existing branch that drops lines the base gained
           (exit 8; --allow-revert <path> accepts it for that file) and runs the
-          same checks as push on the commit before printing it.
+          same checks as push on the commit before printing it. The fresh-tip
+          and stale-rebuild checks belong to build; push does not repeat them.
+          --stack-on <public-branch> (mirroring only; also on push): the branch
+          must be the head of an open pull request of the code repository, and
+          --target-ref its fetched tip; the commit is built on that tip.
+          A path cannot be both listed and deleted.
           When config has code_branch_prefix (two-repo mode writes "fx/"), --branch
           must start with it and anything else is refused (exit 5); unset = unchecked,
           except that an fx/ branch is refused (exit 5) unless the prefix is "fx/":
@@ -254,6 +259,17 @@ local ref, branch, index, or working tree.
           checks entirely (loud WARN on stderr) — an empty/missing reason
           is a usage error (exit 2).
           Prints the built commit sha on stdout on success.
+
+  open    --branch <name> --title <title> --body-file <file>
+          (--base-ref <sha> | --no-base-gap) [--message <msg>] [--label <name>]...
+          [--force [--expect <sha>]] [--stack-on <branch> | --rebase-onto-main]
+          [--delete/--merged/--allow-revert <repo-path>]... [--skip-guards <reason>]
+          <repo-path>[=<local-file>] ...
+          For a project that mirrors: scans the title, message and body, then
+          build, push and `gh pr create` on the code repository (or, when the
+          pull request is open already, prints its number). --rebase-onto-main
+          --force --base-ref <old parent tip> rebuilds a stacked branch on the
+          default branch after its parent merged and sets the PR's base to it.
 
   default-ref
           Prints code-plane/<code_default_branch> from .autonomous-team/config.json
@@ -913,6 +929,7 @@ code_plane_pr_build() {
   local -a pairs=()
   local -a mode_specs=()
   local -a dels=() merged=() allow_revert=()
+  local stack=""
 
   while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -926,6 +943,7 @@ code_plane_pr_build() {
       --delete)       dels+=("$2");         shift 2 ;;
       --merged)       merged+=("$2");       shift 2 ;;
       --allow-revert) allow_revert+=("$2"); shift 2 ;;
+      --stack-on)     stack="$2";        shift 2 ;;
       --skip-guards)  skip_guards_given=true; skip_guards_reason="$2"; shift 2 ;;
       --) shift; pairs+=("$@"); break ;;
       -*) _cpp_err "build: unknown flag '$1'"; return 2 ;;
@@ -941,8 +959,16 @@ code_plane_pr_build() {
   local pair
   local -a pair_paths=()
   for pair in "${pairs[@]}"; do pair_paths+=("${pair%%=*}"); done
-  pair_paths+=("${dels[@]}")
   local listed named one
+  for named in "${dels[@]}"; do
+    for one in "${pair_paths[@]}"; do
+      if [[ "$one" == "$named" ]]; then
+        _cpp_err "build: '$named' is both listed and deleted — refusing"
+        return 2
+      fi
+    done
+  done
+  pair_paths+=("${dels[@]}")
   for named in "${merged[@]}" "${allow_revert[@]}"; do
     listed=false
     for one in "${pair_paths[@]}"; do [[ "$one" == "$named" ]] && listed=true; done
@@ -1122,6 +1148,11 @@ code_plane_pr_build() {
 
   local del_path del_line
   for del_path in "${dels[@]}"; do
+    if [[ "$del_path" == */ || "$(git cat-file -t "${target_sha}:${del_path}" 2>/dev/null)" == tree ]]; then
+      _cpp_err "build: --delete: '$del_path' is a folder — name each file to delete"
+      rm -rf "$scratch"
+      return 2
+    fi
     del_line="$(git ls-tree "$target_sha" -- "$del_path")"
     read -r _mode _type target_blob _rest <<<"$del_line"
     if [[ -z "$del_line" || "$_type" != blob ]]; then
@@ -1154,6 +1185,17 @@ code_plane_pr_build() {
   guard_args+=("${pairs[@]}")
   for del_path in "${dels[@]}"; do guard_args+=("$del_path=/dev/null"); done
   default_branch="$(_cpp_default_ref)"
+  if [[ -n "$stack" ]]; then
+    # Only a mirroring project answers; no answer refuses.
+    local stack_tip
+    stack_tip="$(_cpp_plane_lib plane-build.sh stack-tip "$stack" "${default_branch#code-plane/}")" || guard_rc=$?
+    if [[ "$guard_rc" -ne 0 || -z "$stack_tip" ]]; then
+      _cpp_err "build: REFUSED — cannot stack on '$stack'"
+      rm -rf "$scratch"
+      return "$((guard_rc == 0 ? 5 : guard_rc))"
+    fi
+    guard_args=(--stack-on "$stack" "${guard_args[@]}")
+  fi
   _cpp_plane_lib plane-build.sh guard "$target_sha" "$branch" "${default_branch#code-plane/}" "${guard_args[@]}" || guard_rc=$?
   if [[ "$guard_rc" -ne 0 ]]; then
     rm -rf "$scratch"
@@ -1329,11 +1371,18 @@ _cpp_plane_lib() {
   [[ "$common" == */.git ]] && main="${common%/.git}"
   python3 -I -c '
 import json, os, sys
+# Named more than once, any value that is not false counts.
+def pairs(items):
+    data = dict(items)
+    said = [v for k, v in items if k == "plane_mirror"]
+    if any(v is not False for v in said):
+        data["plane_mirror"] = True
+    return data
 for path in sys.argv[1:]:
     if path and os.path.exists(path):
         try:
             with open(path) as f:
-                value = json.load(f).get("plane_mirror", False)
+                value = json.load(f, object_pairs_hook=pairs).get("plane_mirror", False)
         except (OSError, ValueError, AttributeError):
             sys.exit(1)
         if value is not False:
@@ -1389,6 +1438,15 @@ _cpp_require_public_parent() {
     _cpp_err "push: the commit must have exactly one parent — refusing; $fix"
     return 1
   fi
+  if [[ -n "${3:-}" ]]; then
+    local tip
+    tip="$(_cpp_plane_lib plane-build.sh stack-tip "$3" "$branch")" || return $?
+    if [[ -z "$tip" || "${parents[1]}" != "$tip" ]]; then
+      _cpp_err "push: the commit's parent is not the current tip of the stack parent '$3' — build on its fresh tip; refusing"
+      return 1
+    fi
+    return 0
+  fi
   if ! git merge-base --is-ancestor "${parents[1]}" "$ref"; then
     _cpp_err "push: the commit's parent is not on the code repository's $branch — it would publish private history; refusing; $fix"
     return 1
@@ -1403,7 +1461,7 @@ code_plane_pr_push() {
   # Read history as it is: replace refs and grafts can give a commit other parents.
   local -x GIT_NO_REPLACE_OBJECTS=1 GIT_GRAFT_FILE=/dev/null
   local -x GIT_CONFIG_PARAMETERS="${GIT_CONFIG_PARAMETERS:+$GIT_CONFIG_PARAMETERS }'advice.graftFileDeprecated=false'"
-  local remote="" branch="" commit="" force=false expect=""
+  local remote="" branch="" commit="" force=false expect="" stack=""
   local skip_guards_given=false skip_guards_reason=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -1413,6 +1471,7 @@ code_plane_pr_push() {
       --force)       force=true;  shift ;;
       --skip-guards) skip_guards_given=true; skip_guards_reason="$2"; shift 2 ;;
       --expect)      expect="$2"; shift 2 ;;
+      --stack-on)    stack="$2"; shift 2 ;;
       -*) _cpp_err "push: unknown flag '$1'"; return 2 ;;
       *) _cpp_err "push: unexpected argument '$1'"; return 2 ;;
     esac
@@ -1471,7 +1530,11 @@ code_plane_pr_push() {
     _cpp_err "push: cannot resolve --commit"
     return 2
   }
-  _cpp_require_public_parent "$remote" "$commit" || return $?
+  if [[ -n "$stack" && "$stack" == "$branch" ]]; then
+    _cpp_err "push: a branch cannot be stacked on itself"
+    return 2
+  fi
+  _cpp_require_public_parent "$remote" "$commit" "$stack" || return $?
 
   # A commit need not come from `build`, so the overlay list is checked here
   # too, on every path the commit touches (both sides of a rename).
@@ -1549,6 +1612,7 @@ code_plane_pr() {
     extract) code_plane_pr_extract "$@" ;;
     default-ref) _cpp_default_ref ;;
     push)    code_plane_pr_push "$@" ;;
+    open) _cpp_plane_lib plane-open.sh "$@" || return $? ;;
     scan)
       # The base must be the public tip of now, else the scan misses what the
       # pull request shows.
