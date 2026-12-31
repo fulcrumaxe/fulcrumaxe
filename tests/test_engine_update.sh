@@ -87,6 +87,9 @@ echo "apply, with the project's own script"
 out="$(timeout 600 bash "$E/scripts/update-apply.sh" --engine-root "$NEW" </dev/null 2>&1)"; rc=$?
 [ "$rc" = 0 ] && ok "applied" || bad "apply rc=$rc" "$out"
 summary="$(sed -n '/=== Summary ===/,$p' <<<"$out")"
+grep -q 'bash .*scripts/bootstrap-deps.sh$' <<<"$summary" \
+  && echo "  [OK] the summary names the command that installs dependencies" \
+  || { echo "  [FAIL] no dependency command in the summary: $summary"; exit 1; }
 has "the summary says what is new" "$summary" "Teach the reviewer something new"
 has "it names the kept card and how to compare" "$summary" "diff \"$NEW/.claude/agents/executor.md\" .claude/agents/fx-executor.md"
 has "it gives the line that commits" "$summary" "Run: python3 -I $E/scripts/lib/two_repo_gate.py push"

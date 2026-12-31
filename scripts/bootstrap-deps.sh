@@ -21,9 +21,8 @@
 #     and falling back to fx_engine/requirements.txt if the root file is
 #     absent.
 #
-# Idempotent: a component whose node_modules/.bin already has real binaries
-# in it, or a .venv/ whose install ended well, is reported as a fast skip
-# rather than reinstalled from scratch.
+# Idempotent: a component whose install ended well, and whose package or
+# requirements files have not changed since, is reported as a fast skip.
 #
 # --dry-run prints the same per-component plan and exits 0 WITHOUT running
 # any install command or creating a venv.
@@ -53,9 +52,25 @@ _bootstrap_deps_node_cmd() {
   fi
 }
 
-_bootstrap_deps_node_populated() {
-  local bindir="$REPO_ROOT/$1/node_modules/.bin"
-  [[ -d "$bindir" ]] && [[ -n "$(ls -A "$bindir" 2>/dev/null)" ]]
+_bootstrap_deps_node_sum() {
+  local -a files=("$1/package.json")
+  local f
+  for f in "$1/package-lock.json" "$1/bun.lock"; do
+    [[ ! -f "$f" ]] || files+=("$f")
+  done
+  cat "${files[@]}" | cksum
+}
+
+# A marker is written only after an install that ended well, and holds the
+# checksum of what was installed. A link does not count and is never written
+# through (temporary file and rename).
+_bootstrap_deps_marked() {
+  [[ -f "$1" && ! -L "$1" && "$(cat "$1")" == "$2" ]]
+}
+
+_bootstrap_deps_mark() {
+  local tmp
+  tmp="$(mktemp "${1%/*}/.fx-deps.XXXXXX")" && printf '%s\n' "$2" >"$tmp" && mv -f "$tmp" "$1"
 }
 
 bootstrap_deps_node() {
@@ -76,13 +91,16 @@ bootstrap_deps_node() {
     return 0
   fi
 
-  local cmd
+  local cmd marker="$path/node_modules/.fx-deps-installed"
   cmd="$(_bootstrap_deps_node_cmd "$dir")"
 
-  if _bootstrap_deps_node_populated "$dir"; then
-    echo "[bootstrap-deps] $dir/: node_modules/.bin already populated — skip"
+  if _bootstrap_deps_marked "$marker" "$(_bootstrap_deps_node_sum "$path")"; then
+    echo "[bootstrap-deps] $dir/: already installed — skip (remove node_modules/ first to force a reinstall)"
     return 0
   fi
+  # "npm ci" empties node_modules first, which without a network would destroy
+  # an install that works. "npm install" keeps what is there.
+  [[ "$cmd" != "npm ci" || ! -d "$path/node_modules" ]] || cmd="npm install --no-save"
 
   if [[ "$dry_run" -eq 1 ]]; then
     echo "[bootstrap-deps] $dir/: would run '$cmd' (dry-run, no mutation)"
@@ -90,10 +108,15 @@ bootstrap_deps_node() {
   fi
 
   echo "[bootstrap-deps] $dir/: running '$cmd'..."
+  rm -f "$marker"
   if ! (cd "$path" && $cmd); then
     echo "[bootstrap-deps] ERROR: '$cmd' failed in $dir/ — fix the error above and re-run." >&2
     return 1
   fi
+  mkdir -p "$path/node_modules" && _bootstrap_deps_mark "$marker" "$(_bootstrap_deps_node_sum "$path")" || {
+    echo "[bootstrap-deps] ERROR: installed, but $marker could not be written; the next run installs again." >&2
+    return 1
+  }
   echo "[bootstrap-deps] $dir/: done"
 }
 
@@ -131,7 +154,7 @@ bootstrap_deps_python() {
   # dry run also succeeds when it would install something.
   local marker="$venv/.fx-deps-installed" sum
   sum="$(cat "${req_files[@]}" | cksum)" || return 1
-  if [[ -x "$venv/bin/python3" && -f "$marker" && ! -L "$marker" && "$(cat "$marker")" == "$sum" ]]; then
+  if [[ -x "$venv/bin/python3" ]] && _bootstrap_deps_marked "$marker" "$sum"; then
     echo "[bootstrap-deps] python: .venv/ already installed — skip (remove .venv/ first to force a reinstall)"
     return 0
   fi
@@ -147,6 +170,11 @@ bootstrap_deps_python() {
       echo "[bootstrap-deps] ERROR: failed to create venv at $venv — is the python3 venv module installed?" >&2
       return 1
     fi
+  elif [[ ! -x "$venv/bin/pip" && ! -f "$venv/pyvenv.cfg" ]]; then
+    # Not a virtual environment at all: nothing is installed into it.
+    echo "[bootstrap-deps] python: WARNING: .venv/ is not a virtual environment with pip — left as it is, nothing installed or checked (remove it to get one)" >&2
+    _BD_UNCHECKED=1
+    return 0
   elif [[ ! -x "$venv/bin/pip" ]]; then
     # A venv whose creation stopped half way, or one made without pip. -I keeps
     # files in this folder from standing in for the module.
@@ -162,9 +190,7 @@ bootstrap_deps_python() {
     echo "[bootstrap-deps] ERROR: 'pip install -r $req' failed — see output above. .venv/ is left in place; running this again (online) repeats the install." >&2
     return 1
   fi
-  # Temporary file and rename: never half written, never through a link.
-  local tmp
-  tmp="$(mktemp "$venv/.fx-deps.XXXXXX")" && printf '%s\n' "$sum" >"$tmp" && mv -f "$tmp" "$marker" || {
+  _bootstrap_deps_mark "$marker" "$sum" || {
     echo "[bootstrap-deps] ERROR: installed, but $marker could not be written; the next run installs again." >&2
     return 1
   }
@@ -187,7 +213,7 @@ bootstrap_deps_main() {
     esac
   done
 
-  local status=0
+  local status=0 _BD_UNCHECKED=0
   local c
   for c in "${NODE_COMPONENTS[@]}"; do
     bootstrap_deps_node "$c" "$dry_run" || status=1
@@ -198,7 +224,11 @@ bootstrap_deps_main() {
     if [[ "$dry_run" -eq 1 ]]; then
       echo "[bootstrap-deps] dry-run complete — nothing was installed."
     else
-      echo "[bootstrap-deps] all dependencies present."
+      if [[ "$_BD_UNCHECKED" -eq 1 ]]; then
+        echo "[bootstrap-deps] done, but the Python packages were not checked (see above)."
+      else
+        echo "[bootstrap-deps] all dependencies present."
+      fi
     fi
   fi
   return "$status"

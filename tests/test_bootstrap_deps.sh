@@ -17,7 +17,7 @@ trap 'rm -rf "$T"' EXIT
 SKIP_LINE='[bootstrap-deps] ts-backend/: skipped (TypeScript backend; bun not installed)'
 
 mkdir -p "$T/nobun" "$T/withbun"
-for tool in bash env dirname ls cat mkdir rm date basename; do
+for tool in bash env dirname ls cat mkdir rm date basename cksum mktemp mv cp; do
   p="$(command -v "$tool")" && { ln -s "$p" "$T/nobun/$tool"; ln -s "$p" "$T/withbun/$tool"; }
 done
 mk_stub() { # dir name rc
@@ -76,6 +76,22 @@ echo "bun present but failing still fails"
 new_repo; mk_stub "$T/withbun" bun 1; run "$T/withbun"
 [[ $RC -ne 0 ]] && ok "non-zero exit" || bad "exit 0 despite bun failure"
 
+echo "a node install counts only when it ended well"
+new_repo; : > "$R/dashboard/package-lock.json"; mkdir -p "$R/dashboard/node_modules/.bin"
+: > "$R/dashboard/node_modules/.bin/left-over"
+nrun() { : > "$T/calls.log"; run "$T/nobun"; CALLS="$(grep '^npm' "$T/calls.log")"; }
+mk_stub "$T/nobun" npm 1; nrun
+[[ $RC -ne 0 && "$CALLS" == "npm install --no-save "* ]] && ok "a left-over node_modules is not done, and is not emptied" \
+  || bad "rc=$RC calls=$CALLS"
+[[ -f "$R/dashboard/node_modules/.bin/left-over" && ! -e "$R/dashboard/node_modules/.fx-deps-installed" ]] \
+  && ok "kept, no marker" || bad "node_modules or marker wrong"
+mk_stub "$T/nobun" npm 0; nrun; [[ $RC -eq 0 && -n "$CALLS" ]] && ok "installed on the next run" || bad "rc=$RC $OUT"
+nrun; [[ $RC -eq 0 && -z "$CALLS" ]] && ok "then skipped" || bad "rc=$RC calls=$CALLS"
+echo changed > "$R/dashboard/package-lock.json"; nrun
+[[ -n "$CALLS" ]] && ok "a new lockfile installs again" || bad "lockfile change skipped"
+rm -rf "$R/dashboard/node_modules"; nrun
+[[ "$CALLS" == "npm ci "* ]] && ok "a fresh folder still uses npm ci" || bad "calls=$CALLS"
+
 echo "a python install counts only when it ended well"
 # A python3 whose "-m venv" makes a venv with a pip of its own. Like the real
 # pip, its --dry-run exits 0 although nothing is installed; "install" exits with
@@ -94,7 +110,6 @@ case "\$*" in
 esac
 STUB
 chmod +x "$T/nobun/python3" "$T/venv-pip"
-for tool in cp cksum mktemp mv; do ln -s "$(command -v "$tool")" "$T/nobun/$tool"; done
 installs() { grep -c '^pip-install' "$T/calls.log"; }
 again() { : > "$T/calls.log"; run "$T/nobun" "$@"; }
 want() { # rc installs label
@@ -108,6 +123,7 @@ again; want 1 1 "and is tried again"
 echo 0 > "$T/pip.rc"; again; want 0 1 "a venv without a marker is installed, whatever a dry run says"
 again; want 0 0 "then skipped"
 echo "rich" >> "$R/requirements.txt"; again; want 0 1 "new requirements install again"
+echo "six" > "$R/requirements-fulcrumaxe.txt"; again; want 0 1 "so does the engine's second list"
 echo keep > "$T/target"; rm "$M"; ln -s "$T/target" "$M"
 again; want 0 1 "a linked marker does not count"
 [[ "$(cat "$T/target")" == keep && -f "$M" && ! -L "$M" ]] && ok "and is not written through" || bad "link followed"
