@@ -500,7 +500,19 @@ pp_sync() {
   return "$rc"
 }
 
+# pp_push_host <remote> — for code-plane-pr.sh: in a project that mirrors, every
+# address of the remote is on the configured host. Nothing to do otherwise.
+pp_push_host() {
+  pp_mirror_on || return 0
+  local urls url
+  urls="$(git remote get-url --push --all "$1" && git remote get-url "$1")" || return 2
+  while IFS= read -r url; do
+    _pp_on_host "$1" "$url" || return 2
+  done <<<"$urls"
+}
+
 pp_main() {
+  if [[ "${1:-}" == "push-host" ]]; then pp_push_host "${2:?remote}"; return; fi
   PP_PRIVATE_REMOTE="${PP_PRIVATE_REMOTE:-origin}"
   PP_PRIVATE_BRANCH="${PP_PRIVATE_BRANCH:-main}"
   PP_PUBLIC_REMOTE="${PP_PUBLIC_REMOTE:-code-plane}"

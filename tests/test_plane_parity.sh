@@ -289,6 +289,16 @@ pp check
 _assert_eq "remotes: a private remote that is not the configured one exits 2" "2" "$RC"
 
 new_world
+pp push-host code-plane
+_assert_eq "push-host: a remote on the configured host passes" "0" "$RC"
+git -C "$W" remote set-url --push code-plane "https://other.example/acme/public.git"
+pp push-host code-plane
+_assert_eq "push-host: a push address on another host is refused" "2" "$RC"
+config '{"code_repo": "acme/public"}'
+pp push-host code-plane
+_assert_eq "push-host: nothing to check when mirroring is off" "0" "$RC"
+
+new_world
 config '{"plane_mirror": true, "code_repo": "acme/public", "plane_mirror_host": "local"}'
 printf '%s\n' '{"repo": "acme/plans", "code_repo": "acme/public"}' > "$W/.autonomous-team/project.json"
 pp check

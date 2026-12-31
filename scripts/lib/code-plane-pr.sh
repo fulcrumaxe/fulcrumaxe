@@ -1200,6 +1200,16 @@ code_plane_pr_extract() {
 
 # ── push ──────────────────────────────────────────────────────────────────────
 
+# _cpp_net <git arguments> — a git call that talks to a remote. It never asks
+# for a password, in a terminal or in a window, and cannot hang (without a
+# `timeout` command there is no time limit).
+_cpp_net() {
+  local run=(env GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=true SSH_ASKPASS= SSH_ASKPASS_REQUIRE=never GCM_INTERACTIVE=never git "$@")
+  command -v timeout >/dev/null 2>&1 && run=(timeout "${CPP_NET_TIMEOUT:-300}" "${run[@]}")
+  "${run[@]}"
+}
+
+
 # _cpp_require_public_parent <remote> <sha> — a push sends the commit and every
 # ancestor the remote does not have, so private history must not be one of them.
 # <remote> must be the code repository both ways, and <sha> must be exactly one
@@ -1224,9 +1234,11 @@ _cpp_require_public_parent() {
       return 1
     fi
   done <<<"$urls"
+  # A project that mirrors also pins the host (run, not sourced: see item 12).
+  bash "$(dirname "${BASH_SOURCE[0]}")/plane-parity.sh" push-host "$remote" || return 1
   branch="$(_cpp_default_ref)"; branch="${branch#code-plane/}"
   ref="refs/remotes/${remote}/${branch}"
-  if ! git fetch --quiet "$remote" "+refs/heads/${branch}:${ref}" 2>/dev/null; then
+  if ! _cpp_net fetch --quiet "$remote" "+refs/heads/${branch}:${ref}" 2>/dev/null; then
     _cpp_err "push: could not fetch $branch from the code repository — refusing"
     return 7
   fi
@@ -1347,7 +1359,7 @@ code_plane_pr_push() {
   if [[ "$force" == true ]]; then
     local heads theirs author
     [[ -n "$expect" ]] || expect="$(git rev-parse -q --verify "$record" 2>/dev/null || true)"
-    heads="$(git ls-remote "$remote" "refs/heads/${branch}" 2>/dev/null)" || {
+    heads="$(_cpp_net ls-remote "$remote" "refs/heads/${branch}" 2>/dev/null)" || {
       _cpp_err "push: could not read '$branch' on the code repository — refusing"
       return 7
     }
@@ -1355,18 +1367,18 @@ code_plane_pr_push() {
     if [[ -z "$theirs" ]]; then
       expect=""   # no such branch: the lease then requires that there is none
     elif [[ "$theirs" != "$expect" ]]; then
-      git fetch --quiet --no-tags "$remote" "refs/heads/${branch}" 2>/dev/null || true
+      _cpp_net fetch --quiet --no-tags "$remote" "refs/heads/${branch}" 2>/dev/null || true
       author="$(git log -1 --format=%an "$theirs" 2>/dev/null | tr -d '[:cntrl:]' | cut -c1-60 || true)"
       _cpp_err "push: '$branch' on the code repository is at $theirs by ${author:-an unknown author}, which this worktree did not push — nothing was overwritten. git fetch $remote $branch, take what is there into your files, add --expect $theirs to the push, then build and push --force again"
       return 1
     fi
-    git push --no-follow-tags --force-with-lease="refs/heads/${branch}:${expect}" "$remote" "${commit}:refs/heads/${branch}" || {
+    _cpp_net push --no-follow-tags --force-with-lease="refs/heads/${branch}:${expect}" "$remote" "${commit}:refs/heads/${branch}" || {
       rc=$?
       _cpp_err "push: the forced push was refused and nothing was overwritten. git fetch $remote $branch, take what is there into your files, then build and push --force again"
       return "$rc"
     }
   else
-    git push --no-follow-tags "$remote" "${commit}:refs/heads/${branch}" || {
+    _cpp_net push --no-follow-tags "$remote" "${commit}:refs/heads/${branch}" || {
       rc=$?
       _cpp_err "push: the push was rejected. For a review fix, build again with --target-ref <default-ref>, list every file the pull request changes, and push --force"
       return "$rc"
