@@ -96,10 +96,10 @@ def _child_env() -> dict:
     return env
 
 
-def _retros_file() -> Path:
-    from fx_engine import project_paths  # Ruling 150: resolved at use
+def _retros_files() -> list[Path]:
+    from fx_engine.agent_retros import retro_files  # where the writer writes
 
-    return Path(project_paths.root()) / ".autonomous-team" / "agent-retros.jsonl"
+    return retro_files()
 _SUB_TIMEOUT = 2  # seconds per subquery
 _MAX_DISCUSSION_REFS = 5
 _MAX_FILE_REFS = 10
@@ -462,35 +462,33 @@ def gather_symbol_context(symbols: list[str], budget: Budget) -> list[dict]:
 def gather_classifier_signals(file_results: list[dict], budget: Budget) -> dict[str, int]:
     """Count classifier occurrences in retros over last 30 days."""
     budget.check()
-    if not _retros_file().exists():
-        return {}
-
     cutoff = datetime.now(timezone.utc) - timedelta(days=30)
     counts: dict[str, int] = {}
 
-    try:
-        with _retros_file().open() as f:
-            for line in f:
-                try:
-                    entry = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
+    for retros in _retros_files():
+        try:
+            with retros.open() as f:
+                for line in f:
+                    try:
+                        entry = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
 
-                ts_str = entry.get("ts", "")
-                try:
-                    ts = datetime.fromisoformat(ts_str.replace("Z", "+00:00"))
-                except Exception:
-                    continue
+                    ts_str = entry.get("ts", "")
+                    try:
+                        ts = datetime.fromisoformat(ts_str.replace("Z", "+00:00"))
+                    except Exception:
+                        continue
 
-                if ts < cutoff:
-                    continue
+                    if ts < cutoff:
+                        continue
 
-                classifier = entry.get("classifier", "")
-                if classifier:
-                    counts[classifier] = counts.get(classifier, 0) + 1
+                    classifier = entry.get("classifier", "")
+                    if classifier:
+                        counts[classifier] = counts.get(classifier, 0) + 1
 
-    except OSError:
-        pass
+        except OSError:
+            pass
 
     return counts
 

@@ -177,6 +177,11 @@ if [[ "$1" == "api" ]]; then
     cat "$FIXTURE_DIR/pr-$pr-meta.json" 2>/dev/null || echo '{}'
     exit 0
   fi
+  if [[ "$joined" == *'has("pull_request")'* ]]; then
+    # rotate-team-log.sh asks what the log's number is: an Issue.
+    echo 'false'
+    exit 0
+  fi
   if [[ "$joined" == *"/issues/"* ]]; then
     # rotate-team-log.sh's _true_comment_count
     echo '0'

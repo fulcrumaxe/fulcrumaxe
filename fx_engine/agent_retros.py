@@ -79,6 +79,13 @@ def _default_retros_file() -> Path:
 RETROS_FILE = _default_retros_file()
 
 
+def retro_files() -> list[Path]:
+    """Every file a reader of retros takes: the old in-repo one, then the one
+    written now."""
+    legacy, current = legacy_retros_file(), _default_retros_file()
+    return [legacy] if legacy.resolve() == current.resolve() else [legacy, current]
+
+
 class RetroWriteError(RuntimeError):
     """Raised when a retro row could not be appended to RETROS_FILE.
 

@@ -20,7 +20,10 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 source "$(dirname "${BASH_SOURCE[0]}")/lib/project-root.sh" || exit 1
 PROJECT_ROOT="$(fx_project_root)" || exit 1
 FEED="$PROJECT_ROOT/.autonomous-team/agent-feed.jsonl"
-RETROS="$PROJECT_ROOT/.autonomous-team/agent-retros.jsonl"
+# Where the retro writer writes (and the old in-repo file), one path a line.
+# Empty when that cannot be worked out: then nothing is computed from retros.
+RETRO_FILES="$(FX_PROJECT_ROOT="$PROJECT_ROOT" PYTHONPATH="$REPO_ROOT" python3 -c \
+  'from fx_engine.agent_retros import retro_files; print(*retro_files(), sep="\n")' 2>/dev/null)" || RETRO_FILES=""
 RUN_REPORTS_DIR="$PROJECT_ROOT/.autonomous-team/run-reports"
 
 # ── Helper: emit one metric row ───────────────────────────────────────────────
@@ -130,12 +133,11 @@ fi
 # in the 24h window", not "measured zero impersonation" — publish nothing
 # rather than a value nobody computed (D#2477).
 IMPERSONATION_RATE=""
-if [[ -f "$FEED" ]]; then
-  IMPERSONATION_RATE=$(RETROS_PATH="$RETROS" FEED_PATH="$FEED" python3 -c "
+if [[ -f "$FEED" && -n "$RETRO_FILES" ]]; then
+  IMPERSONATION_RATE=$(RETRO_FILES="$RETRO_FILES" FEED_PATH="$FEED" python3 -c "
 import json, os, datetime
 
-retros_path = os.environ.get('RETROS_PATH', '')
-feed_path   = os.environ.get('FEED_PATH', '')
+feed_path  = os.environ.get('FEED_PATH', '')
 cutoff = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=24)).isoformat()
 
 impl_runs = 0
@@ -161,24 +163,25 @@ with open(feed_path) as f:
             impl_runs += 1
 
 skipped = 0
-try:
-    with open(retros_path) as f:
-        for line in f:
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                e = json.loads(line)
-            except Exception:
-                continue
-            ts = e.get('ts', e.get('created_at', ''))
-            if ts < cutoff:
-                continue
-            cat = e.get('classifier') or ''
-            if 'reviewer_skipped' in cat or 'impersonat' in cat:
-                skipped += 1
-except FileNotFoundError:
-    pass
+for retros_path in os.environ['RETRO_FILES'].splitlines():
+    try:
+        with open(retros_path) as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    e = json.loads(line)
+                except Exception:
+                    continue
+                ts = e.get('ts', e.get('created_at', ''))
+                if ts < cutoff:
+                    continue
+                cat = e.get('classifier') or ''
+                if 'reviewer_skipped' in cat or 'impersonat' in cat:
+                    skipped += 1
+    except FileNotFoundError:
+        pass
 
 if impl_runs == 0:
     print('')

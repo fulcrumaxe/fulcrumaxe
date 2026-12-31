@@ -172,6 +172,23 @@ OUT="$(run_scan "$R" "$BASE")"; RC=$?
 assert_rc "explicit --base naming a real commit still scans -> rc 1" 1 "$RC" "$OUT"
 assert_contains "and finds the planted identifier" "src/app.txt:" "$OUT"
 
+echo "=== A. a regex repeat is not a placeholder; an unfilled {NAME} still is ==="
+R="$(make_repo repeat)"
+write_synthetic_rules "$R" 'zz_[0-9a-f]{8,}' 'yy[0-9]{3}'
+BASE="$(commit_baseline "$R")"
+OUT="$(run_scan "$R" "$BASE")"; RC=$?
+assert_rc "rules with {8,} and {3}, clean tree -> rc 0" 0 "$RC" "$OUT"
+printf 'zz_0123abcd\n' >>"$R/src/app.txt"
+OUT="$(run_scan "$R" "$BASE")"; RC=$?
+assert_rc "the repeat rule still finds its match -> rc 1" 1 "$RC" "$OUT"
+assert_contains "and names the line" "src/app.txt:2" "$OUT"
+R="$(make_repo unfilled)"
+write_synthetic_rules "$R" '{NO_SUCH_NAME}x{2,}'
+BASE="$(commit_baseline "$R")"
+OUT="$(run_scan "$R" "$BASE")"; RC=$?
+assert_rc "a {NAME} nothing fills is refused -> rc 1" 1 "$RC" "$OUT"
+assert_contains "and says why" "unresolved {TOKEN}" "$OUT"
+
 echo "=== A. a brand-new UNTRACKED file is scanned ==="
 # git diff cannot see an untracked file at all, so without explicit
 # handling a whole new file of identifiers reads as clean until `git add`

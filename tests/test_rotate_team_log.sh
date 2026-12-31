@@ -158,7 +158,7 @@ case "\$1 \$2" in
     exit 0
     ;;
   "issue close")  exit 0 ;;
-  "api "*)        echo "0" ;;
+  "api "*)        if [[ "\$*" == *pull_request* ]]; then echo "false"; else echo "0"; fi ;;
   *)              exit 0 ;;
 esac
 GHEOF
@@ -345,6 +345,65 @@ if [ "$repos_listed" = "$LIVE_SLUG," ]; then
 else
   _fail "repo-consistency guard: expected gh issue list --repo to equal '$LIVE_SLUG' only, got: $repos_listed"
 fi
+
+# ── Test 9: a wrong repo or a pull request's number is refused ────────────────
+GUARD_DIR=$(mktemp -d)
+mkdir -p "$GUARD_DIR/scripts/lib" "$GUARD_DIR/.autonomous-team"
+cp "$SCRIPT" "$GUARD_DIR/scripts/rotate-team-log.sh"
+cp "$(dirname "$SCRIPT")/lib/repo-resolve.sh" "$GUARD_DIR/scripts/lib/repo-resolve.sh"
+echo '{"repo": "example-org/planning"}' >"$GUARD_DIR/.autonomous-team/config.json"
+cat > "$FAKE_BIN/gh" << GHEOF
+#!/usr/bin/env bash
+echo "\$*" >>"$GUARD_DIR/calls"
+if [[ "\$*" == *pull_request* ]]; then cat "$GUARD_DIR/kind"; exit 0; fi
+case "\$1 \$2" in
+  "issue list") echo "7" ;;
+  "api "*) echo "0" ;;
+esac
+GHEOF
+chmod +x "$FAKE_BIN/gh"
+_guarded() { # <project.json or ''> <kind> <subcommand...> ; sets RC, CALLS
+  : >"$GUARD_DIR/calls"
+  rm -f "$GUARD_DIR/.autonomous-team/project.json"
+  [ -z "$1" ] || printf '%s\n' "$1" >"$GUARD_DIR/.autonomous-team/project.json"
+  printf '%s\n' "$2" >"$GUARD_DIR/kind"
+  shift 2
+  PATH="$FAKE_BIN:$PATH" bash "$GUARD_DIR/scripts/rotate-team-log.sh" "$@" >/dev/null 2>&1
+  RC=$?
+  CALLS=$(cat "$GUARD_DIR/calls")
+}
+for bad in '{"repo": "example-org/product"}' 'not json' '{"repo": 7}'; do
+  for sub in current rotate "comment hi"; do
+    # shellcheck disable=SC2086
+    _guarded "$bad" false $sub
+    if [ "$RC" -eq 3 ] && [ -z "$CALLS" ]; then
+      _pass "project.json $bad: $sub refused, nothing sent"
+    else
+      _fail "project.json $bad: $sub expected exit 3 and no gh call, got rc=$RC calls=$CALLS"
+    fi
+  done
+done
+for good in '{"repo": "Example-Org/Planning"}' '{}' ''; do
+  _guarded "$good" false comment hi
+  if [ "$RC" -eq 0 ] && grep -q 'issue comment 7 --repo example-org/planning' <<<"$CALLS"; then
+    _pass "project.json '$good': the comment is posted"
+  else
+    _fail "project.json '$good': expected the comment, got rc=$RC calls=$CALLS"
+  fi
+done
+_guarded '' true comment hi
+if [ "$RC" -eq 3 ] && ! grep -q 'issue comment' <<<"$CALLS"; then
+  _pass "a pull request's number: refused"
+else
+  _fail "a pull request's number: expected exit 3 and no comment, got rc=$RC calls=$CALLS"
+fi
+_guarded '' 'no answer' comment hi
+if [ "$RC" -eq 0 ] && ! grep -q 'issue comment' <<<"$CALLS"; then
+  _pass "a number whose kind cannot be read: not posted"
+else
+  _fail "unreadable kind: expected exit 0 and no comment, got rc=$RC calls=$CALLS"
+fi
+rm -rf "$GUARD_DIR"
 
 # ── Summary ───────────────────────────────────────────────────────────────────
 echo ""

@@ -158,6 +158,26 @@ EOF
   rm -rf "$root" "$state_dir"
 }
 
+# ── Test: retros are read where the writer writes them (the state dir), not
+# only from the old in-repo file.
+test_retros_read_from_the_state_dir() {
+  local root state_dir now v
+  root=$(mktemp -d)
+  state_dir=$(mktemp -d)
+  build_fixture "$root"
+  now=$(python3 -c "import datetime; print(datetime.datetime.now(datetime.timezone.utc).isoformat())")
+  printf '{"ts": "%s", "role": "executor", "event_type": "agent_end"}\n' "$now" >"$root/.autonomous-team/agent-feed.jsonl"
+  printf '{"ts": "%s", "classifier": "impersonation"}\n' "$now" >"$state_dir/agent-retros.jsonl"
+  FX_PROJECT_ROOT="$root" AUTONOMOUS_TEAM_STATE_DIR="$state_dir" STATS_DB_PATH="" bash "$root/scripts/spawn-hourly-stats.sh" >/dev/null 2>&1
+  v=$(metric_value "$state_dir" "impersonation_rate" 2>/dev/null)
+  if [[ "$v" == "1.0" ]]; then
+    pass "test_retros_read_from_the_state_dir"
+  else
+    fail "test_retros_read_from_the_state_dir" "impersonation_rate=$v, expected 1.0"
+  fi
+  rm -rf "$root" "$state_dir"
+}
+
 # ── Test: the heartbeat is written even when all three metrics skip — the
 # exact scenario a heartbeat conditional on "having measured something"
 # would fail. Empty feed, no retros, no run-reports: every one of the three
@@ -323,6 +343,7 @@ print(rows[0]['age_seconds'] if rows else -1)
 
 echo "== test_spawn_hourly_stats =="
 test_merge_rows_excluded_from_denominator
+test_retros_read_from_the_state_dir
 test_heartbeat_written_when_all_metrics_skip
 test_heartbeat_three_states
 test_heartbeat_staleness_distinguishable
