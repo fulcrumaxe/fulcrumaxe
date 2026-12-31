@@ -119,13 +119,16 @@ merges nothing. It prints one JSON line and exits 0 only when `"ok"` is true:
 
 ```json
 {"repo": "owner/private", "pr": 7, "head_sha": "...", "base": "main", "plane": "discussion",
- "ok": true, "force_flags": [], "gates": {"overlay_only": "passed", "ci": "passed", "...": "..."}}
+ "ok": true, "force_flags": [], "reason": "", "gates": {"overlay_only": "passed", "ci": "passed", "...": "..."}}
 ```
 
-A gate reads `passed`, `overridden`, `refused` (it ended the run) or `not run`.
-A script of your own that merges after this should name the gates it needs, ask
-that each one says `passed`, and merge `head_sha` only (`gh pr merge
---match-head-commit`).
+A gate reads `passed`, `overridden`, `refused` (it ended the run), `not needed`
+or `not run`. A script of your own that merges after this should name the gates
+it needs, ask that each one says `passed` (`security_review` may also say
+`not needed`), and merge `head_sha` only (`gh pr merge --match-head-commit`).
+
+A check writes nothing. With `cloud_bridge.operate` on, the cloud is only asked
+by a real merge, so `ok` is false and `reason` says so.
 
 ## Not included
 

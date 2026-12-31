@@ -30,12 +30,13 @@ gate1_receipt_check() { GATE1_RECEIPT_CHECK_STATE=ok; GATE1_RECEIPT_CHECK_REASON
 EOF
 cat > "$ROOT/scripts/lib/ci-status-check.sh" <<'EOF'
 CI_MAX_WAIT_SECONDS=1
-_ci_fetch_head_sha() { cat "$STUB_HEAD_FILE"; }
+_ci_fetch_head_sha() { echo HEAD-READ >> "$STUB_CALLS"; cat "$STUB_HEAD_FILE"; }
 ci_probe_mergeable() { CI_MERGE_PROBE="${STUB_PROBE:-mergeable}"; return 0; }
 check_ci_provenance_gate() { return 0; }
 check_ci_status() {
   CI_STATUS_HEAD_SHA="$(cat "$STUB_HEAD_FILE")"; CI_STATUS_FAILING_CHECKS=""; CI_STATUS_RUN_URL=""
   CI_STATUS_FAIL_REASON="stub ci"; CI_STATUS_STATE=stub
+  [ -z "${STUB_FORGE:-}" ] || bash -c 'echo FORGED >&3' 2>/dev/null || true
   [ -z "${STUB_MOVE_HEAD:-}" ] || echo "$STUB_MOVE_HEAD" > "$STUB_HEAD_FILE"
   return "${STUB_CI_RC:-0}"
 }
@@ -45,8 +46,9 @@ ci_note_merge_if_unverified() { :; }
 ci_merge_sha_pinned() { echo "MERGE $*" >> "$STUB_CALLS"; }
 EOF
 cat > "$ROOT/scripts/lib/external_intake_gate.py" <<'EOF'
+import os
 import sys
-sys.exit(1)
+sys.exit(int(os.environ.get("STUB_SEC_RC", "1")))
 EOF
 printf 'exit "${STUB_DASHBOARD_RC:-1}"\n' > "$ROOT/scripts/check-pr-dashboard-touched.sh"
 printf 'echo HOOK >> "$STUB_CALLS"\n' > "$ROOT/scripts/post-merge-hook.sh"
@@ -91,13 +93,55 @@ _assert_eq "all passed: exit 0 ($ERR)" "0" "$RC"
 _assert_eq "stdout is one line" "1" "$(wc -l <<<"$OUT")"
 _assert_eq "all passed: ok" "true" "$(field .ok)"
 _assert_eq "what was checked" "acme/app 7 abc123 main" "$(field '"\(.repo) \(.pr) \(.head_sha) \(.base)"')"
-for g in product_branch labels label_freshness two_gate security_review mergeable ci_provenance ci same_head; do
+for g in product_branch labels label_freshness two_gate mergeable ci_provenance ci same_head; do
   _assert_eq "all passed: $g" "passed" "$(gate "$g")"
 done
+_assert_eq "no security review asked: not needed, not passed" "not needed" "$(gate security_review)"
 for g in author_trusted overlay_only browser_test cloud_decide; do
   _assert_eq "not applicable here: $g" "not run" "$(gate "$g")"
 done
 wrote_nothing "all passed"
+
+run_mah STUB_SEC_RC=0 STUB_LABELS="code-review-passed security-review-passed" -- --check-only --plane discussion
+_assert_eq "security review asked and there ($ERR)" "0 passed" "$RC $(gate security_review)"
+
+# The head is read before anything about the pull request is looked at.
+_assert_eq "head read first" "HEAD-READ" "$(grep -m1 -E '^HEAD-READ|headRefName|/files|pr diff' "$TMP/calls")"
+
+# No program the run starts can write to the answer's stream.
+run_mah STUB_FORGE=1 -- --check-only
+_assert_eq "a child cannot add to stdout" "1 true" "$(wc -l <<<"$OUT") $(field .ok)"
+
+# A check creates no folder and no file (merge log, caches).
+rm -rf "$TMP/logs"
+find "$ROOT" -name __pycache__ -prune -exec rm -rf {} +
+_tree() { find "$ROOT" "$TMP/state" -not -path '*/.git*' | sort; }
+_before="$(_tree)"
+run_mah PYTHONDONTWRITEBYTECODE= -- --check-only
+_assert_eq "no files made" "$_before" "$(_tree)"
+_assert_eq "no log folder" "absent" "$([[ -e "$TMP/logs" ]] && echo there || echo absent)"
+
+# With the cloud deciding merges, a check does not ask and cannot say ok.
+printf '{"repo":"acme/app","cloud_bridge":{"operate":true}}\n' > "$ROOT/.autonomous-team/config.json"
+run_mah -- --check-only
+_assert_eq "operate on" "1 false not run" "$RC $(field .ok) $(gate cloud_decide)"
+_assert_contains "operate on: says why" "operate" "$(field .reason)"
+wrote_nothing "operate on"
+printf '{"repo":"acme/app"}\n' > "$ROOT/.autonomous-team/config.json"
+
+run_mah STUB_DASHBOARD_RC=2 STUB_LABELS="code-review-passed browser-test-passed" -- --check-only
+_assert_eq "unreadable changed files refuse" "1 refused false" "$RC $(gate browser_test) $(field .ok)"
+run_mah STUB_DASHBOARD_RC=2 STUB_LABELS="code-review-passed browser-test-passed" --
+_assert_eq "unreadable changed files refuse a real merge" "1 " "$RC $(grep '^MERGE' "$TMP/calls" || true)"
+
+# The real predicate: yes 0, no 1, unreadable 2.
+_touched() { env PATH="$TMP/diffbin:$PATH" STUB_DIFF="$1" bash "$REPO_ROOT/scripts/check-pr-dashboard-touched.sh" 7 acme/app >/dev/null 2>&1; echo $?; }
+mkdir -p "$TMP/diffbin"
+printf '#!/usr/bin/env bash\n[ "$STUB_DIFF" = fail ] && exit 1\necho "$STUB_DIFF"\n' > "$TMP/diffbin/gh"
+chmod +x "$TMP/diffbin/gh"
+_assert_eq "predicate: touched" "0" "$(_touched dashboard/a.ts)"
+_assert_eq "predicate: not touched" "1" "$(_touched src/a.ts)"
+_assert_eq "predicate: unreadable" "2" "$(_touched fail)"
 
 run_mah STUB_LABELS= -- --check-only
 _assert_eq "missing label" "1 false refused" "$RC $(field .ok) $(gate labels)"

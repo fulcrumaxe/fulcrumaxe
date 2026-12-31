@@ -98,6 +98,10 @@
 
 set -euo pipefail
 
+# A --check-only run writes nothing, Python cache folders included; set before
+# the first library is read.
+[[ " $* " != *" --check-only "* ]] || export PYTHONDONTWRITEBYTECODE=1
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 # Test mode is MERGE_GATE_TEST_MODE=1, an ordinary environment variable. It only
@@ -223,6 +227,20 @@ if ! pr_plane_resolve "$PR" "$PLANE_ARG"; then
   exit 1
 fi
 _PR_REPO="${PR_PLANE_REPO:?plane unresolved}"
+
+# ── One head for the whole run ────────────────────────────────────────────────
+# Read once, here, before anything about the pull request is looked at: every
+# later check, the changed-file list included, is then about this commit or the
+# run ends. GitHub refuses the merge too if the branch has moved
+# (--match-head-commit).
+_HEAD="$(_ci_fetch_head_sha "$PR" "$_PR_REPO" || true)"
+if [[ -z "$_HEAD" ]]; then
+  echo "[merge-and-hook] ERROR: could not resolve current head SHA for PR #$PR." >&2
+  exit 1
+fi
+CI_STATUS_PIN="$_HEAD"
+[[ "$CHECK_ONLY" != "true" ]] || mc_head "$_HEAD" "$PR" "$_PR_REPO"
+
 _PM_GATE=author_trusted
 [[ "$PR_PLANE_NAME" != "discussion" ]] || _PM_GATE=overlay_only
 mc_gate "$_PM_GATE"
@@ -251,19 +269,6 @@ if [[ "$FORCE_NO_BROWSER_TEST" == "true" && -z "${BYPASS_REASON//[[:space:]]/}" 
   echo "[merge-and-hook] Say what you are overriding and why — the audit row is the only record this dashboard PR was never browser-tested." >&2
   exit 1
 fi
-
-# ── One head for the whole run ────────────────────────────────────────────────
-# Read once, here. The labels must be newer than it, and the Gate 1 receipt, the
-# CI checks and the merge call are all about this commit; GitHub refuses the
-# merge too if the branch has moved (--match-head-commit). A push during the run
-# ends it: nothing that was checked says anything about the new commit.
-_HEAD="$(_ci_fetch_head_sha "$PR" "$_PR_REPO" || true)"
-if [[ -z "$_HEAD" ]]; then
-  echo "[merge-and-hook] ERROR: could not resolve current head SHA for PR #$PR." >&2
-  exit 1
-fi
-CI_STATUS_PIN="$_HEAD"
-[[ "$CHECK_ONLY" != "true" ]] || mc_head "$_HEAD" "$PR" "$_PR_REPO"
 
 # Ends the run unless the PR's head is still the one the run began with.
 _require_same_head() {
@@ -309,7 +314,7 @@ if [[ "${PR_PLANE_NAME:-}" == "discussion" || ( -n "$_DISCUSSION_REPO" && "$_PR_
 fi
 
 LOG_DIR="${MERGE_AND_HOOK_LOG_DIR:-$PROJECT_ROOT/.autonomous-team/dashboard-logs}"
-mkdir -p "$LOG_DIR"
+[[ "$CHECK_ONLY" == "true" ]] || mkdir -p "$LOG_DIR"
 LOG_FILE="$LOG_DIR/manual-merge-${PR}.log"
 
 # ── Step 0-: merge-gate label check (D#2455) ─────────────────────────────────
@@ -453,21 +458,22 @@ mc_gate browser_test
 # implementations of one predicate is how the two paths would drift back apart,
 # which is the defect this is fixing.
 #
-# Known limitation, inherited from that script and shared with the loop path: it
-# collapses "the diff says no dashboard files" and "the diff could not be read"
-# into the same exit 1. A network failure therefore reads as "not a dashboard
-# PR" here exactly as it does on the loop path. Fixing that means changing the
-# predicate's exit-code contract for both callers, which is a separate change.
-# The one case it does distinguish — an unresolvable code repo — it already
-# fails closed by reporting "touched", and so do we below.
+# It exits 2 when the diff cannot be read. That refuses, unless the operator
+# steps over this gate with --force-no-browser-test.
 _BROWSER_GATE_SCRIPT="$SCRIPT_DIR/check-pr-dashboard-touched.sh"
 if [[ ! -f "$_BROWSER_GATE_SCRIPT" ]]; then
   echo "[merge-and-hook] ERROR: $_BROWSER_GATE_SCRIPT is missing — cannot tell whether PR #$PR touches the dashboard. Refusing to merge rather than assuming it does not." >&2
   exit 1
 fi
-if bash "$_BROWSER_GATE_SCRIPT" "$PR" "$_PR_REPO"; then
+_BROWSER_RC=0
+bash "$_BROWSER_GATE_SCRIPT" "$PR" "$_PR_REPO" || _BROWSER_RC=$?
+if [[ "$_BROWSER_RC" -ne 1 && "$_BROWSER_RC" -ne 0 && "$FORCE_NO_BROWSER_TEST" != "true" ]]; then
+  echo "[merge-and-hook] ERROR: cannot tell whether PR #$PR touches dashboard/ (exit $_BROWSER_RC). Refusing to merge; run this again." >&2
+  exit 1
+fi
+if [[ "$_BROWSER_RC" -ne 1 ]]; then
   _BROWSER_LABELS="$(gh pr view "$PR" --repo "$_PR_REPO" --json labels --jq '.labels[].name' 2>/dev/null || echo "")"
-  if grep -qx "browser-test-passed" <<<"$_BROWSER_LABELS"; then
+  if [[ "$_BROWSER_RC" -eq 0 ]] && grep -qx "browser-test-passed" <<<"$_BROWSER_LABELS"; then
     mc_pass
     echo "[merge-and-hook] PR #$PR touches dashboard/ and carries browser-test-passed — browser-test gate satisfied."
   elif [[ "$FORCE_NO_BROWSER_TEST" == "true" ]]; then
@@ -609,8 +615,10 @@ if [[ "$_EXTERNAL_FORCES_SEC" == "true" ]]; then
     exit 1
   fi
   echo "[merge-and-hook] security-review-passed present — HG-7 requirement satisfied."
+  mc_pass
+else
+  mc_not_needed
 fi
-mc_pass
 mc_gate mergeable
 
 # ── Step 0c: mergeability probe (D#2339) ──────────────────────────────────────
@@ -802,10 +810,10 @@ _cloud_decide_gate() {
 # ── --check-only ends here: the last two checks, and no merge ─────────────────
 if [[ "$CHECK_ONLY" == "true" ]]; then
   mc_gate cloud_decide
-  _cloud_decide_gate
-  # With operate off there is no such gate, so it has not run.
-  if declare -F cloud_merge_gate_operate_on >/dev/null && CLOUD_MERGE_GATE_ROOT="$TRUSTED_ROOT" cloud_merge_gate_operate_on; then
-    mc_pass
+  # Asking the cloud is a write (it records the decision and the team log gets a
+  # line), so a check does not ask: with operate on it cannot say ok.
+  if grep -qE '"operate"[[:space:]]*:[[:space:]]*(true|"|[^f[:space:]])' "$TRUSTED_ROOT/.autonomous-team/config.json" 2>/dev/null; then
+    mc_blocked "cloud_bridge.operate is on: the cloud decides only at a real merge, so a check cannot say ok"
   fi
   mc_gate same_head
   _require_same_head
