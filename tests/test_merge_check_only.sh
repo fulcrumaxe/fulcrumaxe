@@ -247,4 +247,62 @@ _assert_eq "host: the configured one" "ghe.example.com" "$(pinned '{"plane_mirro
 _assert_eq "host: without mirroring nothing changes" "elsewhere.example" "$(pinned '{}')"
 _assert_eq "host: not a host name refuses" "refused" "$(pinned '{"plane_mirror": true, "plane_mirror_host": "a b/c"}')"
 
+# The project's own merge gate and merge handoff.
+mkdir -p "$ROOT/scripts/local"
+printf 'echo "gate $*" >>"$STUB_CALLS"; [ -z "${GATE_MOVE:-}" ] || echo "$GATE_MOVE" >"$STUB_HEAD_FILE"; exit "${GATE_RC:-0}"\n' >"$ROOT/scripts/local/gate.sh"
+printf 'echo "handoff $*" >>"$STUB_CALLS"; exit "${HAND_RC:-0}"\n' >"$ROOT/scripts/local/hand.sh"
+hooks() { printf '{"repo":"acme/app","project_hooks":{%s}}\n' "$1" >"$ROOT/.autonomous-team/config.json"; }
+did() { echo "$RC $(grep -cE '^MERGE' "$TMP/calls") $(grep -c '^handoff' "$TMP/calls") $(grep -c '^HOOK' "$TMP/calls")"; }
+
+hooks '"merge_gate":"scripts/local/gate.sh"'
+run_mah -- --check-only
+_assert_eq "merge gate: passes a check ($ERR)" "0 passed true" "$RC $(gate merge_gate) $(field .ok)"
+_assert_eq "merge gate: told what" "gate acme/app 7 abc123 3 code" "$(grep '^gate' "$TMP/calls")"
+run_mah GATE_RC=1 -- --check-only
+_assert_eq "merge gate: refuses a check" "1 refused false" "$RC $(gate merge_gate) $(field .ok)"
+run_mah GATE_RC=1 --
+_assert_eq "merge gate: refuses a merge" "1 0 0 0" "$(did)"
+run_mah FX_MERGE_EXCEPTION=https://example.invalid/run/1 --
+_assert_eq "merge gate: passes a merge ($ERR)" "0 1 0 1" "$(did)"
+_assert_contains "an exception is said" "FX_MERGE_EXCEPTION): https://example.invalid/run/1" "$ERR"
+_assert_contains "and recorded" "merge_exception" "$(cat "$TMP/audit")"
+
+hooks '"merge_handoff":"scripts/local/hand.sh"'
+run_mah --
+_assert_eq "handoff: not merged, no post-merge hook ($ERR)" "0 0 1 0" "$(did)"
+_assert_eq "handoff: told what" "handoff acme/app 7 abc123 3 code" "$(grep '^handoff' "$TMP/calls")"
+run_mah HAND_RC=3 --
+_assert_eq "handoff: 3 is passed on" "3 0 1 0" "$(did)"
+run_mah HAND_RC=7 --
+_assert_eq "handoff: anything else refuses" "1 0 1 0" "$(did)"
+run_mah STUB_TWO_GATE_RC=1 --
+_assert_eq "handoff: not after a refused gate" "1 0 0 0" "$(did)"
+run_mah -- --force-no-ci --bypass-reason x
+_assert_eq "handoff: no force flag" "1 0 0 0" "$(did)"
+_assert_eq "handoff: and no audit row for it" "" "$(cat "$TMP/audit")"
+run_mah -- --plane discussion
+_assert_eq "handoff: the other plane merges as usual ($ERR)" "0 1 0 1" "$(did)"
+hooks '"merge_gate":"scripts/local/gate.sh","merge_handoff":"scripts/local/hand.sh"'
+run_mah GATE_MOVE=def456 --
+_assert_eq "handoff: not when the head moved" "1 0 0 0" "$(did)"
+hooks '"merge_handoff":"scripts/local/gone.sh"'
+run_mah --
+_assert_eq "handoff: a missing script refuses" "1 0 0 0" "$(did)"
+hooks '"merge_gate":"scripts/local/gone.sh"'
+run_mah -- --check-only
+_assert_eq "merge gate: a missing script refuses" "1 refused" "$RC $(gate merge_gate)"
+
+# The loop merges past the wrapper, so it refuses with either setting.
+loop_merge() {
+  bash -c 'eval "$(sed -n "/^_gh_merge() {/,/^}/p" "$1/scripts/loop-phased-step5.sh")"
+    SCRIPT_DIR="$2/scripts" TRUSTED_ROOT="$2" GH_MERGE=echo; _step5_test_mode() { return 0; }; _log() { :; }
+    _gh_merge 7' x "$REPO_ROOT" "$ROOT" >/dev/null 2>&1 && echo merged || echo refused
+}
+hooks '"merge_gate":"scripts/local/gate.sh"'
+_assert_eq "loop: refuses with a merge gate" "refused" "$(loop_merge)"
+hooks '"merge_handoff":"scripts/local/hand.sh"'
+_assert_eq "loop: refuses with a handoff" "refused" "$(loop_merge)"
+hooks ''
+_assert_eq "loop: merges without" "merged" "$(loop_merge)"
+
 summary

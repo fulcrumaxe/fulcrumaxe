@@ -380,6 +380,18 @@ _gh_merge() {
   # file; outside it, GH_MERGE is caught by the startup leaked-seam warning
   # above and ignored here, falling through to the real `gh pr merge` call
   # below.
+
+  # This merges past scripts/merge-and-hook.sh, so never for a project with a
+  # merge gate or handoff of its own.
+  local _key _script
+  for _key in merge_handoff merge_gate; do
+    if ! source "$SCRIPT_DIR/lib/project-hooks.sh" || ! _script="$(ph_script "$TRUSTED_ROOT" "$_key")" ||
+       [ -n "$_script" ]; then
+      _log "PR#$1: not merged by the loop: project_hooks.$_key is set or cannot be read; merge with scripts/merge-and-hook.sh"
+      return 1
+    fi
+  done
+
   if [ "${GH_MERGE:-}" = "echo" ] && _step5_test_mode; then
     echo "GH_MERGE_ARGS: $*"
     return 0

@@ -11,6 +11,8 @@ overwrite. It keeps the script in its own tree and names it in
   "start_the_day_dir": "scripts/local/start-the-day.d",
   "routing_ledger": "scripts/local/routing-ledger.json",
   "gate1_checker": "scripts/local/check-gate1.sh",
+  "merge_gate": "scripts/local/merge-gate.sh",
+  "merge_handoff": "scripts/local/enqueue.sh",
   "timeout_seconds": 300
 }
 ```
@@ -28,6 +30,7 @@ script is skipped with a warning.
 |---|---|---|
 | `test_router` | check | the test run is refused |
 | `gate1_checker` | check | the receipt it would vouch for is refused |
+| `merge_gate`, `merge_handoff` | check | the merge is refused |
 | `plane_mirror_scan_hook` | check | the push is refused |
 | `post_merge_dir` | report | said, and the run goes on |
 | `start_the_day_dir` | report | said, and the run goes on |
@@ -68,6 +71,31 @@ Its own messages go to stderr. The engine's rules stay: the pull request is open
 at that head, nothing records a partial run, and its body does not say Gate 1
 N/A. A merge says which checker vouched and writes a `gate1_external_checker`
 audit row. What the checker accepts is the project's responsibility.
+
+The checker sees your environment, tokens included. With its yes, a change to
+`config.json` or to the checker itself needs no ledger entry: the line "this
+change alters what runs on your computer after the merge" is what is left. If
+either differs in the main checkout from the main branch, one line says so.
+
+## merge_gate and merge_handoff
+
+Both run `bash <script> <repo> <pr> <head-sha> <discussion> <plane>` in the main
+checkout, within `timeout_seconds`, with your environment.
+
+`merge_gate` is a check of your own after all of the engine's, also under
+`--check-only`. Anything but exit 0 refuses.
+
+`merge_handoff` replaces the merge step, for a merge queue say, after every
+gate, the cloud decision and the last look at the head. Exit 0: handed off, not
+merged, and no post-merge hook (run `post-merge-hook.sh --pr N` once it is
+merged). Exit 3 is passed on as the wrapper's own. Anything else refuses. With
+it set, no `--force` flag is accepted for a code-plane pull request; a pull
+request on the other plane is merged as usual.
+
+To give either script an exception (the run a fix answers, say), set
+`FX_MERGE_EXCEPTION`; the engine prints it and writes a `merge_exception` audit
+row. With either setting the engine loop does not merge: use
+`merge-and-hook.sh`.
 
 ## The scan hook
 
@@ -117,9 +145,12 @@ test command of its own. With one, that command takes every file, so this line
 is all there is and the reviewer decides.
 
 A deleted test script, or the old name of a renamed one, runs nothing and needs
-cover like any file no test claims. The merge check says "this change removes
-tests: ..." for those, pytest files too, also in `notice`; it says "was not
-checked" where it cannot work out what runs after the merge. Not covered: names that differ only in upper
+cover like any file no test claims. From the pull request's file list the merge
+check says "this change removes tests: ..." (deleted files and old names that
+are tests by the usual names: `test_*.py`, `*_test.*`, `*.test.*`, `*.spec.*`,
+files under `test/`, `tests/`, `spec/`, `__tests__/`), also in `notice`; it says
+"was not checked" where it cannot work that or what runs after the merge out.
+Not covered: names that differ only in upper
 and lower case count as different files, though a Mac's disk treats them as one.
 
 A change with no tested file needs every file covered. When a test covers some

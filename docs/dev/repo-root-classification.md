@@ -324,7 +324,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/replay-hook-event.sh | 1 | 0 | 0 |
 | scripts/rollback-cutover.sh | 2 | 0 | 0 |
 | scripts/run-checklist.sh | 10 | 1 | 3 |
-| scripts/run-pr-tests.sh | 24 | 5 | 35 |
+| scripts/run-pr-tests.sh | 24 | 5 | 34 |
 | scripts/run-scenarios.sh | 1 | 0 | 1 |
 | scripts/schedule/dispatcher.sh | 5 | 1 | 0 |
 | scripts/schedule/jobs/corpus-drift-audit.sh | 4 | 0 | 0 |
@@ -521,7 +521,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_memory_triage.sh | 5 | 0 | 1 |
 | tests/test_merge_and_hook.sh | 21 | 0 | 0 |
 | tests/test_merge_and_hook_product_pr.sh | 3 | 0 | 1 |
-| tests/test_merge_check_only.sh | 7 | 0 | 1 |
+| tests/test_merge_check_only.sh | 7 | 0 | 2 |
 | tests/test_merge_gate.sh | 4 | 0 | 17 |
 | tests/test_merge_gate_label_lane.sh | 2 | 0 | 0 |
 | tests/test_metrics.py | 1 | 2 | 0 |

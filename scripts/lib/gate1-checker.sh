@@ -78,7 +78,7 @@ sys.exit(0 if ok else 1)
 PY
 }
 
-# g1x_check <root> <checker-path> <pr> <repo> <head> <receipt-path> <receipt-json> <body>
+# g1x_check <root><checker-path> <pr> <repo> <head> <receipt-path> <receipt-json> <body>
 # Sets GATE1_RECEIPT_CHECK_STATE, _REASON and, on success, _VOUCHER.
 g1x_check() {
   local root="$1" checker="$2" pr="$3" repo="$4" head="$5" path="$6" json="$7" body="$8"
@@ -88,13 +88,16 @@ g1x_check() {
   source="$(_g1x_receipt "$json" "$pr" "$repo" "$head" "$body")" || { _g1x_no "${source:-it cannot be read}"; return 1; }
   [[ -f "$checker" ]] || { _g1x_no "the project's checker ($name) is not there"; return 1; }
   [[ -n "$path" && -f "$path" ]] || { _g1x_no "there is no receipt file to show the checker"; return 1; }
+  ph_unlike_main "$root" "$name"
   pull="$(gh pr view "$pr" --repo "$repo" --json state,headRefOid,baseRefName \
     --jq '"\(.state) \(.headRefOid) \(.baseRefName)"' 2>/dev/null)" || { _g1x_no "the pull request cannot be read"; return 1; }
   local state now branch
   read -r state now branch <<<"$pull"
   [[ "$state" == OPEN && "$now" == "$head" && -n "$branch" ]] \
     || { _g1x_no "the pull request is not open at ${head:0:12}"; return 1; }
-  base="$(gh api "repos/$repo/commits/heads/$branch" --jq .sha 2>/dev/null)" || base=""
+  local coded
+  coded="$(python3 -I -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1]))' "$branch")" || coded=""
+  base="$(gh api "repos/$repo/commits/heads/$coded" --jq .sha 2>/dev/null)" || base=""
   [[ "$base" =~ ^[0-9a-f]{40}$ ]] || { _g1x_no "the tip of its base branch cannot be read"; return 1; }
   out="$(mktemp)" || { _g1x_no "no temporary file"; return 1; }
   ph_run "$root" "$checker" "$repo" "$pr" "$head" "$base" "$path" >"$out" </dev/null || rc=$?

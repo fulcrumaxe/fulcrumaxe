@@ -270,6 +270,27 @@ if [[ "$FORCE_NO_BROWSER_TEST" == "true" && -z "${BYPASS_REASON//[[:space:]]/}" 
   exit 1
 fi
 
+# ── The project's own merge steps (docs/project-hooks.md) ────────────────────
+# Read from the trusted main checkout, before any side effect.
+# shellcheck source=scripts/lib/project-hooks.sh
+source "$SCRIPT_DIR/lib/project-hooks.sh" || exit 1
+mc_gate merge_gate
+_MERGE_GATE="$(ph_script "$TRUSTED_ROOT" merge_gate)" || { MC_ALL="$MC_ALL merge_gate"; exit 1; }
+mc_gate ""
+_HANDOFF="$(ph_script "$TRUSTED_ROOT" merge_handoff)" || exit 1
+# A handoff is for the code plane; the other plane is merged here as always.
+[[ "$PR_PLANE_NAME" == "code" ]] || _HANDOFF=""
+if [[ -n "$_HANDOFF" && ( "$FORCE_NO_CI" == "true" || "$FORCE_NO_TWO_GATE" == "true" || "$FORCE_NO_BROWSER_TEST" == "true" ) ]]; then
+  echo "[merge-and-hook] ERROR: project_hooks.merge_handoff is set: no --force flag is honoured when a merge is handed off. Refusing PR #$PR." >&2
+  exit 1
+fi
+[[ -z "$_MERGE_GATE" ]] || MC_ALL="${MC_ALL/ same_head/ merge_gate same_head}"
+# The project's scripts read FX_MERGE_EXCEPTION themselves; it is never silent.
+if [[ -n "${FX_MERGE_EXCEPTION:-}" && -n "$_MERGE_GATE$_HANDOFF" ]]; then
+  echo "[merge-and-hook] an exception was given to the project's merge scripts (FX_MERGE_EXCEPTION): ${FX_MERGE_EXCEPTION//[^[:print:]]/?}" >&2
+  ci_write_audit "merge_exception" "$PR" "$_HEAD" "" "" "$FX_MERGE_EXCEPTION"
+fi
+
 # Ends the run unless the PR's head is still the one the run began with.
 _require_same_head() {
   local now
@@ -764,6 +785,17 @@ else
   echo "[merge-and-hook] CI-status gate passed for PR #$PR at sha=$_CI_GREEN_SHA."
   [[ "$_CI_GREEN_SHA" != "$_HEAD" ]] || mc_pass ci
 fi
+if [[ -n "$_MERGE_GATE" ]]; then
+  mc_gate merge_gate
+  _HOOK_RC=0
+  ph_run "$TRUSTED_ROOT" "$_MERGE_GATE" "$_PR_REPO" "$PR" "$_HEAD" "${_RESOLVED_DISC:-}" "$PR_PLANE_NAME" </dev/null || _HOOK_RC=$?
+  if [[ "$_HOOK_RC" -ne 0 ]]; then
+    echo "[merge-and-hook] ERROR: the project's merge gate refused PR #$PR (exit $_HOOK_RC; 124 = time limit)." >&2
+    ci_write_audit "merge_gate_block" "$PR" "$_HEAD" "" "" "project merge gate exit $_HOOK_RC"
+    exit 1
+  fi
+  mc_pass
+fi
 mc_gate same_head
 
 # ── Step 1: Merge (SHA-pinned, TOCTOU-safe) ───────────────────────────────────
@@ -832,7 +864,23 @@ if [[ "$CHECK_ONLY" == "true" ]]; then
   mc_pass
   exit 0
 fi
-echo "[merge-and-hook] merging PR #$PR (squash, delete-branch=$([[ "$_DELETE_BRANCH_MODE" == "delete" ]] && echo yes || echo no), sha=$_MERGE_SHA)..."
+# The project's handoff (a merge queue, say) replaces the merge and nothing else.
+# No post-merge hook: whoever merges it later runs that.
+if [[ -n "$_HANDOFF" ]]; then
+  _cloud_decide_gate
+  _require_same_head
+  _HOOK_RC=0
+  ph_run "$TRUSTED_ROOT" "$_HANDOFF" "$_PR_REPO" "$PR" "$_MERGE_SHA" "${_RESOLVED_DISC:-}" "$PR_PLANE_NAME" </dev/null || _HOOK_RC=$?
+  if [[ "$_HOOK_RC" -eq 0 || "$_HOOK_RC" -eq 3 ]]; then
+    ci_write_audit "merge_handoff" "$PR" "$_MERGE_SHA" "" "" "handed to the project's script (exit $_HOOK_RC)"
+    echo "[merge-and-hook] PR #$PR at $_MERGE_SHA handed to the project's merge script (exit $_HOOK_RC); not merged here." >&2
+    exit "$_HOOK_RC"
+  fi
+  echo "[merge-and-hook] ERROR: the project's merge handoff refused PR #$PR (exit $_HOOK_RC; 124 = time limit)." >&2
+  _engine_lane failed
+  exit 1
+fi
+echo "[merge-and-hook] merging PR #$PR (squash,delete-branch=$([[ "$_DELETE_BRANCH_MODE" == "delete" ]] && echo yes || echo no), sha=$_MERGE_SHA)..."
 # Bounded: at most one 409 re-gate retry (two attempts total), never open-ended.
 _MERGE_OK=false
 for _MERGE_ATTEMPT in 1 2; do

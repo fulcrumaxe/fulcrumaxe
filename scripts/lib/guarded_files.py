@@ -11,6 +11,7 @@ read, because the answer would be incomplete.
 import json
 import os
 import posixpath
+import re
 import sys
 
 
@@ -51,7 +52,20 @@ def shown(name):
     return '"%s"' % "".join(c if c.isprintable() and c != '"' else "?" for c in name)
 
 
+def is_test(path):
+    """By the usual names of test files and folders, in the common languages."""
+    *folders, name = path.split("/")
+    if "fixtures" in folders or name.endswith((".md", ".txt", ".json", ".yml", ".yaml")):
+        return False
+    return bool(re.search(r"^test_.*\.py$|_(test|spec)\.[a-z]+$|\.(test|spec)\.", name)
+                or {"test", "tests", "spec", "__tests__"} & set(folders))
+
+
 def main():
+    if sys.argv[1:] == ["--removed-tests"]:
+        lines = sys.stdin.read().split("\n")
+        print(", ".join(shown(line[2:]) for line in lines if line.startswith("D:") and is_test(line[2:])))
+        return
     guarded = Guarded(sys.argv[1])
     changed = [posixpath.normpath(e["file"]) for e in json.load(sys.stdin) if e.get("file")]
     found = [path for path in changed if path in guarded]

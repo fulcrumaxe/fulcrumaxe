@@ -66,6 +66,38 @@ ph_path() {
   printf '%s/%s\n' "$1" "$value"
 }
 
+# ph_script <root> <key> — the script a step of the merge names, or nothing when
+# not set. 2, with the reason, when it is set and there is no such script.
+ph_script() {
+  local path rc=0
+  path="$(ph_path "$1" "$2")" || rc=$?
+  [[ "$rc" -ne 1 ]] || return 0
+  if [[ "$rc" -eq 0 && -f "$path" ]]; then
+    printf '%s\n' "$path"
+    return 0
+  fi
+  echo "[project-hooks] project_hooks.$2 cannot be used: there is no such script" >&2
+  return 2
+}
+
+# ph_unlike_main <root> <script> — says it when the config or that script, as
+# they count here, are not what the main branch holds (as last fetched). Never
+# refuses.
+ph_unlike_main() {
+  local root="$1" ref file differ=""
+  for ref in origin/HEAD origin/main origin/master ""; do
+    [[ -z "$ref" ]] || ! git -C "$root" rev-parse -q --verify "$ref^{commit}" >/dev/null 2>&1 || break
+  done
+  if [[ -z "$ref" ]]; then
+    echo "[project-hooks] the main checkout's config and $2 could not be compared with the main branch" >&2
+    return 0
+  fi
+  for file in "$root/.autonomous-team/config.json" "$root/$2"; do
+    git -C "$root" show "$ref:${file#"$root"/}" 2>/dev/null | cmp -s - "$file" || differ="$differ ${file#"$root"/}"
+  done
+  [[ -z "$differ" ]] || echo "[project-hooks] in the main checkout, not as on $ref:$differ" >&2
+}
+
 # _ph_inside <root> <path> — 0 if the path, links followed, is inside the root.
 _ph_inside() {
   python3 -I -c 'import os, sys
