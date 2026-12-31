@@ -1406,7 +1406,10 @@ print(entries[0].get('pr', 0) if entries else 0)
         # code-review-needs-fix immediately without spawning a reviewer.
         # In test mode (SPAWN_AGENT=echo), TWO_GATE_PR_BODY_<PR> supplies the body.
         _TWO_GATE_SKIP=false
-        if ! check_two_gate_markers "$PR_NUM" "$_CODE_REPO" 2>/dev/null; then
+        _TG_RC=0
+        check_two_gate_markers "$PR_NUM" "$_CODE_REPO" 2>/dev/null || _TG_RC=$?
+        [[ -z "${GATE1_RECEIPT_CHECK_NOTICE:-}" ]] || _log "D#$DISC_NUM PR#$PR_NUM: $GATE1_RECEIPT_CHECK_NOTICE"
+        if [[ "$_TG_RC" -ne 0 ]]; then
           _log "D#$DISC_NUM PR#$PR_NUM: two-gate check FAILED — $TWO_GATE_FAIL_REASON"
           _apply_label "$PR_NUM" "code-review-needs-fix"
 

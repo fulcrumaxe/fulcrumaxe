@@ -169,6 +169,10 @@ head_reported = {
     "partial": bool(manifest.get("partial", False)),
     "measured_tree": measured_tree,
 }
+# For the reader of the receipt; no verdict rests on them.
+for key in ("no_test_covers", "alters_what_runs"):
+    if manifest.get(key):
+        head_reported[key] = manifest[key]
 
 receipt = {
     "schema": 1,

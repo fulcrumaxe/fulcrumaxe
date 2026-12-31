@@ -238,10 +238,11 @@ print(sorted(d['caller']['containment_probes'].keys()))
   fi
 
   HR_KEYS=$(python3 -c "import json; print(sorted(json.load(open('$RECEIPT_PATH'))['head_reported']))" 2>/dev/null)
-  if [ "$HR_KEYS" = "['measured_tree', 'partial', 'routing', 'tests_run']" ]; then
+  # no_test_covers is there because this run has a file no suite claims beside a tested one.
+  if [ "$HR_KEYS" = "['measured_tree', 'no_test_covers', 'partial', 'routing', 'tests_run']" ]; then
     pass "item5-head-reported-keys-exact"
   else
-    fail "item5-head-reported-keys-exact" "expected exactly measured_tree/partial/routing/tests_run, got: $HR_KEYS"
+    fail "item5-head-reported-keys-exact" "expected exactly measured_tree/no_test_covers/partial/routing/tests_run, got: $HR_KEYS"
   fi
 
   # item 6 — dir 0700, file 0600, owned by whoever ran this test.

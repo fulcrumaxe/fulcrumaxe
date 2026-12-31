@@ -497,6 +497,9 @@ fi
 # ── Step 0: Two-Gate marker check ─────────────────────────────────────────────
 mc_gate two_gate
 if [[ "$FORCE_NO_TWO_GATE" == "true" && "$CHECK_ONLY" == "true" ]]; then
+  # Asked only for the notice about what runs after the merge.
+  gate1_receipt_check "$PR" "$_PR_REPO" "$_HEAD" >/dev/null 2>&1 || true
+  [[ -z "${GATE1_RECEIPT_CHECK_NOTICE:-}" ]] || echo "[merge-and-hook] $GATE1_RECEIPT_CHECK_NOTICE" >&2
   mc_override two_gate
 elif [[ "$FORCE_NO_TWO_GATE" == "true" ]]; then
   # Escape hatch — log loudly and write audit row, then continue.
@@ -512,6 +515,7 @@ elif [[ "$FORCE_NO_TWO_GATE" == "true" ]]; then
   # receipt existed. gate1_receipt_check is available here because this
   # script sources two-gate-check.sh above, which sources it in turn.
   gate1_receipt_check "$PR" "$_PR_REPO" "$_HEAD" >/dev/null 2>&1 || true
+  [[ -z "${GATE1_RECEIPT_CHECK_NOTICE:-}" ]] || echo "[merge-and-hook] $GATE1_RECEIPT_CHECK_NOTICE" >&2
   _GATE1_RECEIPT_STATE="${GATE1_RECEIPT_CHECK_STATE:-unknown}"
   if [[ "$_GATE1_RECEIPT_STATE" == "tests_failed" ]]; then
     echo "[merge-and-hook] WARNING: you are merging over a failed Gate 1: $GATE1_RECEIPT_CHECK_REASON" >&2

@@ -26,7 +26,7 @@ printf '{"repo":"acme/app"}\n' > "$ROOT/.autonomous-team/project.json"
 
 cat > "$ROOT/scripts/lib/two-gate-check.sh" <<'EOF'
 check_two_gate_markers() { TWO_GATE_FAIL_REASON="no markers"; return "${STUB_TWO_GATE_RC:-0}"; }
-gate1_receipt_check() { GATE1_RECEIPT_CHECK_STATE=ok; GATE1_RECEIPT_CHECK_REASON=""; }
+gate1_receipt_check() { GATE1_RECEIPT_CHECK_STATE=ok; GATE1_RECEIPT_CHECK_REASON=""; GATE1_RECEIPT_CHECK_NOTICE="${STUB_NOTICE:-}"; }
 EOF
 cat > "$ROOT/scripts/lib/ci-status-check.sh" <<'EOF'
 CI_MAX_WAIT_SECONDS=1
@@ -216,6 +216,10 @@ run_mah -- --check-only --force-no-ci --bypass-reason why --force-no-two-gate
 _assert_eq "force flags" "1 overridden overridden false" "$RC $(gate ci) $(gate two_gate) $(field .ok)"
 _assert_eq "force flags listed" "--force-no-two-gate --force-no-ci" "$(field '.force_flags | join(" ")')"
 wrote_nothing "force flags"
+
+# The forced path asks the receipt check without the gate; the answer says it too.
+run_mah STUB_NOTICE=guarded -- --check-only --force-no-two-gate --bypass-reason why
+_assert_eq "the notice is in the answer" "guarded" "$(field .notice)"
 
 run_mah STUB_DASHBOARD_RC=0 STUB_LABELS="code-review-passed browser-test-passed" -- --check-only
 _assert_eq "dashboard PR with its label" "0 passed" "$RC $(gate browser_test)"

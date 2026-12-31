@@ -802,6 +802,12 @@ if none and len(none) < len(routing):
 ' "$ROUTING_JSON")"
 PROJECT_TESTS_JSON+="$NO_TEST_JSON"
 
+# The changed files that run on this computer after the merge, kept in the receipt.
+_GUARD_ROOT="$(source "$SCRIPT_DIR/lib/project-hooks.sh" && ph_root)" || _GUARD_ROOT=""
+ALTERS="$(python3 -I "$SCRIPT_DIR/lib/guarded_files.py" \
+  "${_GUARD_ROOT:+$_GUARD_ROOT/.autonomous-team/config.json}" <<<"$ROUTING_JSON")" || ALTERS=""
+[ -z "$ALTERS" ] || PROJECT_TESTS_JSON+=",\"alters_what_runs\":$ALTERS"
+
 # Accumulate results as JSON array entries
 RESULTS=()
 AGGREGATE_EXIT=0

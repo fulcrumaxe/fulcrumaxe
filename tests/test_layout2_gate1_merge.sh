@@ -70,7 +70,7 @@ chmod +x "$BIN/python3"
 copy_engine() {
   local e="$1"
   mkdir -p "$e/scripts/lib" "$e/scripts/ci"
-  cp "$REPO_ROOT"/scripts/lib/*.sh "$e/scripts/lib/"
+  cp "$REPO_ROOT"/scripts/lib/*.sh "$REPO_ROOT"/scripts/lib/*.py "$e/scripts/lib/"
   cp "$REPO_ROOT/scripts/merge-and-hook.sh" "$REPO_ROOT/scripts/gate1-invoke.sh" \
      "$REPO_ROOT/scripts/check-pr-dashboard-touched.sh" "$e/scripts/"
   cp "$REPO_ROOT/scripts/ci/gate1-routing-ledger.json" "$e/scripts/ci/"
