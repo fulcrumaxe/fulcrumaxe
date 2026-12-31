@@ -1616,7 +1616,13 @@ code_plane_pr() {
     extract) code_plane_pr_extract "$@" ;;
     default-ref) _cpp_default_ref ;;
     push)    code_plane_pr_push "$@" ;;
-    open) _cpp_plane_lib plane-open.sh "$@" || return $? ;;
+    open)
+      _cpp_plane_lib plane-open.sh "$@" || return $?
+      # A lone copy in a project that does not mirror has run nothing.
+      if [[ ! -f "$(dirname "${BASH_SOURCE[0]}")/plane-open.sh" ]]; then
+        _cpp_err "open is for a project that mirrors (plane_mirror); here use build, push and gh pr create"
+        return 5
+      fi ;;
     scan)
       # The base must be the public tip of now, else the scan misses what the
       # pull request shows.

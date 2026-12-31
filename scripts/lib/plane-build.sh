@@ -188,14 +188,16 @@ PY
   return "$rc"
 }
 
-# The code repository as gh takes it: with the host, when that is not github.com.
+# The code repository as gh takes it, with the host written out: GH_HOST from
+# the environment must not send it somewhere else.
 _pb_slug() {
   local code host
   code="$(_repo_config_field code_repo)"
   code="${code//[[:space:]]/}"
   host="$(_pp_slug_of_config plane_mirror_host)"
   case "$host" in
-    ""|github.com|local) printf '%s\n' "$code" ;;
+    local) printf '%s\n' "$code" ;;  # path remotes in tests
+    "") printf 'github.com/%s\n' "$code" ;;
     *) printf '%s/%s\n' "$host" "$code" ;;
   esac
 }

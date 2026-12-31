@@ -56,7 +56,8 @@ echo "$*" >>"$GH_LOG"
 verb="$2"
 number=""
 [[ "$verb" != edit ]] || number="$3"
-head="" base="" state="" field=""
+head="" base="" state="" field="" filtered=no
+[[ "$*" != *"isCrossRepository == false"* ]] || filtered=yes
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --head) head="$2"; shift ;;
@@ -68,8 +69,11 @@ while [[ $# -gt 0 ]]; do
 done
 case "$verb" in
   list)
-    # A fifth column is the head a pull request had; without it, the branch's.
-    while read -r n h b s x; do
+    # A fifth column is the head a pull request had; without it (or "-"), the
+    # branch's. A sixth marks a fork's, which a same-repository filter drops.
+    while read -r n h b s x f; do
+      [[ "$x" != - ]] || x=""
+      [[ -z "$f" || "$filtered" != yes ]] || continue
       [[ -z "$head" || "$h" == "$head" ]] || continue
       [[ -z "$base" || "$b" == "$base" ]] || continue
       [[ -z "$state" || "$s" == "$state" ]] || continue
@@ -222,6 +226,38 @@ _assert_contains "create fails: says how to finish" "run the same command with -
 open p5 --no-base-gap --force "apps/b.txt=$TMP/new"
 _assert_eq "create fails: and that finishes it" "0" "$RC"
 MERGED="$(tip main)"
+
+# A fork's pull request based on the child: the child is not moved.
+stacked p6 c6
+squashed p6
+echo "91 their-branch c6 open - fork" >>"$GH_ROWS"
+open c6 --rebase-onto-main --force --base-ref "$(tip p6)" "apps/a.txt=$TMP/c"
+_assert_eq "fork: a branch that is a base is not moved" "2" "$RC"
+_assert_contains "fork: names the pull request" "pull request #91" "$OUT"
+git -C "$PUB" update-ref refs/heads/main "$BASE"
+
+# ── what else is published ───────────────────────────────────────────────────
+open p7 --no-base-gap --label "$word" "apps/b.txt=$TMP/new"
+_assert_eq "label: scanned" "5 none" "$RC $(tip p7)"
+mkdir -p "$W/private"
+printf 'alpha plan\nbeta plan\n' >"$W/private/plan.txt"
+git -C "$W" add private
+git -C "$W" commit -qm private
+BF="$W/private/plan.txt" open p7 --no-base-gap "apps/b.txt=$TMP/new"
+_assert_eq "body: a private file is refused" "5 none" "$RC $(tip p7)"
+_assert_contains "body: names it" "private/plan.txt" "$OUT"
+
+# The repository is named to gh with its host.
+slug() { (cd "$W" && bash -c 'source scripts/lib/plane-build.sh; _repo_config_field() { [[ "$1" == code_repo ]] && echo acme/public; }
+  _pp_slug_of_config() { echo "$H"; }; _pb_slug'); }
+_assert_eq "host: written out for github.com" "github.com/acme/public github.com/acme/public" "$(H= slug) $(H=github.com slug)"
+
+# A lone copy of the script has no open.
+mkdir -p "$TMP/lone" && cp "$W/scripts/lib/code-plane-pr.sh" "$TMP/lone/"
+config '{"code_repo": "acme/public"}'
+RC=0; OUT="$(cd "$W" && bash "$TMP/lone/code-plane-pr.sh" open --branch x 2>&1)" || RC=$?
+_assert_eq "lone copy: open refuses" "5" "$RC"
+_assert_contains "lone copy: says why" "open is for a project that mirrors" "$OUT"
 
 # ── only where the project mirrors ───────────────────────────────────────────
 config '{"code_repo": "acme/public"}'

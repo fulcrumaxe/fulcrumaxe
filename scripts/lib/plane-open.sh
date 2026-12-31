@@ -44,7 +44,8 @@ _po_may_rebase() {
     _po_err "--rebase-onto-main needs an open pull request for '$branch'; use a plain open"
     return 2
   fi
-  below="$(_po_first "$slug" number --base "$branch" --state open)" || { _po_err "could not check whether '$branch' is another pull request's base — refusing"; return 7; }
+  # A fork's pull request counts too: moving its base changes what it shows.
+  below="$(gh pr list --repo "$slug" --base "$branch" --state open --json number --jq '.[0].number // empty')" || { _po_err "could not check whether '$branch' is another pull request's base — refusing"; return 7; }
   if [[ -n "$below" ]]; then
     _po_err "'$branch' is the base of open pull request #$below — refusing to move it"
     return 2
@@ -82,7 +83,7 @@ _po_open() {
           --body-file) body_file="$2" ;;
           --message) message="$2" ;;
           --base-ref) base_ref="$2" ;;
-          --label) labels+=(--label "$2") ;;
+          --label) labels+=(--label "$2"); printf '%s\n' "$2" >>"$tmp/labels" ;;
           --stack-on) stack="$2" ;;
           --expect) expect="$2" ;;
           --skip-guards) skip=true; skip_reason="$2" ;;
@@ -129,8 +130,10 @@ _po_open() {
   printf '%s\n' "$title" >"$tmp/title"
   printf '%s\n' "$message" >"$tmp/message"
   cp "$body_file" "$tmp/body" || return 2
-  if ! bash "$_PO_LIB_DIR/plane-scan.sh" text "pr-title=$tmp/title" "commit-message=$tmp/message" "pr-body=$tmp/body"; then
-    _po_err "the title, message or body failed the scan — nothing was pushed and no pull request opened"
+  local -a texts=("pr-title=$tmp/title" "commit-message=$tmp/message" "pr-body=$tmp/body")
+  [[ ! -f "$tmp/labels" ]] || texts+=("pr-labels=$tmp/labels")
+  if ! bash "$_PO_LIB_DIR/plane-scan.sh" text "${texts[@]}"; then
+    _po_err "the title, message, body or a label failed the scan — nothing was pushed and no pull request opened"
     return 5
   fi
 
