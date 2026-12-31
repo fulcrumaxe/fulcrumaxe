@@ -124,7 +124,6 @@ source "$SCRIPT_DIR/lib/repo-resolve.sh"
 source "$SCRIPT_DIR/lib/pr-plane.sh"
 # shellcheck source=scripts/lib/plane-config.sh
 source "$SCRIPT_DIR/lib/plane-config.sh"
-PC_SYNC_PUSHED=0
 # Two planes, because this file talks to both harder than anything else in the
 # tree. Everything that names a PR takes the code slug: `gh pr view`, `gh pr
 # list`, the `repos/<slug>/issues/<pr>/timeline` REST read, and the two python

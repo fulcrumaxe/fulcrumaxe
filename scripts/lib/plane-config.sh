@@ -88,7 +88,7 @@ pc_parity_report() {
   remote="${PP_PUBLIC_REMOTE:-code-plane}"
   echo ""
   echo "## Plane parity (private main minus overlay vs ${remote}/main)"
-  if ! out="$(cd "$root" && git fetch --quiet "$remote" 2>&1)"; then
+  if ! out="$(cd "$root" && _pp_fetch "$remote" 2>&1)"; then
     echo "  🔴 could not fetch the '$remote' remote — plane parity not checked."
     echo "     Add it with: git remote add $remote <public repo url>"
     printf '%s\n' "$out" | sed 's/^/     /'
@@ -105,14 +105,26 @@ pc_parity_report() {
   return "$rc"
 }
 
-# Needs PR_PLANE_NAME (set by pr_plane_resolve) to be "code". Sets
-# PC_SYNC_PUSHED=1 when private main really moved.
+# _pc_sync_failed scripts-dir pr message — the needs-boss line; returns 1.
+_pc_sync_failed() {
+  local msg="[$(date +%H:%M)] needs-boss: plane-parity sync failed after PR #$2 was merged. The merge itself succeeded; private main is not yet in step with the code plane. $3"
+  bash "$1/rotate-team-log.sh" comment "$msg" \
+    || echo "[post-merge-hook] Warning: team-log comment for the plane-parity failure failed (non-fatal)" >&2
+  echo "[post-merge-hook] $msg" >&2
+  return 1
+}
+
+# Needs PR_PLANE_NAME (set by pr_plane_resolve) to be "code".
 pc_sync_step() {
-  local root="$1" scripts_dir="$2" pr="$3" out rc=0 msg admin="" tok=""
+  local root="$1" scripts_dir="$2" pr="$3" out rc=0 admin="" tok=""
   pc_mirror_wanted || return 0
   if [[ "${PR_PLANE_NAME:-}" != "code" ]]; then
     echo "[post-merge-hook] PR #$pr was not a code-plane merge — plane parity sync skipped"
     return 0
+  fi
+  if ! pc_assert_mirror "$root"; then
+    _pc_sync_failed "$scripts_dir" "$pr" "Nothing was synced: plane_mirror is only half configured (see the reasons above)."
+    return 1
   fi
   echo "[post-merge-hook] Syncing private main with the code plane after PR #$pr"
   # A protected private main refuses the default token's push, so the sync runs
@@ -129,17 +141,11 @@ pc_sync_step() {
     out="$(cd "$root" && GH_TOKEN="$tok" bash "$_PC_LIB_DIR/plane-parity.sh" sync 2>&1)" || rc=$?
     out="${out//"$tok"/[token]}"
   else
+    echo "[post-merge-hook] plane sync: no admin user configured (or its token is unavailable); a protected private main will refuse the push"
     out="$(cd "$root" && bash "$_PC_LIB_DIR/plane-parity.sh" sync 2>&1)" || rc=$?
   fi
   tok=""
   printf '%s\n' "$out"
-  if [[ "$rc" -eq 0 ]]; then
-    [[ "$out" == *"pushed sync commit"* ]] && PC_SYNC_PUSHED=1
-    return 0
-  fi
-  msg="[$(date +%H:%M)] needs-boss: plane-parity sync failed (exit $rc) after PR #$pr was merged. The merge itself succeeded; private main is not yet in step with the code plane. Run 'bash $_PC_LIB_DIR/plane-parity.sh sync' in the project and read it (exit 3 = drift on a public path, 4 = push rejected twice, 5 = the sync hook refused)."
-  bash "$scripts_dir/rotate-team-log.sh" comment "$msg" \
-    || echo "[post-merge-hook] Warning: team-log comment for the plane-parity failure failed (non-fatal)" >&2
-  echo "[post-merge-hook] $msg" >&2
-  return 1
+  [[ "$rc" -eq 0 ]] && return 0
+  _pc_sync_failed "$scripts_dir" "$pr" "Exit $rc: run 'bash $_PC_LIB_DIR/plane-parity.sh sync' in the project and read it (3 = drift on a public path, 4 = push rejected twice, 5 = the sync hook refused)."
 }

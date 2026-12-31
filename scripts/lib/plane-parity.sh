@@ -222,10 +222,31 @@ _pp_url_slug() {
   printf '%s/%s' "$owner" "$repo" | tr '[:upper:]' '[:lower:]'
 }
 
-# _pp_refuse_same_repo — the two remotes must be two different repositories: a
-# push meant for the private one must never reach the public one.
+# _pp_fetch <remote> — a fetch that cannot hang the day or a merge. Without a
+# `timeout` command there is no limit.
+_pp_fetch() {
+  local run=(git fetch --quiet "$1")
+  command -v timeout >/dev/null 2>&1 && run=(timeout "${PP_FETCH_TIMEOUT:-120}" "${run[@]}")
+  "${run[@]}"
+}
+
+# _pp_slug_of_config <key>... — the first of those config.json keys that is set,
+# lower-cased and without blanks.
+_pp_slug_of_config() {
+  local key value
+  for key in "$@"; do
+    value="$(_repo_config_field "$key" | tr '[:upper:]' '[:lower:]')"
+    value="${value//[[:space:]]/}"
+    [[ -n "$value" ]] && break
+  done
+  printf '%s' "$value"
+}
+
+# _pp_refuse_same_repo — the two remotes must be the two configured
+# repositories, and every address a push to the private one would reach must be
+# the private repository: private files must never reach the public one.
 _pp_refuse_same_repo() {
-  local priv_url pub_url priv_slug pub_slug code_repo
+  local priv_url pub_url priv_slug pub_slug code_repo discussion push_urls
   if [[ "$PP_PRIVATE_REMOTE" == "$PP_PUBLIC_REMOTE" ]]; then
     _pp_err "the private and public remote are the same ('$PP_PRIVATE_REMOTE') — refusing."
     return 2
@@ -239,10 +260,29 @@ _pp_refuse_same_repo() {
     return 2
   fi
   _pp_load_resolvers
-  code_repo="$(_repo_config_field code_repo | tr '[:upper:]' '[:lower:]')"
-  code_repo="${code_repo//[[:space:]]/}"
-  if [[ -n "$code_repo" && "$priv_slug" == "$code_repo" ]]; then
-    _pp_err "the private remote '$PP_PRIVATE_REMOTE' is the public code repo ($code_repo) — refusing."
+  code_repo="$(_pp_slug_of_config code_repo)"
+  discussion="$(_pp_slug_of_config discussion_repo repo)"
+  if [[ -z "$code_repo" || -z "$discussion" || "$code_repo" == "$discussion" ]]; then
+    _pp_err "config.json must name the private repository (discussion_repo or repo) and a different code_repo — refusing."
+    return 2
+  fi
+  if [[ "$pub_slug" != "$code_repo" ]]; then
+    _pp_err "the public remote '$PP_PUBLIC_REMOTE' is $pub_slug, not the configured code_repo ($code_repo) — refusing."
+    return 2
+  fi
+  if [[ "$priv_slug" != "$discussion" ]]; then
+    _pp_err "the private remote '$PP_PRIVATE_REMOTE' is $priv_slug, not the configured private repository ($discussion) — refusing."
+    return 2
+  fi
+  # A remote can push somewhere else than it fetches from (pushurl, several of
+  # them, pushInsteadOf). --push --all lists where a push really goes.
+  push_urls="$(git remote get-url --push --all "$PP_PRIVATE_REMOTE" 2>/dev/null)" || return 2
+  if [[ -z "$push_urls" || "$push_urls" == *$'\n'* ]]; then
+    _pp_err "the private remote '$PP_PRIVATE_REMOTE' has not exactly one push address — refusing."
+    return 2
+  fi
+  if [[ "$(_pp_url_slug "$push_urls")" != "$discussion" ]]; then
+    _pp_err "the private remote '$PP_PRIVATE_REMOTE' pushes to $(_pp_url_slug "$push_urls"), not to the configured private repository ($discussion) — refusing."
     return 2
   fi
   return 0
@@ -278,8 +318,8 @@ _pp_load_overlay_for_run() {
     pp_overlay_load "$PP_OVERLAY_FILE" || { _pp_err "$PP_ERR"; return 2; }
     return 0
   fi
-  local blob
-  if ! blob="$(git cat-file blob "$_PP_PRIV:$PP_OVERLAY_PATH" 2>/dev/null)"; then
+  local blob ref="${1:-$_PP_PRIV}"
+  if ! blob="$(git cat-file blob "$ref:$PP_OVERLAY_PATH" 2>/dev/null)"; then
     _pp_err "overlay list $PP_OVERLAY_PATH not found at ${_PP_PRIV#refs/remotes/} (plane parity needs it and will not guess)."
     return 2
   fi
@@ -316,11 +356,12 @@ _pp_sync_hook() {
     printf '%s\n' "$tree"
     return 0
   fi
-  if [[ ! -f "$root/$hook" ]]; then
-    _pp_err "sync hook $hook is configured but not there; refusing to sync."
+  if ! _pp_path_ok "$hook" || [[ ! -f "$root/$hook" ]]; then
+    _pp_err "sync hook $hook is configured but is not a script inside the project; refusing to sync."
     return 5
   fi
-  local run=(bash "$root/$hook" "$tree")
+  # The hook builds a tree and pushes nothing: it gets no GitHub token.
+  local run=(env -u GH_TOKEN -u GITHUB_TOKEN bash "$root/$hook" "$tree")
   command -v timeout >/dev/null 2>&1 && run=(timeout "${PP_SYNC_HOOK_TIMEOUT:-300}" "${run[@]}")
   out="$("${run[@]}")" || rc=$?
   if [[ "$rc" -ne 0 ]]; then
@@ -345,15 +386,24 @@ _pp_sync_hook() {
 # _pp_sync_once — one attempt. Returns 0 synced, 1 post-push re-check differs,
 # 2 error, 3 drift, 4 push rejected, 5 sync hook refused.
 _pp_sync_once() {
-  git fetch --quiet "$PP_PRIVATE_REMOTE" || { _pp_err "fetch of $PP_PRIVATE_REMOTE failed"; return 2; }
-  git fetch --quiet "$PP_PUBLIC_REMOTE" || { _pp_err "fetch of $PP_PUBLIC_REMOTE failed"; return 2; }
+  _pp_fetch "$PP_PRIVATE_REMOTE" || { _pp_err "fetch of $PP_PRIVATE_REMOTE failed or took too long; nothing was changed."; return 2; }
+  _pp_fetch "$PP_PUBLIC_REMOTE" || { _pp_err "fetch of $PP_PUBLIC_REMOTE failed or took too long; nothing was changed."; return 2; }
   _pp_resolve_refs || return 2
-  _pp_load_overlay_for_run || return 2
 
-  local priv_sha pub_sha priv_plain base base_tree
+  # Everything below reads these two commits, not the refs: what was checked is
+  # what gets pushed.
+  local priv_sha pub_sha priv_plain base base_tree clash
   priv_sha="$(git rev-parse "$_PP_PRIV^{commit}")" || return 2
   pub_sha="$(git rev-parse "$_PP_PUB^{commit}")" || return 2
-  priv_plain="$(_pp_plain_tree_of "$_PP_PRIV")" || { _pp_err "could not build the private tree"; return 2; }
+  _pp_load_overlay_for_run "$priv_sha" || return 2
+  priv_plain="$(_pp_plain_tree_of "$priv_sha")" || { _pp_err "could not build the private tree"; return 2; }
+
+  clash="$(_pp_ls "$pub_sha" | _pp_filter overlay | tr '\0' '\n' | cut -f2-)" || return 2
+  if [[ -n "$clash" ]]; then
+    _pp_err "the public repository has paths that are on the private (overlay) list, so private main cannot hold both. Take them off the list or out of the public repository; nothing was changed:"
+    printf '%s\n' "$clash" >&2
+    return 2
+  fi
 
   # The last sync point: the newest public commit private main already
   # contains. Before the first sync the two histories are unrelated, and the
@@ -381,7 +431,7 @@ _pp_sync_once() {
   fi
 
   local new_tree commit
-  new_tree="$({ _pp_ls "$_PP_PUB" | _pp_filter plain; _pp_ls "$_PP_PRIV" | _pp_filter overlay; } | _pp_tree_of_records)" \
+  new_tree="$({ _pp_ls "$pub_sha" | _pp_filter plain; _pp_ls "$priv_sha" | _pp_filter overlay; } | _pp_tree_of_records)" \
     || { _pp_err "could not build the sync tree"; return 2; }
   new_tree="$(_pp_sync_hook "$new_tree")" || return 5
   commit="$(printf 'Sync private main with %s (%s)\n' "${_PP_PUB#refs/remotes/}" "${pub_sha:0:12}" \
@@ -392,7 +442,7 @@ _pp_sync_once() {
     return 4
   fi
   echo "plane-parity: pushed sync commit ${commit:0:12} to $PP_PRIVATE_REMOTE/$PP_PRIVATE_BRANCH."
-  git fetch --quiet "$PP_PRIVATE_REMOTE" || { _pp_err "re-fetch after push failed"; return 2; }
+  _pp_fetch "$PP_PRIVATE_REMOTE" || { _pp_err "re-fetch after push failed"; return 2; }
   pp_check
 }
 

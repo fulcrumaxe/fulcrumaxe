@@ -62,12 +62,13 @@ _assert_eq "classify: an unloaded list is never 'not overlay'" "2" "$NOLOAD"
 
 # ── fixture repositories ─────────────────────────────────────────────────────
 OVERLAY_LIST=$'.autonomous-team/\tops\nCLAUDE.md\tops\nscripts/ci/publish-denylist.local\tlist\n'
-ON='{"plane_mirror": true, "code_repo": "acme/public"}'
+ON='{"plane_mirror": true, "repo": "acme/plans", "code_repo": "acme/public"}'
 
 # new_world — fresh bare repos + a checkout "$W" (origin=private, code-plane=public).
 new_world() {
   rm -rf "$TMP/w"; mkdir -p "$TMP/w"
-  PRIV="$TMP/w/priv.git"; PUB="$TMP/w/pub.git"; W="$TMP/w/tl"
+  # The last two path parts are each repository's "owner/name".
+  PRIV="$TMP/w/acme/plans.git"; PUB="$TMP/w/acme/public.git"; W="$TMP/w/tl"
   git init -q --bare -b main "$PRIV"; git init -q --bare -b main "$PUB"
   local s="$TMP/w/seed"; mkdir -p "$s"; git -C "$s" init -q -b main
   mkdir -p "$s/apps" "$s/docs"
@@ -209,7 +210,7 @@ pp sync
 _assert_eq "sync: a push refused twice exits 4" "4" "$RC"
 
 # ── the sync hook ────────────────────────────────────────────────────────────
-HOOKED='{"plane_mirror": true, "code_repo": "acme/public", "plane_mirror_sync_hook": "hook.sh"}'
+HOOKED='{"plane_mirror": true, "repo": "acme/plans", "code_repo": "acme/public", "plane_mirror_sync_hook": "hook.sh"}'
 # hook_writing <path> — a hook that adds <path> to the tree it is given.
 hook_writing() {
   cat > "$W/hook.sh" <<EOF
@@ -237,5 +238,119 @@ hook_writing .autonomous-team/generated.md
 pp sync
 _assert_eq "hook: an overlay change is synced" "0" "$RC"
 _assert_contains "hook: the generated file arrives" ".autonomous-team/generated.md" "$(git -C "$PRIV" ls-tree -r --name-only main)"
+
+# The hook gets no GitHub token, and only a script inside the project runs.
+new_world; public_commit apps/new.txt n; config "$HOOKED"
+echo 'echo "tokens=[${GH_TOKEN:-}${GITHUB_TOKEN:-}]" >&2; printf "%s\n" "$1"' > "$W/hook.sh"
+GH_TOKEN=fake-"a" GITHUB_TOKEN=fake-"b" pp sync
+_assert_contains "hook: sees neither token" "tokens=[]" "$OUT"
+new_world; public_commit apps/new.txt n
+printf 'echo "$1"\n' > "$TMP/w/outside.sh"
+config "${HOOKED/hook.sh/../outside.sh}"
+refused "a hook outside the project"
+
+# ── where a push really goes ─────────────────────────────────────────────────
+pub_tip() { git -C "$PUB" rev-parse main; }
+leaks() { # <what> — sync must refuse before anything is written anywhere
+  local priv_before pub_before
+  priv_before="$(priv_tip)"; pub_before="$(pub_tip)"
+  pp sync
+  _assert_eq "push: $1 exits 2" "2" "$RC"
+  _assert_eq "push: $1 leaves the public repository alone" "$pub_before" "$(pub_tip)"
+  _assert_eq "push: $1 leaves the private repository alone" "$priv_before" "$(priv_tip)"
+}
+
+new_world; public_commit apps/new.txt n
+git -C "$W" remote set-url --push origin "$PUB"
+leaks "a public push address"
+_assert_contains "push: names where it would go" "acme/public" "$OUT"
+
+new_world; public_commit apps/new.txt n
+git -C "$W" remote set-url --add --push origin "$PRIV"
+git -C "$W" remote set-url --add --push origin "$PUB"
+leaks "two push addresses"
+_assert_contains "push: says there is not exactly one" "not exactly one push address" "$OUT"
+
+new_world; public_commit apps/new.txt n
+git -C "$W" config "url.$PUB.pushInsteadOf" "$PRIV"
+leaks "pushInsteadOf"
+
+# ── the remotes must be the configured repositories ──────────────────────────
+new_world; public_commit apps/new.txt n
+git clone -q --bare "$PUB" "$TMP/w/someone/fork.git"
+git -C "$W" remote set-url code-plane "$TMP/w/someone/fork.git"
+pp sync
+_assert_eq "remotes: a fork as the public remote exits 2" "2" "$RC"
+_assert_contains "remotes: names the configured code_repo" "acme/public" "$OUT"
+
+new_world
+config '{"plane_mirror": true, "repo": "acme/other", "code_repo": "acme/public"}'
+pp check
+_assert_eq "remotes: a private remote that is not the configured one exits 2" "2" "$RC"
+
+# A public file on the private list cannot be in private main at all.
+new_world; public_commit CLAUDE.md theirs
+before="$(priv_tip)"
+pp sync
+_assert_eq "clash: exits 2" "2" "$RC"
+_assert_contains "clash: says why" "on the private (overlay) list" "$OUT"
+_assert_contains "clash: names the path" $'\nCLAUDE.md' "$OUT"
+_assert_eq "clash: nothing is pushed" "$before" "$(priv_tip)"
+
+# ── renames across the overlay border ────────────────────────────────────────
+# moved <bare repository> <from> <to>
+moved() {
+  local c="$TMP/w/movework"; rm -rf "$c"; git clone -q "$1" "$c"
+  mkdir -p "$c/$(dirname "$3")"; git -C "$c" mv "$2" "$3"
+  git -C "$c" commit -q -m "move $2"; git -C "$c" push -q origin main
+}
+for case in "apps/a.txt .autonomous-team/a.txt" ".autonomous-team/plan.md apps/plan.md"; do
+  new_world; public_commit apps/new.txt n
+  moved "$PRIV" ${case% *} ${case#* }
+  before="$(priv_tip)"
+  pp sync
+  _assert_eq "rename on private ($case): drift, exit 3" "3" "$RC"
+  _assert_eq "rename on private ($case): nothing pushed" "$before" "$(priv_tip)"
+done
+new_world; moved "$PUB" apps/a.txt .autonomous-team/a.txt
+before="$(priv_tip)"
+pp sync
+_assert_eq "rename: public file to a private path is refused" "2" "$RC"
+_assert_contains "rename: names it" ".autonomous-team/a.txt" "$OUT"
+_assert_eq "rename: nothing pushed" "$before" "$(priv_tip)"
+
+# ── a fetch that fails ───────────────────────────────────────────────────────
+new_world; public_commit apps/new.txt n
+mv "$PUB" "$PUB.away"
+before="$(priv_tip)"
+pp sync
+_assert_eq "fetch: a failed fetch exits 2" "2" "$RC"
+_assert_contains "fetch: says so" "fetch of code-plane failed" "$OUT"
+_assert_eq "fetch: nothing pushed" "$before" "$(priv_tip)"
+
+# ── a sync ended in the middle, then run again ───────────────────────────────
+# A stand-in git that kills the script at its push: before it, or right after.
+mkdir -p "$TMP/killer"
+cat > "$TMP/killer/git" <<EOF
+#!/usr/bin/env bash
+if [[ "\$1" == push ]]; then
+  [[ "\$KILL_AT" == after ]] && "$(command -v git)" "\$@"
+  kill -KILL \$PPID
+  exit 1
+fi
+exec "$(command -v git)" "\$@"
+EOF
+chmod +x "$TMP/killer/git"
+for at in before after; do
+  new_world; public_commit apps/new.txt n
+  before="$(priv_tip)"
+  PATH="$TMP/killer:$PATH" KILL_AT=$at pp sync
+  _assert_eq "ended $at the push: the script died" "137" "$RC"
+  pp sync
+  _assert_eq "ended $at the push: the next run exits 0" "0" "$RC"
+  _assert_contains "ended $at the push: in parity" "planes in parity" "$OUT"
+  _assert_eq "ended $at the push: one sync commit, nothing doubled" "1" \
+    "$(git -C "$PRIV" rev-list --first-parent --count "$before..main")"
+done
 
 summary

@@ -68,7 +68,7 @@ run pc_assert_mirror "$P"
 _assert_eq "on: the Discussion repo as code repo refuses" "1" "$RC"
 
 # ── on: the report and the sync speak when they cannot work ──────────────────
-config "$ON"; rm -f "$TMP/calls"
+config "$ON"; project '{"repo": "acme/plans", "code_repo": "acme/public"}'; rm -f "$TMP/calls"
 run pc_parity_report "$P"
 _assert_eq "report: a failed fetch is status 2" "2" "$RC"
 _assert_contains "report: says so" "could not fetch" "$OUT"
@@ -78,5 +78,15 @@ run pc_sync_step "$P" "$P/scripts" 7
 _assert_eq "sync: a failure is status 1" "1" "$RC"
 _assert_contains "sync: asks for a person" "needs-boss" "$OUT"
 _assert_contains "sync: and logs it" "log comment" "$(cat "$TMP/calls")"
+_assert_contains "sync: says no admin user is configured" "no admin user configured" "$OUT"
+
+# The merge checks both config files, as the start of the day does.
+project '{"repo": "acme/plans", "code_repo": "acme/other"}'
+rm -f "$TMP/calls"
+run pc_sync_step "$P" "$P/scripts" 7
+_assert_eq "sync: a half configuration is status 1" "1" "$RC"
+_assert_contains "sync: says half configured" "only half configured" "$OUT"
+_assert_contains "sync: asks for a person for that too" "needs-boss" "$OUT"
+_assert_not_contains "sync: and does not fetch" "git fetch" "$(cat "$TMP/calls")"
 
 summary
