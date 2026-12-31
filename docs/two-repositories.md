@@ -127,6 +127,9 @@ or `not run`. A script of your own that merges after this should name the gates
 it needs, ask that each one says `passed` (`security_review` may also say
 `not needed`), and merge `head_sha` only (`gh pr merge --match-head-commit`).
 
+Read the answer from the last line of the output only; anything before it does
+not count.
+
 A check writes nothing. With `cloud_bridge.operate` on, the cloud is only asked
 by a real merge, so `ok` is false and `reason` says so.
 

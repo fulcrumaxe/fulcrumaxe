@@ -39,8 +39,24 @@ fi
 
 # Read the whole list first: a failed read must not answer "not touched", and
 # with pipefail a `grep -q` that stops early can fail the pipeline too.
-if ! _FILES="$(gh pr diff --name-only "$PR" --repo "$_REPO")"; then
+if _FILES="$(gh pr diff --name-only "$PR" --repo "$_REPO")"; then
+  grep -q '^dashboard/' <<<"$_FILES" && exit 0 || exit 1
+fi
+
+# GitHub refuses that diff above 300 files. The file list goes to 3000, and
+# carries the old name of a rename. One line per page: files, dashboard ones.
+_unread() {
   echo "[check-pr-dashboard-touched] ERROR: could not read the changed files of PR #${PR}." >&2
   exit 2
-fi
-grep -q '^dashboard/' <<<"$_FILES" && exit 0 || exit 1
+}
+_PAGES="$(gh api "repos/${_REPO}/pulls/${PR}/files?per_page=100" --paginate \
+  --jq '"\(length) \([.[] | select((.filename | startswith("dashboard/")) or ((.previous_filename // "") | startswith("dashboard/")))] | length)"')" || _unread
+_TOTAL=0 _HITS=0
+while read -r _n _h; do
+  [[ "$_n" =~ ^[0-9]+$ && "$_h" =~ ^[0-9]+$ ]] || _unread
+  _TOTAL=$((_TOTAL + _n)) _HITS=$((_HITS + _h))
+done <<<"$_PAGES"
+[ "$_HITS" -eq 0 ] || exit 0
+[ "$_TOTAL" -lt 3000 ] && exit 1
+echo "[check-pr-dashboard-touched] PR #${PR} lists ${_TOTAL} files, GitHub's limit, so the list may be incomplete: it is treated as touching dashboard/. The browser-test-passed label settles it." >&2
+exit 0

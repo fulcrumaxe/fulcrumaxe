@@ -127,6 +127,12 @@ run_mah -- --check-only
 _assert_eq "operate on" "1 false not run" "$RC $(field .ok) $(gate cloud_decide)"
 _assert_contains "operate on: says why" "operate" "$(field .reason)"
 wrote_nothing "operate on"
+printf '{"repo":"acme/app","cloud_bridge":{"operate":\n true}}\n' > "$ROOT/.autonomous-team/config.json"
+run_mah -- --check-only
+_assert_eq "operate on, value on the next line" "1 false" "$RC $(field .ok)"
+printf '{"repo":"acme/app","cloud_bridge":{"operate":\n false}}\n' > "$ROOT/.autonomous-team/config.json"
+run_mah -- --check-only
+_assert_eq "operate plainly off ($ERR)" "0 true" "$RC $(field .ok)"
 printf '{"repo":"acme/app"}\n' > "$ROOT/.autonomous-team/config.json"
 
 run_mah STUB_DASHBOARD_RC=2 STUB_LABELS="code-review-passed browser-test-passed" -- --check-only
@@ -137,11 +143,37 @@ _assert_eq "unreadable changed files refuse a real merge" "1 " "$RC $(grep '^MER
 # The real predicate: yes 0, no 1, unreadable 2.
 _touched() { env PATH="$TMP/diffbin:$PATH" STUB_DIFF="$1" bash "$REPO_ROOT/scripts/check-pr-dashboard-touched.sh" 7 acme/app >/dev/null 2>&1; echo $?; }
 mkdir -p "$TMP/diffbin"
-printf '#!/usr/bin/env bash\n[ "$STUB_DIFF" = fail ] && exit 1\necho "$STUB_DIFF"\n' > "$TMP/diffbin/gh"
+# `pr diff` answers STUB_DIFF; `api` runs the script's own jq filter over one
+# page file after the other, as `gh api --paginate` does.
+cat > "$TMP/diffbin/gh" <<'EOF'
+#!/usr/bin/env bash
+if [ "$1" = pr ]; then
+  [ "$STUB_DIFF" = fail ] && { echo "HTTP 406" >&2; exit 1; }
+  echo "$STUB_DIFF"
+  exit 0
+fi
+[ -n "${STUB_PAGES:-}" ] || exit 1
+[[ "$2" == repos/acme/app/pulls/7/files* ]] || exit 1
+while [ "$1" != --jq ]; do shift; done
+for page in $STUB_PAGES; do jq -r "$2" "$page" || exit 1; done
+EOF
 chmod +x "$TMP/diffbin/gh"
 _assert_eq "predicate: touched" "0" "$(_touched dashboard/a.ts)"
 _assert_eq "predicate: not touched" "1" "$(_touched src/a.ts)"
 _assert_eq "predicate: unreadable" "2" "$(_touched fail)"
+
+# The diff is refused above 300 files; the file list answers instead.
+_page() { jq -n --argjson n "$2" --arg extra "${3:-}" --arg old "${4:-}" \
+  '[range($n) | {filename: "src/f\(.)"}] + (if $extra == "" then [] else [{filename: $extra, previous_filename: (if $old == "" then null else $old end)}] end)' > "$TMP/$1.json"; }
+_page p1 100; _page p2 5; _page dash 5 dashboard/a.ts; _page moved 5 src/a.ts dashboard/a.ts
+_listed() { STUB_PAGES="$*" _touched fail; }
+export STUB_PAGES=
+_assert_eq "406, list without dashboard" "1" "$(_listed "$TMP/p1.json" "$TMP/p2.json")"
+_assert_eq "406, dashboard only on page 2" "0" "$(_listed "$TMP/p1.json" "$TMP/dash.json")"
+_assert_eq "406, a rename out of dashboard" "0" "$(_listed "$TMP/moved.json")"
+_assert_eq "diff and list both fail" "2" "$(_listed)"
+_assert_eq "3000 files may be incomplete: the label decides" "0" "$(_listed $(for _i in $(seq 30); do echo "$TMP/p1.json"; done))"
+_assert_eq "2999 files are a whole list" "1" "$(_listed $(for _i in $(seq 29); do echo "$TMP/p1.json"; done) <(jq -n '[range(99) | {filename: "x\(.)"}]'))"
 
 run_mah STUB_LABELS= -- --check-only
 _assert_eq "missing label" "1 false refused" "$RC $(field .ok) $(gate labels)"
