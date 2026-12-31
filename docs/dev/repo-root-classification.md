@@ -14,8 +14,8 @@ or mixes both). Rules are in the script. `--list` prints every use.
 |---|---|
 | engine | 2002 |
 | project | 423 |
-| unclear | 1322 |
-| files | 709 |
+| unclear | 1323 |
+| files | 710 |
 
 | File | engine | project | unclear |
 |---|---|---|---|
@@ -135,6 +135,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | fx_engine/tests/test_state_paths_absolute.py | 2 | 0 | 4 |
 | fx_engine/tests/test_stats_batch_attempt.py | 1 | 0 | 1 |
 | fx_engine/tests/test_stats_dora.py | 1 | 0 | 1 |
+| fx_engine/tests/test_stats_merge_times.py | 0 | 0 | 1 |
 | fx_engine/tests/test_stats_reader.py | 1 | 0 | 2 |
 | fx_engine/tests/test_stats_writer.py | 1 | 0 | 2 |
 | fx_engine/tests/test_status_page.py | 1 | 0 | 0 |
