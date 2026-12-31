@@ -192,6 +192,11 @@ CI_REQUIRED_CHECKS=("tui" "dashboard" "ts-backend" "backend (import-smoke)" "pub
 #      immediately, no wait.
 # Only github-actions check-runs are read (the trust filter in the evaluator
 # is unchanged), so a protection context supplied by another app reads as absent.
+# A project may name its own set instead: config.json {"ci": {"required_checks":
+# ["job name", ...]}}, read from the same trusted checkout as allow_no_ci. It
+# then stands in for 2 and 3 (and for the list above on the engine repo);
+# contexts branch protection requires are added to it, never dropped. A value
+# that is not a non-empty list of names fails the merge.
 # shellcheck source=scripts/lib/engine-identity.sh
 unset FX_ENGINE_REPOS
 _ci_identity="$(dirname "${BASH_SOURCE[0]}")/engine-identity.sh"
@@ -277,15 +282,49 @@ _ci_require_generated() {
   return 0
 }
 
-_ci_allow_no_ci() {
+_ci_config_file() {
   # The project's main checkout, not the engine's folder (layout 2) and not a
-  # worktree's copy: this switch lets a merge go without CI.
+  # worktree's copy: these settings decide what a merge needs.
   local root
   root="$(unset FX_ENGINE_DIR FX_PROJECT_ROOT FX_LAYOUT; source "$_CI_LIB_DIR/project-root.sh" 2>/dev/null && fx_trusted_main_root 2>/dev/null)" || root=""
   local cfg="${root:-$_CI_REPO_ROOT}/.autonomous-team/config.json"
   if [ "${CI_STATUS_TEST_MODE:-}" = "1" ] && [ -n "${CI_STATUS_CONFIG_FILE:-}" ]; then
     cfg="$CI_STATUS_CONFIG_FILE"
   fi
+  printf '%s' "$cfg"
+}
+
+# The project's own required check names, one a line. rc 0 = named; rc 1 = the
+# project names none; rc 2 = it cannot be told, or the value is not usable.
+_ci_configured_checks() {
+  local cfg rc=0
+  cfg="$(_ci_config_file)"
+  [ -e "$cfg" ] || return 1
+  python3 -c '
+import json, sys
+try:
+    data = json.load(open(sys.argv[1]))
+    ci = data.get("ci")
+    if ci is None or (isinstance(ci, dict) and "required_checks" not in ci):
+        sys.exit(3)
+    names = ci["required_checks"]
+    if not (isinstance(names, list) and names and all(
+            isinstance(n, str) and n.strip() and "\n" not in n for n in names)):
+        sys.exit(2)
+except Exception:
+    sys.exit(2)
+print("\n".join(names))
+' "$cfg" 2>/dev/null || rc=$?
+  case "$rc" in
+    0) return 0 ;;
+    3) return 1 ;;
+    *) return 2 ;;
+  esac
+}
+
+_ci_allow_no_ci() {
+  local cfg
+  cfg="$(_ci_config_file)"
   [ -f "$cfg" ] || return 1
   python3 -c '
 import json, sys
@@ -394,7 +433,7 @@ _ci_inflight_runs() {
   printf '%s' "$pending"
 }
 
-# Sets CI_REQUIRED_SOURCE (engine|protection|ran|none|pending) and CI_REQUIRED_SET.
+# Sets CI_REQUIRED_SOURCE (config|engine|protection|ran|none|pending) and CI_REQUIRED_SET.
 # rc 0 = a set was resolved; rc 1 = fail (CI_STATUS_FAIL_REASON set);
 # rc 4 = nothing to evaluate yet (workflows exist, no check-runs yet — retry).
 _ci_resolve_required() {
@@ -405,7 +444,13 @@ _ci_resolve_required() {
   # models the engine's own CI, so suites that drive the gate with fixture
   # runs under arbitrary slugs keep getting the engine's required set.
   local _mock_var="CI_STATUS_OVERRIDE_${pr}"
-  if _ci_is_engine_repo "$repo" || { [ "${CI_STATUS_TEST_MODE:-}" = "1" ] && [ -n "${!_mock_var:-}" ]; }; then
+  local configured="" crc=0
+  configured="$(_ci_configured_checks)" || crc=$?
+  if [ "$crc" = 2 ]; then
+    CI_STATUS_FAIL_REASON="ci.required_checks in .autonomous-team/config.json is not a non-empty list of check names (or the file cannot be read) — failing closed"
+    return 1
+  fi
+  if [ "$crc" = 1 ] && { _ci_is_engine_repo "$repo" || { [ "${CI_STATUS_TEST_MODE:-}" = "1" ] && [ -n "${!_mock_var:-}" ]; }; }; then
     CI_REQUIRED_SOURCE="engine"
     CI_REQUIRED_SET=("${CI_REQUIRED_CHECKS[@]}")
     return 0
@@ -433,6 +478,23 @@ _ci_resolve_required() {
       esac
       return 1
     }
+  fi
+  if [ "$crc" = 0 ]; then
+    local protected=""
+    if ! protected="$(_ci_protection_required_checks "$repo" "$base")"; then
+      # Without branch protection a named check comes from the PR's own
+      # workflow files, so an edit to them is refused as it is without the list.
+      protected=""
+      local edited
+      edited="$(_ci_pr_workflow_edit "$pr" "$repo")" || {
+        CI_STATUS_FAIL_REASON="$edited"
+        return 1
+      }
+    fi
+    CI_REQUIRED_SOURCE="config"
+    mapfile -t CI_REQUIRED_SET < <(printf '%s\n%s\n' "$configured" "$protected" | awk 'NF && !seen[$0]++')
+    _ci_require_generated "$gen" "$ran" || return 4
+    return 0
   fi
   if names="$(_ci_protection_required_checks "$repo" "$base")"; then
     CI_REQUIRED_SOURCE="protection"

@@ -233,6 +233,9 @@ export function askRows(cursor, reg, loopMs, now, titles) {
     return { lines: [{ text: 'The record cannot be read right now. Trying again shortly.', tone: 'dim' }], waiting: undefined }
   }
   const issues = data?.['open_issue_asks']
+  // Absent: no look-up of the labelled issues has worked. That is not "none open".
+  const isLooked = Boolean(issues && typeof issues === 'object')
+  const lookedAt = data?.['open_issue_asks_at']
   const kept = titles && jsonObject(titles)?.['asks']
   /** @param {string} id @returns {Record<string, any> | undefined} */
   const entryOf = id => (kept && typeof kept === 'object' ? /** @type {Record<string, any>} */ (kept)[id] : undefined)
@@ -265,11 +268,14 @@ export function askRows(cursor, reg, loopMs, now, titles) {
         : { text: `${about || 'Team log'}: ${words}`, tone: 'warn' },
     )
   }
-  const waiting = lines.length
-  if (waiting === 0) lines.push({ text: 'Nothing open in the last record.' })
+  // Without a look-up, an empty list says nothing about how many wait.
+  const waiting = lines.length === 0 && !isLooked ? undefined : lines.length
+  if (!isLooked) lines.push({ text: 'Issues labelled needs-boss: not known yet.', tone: 'dim' })
+  else if (waiting === 0) lines.push({ text: 'Nothing open in the last record.' })
   const ran = loopMs === undefined ? 'no loop run recorded' : `loop last ran ${span(now - loopMs)} ago`
+  const looked = isNumber(lookedAt) ? ` · issues looked up ${span(now - lookedAt * 1000)} ago` : ''
   /** @type {Line[]} */
-  const foot = [{ text: `record changed ${span(now - cursor.mtimeMs)} ago · ${ran}`, tone: 'dim' }]
+  const foot = [{ text: `record changed ${span(now - cursor.mtimeMs)} ago${looked} · ${ran}`, tone: 'dim' }]
   return { lines, foot, waiting }
 }
 

@@ -112,10 +112,21 @@ test('asks: issues and team-log lines, newest first, with their age', () => {
     'Team log: asks for you',
     'record changed 3h 0m ago · loop last ran 12m ago',
   ])
-  const none = askRows(file('{"open_asks":{}}'), reg, undefined, NOW)
+  const none = askRows(file('{"open_asks":{},"open_issue_asks":{}}'), reg, undefined, NOW)
   assert.equal(none.waiting, 0)
   assert.match(none.lines[0].text, /Nothing open/)
   assert.match(none.foot[0].text, /no loop run recorded/)
+})
+
+test('asks: issues never looked up are not known, not none', () => {
+  const unknown = askRows(file('{"open_asks":{}}'), registry(''), undefined, NOW)
+  assert.equal(unknown.waiting, undefined)
+  assert.deepEqual(unknown.lines.map(l => l.text), ['Issues labelled needs-boss: not known yet.'])
+  const some = askRows(file('{"open_asks":{"a":1}}'), registry(''), undefined, NOW)
+  assert.equal(some.waiting, 1)
+  assert.equal(some.lines.at(-1).text, 'Issues labelled needs-boss: not known yet.')
+  const at = JSON.stringify({ open_asks: {}, open_issue_asks: {}, open_issue_asks_at: (NOW - 7 * 60000) / 1000 })
+  assert.match(askRows(file(at), registry(''), undefined, NOW).foot[0].text, /issues looked up 7m ago/)
 })
 
 test('weekly usage: the session figure or "not known", never an old one', () => {
@@ -181,7 +192,7 @@ test('the order: usage, waiting, agents, goal', () => {
 
 test('a short pane shortens the agents first and says how many are hidden', () => {
   const panel = buildPanel(input({
-    agents: Array.from({ length: 9 }, (_, i) => agent(`a${i}`)), cursor: file('{"open_asks":{"a":1,"b":2}}'),
+    agents: Array.from({ length: 9 }, (_, i) => agent(`a${i}`)), cursor: file('{"open_asks":{"a":1,"b":2},"open_issue_asks":{}}'),
     plan: file('## Goal\n- one\n- two\n- three'), planName: `PLAN-${TODAY}.md`,
   }))
   const roomy = fit(panel.sections, 100)

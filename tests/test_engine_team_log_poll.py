@@ -199,6 +199,29 @@ def test_issue_lookup_error_clears_nothing(tmp_path):
     assert [e for e in events(state) if e["kind"] == "ask_cleared"] == []
 
 
+def test_a_failed_issue_lookup_does_not_read_as_none_open(tmp_path):
+    env, fixture, state = setup(tmp_path)
+    fixture.write_text("[]")
+    cursor = state / "engine-team-log-cursor.json"
+    env["GH_ISSUES_ERR"] = "HTTP 502"
+    assert run(env).returncode == 0
+    assert "open_issue_asks" not in json.load(open(cursor))
+    env["GH_ISSUES_ERR"] = ""
+    assert run(env).returncode == 0
+    assert json.load(open(cursor))["open_issue_asks"] == {}
+    # A later failure keeps what was last known, with the time of that look-up.
+    known = dict(json.load(open(cursor)), open_issue_asks_at=5)
+    cursor.write_text(json.dumps(known))
+    env["GH_ISSUES_ERR"] = "HTTP 502"
+    assert run(env).returncode == 0
+    assert json.load(open(cursor)) == known
+    env["GH_ISSUES_ERR"] = ""
+    before = cursor.stat().st_mtime_ns
+    assert run(env).returncode == 0
+    assert json.load(open(cursor))["open_issue_asks_at"] > 5
+    assert cursor.stat().st_mtime_ns == before
+
+
 def titles(state):
     return json.load(open(state / "engine-asks.json"))["asks"]
 

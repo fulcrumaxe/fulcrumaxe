@@ -97,9 +97,14 @@ def _child_env() -> dict:
 
 
 def _retros_files() -> list[Path]:
-    from fx_engine.agent_retros import retro_files  # where the writer writes
+    try:
+        from fx_engine.agent_retros import retro_files  # where the writer writes
 
-    return retro_files()
+        return retro_files()
+    except Exception:  # a state directory it refuses, such as a relative one
+        from fx_engine import project_paths
+
+        return [Path(project_paths.root()) / ".autonomous-team" / "agent-retros.jsonl"]
 _SUB_TIMEOUT = 2  # seconds per subquery
 _MAX_DISCUSSION_REFS = 5
 _MAX_FILE_REFS = 10

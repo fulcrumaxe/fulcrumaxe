@@ -99,7 +99,8 @@ _repo_project_allows() {
   file="$(_repo_project_root)/.autonomous-team/project.json"
   [[ -e "$file" ]] || return 0
   python3 -I -c 'import json,sys
-named = json.load(open(sys.argv[1])).get("repo", "")
+named = json.load(open(sys.argv[1])).get("repo")
+named = "" if named is None else named
 sys.exit(0 if isinstance(named, str) and named.strip().lower() in ("", sys.argv[2].strip().lower()) else 1)' "$file" "$1" 2>/dev/null
 }
 

@@ -143,6 +143,121 @@ def test_self_test_always_reports_success_on_a_passing_run() -> None:
 
 
 # ---------------------------------------------------------------------------
+# A project's own settings: pr-link-policy.local next to the script.
+# ---------------------------------------------------------------------------
+
+_RUN = "123e4567-e89b-42d3-a456-426614174000"
+_APP = {"PR_AUTHOR_LOGIN": "example-app[bot]", "PR_AUTHOR_TYPE": "Bot", "PR_HEAD_REF": "fx/p-" + _RUN}
+_TWIN = "Refs D#1\nhttps://github.com/testowner/planning/discussions/3"
+
+
+def _with_settings(tmp_path: Path, settings: str | None, body: str, **extra: str) -> int:
+    script = tmp_path / "scripts" / "ci" / "pr-link-policy.sh"
+    script.parent.mkdir(parents=True, exist_ok=True)
+    script.write_text(_PR_LINK_POLICY.read_text())
+    if settings is not None:
+        (script.parent / "pr-link-policy.local").write_text(settings)
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("PR_", "GITHUB_"))}
+    env.update(PR_BODY=body, GITHUB_REPOSITORY="testowner/product", **extra)
+    return subprocess.run(["bash", str(script)], env=env, capture_output=True, text=True, timeout=_TIMEOUT).returncode
+
+
+def test_without_settings_another_repo_of_the_owner_passes(tmp_path: Path) -> None:
+    assert _with_settings(tmp_path, None, _TWIN) == 0
+
+
+@pytest.mark.parametrize(
+    "settings,body,code",
+    [
+        ("# repo names count\n", _TWIN, 1),
+        ("# repo names count\n", "Refs D#1\nhttps://github.com/TestOwner/Product/pull/2", 0),
+        ("allow_repo testowner/planning\n", _TWIN, 0),
+        ("allow_repo testowner/planning\n", "Refs D#1 github.com/elsewhere/planning", 1),
+        ("allow_repo planning\n", "Refs D#1", 1),
+        ("allow_repos testowner/planning\n", "Refs D#1", 1),
+    ],
+)
+def test_settings_compare_repo_names(tmp_path: Path, settings: str, body: str, code: int) -> None:
+    assert _with_settings(tmp_path, settings, body) == code
+
+
+@pytest.mark.parametrize(
+    "change,code",
+    [
+        ({}, 0),
+        ({"PR_AUTHOR_LOGIN": "someone"}, 1),
+        ({"PR_AUTHOR_TYPE": "User"}, 1),
+        ({"PR_HEAD_REF": "feature/x"}, 1),
+    ],
+)
+def test_a_named_apps_run_stands_in_for_a_reference(tmp_path: Path, change: dict, code: int) -> None:
+    settings = "app_login example-app[bot]\n"
+    assert _with_settings(tmp_path, settings, "Run: " + _RUN, **{**_APP, **change}) == code
+
+
+@pytest.mark.parametrize(
+    "link",
+    [
+        "testowner/planning#3",
+        "testowner/planning@0123abc",
+        "git@github.com:testowner/planning",
+        "https://api.github.com/repos/testowner/planning/issues/3",
+        "https://raw.githubusercontent.com/testowner/planning/main/x",
+        "https://github.dev/testowner/planning",
+        "https://github.com:443/testowner/planning",
+        "https://github.com/testowner/product/../planning",
+        "https://github.com/testowner/%70lanning",
+    ],
+)
+def test_other_spellings_of_a_link_are_links(tmp_path: Path, link: str) -> None:
+    body = "Refs D#1\nsee " + link
+    assert _with_settings(tmp_path, "# repo names count\n", body) == 1
+    assert _with_settings(tmp_path / "none", None, "Refs D#1\nsee testowner/planning#3") == 0
+
+
+def test_own_repo_and_outside_references_still_pass(tmp_path: Path) -> None:
+    body = (
+        "Refs D#1\ntestowner/product#4 other/thing#2 @testowner/pkg@1.2.3\n"
+        "https://github.com/testowner/product/compare/main...next?q=a%20b"
+    )
+    assert _with_settings(tmp_path, "# repo names count\n", body) == 0
+
+
+@pytest.mark.parametrize("in_pr", ["allow_repo testowner/planning\n", None])
+def test_the_base_commits_settings_count_too(tmp_path: Path, in_pr: str | None) -> None:
+    def git(*args: str) -> str:
+        cmd = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-C", str(tmp_path), *args]
+        return subprocess.run(cmd, capture_output=True, text=True, check=True, timeout=_TIMEOUT).stdout.strip()
+
+    local = tmp_path / "scripts" / "ci" / "pr-link-policy.local"
+    local.parent.mkdir(parents=True)
+    local.write_text("# repo names count\n")
+    git("init", "-q")
+    git("add", "scripts")
+    git("commit", "-qm", "base")
+    local.unlink()
+    assert _with_settings(tmp_path, in_pr, _TWIN, PR_BASE_SHA=git("rev-parse", "HEAD")) == 1
+
+
+def test_an_app_the_pr_itself_names_does_not_count_yet(tmp_path: Path) -> None:
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True, timeout=_TIMEOUT)
+    subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-C", str(tmp_path),
+         "commit", "-qm", "base", "--allow-empty"],
+        check=True, timeout=_TIMEOUT,
+    )
+    head = subprocess.run(
+        ["git", "-C", str(tmp_path), "rev-parse", "HEAD"], capture_output=True, text=True, check=True, timeout=_TIMEOUT
+    ).stdout.strip()
+    settings = "app_login example-app[bot]\n"
+    assert _with_settings(tmp_path, settings, "Run: " + _RUN, PR_BASE_SHA=head, **_APP) == 1
+
+
+def test_no_app_is_trusted_unless_named(tmp_path: Path) -> None:
+    assert _with_settings(tmp_path, None, "Run: " + _RUN, **_APP) == 1
+
+
+# ---------------------------------------------------------------------------
 # scripts/lib/resolve-pr-discussion.sh — resolve_pr_discussion()
 #
 # gh is stubbed: `gh pr view ... --json body` returns STUB_PR_BODY, and

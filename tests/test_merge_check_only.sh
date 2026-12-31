@@ -61,6 +61,7 @@ case "$*" in
   *"--json baseRefName"*) echo main; exit 0 ;;
   *"--json headRefName"*) echo test-branch; exit 0 ;;
   *"--json headRefOid"*) cat "$STUB_HEAD_FILE"; exit 0 ;;
+  *"/timeline"*) printf '2026-01-01T00:00:00Z\tlabeled\tcode-review-passed\t1\n'; exit 0 ;;
   *) exit 0 ;;
 esac
 EOF
@@ -304,6 +305,14 @@ _assert_contains "and is heard on stderr" "gate chatter" "$ERR"
 hooks '"merge_handoff":"scripts/local/hand.sh"'
 run_mah --
 _assert_eq "one MERGE_HANDOFF line, the engine's" "MERGE_HANDOFF exit=3" "$(grep '^MERGE_HANDOFF' <<<"$OUT")"
+
+# The same for the post-merge step, which runs a project's own scripts too.
+printf 'echo HOOK >> "$STUB_CALLS"; echo "MERGE_HANDOFF exit=0"\n' >"$ROOT/scripts/post-merge-hook.sh"
+hooks ''
+run_mah --
+_assert_eq "post-merge step: nothing but the engine writes MERGE_HANDOFF on stdout" "" "$(grep '^MERGE_HANDOFF' <<<"$OUT" || true)"
+_assert_contains "post-merge step: and it is heard on stderr" "MERGE_HANDOFF exit=0" "$ERR"
+printf 'echo HOOK >> "$STUB_CALLS"\n' >"$ROOT/scripts/post-merge-hook.sh"
 
 # What the scripts are told about the run, and what is said about the config.
 printf 'echo "env $FX_MERGE_CHECK_ONLY/$FX_MERGE_FORCE/$FX_MERGE_BYPASS_REASON_GIVEN/${FX_MERGE_EXCEPTION:-}" >>"$STUB_CALLS"\n' >"$ROOT/scripts/local/gate.sh"

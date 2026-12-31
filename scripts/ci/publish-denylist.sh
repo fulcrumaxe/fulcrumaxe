@@ -53,6 +53,15 @@
 # at the real diff, and aborts if any verdict is wrong. A clean repository
 # and a broken classifier no longer look the same from the outside.
 #
+# A PROJECT'S OWN ENTRIES — publish-denylist.local, next to this script
+#
+# Optional, and never shipped with the engine. One `<path><TAB><authority>` a
+# line, '#' comment lines. An entry ending in `/` is a prefix, any other an
+# exact path; no globs. They are denied on top of the built-in list, which
+# stays in force, and each is added to the self-test. A file that cannot be
+# read or a malformed line fails the run: a half-read list would allow what it
+# did not read.
+#
 # Usage:
 #   bash scripts/ci/publish-denylist.sh [base-ref]
 #
@@ -132,8 +141,51 @@ DENIED_GLOB="*.env*"
 # self-test below so the boundary is asserted rather than described.
 ENV_TEMPLATE_BASENAME=".env.example"
 
+LOCAL_LIST="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/publish-denylist.local"
+LOCAL_ENTRIES=()
+if [[ -e "$LOCAL_LIST" || -L "$LOCAL_LIST" ]]; then
+  if [[ ! -f "$LOCAL_LIST" || ! -r "$LOCAL_LIST" ]]; then
+    echo "FAIL: $LOCAL_LIST exists but cannot be read" >&2
+    exit 1
+  fi
+fi
+read_local() { # <where from>; entries on stdin, added to LOCAL_ENTRIES
+  local lineno=0 line path
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    lineno=$((lineno + 1))
+    line="${line%$'\r'}"
+    [[ "$line" =~ ^[[:space:]]*(#|$) ]] && continue
+    path="${line%%$'\t'*}"
+    # Exactly path, one TAB, authority; a plain relative path with no blanks at
+    # its ends, no glob or backslash, no empty, "." or ".." segment.
+    if [[ "$line" != *$'\t'* || "${line#*$'\t'}" == *$'\t'* || -z "${line#*$'\t'}" || -z "$path" ||
+          "$path" =~ ^[[:space:]]|[[:space:]]$|[][*?\\] || "/$path" =~ //|/\.\.?(/|$) ]]; then
+      echo "FAIL: malformed entry at $1:$lineno — expected '<path><TAB><authority>' with a plain relative path" >&2
+      exit 1
+    fi
+    LOCAL_ENTRIES+=("$path")
+  done
+}
+[[ ! -f "$LOCAL_LIST" ]] || read_local "$LOCAL_LIST" <"$LOCAL_LIST"
+
+# The project's entries alone. Prints the rule and returns 0 on a hit.
+denied_by_local() {
+  local entry
+  for entry in "${LOCAL_ENTRIES[@]+"${LOCAL_ENTRIES[@]}"}"; do
+    if [[ "$1" == "$entry" || ("$entry" == */ && "$1" == "$entry"*) ]]; then
+      printf 'denied by publish-denylist.local: %s\n' "$entry"
+      return 0
+    fi
+  done
+  return 1
+}
+
 # Prints the rule that denies $1 and returns 0; returns 1 if nothing denies it.
 denied_reason() {
+  denied_by_local "$1" || denied_by_builtin "$1"
+}
+
+denied_by_builtin() {
   local path="$1" prefix
   for prefix in "${DENIED_PREFIXES[@]}"; do
     if [[ "$path" == "$prefix"* ]]; then
@@ -198,8 +250,16 @@ self_test() {
   done
   for p in "${MUST_ALLOW[@]}"; do
     local reason
-    if reason="$(denied_reason "$p")"; then
+    # The built-in rules only: a project may well deny one of these paths.
+    if reason="$(denied_by_builtin "$p")"; then
       echo "SELF-TEST FAIL: '$p' should be allowed and was denied ($reason)" >&2
+      bad=1
+    fi
+  done
+  for p in "${LOCAL_ENTRIES[@]+"${LOCAL_ENTRIES[@]}"}"; do
+    [[ "$p" == */ ]] && p="${p}selftest-probe"
+    if ! denied_reason "$p" >/dev/null; then
+      echo "SELF-TEST FAIL: the publish-denylist.local entry for '$p' did not deny it" >&2
       bad=1
     fi
   done
@@ -228,6 +288,16 @@ if [[ -z "$BASE_SHA" ]]; then
   echo "      actions/checkout with fetch-depth: 0) before running this gate." >&2
   echo "      Refusing to pass without measuring anything." >&2
   exit 1
+fi
+
+# A PR can edit the project's list, so the base commit's entries count too.
+if BASE_REL="$(git -C "$(dirname "$LOCAL_LIST")" rev-parse --show-prefix 2>/dev/null)" &&
+   git cat-file -e "$BASE_SHA:${BASE_REL}publish-denylist.local" 2>/dev/null; then
+  BASE_LIST="$(git show "$BASE_SHA:${BASE_REL}publish-denylist.local")" || {
+    echo "FAIL: the base commit's publish-denylist.local cannot be read" >&2
+    exit 1
+  }
+  read_local "the base commit's publish-denylist.local" <<<"$BASE_LIST"
 fi
 
 # -z, and not the plain --name-only this first shipped with. Without it git
