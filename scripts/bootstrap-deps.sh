@@ -22,7 +22,7 @@
 #     absent.
 #
 # Idempotent: a component whose node_modules/.bin already has real binaries
-# in it, or a repo that already has .venv/, is reported as a fast skip
+# in it, or a .venv/ whose install ended well, is reported as a fast skip
 # rather than reinstalled from scratch.
 #
 # --dry-run prints the same per-component plan and exits 0 WITHOUT running
@@ -115,22 +115,6 @@ bootstrap_deps_python() {
     return 0
   fi
 
-  if [[ -x "$venv/bin/python3" ]]; then
-    echo "[bootstrap-deps] python: .venv/ already present — skip (remove .venv/ first to force a reinstall)"
-    return 0
-  fi
-
-  if [[ "$dry_run" -eq 1 ]]; then
-    echo "[bootstrap-deps] python: would create $venv and run 'pip install -r $req' (dry-run, no mutation)"
-    return 0
-  fi
-
-  echo "[bootstrap-deps] python: creating venv at $venv..."
-  if ! python3 -m venv "$venv"; then
-    echo "[bootstrap-deps] ERROR: failed to create venv at $venv — is the python3 venv module installed?" >&2
-    return 1
-  fi
-
   # The installer leaves a user's own requirements.txt alone and writes the
   # engine's list to requirements-fulcrumaxe.txt; install it alongside.
   local sidecar="$REPO_ROOT/requirements-fulcrumaxe.txt"
@@ -139,11 +123,44 @@ bootstrap_deps_python() {
     req_args+=(-r "$sidecar")
   fi
 
+  # A .venv/ alone proves nothing: it is there after a failed install too. Done
+  # means the marker written below, or (a venv from before the marker, or made
+  # by hand) that pip, without the network, finds nothing left to install.
+  local marker="$venv/.fx-deps-installed"
+  if [[ -x "$venv/bin/python3" ]]; then
+    if [[ -f "$marker" ]] ||
+       "$venv/bin/python3" -m pip install --dry-run --no-index "${req_args[@]}" >/dev/null 2>&1; then
+      echo "[bootstrap-deps] python: .venv/ already installed — skip (remove .venv/ first to force a reinstall)"
+      [[ "$dry_run" -eq 1 ]] || : >"$marker"
+      return 0
+    fi
+  fi
+
+  if [[ "$dry_run" -eq 1 ]]; then
+    echo "[bootstrap-deps] python: would create $venv if needed and run 'pip install -r $req' (dry-run, no mutation)"
+    return 0
+  fi
+
+  if [[ ! -x "$venv/bin/python3" ]]; then
+    echo "[bootstrap-deps] python: creating venv at $venv..."
+    if ! python3 -m venv "$venv"; then
+      echo "[bootstrap-deps] ERROR: failed to create venv at $venv — is the python3 venv module installed?" >&2
+      return 1
+    fi
+  elif ! "$venv/bin/python3" -m pip --version >/dev/null 2>&1; then
+    # A venv whose creation stopped half way, or one made without pip.
+    "$venv/bin/python3" -m ensurepip >/dev/null || {
+      echo "[bootstrap-deps] ERROR: $venv has no pip and none could be added — remove .venv/ and re-run." >&2
+      return 1
+    }
+  fi
+
   echo "[bootstrap-deps] python: installing from $req..."
-  if ! "$venv/bin/pip" install "${req_args[@]}"; then
-    echo "[bootstrap-deps] ERROR: 'pip install -r $req' failed — see output above." >&2
+  if ! "$venv/bin/python3" -m pip install "${req_args[@]}"; then
+    echo "[bootstrap-deps] ERROR: 'pip install -r $req' failed — see output above. Running this again repeats the install." >&2
     return 1
   fi
+  : >"$marker"
   echo "[bootstrap-deps] python: done"
 }
 

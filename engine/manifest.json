@@ -66,7 +66,7 @@
     "scripts/backfill-agent-runs.sh": "bccae6621f2e631855a4f35ce2744c843d64b87179d7cb85b5c9d3948f7add4d",
     "scripts/backfill-codex-runs.sh": "34ddd0d64f0c2366a7c16c5314f81361a696ec1cabbdacbcc7b8e4d6139773a5",
     "scripts/backfill-loop-metrics.sh": "9351b331956b6fb38b4d1682f24d453620dbf497754ff643922dd0884255a016",
-    "scripts/bootstrap-deps.sh": "47a12fc66438129703fc987f0b004e45154c7c275a72b2b00d562447ac7fdf8b",
+    "scripts/bootstrap-deps.sh": "bd4706dd9125c74952044774f7c92ad841fe22e8125fe75f5ecdaf0dc1d9a4eb",
     "scripts/bootstrap-github-labels.sh": "b545095afb8d00e1b68e4d2a7f58bdfd04e6300520a48bc891161eb6899dc8eb",
     "scripts/build-proof-report.sh": "cb613f9f635b2917ad0e461e7944a829eecee83e268b47c43d481ed7bc055210",
     "scripts/build-public-seed.sh": "031d94f7f76ccd1bdef657262c171781aeda4f4256f8cc67068231ee0b50b04b",

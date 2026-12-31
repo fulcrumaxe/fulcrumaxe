@@ -76,6 +76,41 @@ echo "bun present but failing still fails"
 new_repo; mk_stub "$T/withbun" bun 1; run "$T/withbun"
 [[ $RC -ne 0 ]] && ok "non-zero exit" || bad "exit 0 despite bun failure"
 
+echo "a failed pip install is repeated"
+# A python3 whose "-m venv" makes a venv with a python3 of its own; that one
+# answers "pip install" with the code in $T/pip.rc, and a dry run with "missing".
+cat > "$T/nobun/python3" <<STUB
+#!/usr/bin/env bash
+case "\$*" in
+  "-m venv "*) mkdir -p "\$3/bin"; cp "$T/venv-python" "\$3/bin/python3" ;;
+esac
+STUB
+cat > "$T/venv-python" <<STUB
+#!/usr/bin/env bash
+case "\$*" in
+  *--dry-run*) exit "\$(cat "$T/dry.rc")" ;;
+  "-m pip install"*) echo pip-install >> "$T/calls.log"; exit "\$(cat "$T/pip.rc")" ;;
+esac
+STUB
+chmod +x "$T/nobun/python3" "$T/venv-python"
+ln -s "$(command -v cp)" "$T/nobun/cp"
+installs() { grep -c '^pip-install' "$T/calls.log"; }
+
+new_repo; echo "requests" > "$R/requirements.txt"
+echo 1 > "$T/pip.rc"; echo 1 > "$T/dry.rc"
+run "$T/nobun"
+[[ $RC -ne 0 ]] && ok "failed install: non-zero exit" || bad "exit 0 after a failed install: $OUT"
+echo 0 > "$T/pip.rc"; : > "$T/calls.log"
+run "$T/nobun"
+[[ $RC -eq 0 && "$(installs)" -eq 1 ]] && ok "second run installs again" || bad "rc=$RC installs=$(installs): $OUT"
+: > "$T/calls.log"; run "$T/nobun"
+[[ $RC -eq 0 && "$(installs)" -eq 0 ]] && ok "third run skips" || bad "rc=$RC installs=$(installs): $OUT"
+
+rm "$R/.venv/.fx-deps-installed"; echo 0 > "$T/dry.rc"; : > "$T/calls.log"
+run "$T/nobun"
+[[ $RC -eq 0 && "$(installs)" -eq 0 && -f "$R/.venv/.fx-deps-installed" ]] \
+  && ok "an earlier complete venv is not reinstalled" || bad "rc=$RC installs=$(installs): $OUT"
+
 echo ""
 echo "passed: $PASS failed: $FAIL"
 [[ $FAIL -eq 0 ]]
