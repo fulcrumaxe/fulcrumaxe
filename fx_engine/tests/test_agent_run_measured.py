@@ -186,7 +186,7 @@ def test_a_write_that_fails_half_way_leaves_no_row(store, tmp_path, monkeypatch)
     path = write(tmp_path / "t.jsonl", first_stretch())
     broken = agent_measure.measure(str(path))
     broken["models"] = {"m": object()}  # fails between the insert and the update
-    monkeypatch.setattr(agent_measure, "measure", lambda _: broken)
+    monkeypatch.setattr(agent_measure, "measure", lambda _, **__: broken)
     with pytest.raises(TypeError):
         agent_run_measured.record_stopped("aaa1", str(path), "executor")
     assert rows(store, "SELECT count(*) FROM agent_run") == [(0,)]

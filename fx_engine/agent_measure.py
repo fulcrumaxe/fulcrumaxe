@@ -45,8 +45,8 @@ def _count(value) -> int:
     return value if isinstance(value, int) and value > 0 else 0
 
 
-def measure(path: str, until: float | None = None) -> dict | None:
-    """Times, answers and tokens of the agent whose transcript is *path*.
+def measure(path: str, until: float | None = None, role: str = "") -> dict | None:
+    """Times, answers and tokens of the agent whose transcript is *path*, of *role*.
 
     None when the file cannot be read or holds no dated line. A line that does
     not parse (a half-written last one) is skipped, as is one dated after *until*.
@@ -79,7 +79,7 @@ def measure(path: str, until: float | None = None) -> dict | None:
                     if task is None and record.get("type") == "user":
                         task = "\n".join(_texts(message))
                     if record.get("type") == "assistant" and "AGENT_OUTPUT" in line:
-                        review = _envelope(message, task or "") or review
+                        review = _envelope(message, task or "", role) or review
                 except RecursionError:
                     bad_lines.append(number)
                     continue
@@ -148,11 +148,12 @@ def _blocks(text: str):
             yield piece[at + len(_OPEN):]
 
 
-def _envelope(message: dict, task: str = "") -> dict | None:
+def _envelope(message: dict, task: str = "", role: str = "") -> dict | None:
     """PR, reviewed head and verdict of the agent's own result block, if any.
 
-    An answer may quote another agent's block beside its own: the one naming the
-    PR and head of *task* counts, and with nothing to tell them apart the first.
+    An answer may quote another agent's block beside its own. Of those naming the
+    PR and head of *task*, one whose "agent" is *role* counts, and the last one:
+    an agent's own block stands last.
     Only these three fields are kept. A head that is not a full sha is None.
     """
     found = []
@@ -165,16 +166,19 @@ def _envelope(message: dict, task: str = "") -> dict | None:
             except (ValueError, AttributeError, RecursionError):
                 continue
             if verdict in _VERDICTS:
-                found.append({
+                own = bool(role) and str(told.get("agent")).rsplit(":", 1)[-1].lower() == role
+                found.append((own, {
                     "pr": pr if type(pr) is int and 0 < pr < 2**31 else None,
                     "head": head if isinstance(head, str) and _SHA.fullmatch(head) else None,
-                    "verdict": verdict})
+                    "verdict": verdict}))
 
-    def named(told: dict) -> int:
+    def rank(entry: tuple) -> tuple:
+        own, told = entry
         pr = told["pr"] and re.search(rf"(?:#|\bPR\s*|/pull/){told['pr']}\b", task)
-        return bool(pr) + bool(told["head"] and told["head"] in task)
+        return bool(pr) + bool(told["head"] and told["head"] in task), own
 
-    return max(found, key=named) if found else None  # max keeps the first of equals
+    # max keeps the first of equals, so the last one is asked for first.
+    return max(reversed(found), key=rank)[1] if found else None
 
 
 def record_message(line: str) -> dict:

@@ -289,12 +289,15 @@ def compare(truth: dict, store: dict, merged: dict | None) -> list[dict]:
             # up to when these counts go is not known.
             undated += 1
         elif row["measured_at"] is not None and whole["end"] > row["measured_at"]:
-            upto = agent_measure.measure(whole["path"], until=row["measured_at"])
+            upto = agent_measure.measure(whole["path"], until=row["measured_at"],
+                                         role=row.get("role") or "")
             if upto:
                 real[agent] = upto
                 grew += 1
         else:
             real[agent] = whole
+            if row.get("role") and whole["review"]["verdict"]:  # which block is its own
+                real[agent] = agent_measure.measure(whole["path"], role=row["role"]) or whole
     note = f"; {grew} grew since, compared up to when recorded" if grew else ""
     if gone + undated:
         note += f"; {gone + undated} more not checked"

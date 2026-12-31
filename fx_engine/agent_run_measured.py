@@ -139,7 +139,7 @@ def record_stopped(agent_id: str, transcript: str, role: str = "", event_id: str
     if not _AGENT_ID.fullmatch(agent_id or ""):
         return False
     measured_at = datetime.now(timezone.utc)  # before reading: what follows is not in it
-    measured = agent_measure.measure(transcript) if transcript else None
+    measured = agent_measure.measure(transcript, role=role_name(role)) if transcript else None
     if measured is None:
         return False
     if measured["bad_lines"]:
@@ -300,11 +300,11 @@ def _settle(agent_id: str, transcript: str) -> bool:
     try:
         ensure_schema(conn)
         row = conn.execute(
-            "SELECT epoch(measured_at), total_turns, output_tok FROM agent_run "
+            "SELECT epoch(measured_at), total_turns, output_tok, role FROM agent_run "
             "WHERE real_agent_id = ?", [agent_id]).fetchone()
         if row is None or row[0] is None:
             return False
-        measured = agent_measure.measure(transcript, until=row[0])
+        measured = agent_measure.measure(transcript, until=row[0], role=role_name(row[3]))
         if measured is None:
             return False
         now, before = (measured["answers"], measured["output"]), (row[1] or 0, row[2] or 0)
