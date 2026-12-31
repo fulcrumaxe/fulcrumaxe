@@ -10,6 +10,7 @@ overwrite. It keeps the script in its own tree and names it in
   "post_merge_dir": "scripts/local/post-merge.d",
   "start_the_day_dir": "scripts/local/start-the-day.d",
   "routing_ledger": "scripts/local/routing-ledger.json",
+  "gate1_checker": "scripts/local/check-gate1.sh",
   "timeout_seconds": 300
 }
 ```
@@ -26,6 +27,7 @@ script is skipped with a warning.
 | Setting | Kind | If it fails, or is named and missing |
 |---|---|---|
 | `test_router` | check | the test run is refused |
+| `gate1_checker` | check | the receipt it would vouch for is refused |
 | `plane_mirror_scan_hook` | check | the push is refused |
 | `post_merge_dir` | report | said, and the run goes on |
 | `start_the_day_dir` | report | said, and the run goes on |
@@ -45,6 +47,27 @@ The router adds coverage and replaces none. It can take a file that no engine
 suite claims, or one that was going to the project's test command; when it takes
 all of those, that command is not run. It cannot take an engine file,
 `config.json` or itself.
+
+## gate1_checker
+
+For a project that records Gate 1 from somewhere else, such as its own CI
+runs. The engine does not write such a receipt: the project's script does, at
+the engine's receipt path, as JSON with `"source": "<name>"` and
+`"caller": {"pr": N, "repo": "owner/name", "pr_head_sha": "<sha>"}`; other keys
+are its own. Without this setting such a receipt is refused.
+
+At every check the engine runs `bash <script> <repo> <pr> <head-sha> <base-sha>
+<receipt-path>`, where the base sha is the tip of the base branch now. It must
+exit 0 and print exactly one object, with these values back:
+
+```json
+{"ok": true, "repo": "owner/name", "pr": 7, "head_sha": "…", "base_sha": "…", "receipt": "…"}
+```
+
+Its own messages go to stderr. The engine's rules stay: the pull request is open
+at that head, nothing records a partial run, and its body does not say Gate 1
+N/A. A merge says which checker vouched and writes a `gate1_external_checker`
+audit row. What the checker accepts is the project's responsibility.
 
 ## The scan hook
 
@@ -94,7 +117,9 @@ test command of its own. With one, that command takes every file, so this line
 is all there is and the reviewer decides.
 
 A deleted test script, or the old name of a renamed one, runs nothing and needs
-cover like any file no test claims. Not covered: names that differ only in upper
+cover like any file no test claims. The merge check says "this change removes
+tests: ..." for those, pytest files too, also in `notice`; it says "was not
+checked" where it cannot work out what runs after the merge. Not covered: names that differ only in upper
 and lower case count as different files, though a Mac's disk treats them as one.
 
 A change with no tested file needs every file covered. When a test covers some

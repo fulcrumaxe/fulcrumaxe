@@ -74,6 +74,11 @@ _assert_eq "and said" 'this change alters what runs on your computer after the m
 run tests/test_new.sh tests/test_old.sh
 _assert_eq "a renamed test script passes ($SAID)" "0 ok" "$STATE"
 _assert_eq "the old name is listed" '["tests/test_old.sh"]' "$(recorded no_test_covers)"
+_assert_eq "and said as removed" 'this change removes tests: "tests/test_old.sh"' "$GATE1_RECEIPT_CHECK_NOTICE"
+
+run tests/test_new.sh tests/test_gone.py
+_assert_eq "a removed pytest file is said too" 'this change removes tests: "tests/test_gone.py"' \
+  "$GATE1_RECEIPT_CHECK_NOTICE"
 
 # Without a receipt (the forced merge asks too) the pull request names the files.
 rm -rf "$TMP/state/gate1-receipts"
