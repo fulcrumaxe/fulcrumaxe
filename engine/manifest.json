@@ -72,7 +72,7 @@
     "scripts/build-public-seed.sh": "031d94f7f76ccd1bdef657262c171781aeda4f4256f8cc67068231ee0b50b04b",
     "scripts/capture-proof.sh": "b4cef46fa8cea1fcf487e9365e9f0ca26c29e0f21556aecdaad530e9fc56ceb6",
     "scripts/check-bun-test-timeout.sh": "e2331c8810b534d48165f9bb01338ec259fcd2dd0135d31ea0ba61a9c00bd988",
-    "scripts/check-forbidden-identifiers.sh": "15b9fadbb106e1bc817c1040f43f3cbfa271372ff59d3e498aebec6bbbfe1a6f",
+    "scripts/check-forbidden-identifiers.sh": "48d701fe5118492472599a2a1de5c41736dcff83d3bc794bd0069134ef0559f9",
     "scripts/check-no-hardcoded-checkout-paths.sh": "08e8a2d07c0cf5a2e57b77cacb558ef4a4a329f8052810a9862bdfae7d6195fd",
     "scripts/check-pr-cli-touched.sh": "7533cb0bbc40807ad53a750a79354eec6a37db865964eef50199aa84697dadd4",
     "scripts/check-pr-dashboard-touched.sh": "d9dbadc5413f972e9ec9933a6ba682422b6fe5ad045630096c71d7a63757fce9",
