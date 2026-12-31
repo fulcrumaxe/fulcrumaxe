@@ -89,10 +89,9 @@ echo
 # 2. Runtime — extract the real record_many block and execute it for real.
 # ---------------------------------------------------------------------------
 #
-# The block is delimited by the ONE unquoted `python3 - <<PYEOF` heredoc in
-# the file (the AC-scoring heredoc that used to sit above it used a QUOTED
-# delimiter, <<'PYEOF', and is gone). Extracting rather than retyping means
-# this test exercises the exact code the hook ships, not a paraphrase of it.
+# The block is the heredoc whose python3 line starts with the _PMH_REPO_ROOT=
+# assignment. Extracting rather than retyping means this test exercises the
+# exact code the hook ships, not a paraphrase of it.
 
 STATE_DIR="$(mktemp -d)"
 BLOCK_FILE="$(mktemp)"
@@ -104,7 +103,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-sed -n '/^  python3 - <<PYEOF$/,/^PYEOF$/p' "$HOOK" > "$BLOCK_FILE"
+sed -n '/^  _PMH_REPO_ROOT=.*python3 - <<.PYEOF.$/,/^PYEOF$/p' "$HOOK" > "$BLOCK_FILE"
 
 if [[ -s "$BLOCK_FILE" ]]; then
   pass "extracted the stats_metrics record_many block from the hook ($(wc -l < "$BLOCK_FILE" | tr -d ' ') lines)"
