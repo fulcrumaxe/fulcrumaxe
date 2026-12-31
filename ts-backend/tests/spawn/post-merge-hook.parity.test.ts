@@ -330,7 +330,7 @@ describe("post-merge-hook parity", () => {
     const all = lines.join("");
     expect(all).toContain("[post-merge-hook] stats: time_to_merge=");
     expect(all).toContain("fix_cycles=2");
-    expect(all).toContain("cost=0.0420");
+    expect(all).toContain("estimated_ai_use=0.0420");
     expect(all).toContain("[post-merge-hook] stats: fix_rounds_per_pr=2");
   });
 
