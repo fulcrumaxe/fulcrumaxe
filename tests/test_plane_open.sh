@@ -68,18 +68,20 @@ while [[ $# -gt 0 ]]; do
 done
 case "$verb" in
   list)
-    while read -r n h b s; do
+    # A fifth column is the head a pull request had; without it, the branch's.
+    while read -r n h b s x; do
       [[ -z "$head" || "$h" == "$head" ]] || continue
       [[ -z "$base" || "$b" == "$base" ]] || continue
       [[ -z "$state" || "$s" == "$state" ]] || continue
       case "$field" in
         number) echo "$n" ;;
         baseRefName) echo "$b" ;;
-        headRefOid) git -C "$GH_PUB" rev-parse "refs/heads/$h" ;;
+        headRefOid) if [[ -n "$x" ]]; then echo "$x"; else git -C "$GH_PUB" rev-parse "refs/heads/$h"; fi ;;
       esac
-      break
+      [[ "$field" == headRefOid && "$s" == merged ]] || break
     done <"$GH_ROWS" ;;
   create)
+    [[ -z "${GH_FAIL_CREATE:-}" ]] || { echo "gh: create failed" >&2; exit 1; }
     n=$(($(wc -l <"$GH_ROWS") + 1))
     echo "$n $head $base open" >>"$GH_ROWS"
     echo "https://example.test/pull/$n" ;;
@@ -166,6 +168,60 @@ _assert_eq "rebase: succeeds after the merge" "0" "$RC"
 _assert_eq "rebase: on the new main" "$MERGED" "$(git -C "$PUB" rev-parse child^)"
 _assert_eq "rebase: the base is main now" "child main open" "$(row 2)"
 _assert_eq "rebase: the parent's change stays" "ONE TWO THREE " "$(show child apps/a.txt)"
+
+# stacked <parent> <child> — the parent adds a line, the child changes that line.
+stacked() {
+  open "$1" --no-base-gap "apps/a.txt=$(file p 'ONE\nTWO\nTHREE\nfour\n')"
+  git -C "$W" fetch -q code-plane
+  open "$2" --stack-on "$1" --base-ref "$(tip "$1")" "apps/a.txt=$(file c 'ONE\nTWO\nTHREE\nFOUR\n')"
+}
+# squashed <branch> — the public main becomes <branch>'s tree, as one commit.
+squashed() {
+  git -C "$W" fetch -q code-plane
+  git -C "$W" read-tree "$(tip "$1")"
+  MERGED="$(git -C "$W" commit-tree "$(git -C "$W" write-tree)" -p "$(tip main)" -m "$1, squashed")"
+  git -C "$W" push -q "$PUB" "$MERGED:refs/heads/main"
+  sed -i "s/^\([0-9]*\) $1 main open\$/\1 $1 main merged/" "$GH_ROWS"
+}
+
+# A child that edits its parent's line, moved onto main after the squash merge.
+stacked p2 c2
+_assert_eq "edit: stacked" "0" "$RC"
+OLD_PARENT="$(tip p2)"
+squashed p2
+open c2 --rebase-onto-main --force --base-ref "$OLD_PARENT" "apps/a.txt=$TMP/c"
+_assert_eq "edit: moved onto main" "0" "$RC"
+_assert_eq "edit: the child's line is kept" "ONE TWO THREE FOUR " "$(show c2 apps/a.txt)"
+_assert_eq "edit: one commit on the new main" "$MERGED" "$(git -C "$PUB" rev-parse c2^)"
+_assert_eq "edit: the parent's commit is not called an addition" "" "$(grep 'commits (newest' "$TMP/err")"
+git -C "$PUB" update-ref refs/heads/main "$BASE"
+
+# An older pull request with the parent's branch name, merged, proves nothing.
+stacked p3 c3
+echo "90 p3 main merged $BASE" >>"$GH_ROWS"
+open c3 --rebase-onto-main --force --base-ref "$(tip p3)" "apps/a.txt=$TMP/c"
+_assert_eq "same name: the open parent is not taken for merged" "2" "$RC"
+_assert_contains "same name: says so" "has not merged" "$OUT"
+
+# Somebody adds a commit to the child, and the parent is rebuilt.
+stacked p4 c4
+git -C "$W" fetch -q code-plane
+WEB="$(git -C "$W" commit-tree "$(tip c4)^{tree}" -p "$(tip c4)" -m 'from the web')"
+git -C "$W" push -q "$PUB" "$WEB:refs/heads/c4"
+open p4 --no-base-gap --force "apps/a.txt=$(file p 'ONE\nTWO\nTHREE\nfour\nfive\n')"
+git -C "$W" fetch -q code-plane
+open c4 --stack-on p4 --base-ref "$(tip p4)" --force "apps/a.txt=$(file c 'ONE\nTWO\nTHREE\nFOUR\nfive\n')"
+_assert_eq "web: nothing is overwritten" "1" "$RC"
+_assert_contains "web: the added commit is named" "holds 2 commits (newest ${WEB:0:12})" "$OUT"
+_assert_eq "web: the branch is untouched" "$WEB" "$(tip c4)"
+
+# The pull request cannot be opened after the push.
+GH_FAIL_CREATE=1 open p5 --no-base-gap "apps/b.txt=$TMP/new"
+_assert_eq "create fails: not a success" "1" "$RC"
+_assert_contains "create fails: says how to finish" "run the same command with --force" "$OUT"
+open p5 --no-base-gap --force "apps/b.txt=$TMP/new"
+_assert_eq "create fails: and that finishes it" "0" "$RC"
+MERGED="$(tip main)"
 
 # ── only where the project mirrors ───────────────────────────────────────────
 config '{"code_repo": "acme/public"}'

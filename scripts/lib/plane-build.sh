@@ -8,10 +8,13 @@
 #       the fetched tip of an open pull request's branch, to stack on; refused
 #       in a project that does not mirror.
 #   plane-build.sh guard <target-sha> <branch> <default-branch>
-#       [--stack-on <parent-branch>] [--allow-revert <path>]... -- <repo-path>=<local-file>...
-#       fresh (or, stacked, <target-sha> is the parent's tip), then: a rebuild of an existing branch must not drop lines the
-#       base gained since the branch's last commit was built. A deletion is
-#       given as <repo-path>=/dev/null.
+#       [--rebasing] [--stack-on <parent-branch>] [--allow-revert <path>]... -- <repo-path>=<local-file>...
+#       fresh (or, stacked, <target-sha> is the parent's tip), then: a rebuild
+#       of an existing branch must not drop lines the base gained since the
+#       branch's last commit was built. A deletion is given as
+#       <repo-path>=/dev/null. Stacked, and with --rebasing (the move onto the
+#       default branch after the parent was merged), that old base is the parent
+#       of the commit this worktree last pushed there (else of the branch's tip).
 #
 # Exit 0 fine, 1 refused, 5 refused (project), 7 the remote cannot be asked,
 # 8 stale rebuild.
@@ -232,7 +235,12 @@ _pb_stack_tip() {
 _pb_guard() {
   local target="$1" branch="$2" default="$3" remote prev prev_parent path file
   local old_blob new_blob counts gained missing removed revived ar allowed stale=0 parent="" tip
+  local rebasing=false own record
   shift 3
+  if [[ "${1:-}" == --rebasing ]]; then
+    rebasing=true
+    shift
+  fi
   if [[ "${1:-}" == --stack-on ]]; then
     parent="$2"
     shift 2
@@ -270,10 +278,15 @@ _pb_guard() {
   # of the base (a commit added to it since), there is nothing to take back.
   prev_parent="$(git merge-base "$prev" "$target")" || { _pb_err "'$branch' and the base share no history — refusing"; return 1; }
   [[ "$prev_parent" != "$target" ]] || { _pb_name_extra "$prev_parent" "$prev" "$branch"; return 0; }
-  # Stacked, the previous commit sits on the parent's old tip, which a rebuilt
-  # parent left behind: its own parent is the old base.
-  if [[ -n "$parent" ]]; then
-    prev_parent="$(git rev-parse -q --verify "${prev}^1^{commit}")" || return 0
+  # Stacked, or moving onto the default branch after the parent was merged, the
+  # previous commit sits on the parent's old tip, which the base no longer holds:
+  # that tip is the old base. It is the parent of what was built here; a commit
+  # somebody added on top is named below instead of being taken for the base.
+  if [[ -n "$parent" || "$rebasing" == true ]]; then
+    own="$prev"
+    record="$(git rev-parse -q --verify "refs/worktree/code-plane-pr/pushed/${branch}^{commit}" || true)"
+    if [[ -n "$record" ]] && git merge-base --is-ancestor "$record" "$prev"; then own="$record"; fi
+    prev_parent="$(git rev-parse -q --verify "${own}^1^{commit}")" || return 0
   fi
   _pb_name_extra "$prev_parent" "$prev" "$branch"
   for file in "$@"; do
@@ -306,6 +319,11 @@ _pb_guard() {
       fi
     done
   done
+  # Without this worktree's record of its push, an added commit cannot be told
+  # apart, so say what the branch's newest one is.
+  if [[ "$stale" -ne 0 && ( -n "$parent" || "$rebasing" == true ) ]]; then
+    _pb_err "the newest commit on '$branch' is $(git log -1 --format='%h by %an: %s' "$prev" | tr -d '[:cntrl:]' | cut -c1-160); if somebody else added it, take it over first"
+  fi
   return "$stale"
 }
 
