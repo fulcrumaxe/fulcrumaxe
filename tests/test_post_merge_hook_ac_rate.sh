@@ -196,7 +196,7 @@ echo
 # proving check 2 above is sensitive rather than trivially true (e.g. because
 # the DB path was wrong, or record_many() silently swallowed everything).
 
-sed 's/{"metric": "time_to_merge_seconds",              "value": elapsed,           "unit": "seconds", "tags": tags, "source": "post-merge-hook"},/&\n    {"metric": "acceptance_criteria_pass_rate", "value": 1.0, "unit": "ratio", "tags": tags, "source": "post-merge-hook"},/' \
+sed 's/{"metric": "time_to_merge_seconds",              "value": elapsed,           "unit": "seconds", "tags": tags, "source": "post-merge-hook".*},/&\n    {"metric": "acceptance_criteria_pass_rate", "value": 1.0, "unit": "ratio", "tags": tags, "source": "post-merge-hook"},/' \
   "$BLOCK_FILE" > "$BLOCK_FILE.mutated"
 
 if diff -q "$BLOCK_FILE" "$BLOCK_FILE.mutated" > /dev/null 2>&1; then
