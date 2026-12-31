@@ -752,10 +752,8 @@ while IFS= read -r line; do
         continue
         ;;
       '+++ "'*)
-        if [[ -n "$COMMIT_SHA" ]]; then
-          echo "FAIL: a path in the diff is quoted by git (a quote, backslash or control character) and cannot be scanned: refused"
-          HITS=$((HITS + 1))
-        fi
+        echo "FAIL: a path in the diff is quoted by git (a quote, backslash or control character) and cannot be scanned: refused"
+        HITS=$((HITS + 1))
         continue
         ;;
       "+++ b/"*)
@@ -811,6 +809,11 @@ fi
 # stay out. Read-only: no `git add -N`, nothing here touches the index.
 while IFS= read -r untracked; do
   [[ -z "$untracked" ]] && continue
+  if [[ "$untracked" == '"'* ]]; then
+    echo "FAIL: an untracked file's name is quoted by git (a quote, backslash or control character) and cannot be scanned: refused: $untracked"
+    HITS=$((HITS + 1))
+    continue
+  fi
   is_excluded_path "$untracked" && continue
   # -I makes grep report nothing for binary files, so they are skipped.
   [[ -n "$(grep -Ilm1 '' -- "$REPO_ROOT/$untracked" 2>/dev/null)" ]] || continue
@@ -828,7 +831,7 @@ while IFS= read -r untracked; do
   done < "$REPO_ROOT/$untracked"
 done < <(
   # Commit and text mode never read the working tree.
-  [[ -n "$COMMIT_SHA" || "$TEXT_ONLY" -eq 1 ]] || git -C "$REPO_ROOT" ls-files --others --exclude-standard 2>/dev/null
+  [[ -n "$COMMIT_SHA" || "$TEXT_ONLY" -eq 1 ]] || git -C "$REPO_ROOT" -c core.quotepath=off ls-files --others --exclude-standard 2>/dev/null
 )
 
 for text_spec in "${TEXT_SPECS[@]}"; do

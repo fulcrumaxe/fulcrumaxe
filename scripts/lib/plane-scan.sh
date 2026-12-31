@@ -78,17 +78,13 @@ _ps_is_private() {
   return 1
 }
 
-# _ps_changed_paths <sha> <base> — in a mirroring project: nothing added or
-# changed on the private list, no copy of a private file, no change to the scan
-# hook. A list that is missing, empty or malformed refuses.
-_ps_changed_paths() {
-  local sha="$1" base="$2" root ref meta path rec blob status hook listed hit=0
-  local -A private=() public=()
+# _ps_private_blobs — fills the caller's `private` map (blob to path) with the
+# content of the private files, in the checkout and on the private main.
+_ps_private_blobs() {
+  local root ref rec path blob listed
   root="$(fx_own_project_root)"
   pp_overlay_load "$root/$PP_OVERLAY_PATH" || { _ps_err "$PP_ERR — refusing"; return 5; }
-  hook="$(_repo_config_field plane_mirror_scan_hook)"
   listed="$(mktemp)" || return 5
-  # The content of private files, in the checkout and on the private main.
   for ref in HEAD "refs/remotes/${PP_PRIVATE_REMOTE:-origin}/${PP_PRIVATE_BRANCH:-main}"; do
     git rev-parse -q --verify "$ref^{commit}" >/dev/null || continue
     git ls-tree -r -z --full-tree "$ref" >"$listed" || { rm -f "$listed"; _ps_err "cannot list $ref — refusing"; return 5; }
@@ -99,6 +95,34 @@ _ps_changed_paths() {
       private["${blob##* }"]="$path"
     done <"$listed"
   done
+  rm -f "$listed"
+}
+
+# _ps_text_copies <label>=<file>... — a title or body that is a private file,
+# byte for byte, is refused like a file that is one.
+_ps_text_copies() {
+  local -A private=()
+  local spec blob empty
+  _ps_private_blobs || return 5
+  empty="$(git hash-object -t blob /dev/null)"
+  for spec in "$@"; do
+    blob="$(git hash-object --no-filters -- "${spec#*=}")" || { _ps_err "cannot read ${spec%%=*} — refusing"; return 5; }
+    if [[ "$blob" != "$empty" && -n "${private[$blob]:-}" ]]; then
+      _ps_err "${spec%%=*} holds the content of the private file ${private[$blob]} — refusing"
+      return 5
+    fi
+  done
+}
+
+# _ps_changed_paths <sha> <base> — in a mirroring project: nothing added or
+# changed on the private list, no copy of a private file, no change to the scan
+# hook. A list that is missing, empty or malformed refuses.
+_ps_changed_paths() {
+  local sha="$1" base="$2" meta path rec blob status hook listed hit=0
+  local -A private=() public=()
+  _ps_private_blobs || return 5
+  hook="$(_repo_config_field plane_mirror_scan_hook)"
+  listed="$(mktemp)" || return 5
   # What the public repository already has is no secret.
   git ls-tree -r -z --full-tree "$base" >"$listed" || { rm -f "$listed"; _ps_err "cannot list the base — refusing"; return 5; }
   while IFS= read -r -d '' rec; do
@@ -245,6 +269,7 @@ ps_main() {
       [[ $# -gt 0 ]] || { _ps_err "text: nothing to scan"; return 5; }
       local -a args=()
       for spec in "$@"; do args+=(--text "$spec"); done
+      [[ "$mirror" -ne 0 ]] || _ps_text_copies "$@" || return 5
       _ps_scan "${args[@]}"
       ;;
     *)
