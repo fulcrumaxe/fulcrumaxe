@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tests/test_read_discussion.sh - scripts/lib/read_discussion.py, and the rule
 # that no script hands Discussion text to an interpreter through the
-# environment or the command line (D#101 HOOK-PAGINATION).
+# environment or the command line.
 #
 # The reader pages a Discussion's comments 100 at a time and prints one merged
 # JSON document with a `complete` flag. Cases below use ~2.5 KB comments so a
@@ -35,7 +35,7 @@ read_case() {
   DOC=$(PATH="$MOCK_BIN:$PATH" MOCK_PAGES_DIR="$pages" MOCK_GH_LOG="$WORK/gh.log" \
     MOCK_FAIL_PAGE="${MOCK_FAIL_PAGE:-}" MOCK_BAD_PAGE="${MOCK_BAD_PAGE:-}" \
     MOCK_NULL_CURSOR="${MOCK_NULL_CURSOR:-}" MOCK_DISC_BODY="spec body" \
-    python3 "$READER" 7 --repo fulcrumaxe/cloud "$@" 2>/dev/null)
+    python3 "$READER" 7 --repo example/project "$@" 2>/dev/null)
   RC=$?
   set -e
 }
@@ -92,7 +92,7 @@ _assert_eq "--with-authors asks for author, createdAt and url" "yes" \
   "$(grep -q 'author { login } createdAt url' "$WORK/gh.log" && echo yes || echo no)"
 
 set +e
-python3 "$READER" not-a-number --repo fulcrumaxe/cloud >/dev/null 2>&1
+python3 "$READER" not-a-number --repo example/project >/dev/null 2>&1
 RC=$?
 set -e
 _assert_eq "non-numeric discussion number is a usage error" "2" "$RC"

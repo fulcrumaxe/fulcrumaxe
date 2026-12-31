@@ -1,6 +1,6 @@
 """scripts/tests/test_auto_plan_exported_out.py
 
-Regression test for D#16: inside the nix dev shell, `out` is exported
+Regression test: inside the nix dev shell, `out` is exported
 (`out=/…/outputs/out`). `scripts/auto-plan.sh`'s `spec_ready_backlog()` used
 to do `local out; out=$(gh api graphql …)`. Bash's `local` keeps the export
 attribute of an already-exported name, so the whole GraphQL response landed
@@ -112,7 +112,7 @@ def _run_auto_plan(tmp_path: Path, payload_text: str, date: str) -> tuple[int, s
     env["PATH"] = f"{bin_dir}:{env.get('PATH', '')}"
     # The precondition that triggers the bug: `out` exported in the
     # environment auto-plan.sh's own shell inherits, exactly as the nix dev
-    # shell exports it (D#16).
+    # shell exports it.
     env["out"] = "/nix/store/stub-outputs-path/out"
 
     try:
