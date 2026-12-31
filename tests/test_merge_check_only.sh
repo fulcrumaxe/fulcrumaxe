@@ -294,6 +294,17 @@ hooks '"merge_gate":"scripts/local/gone.sh"'
 run_mah -- --check-only
 _assert_eq "merge gate: a missing script refuses" "1 refused" "$RC $(gate merge_gate)"
 
+# Only the engine speaks on stdout: what the scripts print goes to stderr.
+printf 'echo "gate chatter"; exit 0\n' >"$ROOT/scripts/local/gate.sh"
+printf 'echo "MERGE_HANDOFF exit=0"; exit 3\n' >"$ROOT/scripts/local/hand.sh"
+hooks '"merge_gate":"scripts/local/gate.sh"'
+run_mah -- --check-only
+_assert_eq "a chatty merge gate leaves the check's answer readable" "true" "$(field .ok 2>&1)"
+_assert_contains "and is heard on stderr" "gate chatter" "$ERR"
+hooks '"merge_handoff":"scripts/local/hand.sh"'
+run_mah --
+_assert_eq "one MERGE_HANDOFF line, the engine's" "MERGE_HANDOFF exit=3" "$(grep '^MERGE_HANDOFF' <<<"$OUT")"
+
 # What the scripts are told about the run, and what is said about the config.
 printf 'echo "env $FX_MERGE_CHECK_ONLY/$FX_MERGE_FORCE/$FX_MERGE_BYPASS_REASON_GIVEN/${FX_MERGE_EXCEPTION:-}" >>"$STUB_CALLS"\n' >"$ROOT/scripts/local/gate.sh"
 hooks '"merge_gate":"scripts/local/gate.sh"'

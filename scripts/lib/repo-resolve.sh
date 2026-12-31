@@ -91,6 +91,18 @@ _resolve_repo() {
   return 1
 }
 
+# _repo_project_allows SLUG -- 1 when this project's project.json names another
+# repo, or cannot be read. 0 when it names SLUG (any case), names none, or is
+# not there.
+_repo_project_allows() {
+  local file
+  file="$(_repo_project_root)/.autonomous-team/project.json"
+  [[ -e "$file" ]] || return 0
+  python3 -I -c 'import json,sys
+named = json.load(open(sys.argv[1])).get("repo", "")
+sys.exit(0 if isinstance(named, str) and named.strip().lower() in ("", sys.argv[2].strip().lower()) else 1)' "$file" "$1" 2>/dev/null
+}
+
 # --- Two names, one value ----------------------------------------------------
 #
 # Code, PRs and CI are moving to a public repo while Discussions stay in the

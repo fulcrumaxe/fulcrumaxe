@@ -131,6 +131,17 @@ done
 cp "$WORK/config.keep" "$P/.autonomous-team/config.json"
 rm "$P/no.sh"
 
+# Only the helper's plain "no" (status 1) lets a loop go on: not a helper that
+# lacks the function, and not one that fails some other way.
+cp "$P/scripts/lib/project-hooks.sh" "$WORK/hooks.keep"
+for broken in 'unset -f ph_loop_refuses' 'ph_loop_refuses() { return 2; }'; do
+  printf '\n%s\n' "$broken" >>"$P/scripts/lib/project-hooks.sh"
+  for loop in step5 team_lead; do
+    "$loop"; expect "$loop: no merge after '$broken'" 0
+  done
+  cp "$WORK/hooks.keep" "$P/scripts/lib/project-hooks.sh"
+done
+
 # The team-lead loop has no test mode: a result handed in through the environment
 # is not one, whatever STEP5_TEST_MODE says.
 rm -rf "$AUTONOMOUS_TEAM_STATE_DIR/gate1-receipts"

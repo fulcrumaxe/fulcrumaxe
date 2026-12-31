@@ -804,7 +804,8 @@ fi
 if [[ -n "$_MERGE_GATE" ]]; then
   mc_gate merge_gate
   _HOOK_RC=0
-  ph_run "$TRUSTED_ROOT" "$_MERGE_GATE" "$_PR_REPO" "$PR" "$_HEAD" "${_RESOLVED_DISC:-}" "$PR_PLANE_NAME" </dev/null || _HOOK_RC=$?
+  # Stdout is the engine's alone (the check's answer, MERGE_HANDOFF).
+  ph_run "$TRUSTED_ROOT" "$_MERGE_GATE" "$_PR_REPO" "$PR" "$_HEAD" "${_RESOLVED_DISC:-}" "$PR_PLANE_NAME" </dev/null >&2 || _HOOK_RC=$?
   if [[ "$_HOOK_RC" -ne 0 ]]; then
     echo "[merge-and-hook] ERROR: the project's merge gate refused PR #$PR (exit $_HOOK_RC; 124 = time limit)." >&2
     ci_write_audit "merge_gate_block" "$PR" "$_HEAD" "" "" "project merge gate exit $_HOOK_RC"
@@ -886,7 +887,7 @@ if [[ -n "$_HANDOFF" ]]; then
   _cloud_decide_gate
   _require_same_head
   _HOOK_RC=0
-  ph_run "$TRUSTED_ROOT" "$_HANDOFF" "$_PR_REPO" "$PR" "$_MERGE_SHA" "${_RESOLVED_DISC:-}" "$PR_PLANE_NAME" </dev/null || _HOOK_RC=$?
+  ph_run "$TRUSTED_ROOT" "$_HANDOFF" "$_PR_REPO" "$PR" "$_MERGE_SHA" "${_RESOLVED_DISC:-}" "$PR_PLANE_NAME" </dev/null >&2 || _HOOK_RC=$?
   if [[ "$_HOOK_RC" -eq 0 || "$_HOOK_RC" -eq 3 ]]; then
     ci_write_audit "merge_handoff" "$PR" "$_MERGE_SHA" "" "" "handed to the project's script (exit $_HOOK_RC)"
     echo "[merge-and-hook] PR #$PR at $_MERGE_SHA handed to the project's merge script (exit $_HOOK_RC); not merged here." >&2

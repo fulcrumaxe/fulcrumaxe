@@ -1892,10 +1892,13 @@ ${_ci_gate_detail}"
           _CLOUD_GATE_RC=0
           # A project's own merge gate or handoff: this loop goes past both.
           if [ -z "$TESTS_FAILED_REASON" ]; then
-            if ! source "$SCRIPT_DIR/lib/project-hooks.sh"; then
-              TESTS_FAILED_REASON="the project's settings cannot be read"
-            elif _HOOKS_WHY="$(ph_loop_refuses "$TRUSTED_ROOT")"; then
-              TESTS_FAILED_REASON="$_HOOKS_WHY"
+            # Only its plain "no", status 1, lets the loop go on.
+            _HOOKS_WHY="" _HOOKS_RC=0
+            if source "$SCRIPT_DIR/lib/project-hooks.sh"; then
+              _HOOKS_WHY="$(ph_loop_refuses "$TRUSTED_ROOT")" || _HOOKS_RC=$?
+            fi
+            if [ "$_HOOKS_RC" -ne 1 ]; then
+              TESTS_FAILED_REASON="${_HOOKS_WHY:-the settings of the project cannot be read}"
             fi
           fi
           if [ -n "$TESTS_FAILED_REASON" ]; then

@@ -24,17 +24,10 @@ _guard_repo() {
     _log "ERROR: no repo resolved — nothing sent"
     exit 3
   fi
-  local file
-  file="$(_repo_project_root)/.autonomous-team/project.json"
-  [[ -e "$file" ]] || return 0
-  python3 - "$file" "$REPO" <<'PY' || { _log "ERROR: $file does not allow writing to '$REPO' — nothing sent"; exit 3; }
-import json, sys
-
-with open(sys.argv[1]) as f:
-    data = json.load(f)
-named = data.get("repo", "")
-sys.exit(0 if isinstance(named, str) and named.strip().lower() in ("", sys.argv[2].strip().lower()) else 1)
-PY
+  if ! _repo_project_allows "$REPO"; then
+    _log "ERROR: project.json does not allow writing to '$REPO' — nothing sent"
+    exit 3
+  fi
 }
 _guard_repo
 
