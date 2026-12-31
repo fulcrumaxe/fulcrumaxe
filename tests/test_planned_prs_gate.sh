@@ -69,6 +69,11 @@ JSON
 {"id":"D_104","body":"<!-- STATUS:SPEC_READY -->\n\n## Spec\nNo frontmatter anywhere.","comments":{"pageInfo":{"hasNextPage":true},"nodes":[{"body":"page 1 of many, no field here"}]}}
 JSON
     ;;
+  *"discussion(number:105)"*)
+    cat <<'JSON'
+{"body":"planned_prs: 1","comments":{"pageInfo":{"hasNextPage":false},"nodes":[]}}
+JSON
+    ;;
   *)
     echo '{}'
     ;;
@@ -164,6 +169,16 @@ if [[ "$MSG" == *"umbrella sub-PR, parent D#9000 owns planned_prs"* ]]; then
   _pass "override warning includes the stated reason"
 else
   _fail "override warning does not surface the reason: $MSG"
+fi
+
+echo ""
+echo "--- A reply without a node id: the decision does not need one ---"
+MSG=$(PATH="$STUBDIR:$PATH" planned_prs_gate_check 105 2>&1)
+RC=$?
+if [[ $RC -eq 0 ]]; then
+  _pass "discussion 105 (no id in the reply): gate passes on the declaration"
+else
+  _fail "discussion 105: expected pass, got rc=$RC: $MSG"
 fi
 
 rm -rf "$TMPDIR"

@@ -126,11 +126,9 @@ planned_prs_gate_check() {
   local disc_data
   disc_data=$(python3 "$_PLANNED_PRS_GATE_DIR/read_discussion.py" "$disc_num" --repo "$repo" 2>/dev/null) || disc_data=""
 
-  local disc_id=""
-  if [[ -n "$disc_data" ]]; then
-    disc_id=$(printf '%s' "$disc_data" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('id','') or '')" 2>/dev/null || echo "")
-  fi
-  if [[ -z "$disc_id" ]]; then
+  # `fetched` is the reader's word that at least one page arrived. The node id
+  # plays no part in this decision, so a reply without one does not refuse.
+  if ! printf '%s' "$disc_data" | python3 -c "import json,sys; sys.exit(0 if json.load(sys.stdin).get('fetched') is True else 1)" 2>/dev/null; then
     echo "planned_prs_gate_check: could not fetch Discussion #$disc_num (GraphQL read failed) — blocking spawn rather than trusting an unread Spec. Retry, or check GitHub API connectivity." >&2
     return 1
   fi

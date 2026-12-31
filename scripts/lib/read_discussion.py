@@ -135,6 +135,9 @@ def read_discussion(owner, name, number, with_authors=False):
 
     if doc is None:
         doc = {"id": "", "title": "", "body": "", "comments": {"nodes": [], "pageInfo": {}}}
+        doc["fetched"] = False
+    else:
+        doc["fetched"] = True
     if not complete:
         doc["comments"]["pageInfo"] = dict(doc["comments"]["pageInfo"], hasNextPage=True)
     doc["complete"] = complete
