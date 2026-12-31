@@ -162,14 +162,12 @@ else
   pass "no acceptance_criteria_pass_rate row was written by a real merge-shaped invocation"
 fi
 
-# The other 7 known metrics must still land — proves 2a isn't vacuous (e.g.
+# The other 5 known metrics must still land — proves 2a isn't vacuous (e.g.
 # the block silently failing, or writing to the wrong DB, would ALSO show 0
 # rows for the retired metric without proving anything).
 EXPECTED_OTHER=(
   time_to_merge_seconds
-  fix_cycle_count
   pr_file_conflict_score
-  spec_to_first_pr_latency_seconds
   reviewer_acceptance_latency_seconds
   fix_rounds_per_pr
   cost_per_merged_pr_usd
@@ -181,9 +179,9 @@ for m in "${EXPECTED_OTHER[@]}"; do
   fi
 done
 if [[ ${#MISSING[@]} -eq 0 ]]; then
-  pass "all 7 surviving metrics were written by the same invocation (proves the block genuinely ran)"
+  pass "all 5 surviving metrics were written by the same invocation (proves the block genuinely ran)"
 else
-  fail "all 7 surviving metrics were written by the same invocation — missing: ${MISSING[*]}"
+  fail "all 5 surviving metrics were written by the same invocation — missing: ${MISSING[*]}"
 fi
 
 echo

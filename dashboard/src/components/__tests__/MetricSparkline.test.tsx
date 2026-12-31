@@ -229,7 +229,7 @@ describe('MetricSparkline retired metric and sentinel rendering', () => {
   it('does not show a retired badge for a metric with no retirement record', () => {
     render(
       <MetricSparkline
-        label="spec_to_first_pr_latency_seconds"
+        label="reviewer_acceptance_latency_seconds"
         value={219}
         unit="seconds"
         series={[]}

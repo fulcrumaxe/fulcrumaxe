@@ -81,6 +81,16 @@ RETIRED_METRICS: dict[str, dict[str, str]] = {
             "criterion text. It never measured anything."
         ),
     },
+    "fix_cycle_count": {
+        "retired_by_pr": "444",
+        "retired_date": "2026-12-31",
+        "reason": "it repeated fix_rounds_per_pr, the same count under a second name.",
+    },
+    "spec_to_first_pr_latency_seconds": {
+        "retired_by_pr": "444",
+        "retired_date": "2026-12-31",
+        "reason": "nothing decided anything with it; rows already stored stay.",
+    },
 }
 
 

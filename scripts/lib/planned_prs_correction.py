@@ -97,6 +97,8 @@ _PLANNED_PRS_LINE_RE = re.compile(
 # present but its value overflows the digit cap" from "no anchored line at
 # all" so the warning can say which one happened.
 _PLANNED_PRS_OVERFLOW_RE = re.compile(r"^planned_prs:[ \t]*([0-9]+)\s*$", re.MULTILINE)
+# Any such line, whatever follows: enough to hold on when its author is unchecked.
+_PLANNED_PRS_ANY_LINE_RE = re.compile(r"^planned_prs:", re.MULTILINE)
 
 
 _FENCE_OPEN_RE = re.compile(r"^(`{3,}|~{3,})")
@@ -243,7 +245,7 @@ def resolve_correction_override(comments: Any, trust_set: Any) -> dict:
             best = (created_at, c_number, value, url)
 
     hold = None
-    if unreadable and best and unreadable[:2] > best[:2]:
+    if unreadable and (best is None or unreadable[:2] > best[:2]):
         hold = f"the newest Correction comment on planned_prs cannot be read: {unreadable[2]}"
     return {"planned_prs": best[2] if best else None, "comment_url": best[3] if best else None,
             "warnings": warnings, "hold": hold}
@@ -309,7 +311,7 @@ def judge(comments: list, trust_set: set, known: bool) -> dict:
         if login and login.casefold() in trusted:
             text.append(body)
         elif (_CORRECTION_HEADING_RE.match(_first_nonempty_line(body))
-              or _PLANNED_PRS_OVERFLOW_RE.search(body)):
+              or _PLANNED_PRS_ANY_LINE_RE.search(body)):  # words after it too
             unchecked.append(comment.get("url") or "a comment")
     if unchecked and not known:
         result["hold"] = ("the trust list could not be read, so the author of a planned_prs "
