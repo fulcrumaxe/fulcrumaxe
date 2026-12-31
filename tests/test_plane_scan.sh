@@ -119,7 +119,7 @@ PUB="$TMP/acme/public.git"
 git init -q --bare -b main "$PUB"
 git -C "$W" push -q "$PUB" "$BASE:refs/heads/main"
 git -C "$W" remote add code-plane "$PUB"
-PUSH_ON='{"plane_mirror": true, "code_repo": "acme/public", "plane_mirror_host": "local"}'
+PUSH_ON='{"plane_mirror": true, "repo": "acme/plans", "code_repo": "acme/public", "plane_mirror_host": "local"}'
 push() { RC=0; OUT="$(cd "$W" && bash scripts/lib/code-plane-pr.sh push --remote code-plane --branch work --commit "$1" --skip-guards test 2>&1)" || RC=$?; }
 pushed() { git -C "$PUB" rev-parse -q --verify refs/heads/work || echo none; }
 

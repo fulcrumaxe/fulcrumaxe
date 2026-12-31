@@ -49,6 +49,17 @@
 # line verbatim, so editing a pattern there without editing the exemption
 # is a hard failure rather than a silently stale exemption.
 #
+# PATH_EXEMPT. An optional rules-file block, === PATH_EXEMPT_START === ...
+# === PATH_EXEMPT_END ===, of `pattern<TAB>path-prefix<TAB>reason` lines. It
+# switches ONE pattern off for files under ONE directory prefix, and only in
+# the working-tree scan and only for files that already exist at the diff base:
+# a brand-new file under the prefix is still scanned. --commit and --text mode
+# have no exemptions: what is about to be published is scanned whole. The
+# pattern must be a FORBIDDEN_PATTERNS line verbatim (a stale entry is a hard
+# failure), the prefix ends in "/", and the reason is required.
+# --list-path-exemptions prints `filled-pattern<TAB>prefix` for a caller that
+# scans a whole tree with no base.
+#
 # COMMIT MODE (--commit <sha> --base <ref>). Scans only the lines that
 # `git diff <base> <sha>` adds, read from git objects: the working tree and the
 # index are never read. For a commit about to be pushed from a private checkout
@@ -97,6 +108,7 @@ GIT_ROOT="$(fx_own_project_root)"
 
 BASE_REF=""
 LIST_ONLY=0
+LIST_PATH_EXEMPT=0
 COMMIT_SHA=""
 TEXT_SPECS=()
 TEXT_ONLY=0
@@ -128,6 +140,11 @@ while [[ $# -gt 0 ]]; do
       ;;
     --list-patterns)
       LIST_ONLY=1
+      shift
+      ;;
+    --list-path-exemptions)
+      LIST_ONLY=1
+      LIST_PATH_EXEMPT=1
       shift
       ;;
     -h|--help)
@@ -417,6 +434,39 @@ while IFS= read -r t; do
   EXEMPT_RAW["$ex_pattern"]=1
 done < <(parse_block PREPUSH_EXEMPT)
 
+# --- PATH_EXEMPT ---
+# pattern<TAB>path-prefix<TAB>reason. See the header. Fail closed on every
+# malformed or stale line.
+PX_FILLED=()
+PX_PREFIX=()
+while IFS= read -r t; do
+  IFS=$'\t' read -r px_pattern px_prefix px_reason px_extra <<<"$t"
+  px_reason="$(trim "${px_reason:-}")"
+  if [[ -z "${px_pattern:-}" || -z "${px_prefix:-}" || -z "$px_reason" || -n "${px_extra:-}" ]]; then
+    echo "FAIL: malformed PATH_EXEMPT entry (need exactly pattern<TAB>path-prefix<TAB>reason, all non-empty): $t"
+    HITS=$((HITS + 1))
+    continue
+  fi
+  case "$px_prefix" in
+    */) ;;
+    *) echo "FAIL: PATH_EXEMPT prefix must end in '/': $px_prefix"; HITS=$((HITS + 1)); continue ;;
+  esac
+  case "$px_prefix" in
+    /*|*..*|*'*'*|*'?'*|*'['*) echo "FAIL: PATH_EXEMPT prefix must be a plain relative directory: $px_prefix"; HITS=$((HITS + 1)); continue ;;
+  esac
+  px_found=-1
+  for i in "${!RAW_PATTERNS[@]}"; do
+    [[ "${RAW_PATTERNS[$i]}" == "$px_pattern" ]] && { px_found=$i; break; }
+  done
+  if [[ "$px_found" -lt 0 ]]; then
+    echo "FAIL: PATH_EXEMPT names a pattern that is not in FORBIDDEN_PATTERNS verbatim (stale entry): $px_pattern"
+    HITS=$((HITS + 1))
+    continue
+  fi
+  PX_FILLED+=("${ALL_PATTERNS[$px_found]}")
+  PX_PREFIX+=("$px_prefix")
+done < <(parse_block PATH_EXEMPT)
+
 # Enforced = every forbidden pattern that is not explicitly exempt.
 # Default-enforce: a NEW pattern added to FORBIDDEN_PATTERNS is enforced
 # here with no registration step.
@@ -428,6 +478,10 @@ done
 
 if [[ "$LIST_ONLY" -eq 1 ]]; then
   [[ "$HITS" -gt 0 ]] && exit 1
+  if [[ "$LIST_PATH_EXEMPT" -eq 1 ]]; then
+    for i in "${!PX_FILLED[@]}"; do printf '%s\t%s\n' "${PX_FILLED[$i]}" "${PX_PREFIX[$i]}"; done
+    exit 0
+  fi
   printf '%s\n' "${PATTERNS[@]}"
   exit 0
 fi
@@ -776,6 +830,17 @@ if [[ "$ADDED_LINES" -gt 0 ]]; then
       if [[ -n "${ALLOWLIST_KEY[$hit_path:$hit_line]+x}" ]]; then
         continue
       fi
+      # PATH_EXEMPT: the working-tree scan only, and only for a file that
+      # already exists at the base.
+      px_skip=0
+      if [[ -z "$COMMIT_SHA" && "$TEXT_ONLY" -eq 0 ]]; then
+        for i in "${!PX_FILLED[@]}"; do
+          [[ "${PX_FILLED[$i]}" == "$pattern" && "$hit_path" == "${PX_PREFIX[$i]}"* ]] || continue
+          if git -C "$REPO_ROOT" cat-file -e "${BASE_REF}:${hit_path}" 2>/dev/null; then px_skip=1; fi
+          break
+        done
+      fi
+      [[ "$px_skip" -eq 1 ]] && continue
       echo "FAIL: forbidden identifier added at $hit_path:$hit_line [pattern: $(redact_self_login "$pattern")]"
       HITS=$((HITS + 1))
     done < "$GREP_OUT"

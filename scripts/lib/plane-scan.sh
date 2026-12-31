@@ -14,7 +14,7 @@
 # copy of a private file's content and no change to the project's scan hook;
 # always merge-conflict markers, then the forbidden-identifier rules and the
 # project's own scan over the added lines, the commit message, the changed file
-# names and the author and committer. The own scan is the script config.json
+# names and the whole commit header. The own scan is the script config.json
 # names in "plane_mirror_scan_hook" (a path inside the project, run with --commit
 # SHA --base SHA, or --text label=file ...), with a time limit
 # (PLANE_SCAN_HOOK_TIMEOUT seconds, 300). A check that is missing or cannot run
@@ -32,6 +32,7 @@ _ps_err() { echo "plane-scan: $1" >&2; }
 # show the checks something else than what gets pushed.
 _PS_DIFF=(-c core.quotepath=off diff-tree -r --no-renames --no-relative --no-textconv
   --no-ext-diff --no-color --ignore-submodules=none)
+_PS_MAX_BYTES=8000000
 
 # Raw conflict markers on added lines: names file and line, never the content.
 # Inside a hunk every "+"/"-" line is content, so an added "++ /dev/null" is not
@@ -71,7 +72,8 @@ _ps_is_private() {
     [[ "$lower" == "${entry,,}" ]] && return 0
   done
   for entry in ${PP_OVERLAY_PREFIXES[@]+"${PP_OVERLAY_PREFIXES[@]}"}; do
-    [[ "$lower" == "${entry,,}"* ]] && return 0
+    # A folder entry also covers a plain file or link of the folder's name.
+    [[ "$lower" == "${entry,,}"* || "$lower/" == "${entry,,}" ]] && return 0
   done
   return 1
 }
@@ -109,13 +111,37 @@ _ps_changed_paths() {
     _ps_err "could not list what the commit changes — refusing"
     return 5
   fi
+  local mode size
   while IFS= read -r -d '' meta && IFS= read -r -d '' path; do
-    read -r _ _ _ blob status <<<"$meta"
+    read -r _ mode _ blob status <<<"$meta"
+    if [[ "$status" != D ]]; then
+      if [[ "$path" == *[[:cntrl:]]* || "$path" == *'"'* || "$path" == *'\'* ]]; then
+        _ps_err "a path with a quote, backslash or control character cannot be scanned reliably — refusing: $(printf '%q' "$path")"
+        hit=5
+      fi
+      if [[ "/${path,,}/" == */.git/* ]]; then
+        _ps_err "a path inside .git is never published: $path"
+        hit=5
+      fi
+      # Too large to scan: refused before any scan reads it.
+      if [[ "$mode" != 160000 ]]; then
+        size="$(git cat-file -s "$blob")" || { _ps_err "cannot read $path — refusing"; hit=5; size=0; }
+        if [[ "$size" -gt "$_PS_MAX_BYTES" ]]; then
+          _ps_err "$path is over $_PS_MAX_BYTES bytes and cannot be scanned — refusing"
+          hit=5
+        fi
+      fi
+    fi
     if [[ -n "$hook" && "${path,,}" == "${hook,,}" ]]; then
       _ps_err "the commit changes the project's own scan ($hook), which would then check itself — refusing"
       hit=5
     fi
-    [[ "$status" == D ]] && continue
+    if [[ "$status" == D ]]; then
+      if _ps_is_private "$path"; then
+        _ps_err "note: $path is on the private list and is deleted here; the public repository's history still holds it"
+      fi
+      continue
+    fi
     if _ps_is_private "$path"; then
       _ps_err "private path, never published: $path"
       hit=5
@@ -179,9 +205,9 @@ _ps_commit() {
   # Published with it: the message, the file names, who made it, the branch.
   dir="$(mktemp -d)" || return 5
   git cat-file commit "$sha" | sed '1,/^$/d' >"$dir/message"
-  git cat-file commit "$sha" | sed '/^$/q' | LC_ALL=C grep -a -E '^(author|committer) ' >"$dir/identity"
+  git cat-file commit "$sha" | sed '/^$/q' >"$dir/header"
   git "${_PS_DIFF[@]}" --name-only "$base" "$sha" >"$dir/names" || rc=5
-  texts=(--text "commit-message=$dir/message" --text "identity=$dir/identity" --text "file-names=$dir/names")
+  texts=(--text "commit-message=$dir/message" --text "commit-header=$dir/header" --text "file-names=$dir/names")
   if [[ -n "$branch" ]]; then
     printf '%s\n' "$branch" >"$dir/branch"
     texts+=(--text "branch-name=$dir/branch")
@@ -201,6 +227,12 @@ ps_main() {
       [[ "$mirror" -eq 0 ]] || return 0
       sha="${1:?sha}"
       branch="${2:-}"
+      # Names that could be taken for the public default branch or a full ref.
+      case "$branch" in
+        main|master|HEAD|-*|refs/*|*/main|*/master)
+          _ps_err "refusing to push to '$branch'"
+          return 5 ;;
+      esac
       base="$(git rev-parse -q --verify "${sha}^")" || { _ps_err "the commit has no parent — refusing"; return 5; }
       set -- "$sha" "$base"
       ;&

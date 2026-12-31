@@ -22,7 +22,7 @@ _assert_contains() { if [[ "$3" == *"$2"* ]]; then _ok "$1"; else _no "$1" "miss
 
 # Built from parts so this file itself holds no hit.
 word="zebra""crossing"
-ON='{"plane_mirror": true, "code_repo": "acme/public", "plane_mirror_host": "local"}'
+ON='{"plane_mirror": true, "repo": "acme/plans", "code_repo": "acme/public", "plane_mirror_host": "local"}'
 HOOKED="${ON%\}}, \"plane_mirror_scan_hook\": \"notes/scan.sh\"}"
 
 # engine_into <dir> — the scripts under test.

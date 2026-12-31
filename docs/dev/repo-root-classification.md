@@ -12,8 +12,8 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 2012 |
-| project | 423 |
+| engine | 2013 |
+| project | 424 |
 | unclear | 1326 |
 | files | 712 |
 
@@ -184,7 +184,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/build-public-seed.sh | 6 | 2 | 1 |
 | scripts/capture-proof.sh | 9 | 1 | 1 |
 | scripts/check-bun-test-timeout.sh | 1 | 1 | 0 |
-| scripts/check-forbidden-identifiers.sh | 2 | 5 | 5 |
+| scripts/check-forbidden-identifiers.sh | 2 | 6 | 5 |
 | scripts/check-no-hardcoded-checkout-paths.sh | 1 | 1 | 0 |
 | scripts/check-prompt-drift.sh | 2 | 0 | 1 |
 | scripts/check-subsystems-index.sh | 3 | 0 | 1 |
@@ -435,7 +435,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_cleanup_pre_845_pm_dupes.py | 2 | 0 | 0 |
 | tests/test_cloud_merge_paths.py | 0 | 0 | 2 |
 | tests/test_code_copy.sh | 7 | 0 | 0 |
-| tests/test_code_plane_pr.sh | 25 | 3 | 5 |
+| tests/test_code_plane_pr.sh | 26 | 3 | 5 |
 | tests/test_codebase_index.py | 2 | 1 | 0 |
 | tests/test_coldstart_backlog_template.sh | 6 | 0 | 0 |
 | tests/test_coldstart_code_plane.sh | 1 | 0 | 1 |
