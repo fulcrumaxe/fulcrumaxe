@@ -111,6 +111,33 @@ scan commit "$SHA" "$BASE"
 _assert_eq "hook: a refusing one refuses" "5" "$RC"
 _assert_contains "hook: its words are shown" "plan figure" "$OUT"
 
+# ── code-plane-pr.sh push and scan run it ────────────────────────────────────
+cp "$SRC/scripts/lib/code-plane-pr.sh" "$W/scripts/lib/"
+PUB="$TMP/acme/public.git"
+git init -q --bare -b main "$PUB"
+git -C "$W" push -q "$PUB" "$BASE:refs/heads/main"
+git -C "$W" remote add code-plane "$PUB"
+PUSH_ON='{"plane_mirror": true, "code_repo": "acme/public", "plane_mirror_host": "local"}'
+push() { RC=0; OUT="$(cd "$W" && bash scripts/lib/code-plane-pr.sh push --remote code-plane --branch work --commit "$1" --skip-guards test 2>&1)" || RC=$?; }
+pushed() { git -C "$PUB" rev-parse -q --verify refs/heads/work || echo none; }
+
+commit_with apps/a.txt "$word\n"
+config "$PUSH_ON"
+push "$SHA"
+_assert_eq "code-plane-pr push: a forbidden line refuses" "5" "$RC"
+_assert_eq "code-plane-pr push: nothing reaches the public repository" "none" "$(pushed)"
+RC=0; OUT="$(cd "$W" && bash scripts/lib/code-plane-pr.sh scan "$SHA" "$BASE" 2>&1)" || RC=$?
+_assert_eq "code-plane-pr scan: the same checks alone" "5" "$RC"
+
+commit_with apps/a.txt 'fine\n'
+config '{"plane_mirror": true, "code_repo": "acme/public"}'
+push "$SHA"
+_assert_eq "code-plane-pr push: a mirroring project pins the host" "1" "$RC"
+config "$PUSH_ON"
+push "$SHA"
+_assert_eq "code-plane-pr push: a clean commit goes out" "0" "$RC"
+_assert_eq "code-plane-pr push: to the public repository" "$SHA" "$(pushed)"
+
 rm "$W/scripts/check-forbidden-identifiers.sh"
 config "$ON"
 scan commit "$SHA" "$BASE"
