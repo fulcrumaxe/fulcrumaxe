@@ -40,9 +40,10 @@ pm_default_plane() {
     printf '%s' "$2"
     return 0
   fi
+  local root="${1:-$(fx_own_project_root)}"
   value="$(python3 -I -c 'import json,sys
 print(str(json.load(open(sys.argv[1])).get("pr_plane_default") or "").strip())' \
-    "$1/.autonomous-team/config.json")" || return 1
+    "$root/.autonomous-team/config.json")" || return 1
   if [[ -n "$value" && "$value" != "code" ]]; then
     echo "[merge-and-hook] ERROR: pr_plane_default in config.json must be 'code' or unset, got '$value'. Refusing rather than guessing a plane." >&2
     return 1

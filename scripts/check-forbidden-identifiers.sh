@@ -89,6 +89,11 @@ source "$SCRIPT_DIR/lib/identity-resolve.sh"
 # shellcheck source=scripts/lib/identifier-rules-resolve.sh
 source "$SCRIPT_DIR/lib/identifier-rules-resolve.sh"
 RULES_FILE_CANDIDATE="$REPO_ROOT/open-source/IDENTIFIER-RULES.txt"
+# A commit being scanned lives in the project's repository, which in an installed
+# layout is not the folder this script sits in.
+# shellcheck source=scripts/lib/project-root.sh
+source "$SCRIPT_DIR/lib/project-root.sh"
+GIT_ROOT="$(fx_own_project_root)"
 
 BASE_REF=""
 LIST_ONLY=0
@@ -457,10 +462,10 @@ while IFS= read -r t; do
   anchor_file="$REPO_ROOT/$path"
   if [[ -n "$COMMIT_SHA" ]]; then
     # A path that is not in the commit cannot be hit by it: skipped, not stale.
-    git -C "$REPO_ROOT" cat-file -e "${COMMIT_SHA}:${path}" 2>/dev/null || continue
+    git -C "$GIT_ROOT" cat-file -e "${COMMIT_SHA}:${path}" 2>/dev/null || continue
     anchor_file="$(mktemp)"
     ANCHOR_TMP+=("$anchor_file")
-    git -C "$REPO_ROOT" show "${COMMIT_SHA}:${path}" >"$anchor_file" 2>/dev/null
+    git -C "$GIT_ROOT" show "${COMMIT_SHA}:${path}" >"$anchor_file" 2>/dev/null
   fi
   if [[ ! -f "$anchor_file" ]]; then
     echo "FAIL: allowlist entry references a path not found in the tree: $path"
@@ -523,7 +528,7 @@ if [[ -z "$BASE_REF" && "$TEXT_ONLY" -eq 0 ]]; then
   fi
 fi
 
-if [[ -n "$COMMIT_SHA" ]] && ! git -C "$REPO_ROOT" rev-parse --verify --quiet "${COMMIT_SHA}^{commit}" >/dev/null 2>&1; then
+if [[ -n "$COMMIT_SHA" ]] && ! git -C "$GIT_ROOT" rev-parse --verify --quiet "${COMMIT_SHA}^{commit}" >/dev/null 2>&1; then
   echo "FAIL: --commit '$COMMIT_SHA' does not resolve to a commit in this checkout. Refusing to report an empty diff as \"no lines added\"."
   exit 1
 fi
@@ -553,17 +558,20 @@ trap cleanup EXIT
 
 # The diff goes to a file so that its exit status is reachable.
 DIFF_FILE="$(mktemp)"
-if [[ "$TEXT_ONLY" -eq 0 ]]; then
-  DIFF_RANGE=("$BASE_REF")
-  [[ -n "$COMMIT_SHA" ]] && DIFF_RANGE+=("$COMMIT_SHA")
-  if ! git -C "$REPO_ROOT" -c core.quotepath=off diff -U0 --no-color --no-ext-diff --no-renames "${DIFF_RANGE[@]}" -- . >"$DIFF_FILE" 2>"$GREP_ERR"; then
-    echo "FAIL: git diff failed — refusing to report an empty diff as \"no lines added\""
-    exit 1
-  fi
+DIFF_OPTS=(-c core.quotepath=off diff -U0 --no-color --no-ext-diff --no-renames)
+diff_rc=0
+if [[ -n "$COMMIT_SHA" ]]; then
+  git -C "$GIT_ROOT" "${DIFF_OPTS[@]}" "$BASE_REF" "$COMMIT_SHA" -- . >"$DIFF_FILE" 2>"$GREP_ERR" || diff_rc=$?
+elif [[ "$TEXT_ONLY" -eq 0 ]]; then
+  git -C "$REPO_ROOT" "${DIFF_OPTS[@]}" "$BASE_REF" -- . >"$DIFF_FILE" 2>"$GREP_ERR" || diff_rc=$?
+fi
+if [[ "$diff_rc" -ne 0 ]]; then
+  echo "FAIL: git diff failed — refusing to report an empty diff as \"no lines added\""
+  exit 1
 fi
 if [[ -n "$COMMIT_SHA" ]]; then
   # A binary file has no hunks in a -U0 diff, so it cannot be scanned: refused.
-  if ! git -C "$REPO_ROOT" -c core.quotepath=off diff --numstat -z --no-renames "$BASE_REF" "$COMMIT_SHA" -- . >"$GREP_OUT" 2>"$GREP_ERR"; then
+  if ! git -C "$GIT_ROOT" -c core.quotepath=off diff --numstat -z --no-renames "$BASE_REF" "$COMMIT_SHA" -- . >"$GREP_OUT" 2>"$GREP_ERR"; then
     echo "FAIL: git diff --numstat failed — refusing to report a clean scan"
     exit 1
   fi

@@ -46,74 +46,74 @@ commit_with() {
   git -C "$W" commit -qm "${3:-change}"
   SHA="$(git -C "$W" rev-parse HEAD)"
 }
-ps() { RC=0; OUT="$(cd "$W" && bash scripts/lib/plane-scan.sh "$@" 2>&1)" || RC=$?; }
+scan() { RC=0; OUT="$(cd "$W" && bash scripts/lib/plane-scan.sh "$@" 2>&1)" || RC=$?; }
 
 commit_with apps/a.txt 'fine\n'
-ps commit "$SHA" "$BASE"
+scan commit "$SHA" "$BASE"
 _assert_eq "commit: a clean one passes" "0" "$RC"
 
 commit_with apps/a.txt "about $word\n"
-ps commit "$SHA" "$BASE"
+scan commit "$SHA" "$BASE"
 _assert_eq "commit: a forbidden line refuses" "5" "$RC"
 _assert_contains "commit: names the file" "apps/a.txt" "$OUT"
 
 commit_with .autonomous-team/x.md "$word\n"
-ps commit "$SHA" "$BASE"
+scan commit "$SHA" "$BASE"
 _assert_eq "commit: no path is excluded" "5" "$RC"
 
 commit_with apps/a.txt "$word\n"
 git -C "$W" reset -q --hard "$BASE"
 printf 'clean\n' >"$W/apps-untracked.txt"
-ps commit "$SHA" "$BASE"
+scan commit "$SHA" "$BASE"
 _assert_eq "commit: read from git objects, not the working tree" "5" "$RC"
 rm -f "$W/apps-untracked.txt"
 
 commit_with apps/b.bin 'a\0b'
-ps commit "$SHA" "$BASE"
+scan commit "$SHA" "$BASE"
 _assert_eq "commit: a binary file refuses" "5" "$RC"
 
 commit_with apps/a.txt '<<<<<<< mine\nx\n=======\n'
-ps commit "$SHA" "$BASE"
+scan commit "$SHA" "$BASE"
 _assert_eq "commit: conflict markers refuse" "5" "$RC"
 _assert_not_contains "commit: the marked content is not printed" "mine" "$OUT"
 
 commit_with apps/a.txt 'fine\n' "say $word"
-ps commit "$SHA" "$BASE"
+scan commit "$SHA" "$BASE"
 _assert_eq "commit: the message is scanned" "5" "$RC"
 
 printf 'title %s\n' "$word" >"$TMP/title"
-ps text "title=$TMP/title"
+scan text "title=$TMP/title"
 _assert_eq "text: a forbidden title refuses" "5" "$RC"
 _assert_contains "text: names it by label and line" "title:1" "$OUT"
-ps text "body=$TMP/absent"
+scan text "body=$TMP/absent"
 _assert_eq "text: a missing file refuses" "5" "$RC"
 
 commit_with apps/a.txt "$word\n"
-ps push "$SHA"
+scan push "$SHA"
 _assert_eq "push: scans when the project mirrors" "5" "$RC"
 config '{"code_repo": "acme/public"}'
-ps push "$SHA"
+scan push "$SHA"
 _assert_eq "push: nothing when it does not" "0" "$RC"
 _assert_eq "push: and says nothing" "" "$OUT"
 
 HOOKED="${ON%\}}, \"plane_mirror_scan_hook\": \"notes/scan.sh\"}"
 commit_with apps/a.txt 'fine\n'
 config "$HOOKED"
-ps commit "$SHA" "$BASE"
+scan commit "$SHA" "$BASE"
 _assert_eq "hook: configured but missing refuses" "5" "$RC"
 printf 'printf "%%s\\n" "$*" >>"%s"; [[ -z "${GH_TOKEN:-}" ]]\n' "$TMP/hook.log" >"$W/notes/scan.sh"
-GH_TOKEN="not-a-""token" ps commit "$SHA" "$BASE"
+GH_TOKEN="not-a-""token" scan commit "$SHA" "$BASE"
 _assert_eq "hook: a passing one passes, without the token" "0" "$RC"
 _assert_contains "hook: gets the commit and base" "--commit $SHA --base $BASE" "$(cat "$TMP/hook.log")"
 _assert_contains "hook: and the message text" "--text commit-message=" "$(cat "$TMP/hook.log")"
 printf 'echo "plan figure at a.txt:1"; exit 1\n' >"$W/notes/scan.sh"
-ps commit "$SHA" "$BASE"
+scan commit "$SHA" "$BASE"
 _assert_eq "hook: a refusing one refuses" "5" "$RC"
 _assert_contains "hook: its words are shown" "plan figure" "$OUT"
 
 rm "$W/scripts/check-forbidden-identifiers.sh"
 config "$ON"
-ps commit "$SHA" "$BASE"
+scan commit "$SHA" "$BASE"
 _assert_eq "scanner missing: refuses" "5" "$RC"
 
 echo "Results: $PASS passed, $FAIL failed"
