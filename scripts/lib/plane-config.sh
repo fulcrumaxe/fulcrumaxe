@@ -65,9 +65,9 @@ discussion = {v for v in (s(cfg, "discussion_repo") or s(cfg, "repo"),
                           s(proj, "discussion_repo") or s(proj, "repo")) if v}
 problems = []
 if not cc:
-    problems.append("code_repo is not set in .autonomous-team/config.json")
+    problems.append("config.json does not set code_repo")
 if not pc:
-    problems.append("code_repo is not set in .autonomous-team/project.json")
+    problems.append("project.json does not set code_repo")
 if cc and pc and cc != pc:
     problems.append("code_repo differs between config.json and project.json")
 if not discussion:

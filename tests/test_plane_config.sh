@@ -37,7 +37,9 @@ for off in '{}' '{"repo": "acme/plans", "code_repo": "acme/public", "pr_plane_de
     _assert_eq "off: ${call%% *} succeeds ($off)" "0" "$RC"
     _assert_eq "off: ${call%% *} says nothing ($off)" "" "$OUT"
   done
-  _assert_eq "off: no git, gh or team log ($off)" "" "$(cat "$TMP/calls" 2>/dev/null || true)"
+  # Finding the project may ask git where it is; nothing else is run.
+  _assert_eq "off: no fetch, sync, gh or team log ($off)" "" \
+    "$(grep -v '^git rev-parse ' "$TMP/calls" 2>/dev/null || true)"
   _assert_eq "off: no file changed ($off)" "$before" "$(cd "$P" && find . -type f -exec cksum {} + | sort)"
 done
 
