@@ -6,12 +6,13 @@
 # Items with type:"manual" are left as "pending" for human review.
 #
 # Usage:
-#   ./scripts/run-checklist.sh [--api-port PORT] [--rust-port PORT] [--auth-key KEY]
+#   [FX_API_AUTH_KEY=KEY] ./scripts/run-checklist.sh [--api-port PORT] [--rust-port PORT]
 #
 # Options:
 #   --api-port PORT     Python backend API port (default: 8000)
 #   --rust-port PORT    Rust SaaS service port (default: 3000)
-#   --auth-key KEY      API auth key for Python backend
+#   FX_API_AUTH_KEY     (environment) API auth key for Python backend; a flag is refused because a
+#                       command-line value shows in the process list
 #   --no-screenshots    Skip screenshot capture
 #
 # Exit code 0 = all programmatic items passed
@@ -29,7 +30,7 @@ cd "$REPO_ROOT"
 # ---------------------------------------------------------------------------
 API_PORT=8000
 RUST_PORT=3000
-AUTH_KEY=""
+AUTH_KEY="${FX_API_AUTH_KEY:-}"
 NO_SCREENSHOTS=false
 
 # ---------------------------------------------------------------------------
@@ -39,11 +40,15 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --api-port)       API_PORT="$2"; shift 2 ;;
     --rust-port)      RUST_PORT="$2"; shift 2 ;;
-    --auth-key)       AUTH_KEY="$2"; shift 2 ;;
+    --auth-key|--auth-key=*)
+      echo "--auth-key is not accepted: a key on the command line shows in the process list; set FX_API_AUTH_KEY in the environment instead" >&2
+      exit 1 ;;
     --no-screenshots) NO_SCREENSHOTS=true; shift ;;
     *) echo "Unknown arg: $1" >&2; exit 1 ;;
   esac
 done
+
+case "$AUTH_KEY" in *$'\n'*|*$'\r'*) echo "FX_API_AUTH_KEY holds a line break; refusing to send it" >&2; exit 1 ;; esac
 
 API_BASE="http://127.0.0.1:${API_PORT}"
 RUST_BASE="http://127.0.0.1:${RUST_PORT}"
@@ -82,14 +87,20 @@ pass() { echo "  PASS  $1"; PASS_COUNT=$((PASS_COUNT + 1)); }
 fail() { echo "  FAIL  $1 — $2"; FAIL_COUNT=$((FAIL_COUNT + 1)); }
 skip() { echo "  SKIP  $1 (manual)"; SKIP_COUNT=$((SKIP_COUNT + 1)); }
 
+# Prints a curl config (for `curl -K -`) carrying the bearer header, or nothing when there is no key.
+auth_cfg() {
+  [[ -n "$AUTH_KEY" ]] || return 0
+  case "$AUTH_KEY" in *$'\n'*|*$'\r'*) return 0 ;; esac
+  local k="${AUTH_KEY//\\/\\\\}"
+  k="${k//\"/\\\"}"
+  printf 'header = "Authorization: Bearer %s"\n' "$k"
+}
+
 # HTTP GET helper — returns "STATUS_CODE BODY"
 http_get() {
   local url="$1"
-  local extra_args=()
-  if [[ -n "$AUTH_KEY" ]]; then
-    extra_args+=(-H "Authorization: Bearer $AUTH_KEY")
-  fi
-  curl -s -w "\n__STATUS__%{http_code}" "${extra_args[@]}" "$url" 2>/dev/null || echo -e "\n__STATUS__000"
+  # The bearer goes to curl as a config on stdin, never as a -H argument.
+  { auth_cfg | curl -s -K - -w "\n__STATUS__%{http_code}" "$url" 2>/dev/null; } || echo -e "\n__STATUS__000"
 }
 
 # Extract HTTP status code from http_get output

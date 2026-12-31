@@ -40,7 +40,9 @@ fi
 # ---------------------------------------------------------------------------
 # Configuration
 # ---------------------------------------------------------------------------
-source "$(dirname "${BASH_SOURCE[0]}")/lib/state-dir-project.sh" || exit 1
+# The same resolver every other script uses (env, then project.json state_dir), so
+# the folder made here is the one they read. It refuses a relative state_dir.
+source "$(dirname "${BASH_SOURCE[0]}")/lib/state-dir.sh" || exit 1
 STATE_DIR="${AUTONOMOUS_TEAM_STATE_DIR:-$HOME/.autonomous-forever-state}"
 TEAM_DIR="$REPO_ROOT/.autonomous-team"
 MANIFEST="$TEAM_DIR/state-symlinks.json"

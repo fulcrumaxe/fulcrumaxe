@@ -2,7 +2,10 @@
 # api-integration-test.sh — Integration tests for fx_engine/api.py
 #
 # Usage:
-#   ./scripts/api-integration-test.sh [--port PORT] [--host HOST] [--auth-key KEY] [--no-start]
+#   [FX_API_AUTH_KEY=KEY] ./scripts/api-integration-test.sh [--port PORT] [--host HOST] [--no-start]
+#
+# The API key is read from the FX_API_AUTH_KEY environment variable, never from a flag: a value on the
+# command line shows in the process list. curl gets it as a config on stdin, never as a -H argument.
 #
 # By default, this script starts api.py on a free port, runs all tests, and
 # kills the server on exit. Pass --no-start to test against an already-running server.
@@ -16,7 +19,7 @@ set -euo pipefail
 # ---------------------------------------------------------------------------
 HOST="127.0.0.1"
 PORT=18999
-AUTH_KEY=""
+AUTH_KEY="${FX_API_AUTH_KEY:-}"
 NO_START=false
 API_PID=""
 
@@ -27,11 +30,15 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --port)     PORT="$2"; shift 2 ;;
     --host)     HOST="$2"; shift 2 ;;
-    --auth-key) AUTH_KEY="$2"; shift 2 ;;
+    --auth-key|--auth-key=*)
+      echo "--auth-key is not accepted: a key on the command line shows in the process list; set FX_API_AUTH_KEY in the environment instead" >&2
+      exit 2 ;;
     --no-start) NO_START=true; shift ;;
     *)          echo "Unknown arg: $1"; exit 1 ;;
   esac
 done
+
+case "$AUTH_KEY" in *$'\n'*|*$'\r'*) echo "FX_API_AUTH_KEY holds a line break; refusing to send it" >&2; exit 2 ;; esac
 
 BASE="http://${HOST}:${PORT}"
 PASS_COUNT=0
@@ -49,10 +56,13 @@ cleanup() {
 }
 trap cleanup EXIT
 
-auth_header() {
-  if [[ -n "$AUTH_KEY" ]]; then
-    echo "-H Authorization: Bearer $AUTH_KEY"
-  fi
+# Prints a curl config (for `curl -K -`) carrying the bearer header, or nothing when there is no key.
+auth_cfg() {
+  [[ -n "$AUTH_KEY" ]] || return 0
+  case "$AUTH_KEY" in *$'\n'*|*$'\r'*) return 0 ;; esac
+  local k="${AUTH_KEY//\\/\\\\}"
+  k="${k//\"/\\\"}"
+  printf 'header = "Authorization: Bearer %s"\n' "$k"
 }
 
 test_endpoint() {
@@ -63,16 +73,13 @@ test_endpoint() {
   local description="${5:-$method $path}"
 
   local curl_args=(-s -w "%{http_code}" -o /dev/null -X "$method")
-  if [[ -n "$AUTH_KEY" ]]; then
-    curl_args+=(-H "Authorization: Bearer $AUTH_KEY")
-  fi
   if [[ "$method" == "POST" && -n "$body" ]]; then
     curl_args+=(-H "Content-Type: application/json" -d "$body")
   fi
   curl_args+=("${BASE}${path}")
 
   local code
-  code=$(curl "${curl_args[@]}" 2>/dev/null)
+  code=$(auth_cfg | curl -K - "${curl_args[@]}" 2>/dev/null)
 
   if [[ "$code" == "$expect" ]]; then
     printf "  PASS  %-55s expect=%s got=%s\n" "$description" "$expect" "$code"
@@ -434,7 +441,7 @@ test_endpoint GET "/ws" "400" "" "GET /ws (no upgrade headers → 400)"
 test_ws "/ws" "GET /ws (WebSocket handshake)"
 
 # ---------------------------------------------------------------------------
-# Auth tests — only run if an auth key was provided
+# Auth tests — only run if FX_API_AUTH_KEY was set
 # ---------------------------------------------------------------------------
 if [[ -n "$AUTH_KEY" ]]; then
   echo ""
