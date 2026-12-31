@@ -557,11 +557,24 @@ emit("ok", "authorized")
 PYEOF
 }
 
+# _g1rc_notice <routing-json> — sets and prints GATE1_RECEIPT_CHECK_NOTICE when
+# a changed file in it decides what runs on this computer.
+_g1rc_notice() {
+  local altered
+  altered="$(printf '%s' "$1" |
+    python3 -I "$_G1RC_SCRIPT_DIR/guarded_files.py" "$(_g1rc_project_config)" 2>/dev/null |
+    python3 -I -c 'import json, sys; print(", ".join(json.load(sys.stdin)))' 2>/dev/null)"
+  [ -n "$altered" ] || return 0
+  GATE1_RECEIPT_CHECK_NOTICE="this change alters what runs on your computer after the merge: $altered"
+  echo "[gate1-receipt] $GATE1_RECEIPT_CHECK_NOTICE" >&2
+}
+
 gate1_receipt_check() {
   GATE1_RECEIPT_CHECK_REASON=""
   GATE1_RECEIPT_CHECK_STATE=""
   GATE1_RECEIPT_CHECK_NOTICE=""
-  local pr="$1" repo="$2" pinned="${3:-}"
+  GATE1_RECEIPT_CHECK_VOUCHER=""
+  local pr="$1" repo="$2" pinned="${3:-}" receipt_path=""
 
   # GATE1_RECEIPT_* stand in for the receipt, the head and the folder, so outside
   # test mode a value left in the environment does not count, whoever calls.
@@ -605,7 +618,7 @@ gate1_receipt_check() {
       GATE1_RECEIPT_CHECK_REASON="PR #$pr's head sha ($head_sha) does not match ^[0-9a-f]{40}\$ -- refusing to use it as a path segment"
       return 1
     fi
-    local state_dir receipt_path
+    local state_dir
     if ! state_dir="$(_g1rc_state_dir)"; then
       GATE1_RECEIPT_CHECK_STATE="absent"
       GATE1_RECEIPT_CHECK_REASON="state-dir.sh refused to resolve the project's state_dir for PR #$pr -- refusing to read a receipt from a default dir"
@@ -625,14 +638,35 @@ gate1_receipt_check() {
 
   # Said whatever the verdict: a project's own test command takes every file,
   # so for its guarded files this line is all there is.
-  local altered
-  altered="$(printf '%s' "$receipt_json" |
-    python3 -I -c 'import json, sys; print(json.dumps(json.load(sys.stdin)["head_reported"]["routing"]))' 2>/dev/null |
-    python3 -I "$_G1RC_SCRIPT_DIR/guarded_files.py" "$(_g1rc_project_config)" 2>/dev/null |
-    python3 -I -c 'import json, sys; print(", ".join(json.load(sys.stdin)))' 2>/dev/null)"
-  if [ -n "$altered" ]; then
-    GATE1_RECEIPT_CHECK_NOTICE="this change alters what runs on your computer after the merge: $altered"
-    echo "[gate1-receipt] $GATE1_RECEIPT_CHECK_NOTICE" >&2
+  _g1rc_notice "$(printf '%s' "$receipt_json" |
+    python3 -I -c 'import json, sys; print(json.dumps(json.load(sys.stdin)["head_reported"]["routing"]))' 2>/dev/null)"
+
+  # A receipt the engine did not write: only the project's own checker can vouch
+  # for it, and without one it is refused below as before.
+  if [[ -f "$_G1RC_SCRIPT_DIR/gate1-checker.sh" ]] && source "$_G1RC_SCRIPT_DIR/gate1-checker.sh" \
+      && _g1x_has_source "$receipt_json"; then
+    local root="" checker="" rc=1
+    if source "$_G1RC_SCRIPT_DIR/project-hooks.sh" && root="$(ph_root)"; then
+      rc=0
+      checker="$(ph_path "$root" gate1_checker)" || rc=$?
+    fi
+    if [[ "$rc" -eq 0 ]]; then
+      # Its receipt need not list the files, so the pull request is asked.
+      local names
+      if ! names="$(source "$_G1RC_SCRIPT_DIR/pr-files.sh" && pr_changed_names "$repo" "$pr")"; then
+        GATE1_RECEIPT_CHECK_STATE="checker_refused"
+        GATE1_RECEIPT_CHECK_REASON="Gate 1: the files PR #$pr changes cannot be read in full"
+        return 1
+      fi
+      _g1rc_notice "$(printf '%s\n' "$names" |
+        python3 -I -c 'import json, sys; print(json.dumps([{"file": f} for f in sys.stdin.read().splitlines() if f]))')"
+      g1x_check "$root" "$checker" "$pr" "$repo" "$head_sha" "$receipt_path" "$receipt_json" "$body"
+      return
+    elif [[ "$rc" -ne 1 ]]; then
+      GATE1_RECEIPT_CHECK_STATE="checker_refused"
+      GATE1_RECEIPT_CHECK_REASON="Gate 1: project_hooks.gate1_checker cannot be used, so PR #$pr's receipt is refused"
+      return 1
+    fi
   fi
 
   local ledger_path result state reason
@@ -734,5 +768,8 @@ gate1_loop_refuses() {
     return 0
   fi
   GATE1_LOOP_HEAD="$GATE1_RECEIPT_CHECK_HEAD"
+  if [ -n "${GATE1_RECEIPT_CHECK_VOUCHER:-}" ] && declare -F ci_write_audit >/dev/null; then
+    ci_write_audit gate1_external_checker "$pr" "$GATE1_LOOP_HEAD" "" "" "$GATE1_RECEIPT_CHECK_VOUCHER" || true
+  fi
   return 1
 }

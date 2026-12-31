@@ -553,6 +553,10 @@ else
     exit 1
   fi
   echo "[merge-and-hook] Two-Gate check passed for PR #$PR."
+  if [[ -n "${GATE1_RECEIPT_CHECK_VOUCHER:-}" ]]; then
+    echo "[merge-and-hook] Gate 1 was not run by the engine: $GATE1_RECEIPT_CHECK_VOUCHER."
+    ci_write_audit "gate1_external_checker" "$PR" "$_HEAD" "" "" "$GATE1_RECEIPT_CHECK_VOUCHER"
+  fi
   mc_pass
 fi
 mc_gate security_review
