@@ -111,6 +111,32 @@ _g1rc_ledger_path() {
   printf '%s' "${GATE1_RECEIPT_LEDGER_PATH:-$_G1RC_SCRIPT_DIR/../ci/gate1-routing-ledger.json}"
 }
 
+# The project's own ledger (project_hooks.routing_ledger in the trusted main
+# checkout), added to the engine's. Nothing if there is none; a setting that
+# cannot be used is said and counts as none, which only refuses more.
+_g1rc_project_ledger() {
+  local root path rc=0
+  [[ -f "$_G1RC_SCRIPT_DIR/project-hooks.sh" ]] || return 0
+  # shellcheck source=scripts/lib/project-hooks.sh
+  source "$_G1RC_SCRIPT_DIR/project-hooks.sh"
+  root="$(ph_root)" || return 0
+  path="$(ph_path "$root" routing_ledger)" || rc=$?
+  [[ "$rc" -ne 1 ]] || return 0
+  if [[ "$rc" -ne 0 || ! -f "$path" ]]; then
+    echo "[gate1-receipt] WARNING: project_hooks.routing_ledger names no file that can be used; only the engine's ledger counts" >&2
+    return 0
+  fi
+  printf '%s' "$path"
+}
+
+_g1rc_project_config() {
+  local root
+  [[ -f "$_G1RC_SCRIPT_DIR/project-hooks.sh" ]] || return 0
+  # shellcheck source=scripts/lib/project-hooks.sh
+  source "$_G1RC_SCRIPT_DIR/project-hooks.sh" && root="$(ph_root)" || return 0
+  printf '%s' "$root/.autonomous-team/config.json"
+}
+
 _g1rc_pr_body() {
   local pr="$1" repo="$2" mock="GATE1_RECEIPT_PR_BODY_${pr}"
   if [ -n "${!mock:-}" ]; then
@@ -195,11 +221,16 @@ PYEOF
 # lines back).
 _g1rc_decide() {
   python3 - "$@" <<'PYEOF'
+import fnmatch
 import json
+import os
+import posixpath
 import re
 import sys
 
 raw, pr, head_sha, ledger_path, pr_body, repo = sys.argv[1:7]
+project_ledger_path = sys.argv[7] if len(sys.argv) > 7 else ""
+config_file = sys.argv[8] if len(sys.argv) > 8 else ""
 
 
 def emit(state, reason):
@@ -424,17 +455,104 @@ try:
 except Exception:
     ledger = {}
 
+# The project's own: exact entries as above, and "patterns" (glob to reason) for
+# documents and settings only, never anything that can be run.
+patterns = {}
+if project_ledger_path:
+    try:
+        with open(project_ledger_path) as f:
+            own = json.load(f)
+        ledger = {**own.get("ledger", {}), **ledger}
+        patterns = dict(own.get("patterns", {}))
+    except Exception:
+        print("[gate1-receipt] WARNING: the project's routing ledger cannot be read; "
+              "only the engine's counts", file=sys.stderr)
+
+
+def reason_given(why):
+    return isinstance(why, str) and bool(why.strip())
+
+
+def norm(path):
+    return posixpath.normpath(path) if path else ""
+
+
+# What a pattern never covers, whatever it says: what decides how code is built,
+# tested, deployed or merged, what steers an agent, any dot path, and the
+# project's own hook files and ledger.
+MANIFESTS = ("package.json", "package-lock.json", "npm-shrinkwrap.json", "composer.json",
+             "composer.lock", "deno.json", "cmakelists.txt", "requirements*.txt",
+             "constraints*.txt", "vercel.json", "now.json", "tsconfig*.json", "jsconfig*.json",
+             "turbo.json", "nx.json", "angular.json", "lerna.json", "firebase.json",
+             "wrangler.json", "app.json", "manifest.json", "renovate.json", "*.config.json")
+STEERING_NAMES = ("claude.md", "agents.md", "skill.md")
+STEERING_DIRS = ("agents", "skills", "commands", "prompts", "hooks", "scripts", "loop-bootstrap")
+project_root = posixpath.dirname(posixpath.dirname(config_file)) if config_file else ""
+
+
+def resolved(path):
+    """Where a path of the project really leads, links followed, from its root."""
+    if not project_root or not path:
+        return path
+    root = os.path.realpath(project_root)
+    return posixpath.relpath(os.path.realpath(os.path.join(root, path)), root)
+
+
+# The config, the ledger and every file the config names as a hook.
+own_files = [".autonomous-team/config.json"]
+if config_file:
+    if project_ledger_path:
+        own_files.append(norm(posixpath.relpath(project_ledger_path, project_root)))
+    try:
+        with open(config_file) as f:
+            config = json.load(f)
+        named = list((config.get("project_hooks") or {}).values())
+        named.append(config.get("plane_mirror_scan_hook"))
+        own_files += [norm(v) for v in named if isinstance(v, str)]
+    except Exception:
+        patterns = {}
+own_files += [resolved(own) for own in own_files]
+
+
+def own_file(path):
+    return any(p == own or p.startswith(own + "/")
+               for p in (path, resolved(path)) for own in own_files)
+
+
+def guarded(path):
+    """A dot path, what decides build or merge, agent text, or the project's hooks."""
+    parts = path.split("/")
+    low = [p.lower() for p in parts]
+    return (path.startswith("/") or any(p.startswith(".") for p in parts)
+            or low[-1] in STEERING_NAMES
+            or any(p in STEERING_DIRS for p in low[:-1])
+            or any(fnmatch.fnmatchcase(low[-1], m) for m in MANIFESTS)
+            or own_file(path))
+
+
+def covered_by_pattern(path):
+    if (not path.endswith((".md", ".json", ".txt"))
+            or guarded(path) or guarded(resolved(path))):
+        return False
+    return any(reason_given(why) and fnmatch.fnmatchcase(path, norm(glob))
+               for glob, why in patterns.items())
+
+
+ledger = {norm(k): v for k, v in ledger.items()}
 null_entries = [r for r in routing if r.get("suite") is None]
 real_entries = [r for r in routing if r.get("suite") is not None]
 all_null = len(real_entries) == 0
 
-if all_null and null_entries:
-    unledgered = []
-    for r in null_entries:
-        path = r.get("file", "")
-        reason = ledger.get(path)
-        if not reason or not str(reason).strip():
-            unledgered.append(path)
+# With no tested file, every file needs cover. Beside a tested one, the others
+# are listed and do not stop the merge -- except the project's own config, hook
+# files and ledger, which always need cover.
+if null_entries:
+    paths = [norm(r.get("file", "")) for r in null_entries]
+    uncovered = [p for p in paths
+                 if not reason_given(ledger.get(p)) and not covered_by_pattern(p)]
+    unledgered = [p for p in uncovered if not real_entries or own_file(p)]
+    if uncovered and not unledgered:
+        print("[gate1-receipt] no test covers: " + ", ".join(uncovered), file=sys.stderr)
     if unledgered:
         emit(
             "unrouted",
@@ -528,7 +646,7 @@ gate1_receipt_check() {
 
   local ledger_path result state reason
   ledger_path="$(_g1rc_ledger_path)"
-  result="$(_g1rc_decide "$receipt_json" "$pr" "$head_sha" "$ledger_path" "$body" "$repo")"
+  result="$(_g1rc_decide "$receipt_json" "$pr" "$head_sha" "$ledger_path" "$body" "$repo" "$(_g1rc_project_ledger)" "$(_g1rc_project_config)")"
   state="$(printf '%s\n' "$result" | sed -n '1p')"
   reason="$(printf '%s\n' "$result" | sed -n '2,$p')"
 

@@ -179,8 +179,9 @@ new_world
 head_before="$(git -C "$W" rev-parse HEAD)"
 public_commit apps/new.txt n
 c="$TMP/w/pubwork"; git -C "$c" rm -q docs/c.md; git -C "$c" commit -q -m rm; git -C "$c" push -q origin main
-pp sync
+PP_SYNC_RESULT_FILE="$TMP/synced" pp sync
 _assert_eq "sync: exits 0" "0" "$RC"
+_assert_eq "sync: says from where to where it moved" "$head_before $(priv_tip)" "$(cat "$TMP/synced")"
 _assert_contains "sync: reports the push" "pushed sync commit" "$OUT"
 _assert_contains "sync: ends in parity" "planes in parity" "$OUT"
 fetch_all

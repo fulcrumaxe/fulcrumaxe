@@ -555,6 +555,8 @@ _pp_sync_once() {
   fi
   [[ "$push_rc" -eq 0 ]] || return 4
   echo "plane-parity: pushed sync commit ${commit:0:12} to $PP_PRIVATE_REMOTE/$PP_PRIVATE_BRANCH."
+  # For the caller that has to know whether, and from where to where, it moved.
+  [[ -z "${PP_SYNC_RESULT_FILE:-}" ]] || printf '%s %s\n' "$priv_sha" "$commit" >"$PP_SYNC_RESULT_FILE" || true
   _pp_fetch "$PP_PRIVATE_REMOTE" || { _pp_err "re-fetch after push failed"; return 2; }
   pp_check
 }

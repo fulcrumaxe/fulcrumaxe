@@ -503,6 +503,65 @@ _is_engine_owned() {
   [ -n "${_PROJECT_OWNED_SET[$1]:-}" ]
 }
 
+# The project's test router (docs/project-hooks.md): a script of the trusted
+# main checkout, never of the tree under test, that says which changed files it
+# runs the tests for, and later runs them. It is a check: configured and unusable
+# refuses the whole run. Without the library the router only adds nothing: what
+# it would have taken stays unrouted or goes to the project's test command.
+ROUTER="" _ROUTER_ROOT="" ROUTER_FILES=()
+declare -A _ROUTER_CLAIMS=()
+_PH_RC=1
+if [ -f "$SCRIPT_DIR/lib/project-hooks.sh" ]; then
+  # shellcheck source=scripts/lib/project-hooks.sh
+  source "$SCRIPT_DIR/lib/project-hooks.sh"
+  _PH_RC=0
+  _ROUTER_ROOT="$(ph_root)" && { ROUTER="$(ph_path "$_ROUTER_ROOT" test_router)" || _PH_RC=$?; } || _PH_RC=2
+fi
+if [ "$_PH_RC" -gt 1 ]; then
+  echo "[run-pr-tests] whether this project has a test router cannot be read; no test is run" >&2
+  exit 1
+fi
+if [ -n "$ROUTER" ] && [ "$PROJECT_GATE_CHANGED" != true ]; then
+  if [ ! -f "$ROUTER" ]; then
+    echo "[run-pr-tests] project_hooks.test_router names a file that is not there; no test is run" >&2
+    exit 1
+  fi
+  _ROUTER_LIST="$(mktemp)"
+  printf '%s\n' "$CHANGED_FILES" >"$_ROUTER_LIST"
+  _ROUTER_OUT="$(ph_run "$_ROUTER_ROOT" "$ROUTER" route "$_ROUTER_LIST" </dev/null)" || {
+    echo "[run-pr-tests] the project's test router failed (route, exit $?); no test is run" >&2
+    exit 1
+  }
+  while IFS= read -r _f; do
+    while [[ "$_f" == *//* ]]; do _f="${_f//\/\//\/}"; done
+    while [[ "$_f" == ./* ]]; do _f="${_f#./}"; done
+    [ -n "$_f" ] || continue
+    if ! grep -qxF -- "$_f" "$_ROUTER_LIST"; then
+      echo "[run-pr-tests] the project's test router claims a file the change does not have; no test is run" >&2
+      exit 1
+    fi
+    _ROUTER_CLAIMS["$_f"]=1
+  done <<<"$_ROUTER_OUT"
+  rm -f "$_ROUTER_LIST"
+fi
+
+# _router_takes <file> <suite the engine gave it> — the router adds coverage, it
+# does not replace any: it takes a file no suite claims, or one that was going to
+# the project's own test command. Never an engine file, the config or itself.
+_router_takes() {
+  [ -n "${_ROUTER_CLAIMS[$1]:-}" ] || return 1
+  if _is_engine_owned "$1" ||
+     ! ph_differs "$_ROUTER_ROOT/$1" "$_ROUTER_ROOT/.autonomous-team/config.json" ||
+     ! ph_differs "$_ROUTER_ROOT/$1" "$ROUTER"; then
+    return 1
+  fi
+  case "$2" in
+    "" | project-tests) return 0 ;;
+    tui) [ ! -f "$REPO_ROOT/tui/package.json" ] ;;
+    *) return 1 ;;
+  esac
+}
+
 # Detect which suites to run
 RUN_PYTHON=false
 RUN_DASHBOARD=false
@@ -535,6 +594,13 @@ while IFS= read -r f; do
     continue
   fi
   if [ "$PROJECT_MODE" = "true" ] && ! _is_engine_owned "$f"; then
+    if _router_takes "$f" project-tests; then
+      ROUTER_FILES+=("$f")
+      ROUTING_FILES+=("$f")
+      ROUTING_SUITES+=("project-router")
+      ROUTING_REASONS+=("")
+      continue
+    fi
     ROUTING_FILES+=("$f")
     ROUTING_SUITES+=("project-tests")
     ROUTING_REASONS+=("")
@@ -674,10 +740,22 @@ while IFS= read -r f; do
       ;;
   esac
 
+  if [ -z "$reason" ] && _router_takes "$f" "$suite"; then
+    ROUTER_FILES+=("$f")
+    suite="project-router"
+  fi
+
   ROUTING_FILES+=("$f")
   ROUTING_SUITES+=("$suite")
   ROUTING_REASONS+=("$reason")
 done <<< "$CHANGED_FILES"
+
+# When the router took every file that was going to the project's test command,
+# that command is not run.
+if [ "$PROJECT_MODE" = "true" ] && [ ${#ROUTER_FILES[@]} -gt 0 ] &&
+   [[ " ${ROUTING_SUITES[*]} " != *" project-tests "* ]]; then
+  PROJECT_MODE=false
+fi
 
 # Assemble the routing manifest + the "nothing claims this" stderr line.
 # A denylisted file has an empty suite too, but it's not unrouted — it was
@@ -712,6 +790,17 @@ for f, s, r in zip(files, suites, reasons):
     out.append(entry)
 print(json.dumps(out))
 ' "$(IFS=$'\x1e'; echo "${ROUTING_FILES[*]:-}")" "$(IFS=$'\x1e'; echo "${ROUTING_SUITES[*]:-}")" "$(IFS=$'\x1e'; echo "${ROUTING_REASONS[*]:-}")")
+
+# Files no test covers, beside tested ones: said, and kept in the receipt.
+NO_TEST_JSON="$(python3 -I -c '
+import json, sys
+routing = json.loads(sys.argv[1])
+none = [e["file"] for e in routing if e["suite"] is None]
+if none and len(none) < len(routing):
+    print("[run-pr-tests] no test covers: " + " ".join(none), file=sys.stderr)
+    print(",\"no_test_covers\":" + json.dumps(none))
+' "$ROUTING_JSON")"
+PROJECT_TESTS_JSON+="$NO_TEST_JSON"
 
 # Accumulate results as JSON array entries
 RESULTS=()
@@ -888,6 +977,21 @@ if [ "$RUN_GENERIC_BASH" = "true" ]; then
     RUN_SUITE_TIMEOUT_SECONDS="${RUN_PR_TESTS_BASH_TIMEOUT:-120}" \
       run_suite "$gf" "bash $gf" "$REPO_ROOT" bash "$gf"
   done
+fi
+
+# The files the project's router took: its script runs their tests against the
+# tree, with the same scratch state dir and empty gh config as project tests.
+if [ ${#ROUTER_FILES[@]} -gt 0 ]; then
+  _ROUTER_LIST="$(mktemp)"
+  printf '%s\n' "${ROUTER_FILES[@]}" >"$_ROUTER_LIST"
+  _ROUTER_STATE=$(mktemp -d)
+  mkdir -p "$_ROUTER_STATE/gh-empty"
+  RUN_SUITE_TIMEOUT_SECONDS="${RUN_PR_TESTS_PROJECT_TIMEOUT:-900}" \
+    run_suite "project-router" "project test router" "$REPO_ROOT" \
+    env GATE1_NO_GH=1 GH_CONFIG_DIR="$_ROUTER_STATE/gh-empty" AUTONOMOUS_TEAM_STATE_DIR="$_ROUTER_STATE" \
+    bash "$ROUTER" run "$REPO_ROOT" "$_ROUTER_LIST"
+  rm -f "$_ROUTER_LIST"
+  [ "$AGGREGATE_EXIT" -ne 6 ] || AGGREGATE_EXIT=1
 fi
 
 # Customer project's own tests (PROJECT_MODE only). Install first when the

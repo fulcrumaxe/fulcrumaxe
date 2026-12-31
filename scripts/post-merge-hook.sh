@@ -856,12 +856,24 @@ fi
 # ── 3d. A project that mirrors a public repository: bring private main up ─────
 # Before the pull below, so the pull sees the sync commit. Silent and nothing
 # unless "plane_mirror" is on. A failure is logged and never undoes the merge.
-if pc_mirror_wanted && ! hook_event_has_step "plane_parity_sync"; then
-  if pc_sync_step "$(fx_own_project_root)" "$SCRIPT_DIR" "$PR"; then
+# What the sync did is handed to the project's own scripts (4c). "unknown": an
+# earlier run of this hook did the step.
+_SYNC_PUSHED=no _SYNC_FROM="" _SYNC_TO=""
+if pc_mirror_wanted && hook_event_has_step "plane_parity_sync"; then
+  _SYNC_PUSHED=unknown
+elif pc_mirror_wanted; then
+  _SYNC_RESULT="$(mktemp 2>/dev/null)" || _SYNC_RESULT=""
+  if PP_SYNC_RESULT_FILE="$_SYNC_RESULT" pc_sync_step "$(fx_own_project_root)" "$SCRIPT_DIR" "$PR"; then
     hook_event_mark_step "plane_parity_sync"
   else
     echo "[post-merge-hook] WARNING: plane-parity sync failed — step NOT marked complete; the merge stands" >&2
   fi
+  if [[ -z "$_SYNC_RESULT" ]]; then
+    _SYNC_PUSHED=unknown
+  elif read -r _SYNC_FROM _SYNC_TO <"$_SYNC_RESULT" && [[ -n "$_SYNC_TO" ]]; then
+    _SYNC_PUSHED=yes
+  fi
+  [[ -z "$_SYNC_RESULT" ]] || rm -f "$_SYNC_RESULT"
 fi
 
 # ── 4. Auto-pull main — keep local checkout current after merge ───────────────
@@ -901,6 +913,23 @@ if ! hook_event_has_step "auto_pull"; then
       :
       ;;
   esac
+fi
+
+# ── 4c. The project's own post-merge scripts (docs/project-hooks.md) ─────────
+# After the pull, so they see the merged tree. They only report.
+case "${AUTO_PULL_RC:-}" in
+  0) _MAIN_PULL=ok ;;
+  "") _MAIN_PULL=unknown ;;
+  *) _MAIN_PULL=failed ;;
+esac
+if [[ -f "$SCRIPT_DIR/lib/project-hooks.sh" ]]; then
+  # shellcheck source=scripts/lib/project-hooks.sh
+  source "$SCRIPT_DIR/lib/project-hooks.sh"
+  if _HOOKS_ROOT="$(ph_root)"; then
+    FX_MERGED_PR="$PR" FX_MERGED_PLANE="${PR_PLANE_NAME:-}" FX_SYNC_PUSHED="$_SYNC_PUSHED" \
+      FX_SYNC_FROM="$_SYNC_FROM" FX_SYNC_TO="$_SYNC_TO" FX_MAIN_PULL="$_MAIN_PULL" \
+      ph_run_dir "$_HOOKS_ROOT" post_merge_dir post-merge-hook
+  fi
 fi
 
 # ── 5. Browser-tour queue — enqueue a tour if this PR touched dashboard/ ────────
