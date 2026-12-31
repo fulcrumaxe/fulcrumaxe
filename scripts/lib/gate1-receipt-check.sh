@@ -207,6 +207,15 @@ try:
 except (IndexError, ValueError, RecursionError):
     why = "the receipt cannot be read"
 if why:
+    # Compared with the merge base: which tests did not run.
+    try:
+        missing = [name for entry in json.loads(sys.argv[1])["head_reported"]["tests_run"]
+                   for name in (entry.get("baseline") or {}).get("compared", {}).get("not_run", [])]
+        if missing:
+            why += f"; these passed on the merge base and did not run: {', '.join(_show(n) for n in missing[:10])}"
+            why += " ..." if len(missing) > 10 else ""
+    except (AttributeError, KeyError, TypeError, ValueError):
+        pass
     print(f"Gate 1: {why}. Fix it and run gate1-invoke.sh again.")
     sys.exit(1)
 # A pass against the merge base says what it let through.

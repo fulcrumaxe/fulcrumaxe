@@ -168,8 +168,8 @@ while [ $# -gt 0 ]; do
       shift
       ;;
     --compare-base)
-      # Only for gates.gate1_pytest_baseline: the default branch's tip, when the
-      # caller has no base sha for the project gate.
+      # Only for gates.gate1_pytest_baseline: the default branch's tip, as the
+      # caller read it.
       COMPARE_BASE_ARG="${2:-}"
       shift 2
       ;;
@@ -832,26 +832,34 @@ RESULTS=()
 AGGREGATE_EXIT=0
 
 # Two settings of the engine's own pytest arms, off unless exactly true. They
-# come from the commit the operator's main checkout is on, not from its working
-# files and never from the tree under test: a PR must not widen its own
-# exemptions. A checkout that cannot be found, that is the tree under test
-# itself, or that has no committed config, leaves both off, the stricter run.
+# count once they are on the default branch: they are read from that branch's
+# commit in the operator's main checkout (as last fetched; its local branch only
+# where there is no remote), never from its working files, whatever it is on, or
+# from the tree under test: a PR must not widen its own exemptions. A checkout
+# that cannot be found, that is the tree under test itself, or whose default
+# branch has no config, leaves both off, the stricter run.
 #   gates.gate1_skip_engine_python_suites  the arms are not run; each is recorded
 #     as skipped with no exit code. The run's own exit code covers what did run;
 #     the receipt check refuses a receipt with a skipped test, so it is no pass.
 #   gates.gate1_pytest_baseline  a failing tree-wide run is repeated on the merge
-#     base and fails only on failing ids that are new. Both run in clean copies
-#     that also hold the tree's untracked files (not the ignored ones). No base,
-#     a run that did not finish, or a test that passed on the base and did not
-#     run on the PR (unless the PR removed its file) leaves it failed. Ids are
-#     compared, not reasons: a test that already failed and now fails for
+#     base with the default branch and fails only on failing ids that are new.
+#     Both run in clean copies that also hold the tree's untracked files (not the
+#     ignored ones, nor folders with a repository of their own). The copies so
+#     have no ignored files (.env, node_modules): a project whose tests need
+#     them should not switch this on. No base, a run that did not finish, or a
+#     test that passed on the base, did not run on the PR and is still defined
+#     there leaves it failed; one the PR removed is listed in the receipt. Ids
+#     are compared, not reasons: a test that already failed and now fails for
 #     another reason still counts as known.
 _SKIP_ENGINE_PYTHON=false
 _PYTEST_BASELINE=false
 _GATE_HOME="$(unset FX_ENGINE_DIR FX_PROJECT_ROOT FX_LAYOUT; source "$SCRIPT_DIR/lib/project-root.sh" 2>/dev/null && fx_trusted_main_root 2>/dev/null)" || _GATE_HOME=""
 if [ -n "$_GATE_HOME" ] &&
    [ "$(readlink -f "$_GATE_HOME")" != "$(readlink -f "$REPO_ROOT")" ]; then
-  _GATE_SETTINGS="$(git -C "$_GATE_HOME" show HEAD:./.autonomous-team/config.json 2>/dev/null | python3 -I -c 'import json, sys
+  for _GATE_REF in origin/HEAD origin/main origin/master refs/heads/main refs/heads/master ""; do
+    [ -n "$_GATE_REF" ] && git -C "$_GATE_HOME" rev-parse -q --verify "$_GATE_REF^{commit}" >/dev/null 2>&1 && break
+  done
+  _GATE_SETTINGS="$([ -n "$_GATE_REF" ] && git -C "$_GATE_HOME" show "$_GATE_REF:./.autonomous-team/config.json" 2>/dev/null | python3 -I -c 'import json, sys
 try:
     gates = json.load(sys.stdin)["gates"]
     for key in ("gate1_skip_engine_python_suites", "gate1_pytest_baseline"):
@@ -861,6 +869,12 @@ except Exception:
     pass')" || _GATE_SETTINGS=""
   [[ "$_GATE_SETTINGS" != *gate1_skip_engine_python_suites* ]] || _SKIP_ENGINE_PYTHON=true
   [[ "$_GATE_SETTINGS" != *gate1_pytest_baseline* ]] || _PYTEST_BASELINE=true
+  # One that is only in the working config.json is said, so it is not a puzzle.
+  for _GATE_KEY in gate1_skip_engine_python_suites gate1_pytest_baseline; do
+    [[ "$_GATE_SETTINGS" == *"$_GATE_KEY"* ]] ||
+      ! grep -Eq "\"$_GATE_KEY\"[[:space:]]*:[[:space:]]*true" "$_GATE_HOME/.autonomous-team/config.json" 2>/dev/null ||
+      echo "[run-pr-tests] gates.$_GATE_KEY does not count: it is in config.json here but not on the default branch" >&2
+  done
 fi
 
 _record_skipped_by_config() { # <command>
@@ -885,10 +899,14 @@ _baseline_clone() {
 _pytest_baseline_post() {
   POST_EXIT="$1"
   [ "$1" = 1 ] || return 0 # green, or a timeout or crash that stays one
-  local base_sha="" base_rc=none found="" rc=0 ref="${PR_BASE_SHA_ARG:-${COMPARE_BASE_ARG:-origin/main}}" pid
-  if [ "$NO_PR_BASE" != true ] || [ -n "$PR_BASE_SHA_ARG$COMPARE_BASE_ARG" ]; then
-    base_sha="$(git -C "$REPO_ROOT" merge-base "$PR_HEAD_SHA" "$ref" 2>/dev/null)" || base_sha=""
-  fi
+  # The base is on the default branch: the tip the caller read, or the fetched
+  # one. Never --pr-base-sha, which can name a commit of the PR itself.
+  local base_sha="" base_rc=none found="" rc=0 ref="$COMPARE_BASE_ARG" pid
+  [ -n "$ref" ] || [ "$NO_PR_BASE" = true ] || ref="origin/HEAD origin/main origin/master"
+  for ref in $ref; do
+    base_sha="$(git -C "$REPO_ROOT" merge-base "$PR_HEAD_SHA" "$ref" 2>/dev/null)" && break
+    base_sha=""
+  done
   # Compared with itself, every failure would be a known one.
   if [ "$base_sha" = "$PR_HEAD_SHA" ] || [ "$base_sha" = "$TREE_HEAD_SHA" ]; then
     echo "[run-pr-tests] the merge base is the commit under test itself; nothing to compare with" >&2
@@ -979,6 +997,8 @@ _emit_partial_manifest() {
   [ "$_MANIFEST_EMITTED" = "true" ] && exit 124
   _MANIFEST_EMITTED=true
   [ -n "$_CURRENT_SUITE_PID" ] && _kill_tree "$_CURRENT_SUITE_PID" TERM
+  # The compared copies hold the tree's untracked files, which may include keys.
+  [ -z "${_BASELINE_DIR:-}" ] || rm -rf "$_BASELINE_DIR"
   local _joined=""
   if [ ${#RESULTS[@]} -gt 0 ]; then
     _joined=$(IFS=,; echo "${RESULTS[*]}")

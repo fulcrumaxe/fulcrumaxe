@@ -285,11 +285,12 @@ else
   [[ "$PR_BASE_SHA" =~ ^[0-9a-f]{40}$ ]] || PR_BASE_SHA=""
 fi
 
-# gates.gate1_pytest_baseline compares with a base even when the project gate's
-# is dropped (the default branch moved since the PR's base was recorded): the
-# runner then takes the merge base of the head and that branch's tip.
-_DEFAULT_BRANCH="" _COMPARE_BASE=""
-if [ -z "$PR_BASE_SHA" ]; then
+# gates.gate1_pytest_baseline compares with the merge base of the head and the
+# default branch. A derived base is that branch's tip; one that was passed in, or
+# none (the branch moved since the PR's base was recorded), means reading the tip.
+_DEFAULT_BRANCH="" _COMPARE_BASE="$PR_BASE_SHA"
+if [ -n "$PR_BASE_SHA_ARG" ] || [ -z "$PR_BASE_SHA" ]; then
+  _COMPARE_BASE=""
   _DEFAULT_BRANCH="$(gh repo view "$REPO" --json defaultBranchRef --jq '.defaultBranchRef.name' 2>/dev/null || true)"
   [ -z "$_DEFAULT_BRANCH" ] ||
     _COMPARE_BASE="$(gh api "repos/$REPO/branches/$_DEFAULT_BRANCH" --jq '.commit.sha' 2>/dev/null || true)"
@@ -432,7 +433,7 @@ RUNNER_ARGS=("$PR_NUMBER" --manifest-out "$MANIFEST_PATH" --pr-head-sha "$PR_HEA
 if [ -n "${PR_BASE_SHA:-}" ]; then RUNNER_ARGS+=(--pr-base-sha "$PR_BASE_SHA"); else RUNNER_ARGS+=(--no-pr-base); fi
 if [ -n "$_COMPARE_BASE" ]; then
   git -C "$TREE_ROOT" cat-file -e "$_COMPARE_BASE^{commit}" 2>/dev/null ||
-    GIT_TERMINAL_PROMPT=0 git -C "$TREE_ROOT" fetch --quiet --no-tags "$_CODE_REMOTE" "$_DEFAULT_BRANCH" 2>/dev/null || true
+    GIT_TERMINAL_PROMPT=0 git -C "$TREE_ROOT" fetch --quiet --no-tags "$_CODE_REMOTE" ${_DEFAULT_BRANCH:+"$_DEFAULT_BRANCH"} 2>/dev/null || true
   RUNNER_ARGS+=(--compare-base "$_COMPARE_BASE")
 fi
 

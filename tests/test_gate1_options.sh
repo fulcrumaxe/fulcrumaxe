@@ -37,12 +37,17 @@ OP="$WORK/operator"
 TREE="$WORK/tree"
 mkdir -p "$OP/.autonomous-team" "$TREE/tests" "$TREE/fx_engine" "$TREE/.autonomous-team"
 cp -r "$REPO_ROOT/scripts" "$OP/scripts"
-git -C "$OP" init -q
+git init -q --bare -b main "$WORK/oporigin"
+git -C "$OP" init -q -b main
+git -C "$OP" remote add origin "$WORK/oporigin"
 
-settings() { # <gates json> [<dir>]; the operator's own is committed, as it counts from there
+settings() { # <gates json> [<dir>]; the operator's own counts from the default branch
   printf '{"repo": "example/discuss", "code_repo": "example/code", "discussion_repo": "example/discuss", "gates": %s}\n' "$1" \
     >"${2:-$OP}/.autonomous-team/config.json"
-  [ $# -gt 1 ] || { git -C "$OP" add .autonomous-team/config.json && git -C "$OP" commit -qm settings --allow-empty; }
+  [ $# -gt 1 ] || {
+    git -C "$OP" add .autonomous-team/config.json && git -C "$OP" commit -qm settings --allow-empty &&
+      git -C "$OP" push -q origin HEAD:main
+  }
 }
 
 # The tree: one test that fails already, and a module the PR changes.
@@ -61,7 +66,7 @@ printf 'fx_engine/mod.py\n' >"$WORK/changed"
 run() { # <head sha> [<base flag>...]; sets RC, leaves $WORK/manifest.json
   local head="$1"
   shift
-  [ $# -gt 0 ] || set -- --pr-base-sha "$BASE"
+  [ $# -gt 0 ] || set -- --compare-base "$BASE"
   rm -f "$WORK/manifest.json"
   RUN_PR_TESTS_TREE_ROOT="$TREE" bash "$OP/scripts/run-pr-tests.sh" 7 --manifest-out "$WORK/manifest.json" \
     --pr-head-sha "$head" --changed-files-from "$WORK/changed" "$@" >"$WORK/out" 2>&1
@@ -124,7 +129,7 @@ git -C "$TREE" commit -qm broken-base
 BROKEN="$(git -C "$TREE" rev-parse HEAD)"
 printf 'def test_fine():\n    assert True\n' >"$TREE/tests/test_broken.py"
 git -C "$TREE" commit -qam mend
-run "$(git -C "$TREE" rev-parse HEAD)" --pr-base-sha "$BROKEN"
+run "$(git -C "$TREE" rev-parse HEAD)" --compare-base "$BROKEN"
 [ "$RC" -ne 0 ] && [ "$(entry 'e["baseline"]["compared"]["of"]')" = base ] &&
   pass "baseline: a base run that crashes is incomplete, not a pass" || fail "baseline-crash" "rc=$RC $(entry e)"
 
@@ -168,7 +173,7 @@ run "$QUIET"
 [ "$RC" -eq 0 ] && [[ "$(gate_says)" == *"1 known failures, 0 new"* ]] &&
   pass "baseline: the receipt check says what it let through" || fail "known-said" "rc=$RC $(gate_says)"
 
-run "$QUIET" --pr-base-sha "$QUIET"
+run "$QUIET" --compare-base "$QUIET"
 [ "$RC" -ne 0 ] && [ "$(entry 'e["baseline"]["compared"]["reason"]')" = incomplete ] &&
   pass "baseline: a base that is the head passes nothing" || fail "base-is-head" "rc=$RC $(entry e)"
 
@@ -193,7 +198,7 @@ only_new && pass "--maxfail=1 in the PR's own settings cannot hide one" || fail 
 printf '[pytest]\naddopts = -x\n' >"$TREE/pytest.ini"
 commit x-ini >/dev/null
 printf 'VALUE = 2\n' >"$TREE/fx_engine/mod.py"
-run "$(commit x-pr)" --pr-base-sha "$BASE"
+run "$(commit x-pr)" --compare-base "$BASE"
 only_new && pass "addopts = -x in pytest.ini cannot hide one" || fail "addopts-ini" "rc=$RC $(entry e)"
 
 git -C "$TREE" rm -q tests/test_m.py
@@ -206,7 +211,28 @@ printf 'def pytest_runtest_teardown(item):\n    item.session.shouldfail = "enoug
 run "$(commit stopper)"
 not_run && pass "a conftest that stops the run makes it incomplete" || fail "conftest-stop" "rc=$RC $(entry e)"
 
-git -C "$TREE" rm -q tests/conftest.py tests/test_z.py
+[[ "$(gate_says)" == *"did not run: tests.test_z::test_fine"* ]] &&
+  pass "the receipt check says which test did not run" || fail "not-run-said" "$(gate_says)"
+rm "$TREE/tests/conftest.py"
+printf '[pytest]\n' >"$TREE/pytest.ini"
+printf 'import pytest\n\n\ndef test_fine():\n    assert True\n\n\n@pytest.mark.parametrize("n", [1, 2])\ndef test_each(n):\n    assert n\n\n\nclass TestKept:\n    def test_one(self):\n        pass\n\n    def test_two(self):\n        pass\n' >"$TREE/tests/test_z.py"
+git -C "$TREE" add tests/conftest.py tests/test_z.py pytest.ini
+git -C "$TREE" commit -qm several
+SEVERAL="$(git -C "$TREE" rev-parse HEAD)"
+printf 'def test_fine():\n    assert True\n\n\nclass TestKept:\n    def test_one(self):\n        pass\n' >"$TREE/tests/test_z.py"
+run "$(commit deleted)" --compare-base "$SEVERAL"
+[ "$RC" -eq 0 ] && [ "$(entry 'e["baseline"]["compared"]["removed"]')" = "['tests.test_z.TestKept::test_two', 'tests.test_z::test_each[1]', 'tests.test_z::test_each[2]']" ] &&
+  pass "tests deleted from a file that stays are listed and do not block" || fail "deleted" "rc=$RC $(entry e)"
+printf 'def test_renamed():\n    assert False\n\n\nclass TestKept:\n    def test_one(self):\n        pass\n' >"$TREE/tests/test_z.py"
+run "$(commit renamed)" --compare-base "$SEVERAL"
+[ "$RC" -ne 0 ] && [ "$(entry 'e["baseline"]["compared"]["new_failures"]')" = "['tests.test_z::test_renamed']" ] &&
+  pass "a renamed test that now fails is a new failure" || fail "renamed" "rc=$RC $(entry e)"
+printf 'class Base:\n    def test_two(self):\n        pass\n\n\ndef test_fine():\n    assert True\n\n\nclass TestKept(Base):\n    def test_one(self):\n        pass\n\n    test_two = None\n' >"$TREE/tests/test_z.py"
+run "$(commit inherited)" --compare-base "$SEVERAL"
+[ "$RC" -ne 0 ] && [ "$(entry 'e["baseline"]["compared"]["not_run"]')" = "['tests.test_z.TestKept::test_two']" ] &&
+  pass "a name the class still has, or may inherit, is not removed" || fail "inherited" "rc=$RC $(entry e)"
+
+git -C "$TREE" rm -q tests/test_z.py
 mkdir -p "$TREE/tests"
 run "$(commit removed)"
 [ "$RC" -eq 0 ] && pass "a test whose file the PR removed is not missed" || fail "removed-file" "rc=$RC $(entry e)"
@@ -216,17 +242,40 @@ printf 'def test_local():\n    assert open("local.txt") and "VALUE = 2" in open(
 LBASE="$(commit needs-local)"
 printf 'here\n' >"$TREE/local.txt"
 printf 'VALUE = 3\n' >"$TREE/fx_engine/mod.py"
-run "$(commit breaks-local)" --pr-base-sha "$LBASE"
+run "$(commit breaks-local)" --compare-base "$LBASE"
 [ "$RC" -ne 0 ] && [ "$(entry 'e["baseline"]["compared"]["new_failures"]')" = "['tests.test_local::test_local']" ] &&
   pass "both sides get the untracked files, so the break counts as new" || fail "untracked" "rc=$RC $(entry e)"
 LAST="$(git -C "$TREE" rev-parse HEAD)"
 
 settings '{}'
 settings '{"gate1_pytest_baseline": true}' "$OP"
-run "$LBASE" --pr-base-sha "$LBASE"
+run "$LBASE"
 [ "$RC" -ne 0 ] && [ "$(entry '"baseline" in e')" = False ] &&
   pass "a setting that is only in the working file is off" || fail "uncommitted-setting" "rc=$RC $(entry e)"
-git -C "$OP" checkout -q -- .autonomous-team/config.json
+grep -q 'gates.gate1_pytest_baseline does not count' "$WORK/out" &&
+  pass "and the run says that it does not count" || fail "uncommitted-said" "$(tail -5 "$WORK/out")"
+git -C "$OP" commit -qam not-pushed
+run "$LBASE"
+[ "$RC" -ne 0 ] && [ "$(entry '"baseline" in e')" = False ] &&
+  pass "a setting committed here but not on the default branch is off" || fail "unpushed-setting" "rc=$RC $(entry e)"
+settings '{}'
+
+# A time limit ends the run: the copies with the untracked files go with it.
+settings '{"gate1_pytest_baseline": true}'
+printf 'import time\n\n\ndef test_slow():\n    time.sleep(60)\n' >"$TREE/tests/test_slow.py"
+git -C "$TREE" add tests/test_slow.py
+git -C "$TREE" commit -qm slow
+mkdir -p "$WORK/tmp-term"
+TMPDIR="$WORK/tmp-term" RUN_PR_TESTS_TREE_ROOT="$TREE" timeout -s TERM 20 \
+  bash "$OP/scripts/run-pr-tests.sh" 7 --manifest-out "$WORK/manifest.json" --compare-base "$BASE" \
+  --pr-head-sha "$(git -C "$TREE" rev-parse HEAD)" --changed-files-from "$WORK/changed" >"$WORK/out" 2>&1
+RC=$?
+LEFT="$(find "$WORK/tmp-term" -name local.txt)"
+[ "$RC" -eq 124 ] && grep -q '"partial":true' "$WORK/out" && [ -z "$LEFT" ] &&
+  pass "a terminated run leaves no copy behind" || fail "term-cleanup" "rc=$RC $LEFT $(tail -3 "$WORK/out")"
+git -C "$TREE" rm -q tests/test_slow.py
+git -C "$TREE" commit -qm slow-gone
+settings '{}'
 
 mkdir -p "$WORK/keep"
 _BASELINE_DIR="$WORK/keep" RUN_SUITE_POST_FN=true run "$LAST"
@@ -256,10 +305,12 @@ git -C "$UP" add fx_engine/other.py
 git -C "$UP" commit -qm moved-on
 git -C "$UP" rev-parse HEAD >"$WORK/tip"
 
-through_invoke() { # <head>; sets RC, RECEIPT
+through_invoke() { # <head> [<more flags>...]; sets RC, RECEIPT
+  local head="$1"
+  shift
   rm -f "$WORK/receipt-path"
-  bash "$OP/scripts/gate1-invoke.sh" --pr 7 --tree "$TREE" --pr-head-sha "$1" \
-    --changed-files-from "$WORK/changed" --receipt-path-out "$WORK/receipt-path" >"$WORK/out" 2>&1
+  bash "$OP/scripts/gate1-invoke.sh" --pr 7 --tree "$TREE" --pr-head-sha "$head" \
+    --changed-files-from "$WORK/changed" --receipt-path-out "$WORK/receipt-path" "$@" >"$WORK/out" 2>&1
   RC=$?
   RECEIPT="$(cat "$WORK/receipt-path" 2>/dev/null || true)"
 }
@@ -276,6 +327,12 @@ printf 'def test_new_failure():\n    assert False\n' >"$TREE/tests/test_m.py"
 through_invoke "$(commit new-failure)"
 [ "$RC" -ne 0 ] && [ "$(compared 'c["new_failures"]')" = "['tests.test_m::test_new_failure']" ] &&
   pass "main moved on: a new failure still fails" || fail "moved-main-new" "rc=$RC $(tail -8 "$WORK/out")"
+EARLIER="$(git -C "$TREE" rev-parse HEAD)"
+printf 'VALUE = 3\n' >"$TREE/fx_engine/mod.py"
+through_invoke "$(commit later)" --pr-base-sha "$EARLIER"
+[ "$RC" -ne 0 ] && [ "$(compared 'c["new_failures"]')" = "['tests.test_m::test_new_failure']" ] &&
+  pass "an earlier commit of the PR as --pr-base-sha does not make its failure known" ||
+  fail "earlier-base" "rc=$RC $(tail -8 "$WORK/out")"
 
 # The tui sweep reads the run's own file list, not another pull request's.
 printf 'fx_engine/mod.py\n' >"$WORK/swept"
