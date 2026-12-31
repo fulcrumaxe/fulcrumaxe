@@ -25,6 +25,15 @@ done
 
 AGENT_ID="${CLAUDE_AGENT_EVENT_ID:-unknown}"
 TOKEN="${A2A_TOKEN:-}"
+case "$TOKEN" in *$'\n'*|*$'\r'*) echo "A2A_TOKEN holds a line break; refusing to send it" >&2; exit 1 ;; esac
+
+# The bearer goes to curl as a config on stdin, never as a -H argument: an argument shows in the process list.
+auth_cfg() {
+  case "$TOKEN" in *$'\n'*|*$'\r'*) return 1 ;; esac
+  local t="${TOKEN//\\/\\\\}"
+  t="${t//\"/\\\"}"
+  printf 'header = "Authorization: Bearer %s"\n' "$t"
+}
 
 if [[ -z "$TOKEN" ]]; then
   exit 0
@@ -35,8 +44,7 @@ if [[ "$PEEK" -eq 1 ]]; then
   URL="${URL}?peek=1"
 fi
 
-HTTP_CODE=$(curl -sf \
-  -H "Authorization: Bearer $TOKEN" \
+HTTP_CODE=$(auth_cfg | curl -sf -K - \
   -o /tmp/a2a-inbox-$$.json \
   -w "%{http_code}" \
   "$URL" 2>/dev/null)
