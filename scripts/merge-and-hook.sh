@@ -987,7 +987,7 @@ fi
 
 echo "[merge-and-hook] running post-merge-hook.sh for PR #$PR (log: $LOG_FILE)"
 set +e
-bash "$SCRIPT_DIR/post-merge-hook.sh" "${HOOK_ARGS[@]}" 2>&1 | tee "$LOG_FILE"
+bash "$SCRIPT_DIR/post-merge-hook.sh" "${HOOK_ARGS[@]}" 2>&1 | tee "$LOG_FILE" >&2
 HOOK_EXIT="${PIPESTATUS[0]}"
 set -e
 
