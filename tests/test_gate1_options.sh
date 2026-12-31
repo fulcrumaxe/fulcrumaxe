@@ -232,6 +232,36 @@ run "$(commit inherited)" --compare-base "$SEVERAL"
 [ "$RC" -ne 0 ] && [ "$(entry 'e["baseline"]["compared"]["not_run"]')" = "['tests.test_z.TestKept::test_two']" ] &&
   pass "a name the class still has, or may inherit, is not removed" || fail "inherited" "rc=$RC $(entry e)"
 
+printf 'import pytest\n\n\ndef test_fine():\n    assert True\n\n\n@pytest.mark.parametrize("n", [1])\ndef test_each(n):\n    assert n\n\n\nclass TestKept:\n    def test_one(self):\n        pass\n\n    def test_two(self):\n        pass\n' >"$TREE/tests/test_z.py"
+run "$(commit case-dropped)" --compare-base "$SEVERAL"
+[ "$RC" -ne 0 ] && [[ "$(gate_says)" == *"did not run: tests.test_z::test_each[2]"*"dropped on purpose"* ]] &&
+  pass "a dropped parametrize case counts as not run and the message says what to do" || fail "case-dropped" "rc=$RC $(gate_says)"
+
+# A unittest.TestCase base brings no tests, so a method deleted from such a class is removed.
+printf 'import unittest\n\n\nclass Unit(unittest.TestCase):\n    def test_one(self):\n        pass\n\n    def test_two(self):\n        pass\n' >"$TREE/tests/test_u.py"
+UNIT="$(commit unit)"
+printf 'import unittest\n\n\nclass Unit(unittest.TestCase):\n    def test_one(self):\n        pass\n' >"$TREE/tests/test_u.py"
+run "$(commit unit-deleted)" --compare-base "$UNIT"
+[ "$RC" -eq 0 ] && [[ "$(entry 'e["baseline"]["compared"]["removed"]')" == *"tests.test_u.Unit::test_two"* ]] &&
+  pass "a method deleted from a unittest.TestCase class is removed" || fail "unittest" "rc=$RC $(entry e)"
+# Anything that may still make the name keeps it counted.
+for doubt in decorator keyword twice walrus loop global star; do
+  case "$doubt" in
+    decorator) printf 'import unittest\n\n\ndef add(c):\n    return c\n\n\n@add\nclass Unit(unittest.TestCase):\n    def test_one(self):\n        pass\n' ;;
+    keyword) printf 'import unittest\n\n\nclass Unit(unittest.TestCase, metaclass=type(unittest.TestCase)):\n    def test_one(self):\n        pass\n' ;;
+    twice) printf 'import unittest\n\n\nclass Unit(unittest.TestCase):\n    def test_two_hidden(self):\n        pass\n\n\nclass Unit(unittest.TestCase):\n    def test_one(self):\n        pass\n' ;;
+    walrus) printf 'import unittest\n\n\nclass Unit(unittest.TestCase):\n    def test_one(self):\n        pass\n\n    if (x := 1):\n        pass\n' ;;
+    loop) printf 'import unittest\n\n\nclass Unit(unittest.TestCase):\n    def test_one(self):\n        pass\n\n    for test_x in (None,):\n        pass\n' ;;
+    global) printf 'import unittest\n\n\ndef make():\n    global Unit\n\n\nclass Unit(unittest.TestCase):\n    def test_one(self):\n        pass\n' ;;
+    star) printf 'import unittest\nfrom os.path import *\n\n\nclass Unit(unittest.TestCase):\n    def test_one(self):\n        pass\n' ;;
+  esac >"$TREE/tests/test_u.py"
+  run "$(commit "doubt-$doubt")" --compare-base "$UNIT"
+  [ "$RC" -ne 0 ] && [[ "$(entry 'e["baseline"]["compared"]["not_run"]')" == *"tests.test_u.Unit::test_two"* ]] &&
+    pass "in doubt ($doubt): the deleted method counts as not run" || fail "doubt-$doubt" "rc=$RC $(entry e)"
+done
+git -C "$TREE" rm -q tests/test_u.py
+git -C "$TREE" commit -qm unit-gone
+
 git -C "$TREE" rm -q tests/test_z.py
 mkdir -p "$TREE/tests"
 run "$(commit removed)"

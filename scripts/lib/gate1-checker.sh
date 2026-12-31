@@ -43,7 +43,7 @@ if not isinstance(caller, dict) or (str(caller.get("pr")), caller.get("repo"), c
     no("it is not for this pull request, repository and head")
 if partial(receipt):
     no("it records a partial run")
-if re.search(r"Gate[ \t]*1[^:]*:[ \t]*N/A", body, re.IGNORECASE):
+if re.search(r"Gate[ \t]*1[^:\n]*:[ \t]*N/A", body, re.IGNORECASE):
     no("the pull request says Gate 1 N/A, but a test run is recorded")
 print(source)
 PY

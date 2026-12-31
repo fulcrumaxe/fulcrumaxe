@@ -214,6 +214,9 @@ if why:
         if missing:
             why += f"; these passed on the merge base and did not run: {', '.join(_show(n) for n in missing[:10])}"
             why += " ..." if len(missing) > 10 else ""
+            if any(str(n).endswith("]") for n in missing):
+                why += (" (a parametrize case dropped on purpose counts while its test is still there:"
+                        " keep it, marked skip, or rename the test)")
     except (AttributeError, KeyError, TypeError, ValueError):
         pass
     print(f"Gate 1: {why}. Fix it and run gate1-invoke.sh again.")
