@@ -14,7 +14,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 |---|---|
 | engine | 1990 |
 | project | 423 |
-| unclear | 1317 |
+| unclear | 1319 |
 | files | 704 |
 
 | File | engine | project | unclear |
@@ -550,12 +550,12 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_post_agent_hook_self_observe.sh | 3 | 0 | 1 |
 | tests/test_post_agent_hook_substrate.sh | 2 | 0 | 0 |
 | tests/test_post_merge_hook.py | 5 | 0 | 0 |
-| tests/test_post_merge_hook_ac_rate.sh | 2 | 0 | 1 |
+| tests/test_post_merge_hook_ac_rate.sh | 2 | 0 | 2 |
 | tests/test_post_merge_hook_browser_queue.sh | 2 | 0 | 4 |
 | tests/test_post_merge_hook_parse_iso.py | 2 | 0 | 0 |
 | tests/test_post_merge_hook_pull.sh | 5 | 0 | 0 |
 | tests/test_post_merge_hook_quality_score.py | 4 | 0 | 4 |
-| tests/test_post_merge_hook_stats_batch_attempt.sh | 2 | 0 | 7 |
+| tests/test_post_merge_hook_stats_batch_attempt.sh | 2 | 0 | 8 |
 | tests/test_post_merge_hook_unmerged_paths.sh | 2 | 0 | 0 |
 | tests/test_post_merge_hook_wiring.sh | 3 | 0 | 1 |
 | tests/test_pr_artifacts.py | 8 | 0 | 1 |
