@@ -16,6 +16,7 @@ case "$*" in
   *"labels=needs-boss"*)
     [ -n "$GH_ISSUES_ERR" ] && { echo "gh: $GH_ISSUES_ERR" >&2; exit 1; }
     python3 -c 'import json,sys; print(json.dumps([json.loads(sys.argv[1])]))' "${GH_ISSUES:-[]}" ;;
+  *"api user"*) [ -n "$GH_ME" ] && echo "$GH_ME" || exit 1 ;;
   *"--slurp"*) python3 -c 'import json,sys; print(json.dumps([json.load(open(sys.argv[1]))]))' "$GH_FIXTURE" ;;
   *"issues/comments/"*)
     if [ -n "$GH_COMMENT_ERR" ]; then
@@ -36,7 +37,7 @@ COMMENTS = [
     {"id": 101, "node_id": "IC_kwDOaaa101",
      "body": "[10:01] executor-3: started — implementing URL detection for D#12 (PR #40) SECRETWORD"},
     {"id": 102, "node_id": "IC_kwDOaaa102", "body": "[10:30] team-lead: spawning code-reviewer for PR #40"},
-    {"id": 103, "node_id": "IC_kwDOaaa103", "body": "[11:00] team-lead: needs-boss — credential for D#12 expired"},
+    {"id": 103, "node_id": "IC_kwDOaaa103", "author_association": "MEMBER", "body": "[11:00] team-lead: needs-boss — credential for D#12 expired"},
 ]
 
 
@@ -196,3 +197,82 @@ def test_issue_lookup_error_clears_nothing(tmp_path):
     env["GH_ISSUES_ERR"] = "HTTP 502"
     assert run(env).returncode == 0
     assert [e for e in events(state) if e["kind"] == "ask_cleared"] == []
+
+
+def titles(state):
+    return json.load(open(state / "engine-asks.json"))["asks"]
+
+
+FAKE = "ghp_" + "A1b2C3d4" * 5
+URL = "https://github.com/o/r/issues/9#issuecomment-%d"
+
+
+def test_each_open_ask_keeps_a_short_masked_title_outside_the_events(tmp_path):
+    env, fixture, state = setup(tmp_path)
+    split = FAKE[:6] + "\x1b[0m\u200b" + FAKE[6:]
+    fixture.write_text(json.dumps([
+        {"id": 301, "node_id": "IC_t301", "author_association": "OWNER", "html_url": URL % 301,
+         "body": "[10:00] team-lead: needs-boss \u2014 \x1b[31mWHICHPLAN\x07 " + split + " " + "y" * 300 + "\nsecond line"},
+        {"id": 302, "node_id": "IC_t302", "author_association": "COLLABORATOR",
+         "html_url": "https://evil.example/o/r/issues/9",
+         "body": "[10:01] team-lead: needs-boss:\n\nPICKAHOST today"}]))
+    env["GH_ISSUES"] = json.dumps([{"number": 31, "title": "ISSUETITLE\r\nmore", "author_association": "MEMBER",
+                                    "html_url": "https://github.com/o/r/issues/31"}])
+    assert run(env).returncode == 0
+    first, second, third = (titles(state)[h] for h in (
+        _h("IC_t301"), _h("IC_t302"), _h("issue:31")))
+    assert first["title"].startswith("WHICHPLAN ") and first["url"] == URL % 301
+    assert len(first["title"]) <= 120 and "second line" not in first["title"]
+    assert "A1b2C3d4" not in first["title"] and "\x1b" not in first["title"]
+    assert second == {"title": "PICKAHOST today", "url": None}
+    assert third == {"title": "ISSUETITLE", "url": "https://github.com/o/r/issues/31"}
+    assert stat.S_IMODE((state / "engine-asks.json").stat().st_mode) == 0o600
+    for name in ("engine-events.jsonl", "engine-team-log-cursor.json"):
+        raw = (state / name).read_text()
+        assert not any(w in raw for w in ("WHICHPLAN", "PICKAHOST", "ISSUETITLE", "A1b2C3d4"))
+
+
+def _h(node_id):
+    return hashlib.sha256(node_id.encode()).hexdigest()[:16]
+
+
+def test_a_withdrawn_ask_leaves_the_titles_and_an_older_cursor_gets_them(tmp_path):
+    env, fixture, state = setup(tmp_path)
+    run(env)
+    assert list(titles(state).values())[0]["title"] == "credential for D#12 expired"
+    (state / "engine-asks.json").unlink()  # as after an update: the ask is open, no file yet
+    assert run(dict(env, GH_COMMENT_ERR="Bad Gateway (HTTP 502)")).returncode == 0
+    assert not (state / "engine-asks.json").exists()
+    assert run(env).returncode == 0
+    assert list(titles(state)) == [_h("IC_kwDOaaa103")]
+    (state / "engine-asks.json").write_text("{half")
+    assert run(env).returncode == 0 and list(titles(state)) == [_h("IC_kwDOaaa103")]
+    fixture.write_text(json.dumps(COMMENTS[:2]))
+    assert run(env).returncode == 0
+    assert titles(state) == {}
+
+
+@pytest.mark.parametrize("association", ["NONE", "CONTRIBUTOR", None])
+def test_a_strangers_words_are_counted_and_never_quoted(tmp_path, association):
+    env, fixture, state = setup(tmp_path)
+    comment = {"id": 401, "node_id": "IC_s401", "user": {"login": "mallory"}, "body": "needs-boss STRANGERTEXT"}
+    if association:
+        comment["author_association"] = association
+    fixture.write_text(json.dumps([comment]))
+    env["GH_ME"] = "engine-bot"
+    env["GH_ISSUES"] = json.dumps([{"number": 31, "title": "Odd title", "user": {"login": "mallory"},
+                                    "author_association": "NONE"}])
+    assert run(env).returncode == 0
+    assert titles(state)[_h("IC_s401")] == {"outside": True}
+    assert titles(state)[_h("issue:31")] == {"title": "Odd title", "url": None, "by": "mallory"}
+    assert "STRANGERTEXT" not in (state / "engine-asks.json").read_text()
+    assert len([e for e in events(state) if e["kind"] == "ask_raised"]) == 2
+
+
+@pytest.mark.parametrize("association", ["NONE", "CONTRIBUTOR"])
+def test_the_engines_own_account_is_quoted_whatever_the_association_says(tmp_path, association):
+    env, fixture, state = setup(tmp_path)
+    fixture.write_text(json.dumps([{"id": 402, "node_id": "IC_s402", "author_association": association,
+                                    "user": {"login": "Engine-Bot"}, "body": "needs-boss OWNWORDS"}]))
+    assert run(dict(env, GH_ME="engine-bot")).returncode == 0
+    assert titles(state)[_h("IC_s402")]["title"] == "OWNWORDS"

@@ -19,12 +19,15 @@ from __future__ import annotations
 import re
 import socket
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fx_engine.control_plane import ControlPlane, _DEFAULT_GATES  # noqa: E402
-from fx_engine import telemetry_install_id, telemetry_report  # noqa: E402
+from fx_engine import stats_writer, telemetry_install_id, telemetry_report  # noqa: E402
 from hooks.spawn_tag_redaction import redact_literal  # noqa: E402
 
 
@@ -217,3 +220,25 @@ class TestDisclosureAtOptIn:
         assert telemetry_install_id.read_id() is None
         telemetry_install_id.opt_in()
         assert telemetry_install_id.read_id() is not None
+
+
+# ---------------------------------------------------------------------------
+# prs_merged counts a PR once, at its first row
+# ---------------------------------------------------------------------------
+
+
+def test_a_rerun_of_the_post_merge_hook_does_not_count_an_old_merge_again(tmp_path, monkeypatch):
+    duckdb = pytest.importorskip("duckdb")
+    monkeypatch.setenv("AUTONOMOUS_TEAM_STATE_DIR", str(tmp_path))
+    monkeypatch.delenv("STATS_DB_PATH", raising=False)
+    now = datetime(2026, 12, 30, 12, 0, tzinfo=timezone.utc)
+    conn = duckdb.connect(str(tmp_path / "stats.duckdb"))
+    stats_writer._ensure_schema(conn)
+    rows = [("1", now - timedelta(days=9)), ("1", now - timedelta(hours=1)), ("2", now - timedelta(hours=2))]
+    for pr, when in rows:
+        conn.execute(
+            "INSERT INTO metric_event (ts, metric, tags, value, unit) "
+            "VALUES (CAST(? AS TIMESTAMP), 'time_to_merge_seconds', CAST(? AS JSON), 1, 'seconds')",
+            [when.strftime("%Y-%m-%d %H:%M:%S"), '{"pr": "%s"}' % pr])
+    conn.close()
+    assert telemetry_report.read_counts(now)["prs_merged"] == 1
