@@ -2,8 +2,10 @@
 and every file or folder it names as a hook, router, scan or ledger.
 
 The caller finds the project (the shared resolver) and hands over its config
-file. As a script: guarded_files.py <config file> with the routing list on stdin
-prints the changed files that are guarded, one line, or nothing.
+file. As a script: guarded_files.py <config file> [--shown] with the routing list
+on stdin prints the changed files that are guarded, one line, or nothing: as JSON,
+or with --shown quoted for a terminal. --shown fails when the config cannot be
+read, because the answer would be incomplete.
 """
 
 import json
@@ -44,11 +46,21 @@ class Guarded:
                    for p in (path, self.resolved(path)) if p for own in self.files)
 
 
+def shown(name):
+    """A file name is text a pull request chose: no control or direction marks."""
+    return '"%s"' % "".join(c if c.isprintable() and c != '"' else "?" for c in name)
+
+
 def main():
     guarded = Guarded(sys.argv[1])
     changed = [posixpath.normpath(e["file"]) for e in json.load(sys.stdin) if e.get("file")]
     found = [path for path in changed if path in guarded]
-    if found:
+    if sys.argv[2:] == ["--shown"]:
+        if not guarded.readable and os.path.exists(sys.argv[1]):
+            sys.exit("guarded_files: the project's config cannot be read")
+        if found:
+            print(", ".join(map(shown, found)))
+    elif found:
         print(json.dumps(found))
 
 

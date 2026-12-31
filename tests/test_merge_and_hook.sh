@@ -154,6 +154,12 @@ if [[ "$ARGS" == *"pr diff"* ]]; then
   exit 0
 fi
 
+# The same pull request's file list, as scripts/lib/pr-files.sh asks for it.
+if [[ "$ARGS" == *"/pulls/"*"/files"* ]]; then
+  printf '%s\n' "${STUB_PR_DIFF_FILES:-README.md}" | sed 's/^/F:/'
+  exit 0
+fi
+
 # `gh pr view <PR> --repo ... --json files,changedFiles` (D#1614 provenance
 # gate; D#2630 fix round 2 — one combined fetch replaces the old separate
 # `--json files` / `--json changedFiles` calls). Builds a JSON object from

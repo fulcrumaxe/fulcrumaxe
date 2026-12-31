@@ -257,6 +257,11 @@ guarded() {
 }
 _assert_eq "guarded: config, folder above, not a neighbour" '[".autonomous-team/config.json", "ops"]' \
   "$(guarded .autonomous-team/config.json ops ops/bin/other.sh opsx)"
+hooks '{"post_merge_dir":"ops/after"}'
+_assert_eq "shown: quoted, without control or direction marks" '"ops/after/a?b?.sh"' \
+  "$(jq -n --arg f $'ops/after/a\rb\u202e.sh' '[{file: $f}]' |
+    python3 -I "$SRC/scripts/lib/guarded_files.py" "$W/.autonomous-team/config.json" --shown)"
+hooks '{"test_router":"ops/bin/router.sh"}'
 # With the project's own test command this line is all there is.
 line() {
   local receipt
@@ -269,7 +274,7 @@ line() {
 }
 export W
 _assert_eq "notice: said with a project test command" \
-  "this change alters what runs on your computer after the merge: ops/bin/router.sh" \
+  'this change alters what runs on your computer after the merge: "ops/bin/router.sh"' \
   "$(line src/a.py ops/bin/router.sh)"
 _assert_eq "notice: not for other files" "" "$(line src/a.py)"
 

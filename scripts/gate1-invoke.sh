@@ -331,8 +331,8 @@ else
   _CHANGED_FILES_IS_TEMP=true
   # Old names of renames count as changed files too.
   source "$SCRIPT_DIR/lib/pr-files.sh" || exit 1
-  if ! pr_changed_names "$REPO" "$PR_NUMBER" >"$CHANGED_FILES_FROM" 2>/dev/null; then
-    echo "gate1-invoke: the changed files of PR #$PR_NUMBER could not be read in full; no suite is run" >&2
+  if ! pr_changed_names "$REPO" "$PR_NUMBER" >"$CHANGED_FILES_FROM"; then
+    echo "gate1-invoke: no suite is run for PR #$PR_NUMBER, for the reason above" >&2
     exit 1
   fi
 fi

@@ -725,12 +725,16 @@ while IFS= read -r f; do
   # entries) show up as the bash suite that actually tests them instead of
   # a pytest sweep that never collects them (D#2132 PR-b). A denylisted file
   # is reported skipped with a reason instead of queued to run.
-  reason=""
+  reason="" gone=false
   case "$f" in
     tests/*.sh)
       if [[ "${f#tests/}" != */* ]]; then
         if reason="$(_bash_suite_denylist_reason "$f")"; then
           suite=""
+        elif [ ! -e "$REPO_ROOT/$f" ]; then
+          # Deleted, or the old name of a renamed test: there is nothing to run,
+          # and it still needs its cover like any file no suite claims.
+          suite="" gone=true
         else
           suite="bash $f"
           RUN_GENERIC_BASH=true
@@ -740,7 +744,7 @@ while IFS= read -r f; do
       ;;
   esac
 
-  if [ -z "$reason" ] && _router_takes "$f" "$suite"; then
+  if [ -z "$reason" ] && [ "$gone" = false ] && _router_takes "$f" "$suite"; then
     ROUTER_FILES+=("$f")
     suite="project-router"
   fi

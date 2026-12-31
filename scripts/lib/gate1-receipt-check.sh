@@ -557,10 +557,44 @@ emit("ok", "authorized")
 PYEOF
 }
 
+# _g1rc_notice <routing-json> — sets and prints GATE1_RECEIPT_CHECK_NOTICE when
+# a changed file in it decides what runs on this computer, or when that cannot
+# be worked out.
+_g1rc_notice() {
+  local altered
+  _g1rc_noticed=1
+  if [ -z "$1" ] || ! altered="$(printf '%s' "$1" |
+    python3 -I "$_G1RC_SCRIPT_DIR/guarded_files.py" "$(_g1rc_project_config)" --shown)"; then
+    GATE1_RECEIPT_CHECK_NOTICE="what runs on your computer after the merge was not checked (the reason is above)"
+  elif [ -n "$altered" ]; then
+    GATE1_RECEIPT_CHECK_NOTICE="this change alters what runs on your computer after the merge: $altered"
+  else
+    return 0
+  fi
+  echo "[gate1-receipt] $GATE1_RECEIPT_CHECK_NOTICE" >&2
+}
+
+# The same from the pull request's own file list, for when no receipt names them.
+_g1rc_notice_from_pr() {
+  local names routing=""
+  if names="$(source "$_G1RC_SCRIPT_DIR/pr-files.sh" && pr_changed_names "$2" "$1")"; then
+    routing="$(printf '%s' "$names" |
+      python3 -I -c 'import json, sys; print(json.dumps([{"file": f} for f in sys.stdin.read().split("\n") if f]))')"
+  fi
+  _g1rc_notice "$routing"
+}
+
 gate1_receipt_check() {
+  GATE1_RECEIPT_CHECK_NOTICE=""
+  local _g1rc_noticed="" _g1rc_rc=0
+  _g1rc_check "$@" || _g1rc_rc=$?
+  [ -n "$_g1rc_noticed" ] || _g1rc_notice_from_pr "$1" "$2"
+  return "$_g1rc_rc"
+}
+
+_g1rc_check() {
   GATE1_RECEIPT_CHECK_REASON=""
   GATE1_RECEIPT_CHECK_STATE=""
-  GATE1_RECEIPT_CHECK_NOTICE=""
   local pr="$1" repo="$2" pinned="${3:-}"
 
   # GATE1_RECEIPT_* stand in for the receipt, the head and the folder, so outside
@@ -625,15 +659,10 @@ gate1_receipt_check() {
 
   # Said whatever the verdict: a project's own test command takes every file,
   # so for its guarded files this line is all there is.
-  local altered
-  altered="$(printf '%s' "$receipt_json" |
-    python3 -I -c 'import json, sys; print(json.dumps(json.load(sys.stdin)["head_reported"]["routing"]))' 2>/dev/null |
-    python3 -I "$_G1RC_SCRIPT_DIR/guarded_files.py" "$(_g1rc_project_config)" 2>/dev/null |
-    python3 -I -c 'import json, sys; print(", ".join(json.load(sys.stdin)))' 2>/dev/null)"
-  if [ -n "$altered" ]; then
-    GATE1_RECEIPT_CHECK_NOTICE="this change alters what runs on your computer after the merge: $altered"
-    echo "[gate1-receipt] $GATE1_RECEIPT_CHECK_NOTICE" >&2
-  fi
+  local routing
+  routing="$(printf '%s' "$receipt_json" |
+    python3 -I -c 'import json, sys; print(json.dumps(json.load(sys.stdin)["head_reported"]["routing"]))' 2>/dev/null)"
+  [ -z "$routing" ] || _g1rc_notice "$routing"
 
   local ledger_path result state reason
   ledger_path="$(_g1rc_ledger_path)"
@@ -723,7 +752,9 @@ gate1_loop_refuses() {
     GATE1_RECEIPT_CHECK_REASON="$(_g1rc_unpushed "$root")$GATE1_RECEIPT_CHECK_REASON"
     return 0
   fi
-  if ! gate1_receipt_check "$pr" "$repo"; then
+  # Without the line about what runs after the merge: the merge check that
+  # follows a pass says it.
+  if ! _g1rc_check "$pr" "$repo"; then
     if [ "$GATE1_RECEIPT_CHECK_STATE" = "absent" ] && gate1_receipt_validate_sha "$GATE1_RECEIPT_CHECK_HEAD"; then
       GATE1_RECEIPT_CHECK_REASON="Gate 1: $(_g1rc_run_line "$pr")"
     fi
