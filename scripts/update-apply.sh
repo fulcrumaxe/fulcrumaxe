@@ -740,6 +740,8 @@ if [[ -n "$KEPT_CARDS" ]]; then
     printf '  diff "%s" %s\n' "$ENGINE_ROOT/.claude/agents/${card#fx-}" ".claude/agents/$card"
   done <<<"$KEPT_CARDS"
 fi
+# Nothing here installs packages, and the update may have added some.
+echo "Install any new dependencies (quick when there are none): bash ${ENGINE_PREFIX}scripts/bootstrap-deps.sh"
 echo "start-the-day stops until the update is committed."
 # The project's own, freshly installed copy prints the line, so that the paths in
 # it are the project's and are quoted.
