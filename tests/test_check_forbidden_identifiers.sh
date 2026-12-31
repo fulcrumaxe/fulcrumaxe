@@ -675,6 +675,14 @@ printf 'zzword J%srgen\n' "$u" >>"$R/src/app.txt"
 OUT="$(PATH="$SCRATCH/nolocale-bin:$PATH" run_scan "$R" "$BASE")"; RC=$?
 assert_rc "ASCII rules still scan -> rc 1" 1 "$RC" "$OUT"
 assert_contains "says letters are matched byte by byte" "matched only byte by byte" "$OUT"
+assert_contains "as a warning, which a push shows" "WARNING: no UTF-8 locale" "$OUT"
+# A grep that finds nothing when it scans.
+mkdir -p "$SCRATCH/blind-bin"
+printf '#!/bin/sh\ncase "$1" in -qaE|-anE) exit 1 ;; esac\nexec %s "$@"\n' "$(command -v grep)" >"$SCRATCH/blind-bin/grep"
+chmod +x "$SCRATCH/blind-bin/grep"
+OUT="$(PATH="$SCRATCH/blind-bin:$PATH" run_scan "$R" "$BASE")"; RC=$?
+assert_rc "a grep that finds nothing is refused -> rc 1" 1 "$RC" "$OUT"
+assert_contains "and says why" "does not find a word that is there" "$OUT"
 R="$(make_repo noutf_letter)"
 write_synthetic_rules "$R" "J[u$u]rgen"
 BASE="$(commit_baseline "$R")"

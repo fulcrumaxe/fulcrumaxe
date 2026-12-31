@@ -95,15 +95,23 @@ def refuse(why):
     sys.exit(2)
 if not os.path.exists(path):
     sys.exit(1)
+twice = []
+def pairs(items):
+    said = [v for k, v in items if k == "plane_mirror"]
+    if len(said) > 1 and any(v is not False for v in said):
+        twice.append(True)
+    return dict(items)
 try:
     with open(path, encoding="utf-8") as f:
-        data = json.load(f)
+        data = json.load(f, object_pairs_hook=pairs)
 except json.JSONDecodeError as e:
     refuse(f"is not valid JSON: line {e.lineno}, column {e.colno} ({e.msg})")
 except (OSError, UnicodeDecodeError) as e:
     refuse(f"cannot be read ({type(e).__name__})")
 if not isinstance(data, dict):
     refuse("does not hold a JSON object")
+if twice:
+    refuse("names \"plane_mirror\" more than once and not every time as false")
 value = data.get("plane_mirror", False)
 if not isinstance(value, bool):
     refuse("has a \"plane_mirror\" that is neither true nor false")
@@ -289,8 +297,9 @@ _pp_url_host() {
   local u="$1"
   case "$u" in
     file://*) u=local ;;
-    # The path is cut off first: an "@" in it is not the one before a host.
-    *://*) u="${u#*://}"; u="${u%%/*}"; u="${u##*@}"; u="${u%%:*}" ;;
+    # Path, query and fragment are cut off first: an "@" in them is not the
+    # one before a host.
+    *://*) u="${u#*://}"; u="${u%%/*}"; u="${u%%\?*}"; u="${u%%#*}"; u="${u##*@}"; u="${u%%:*}" ;;
     /*|./*|../*) u=local ;;
     # "host:path" as git reads it: no slash before the first colon.
     *:*) u="${u%%:*}"
@@ -576,6 +585,12 @@ pp_push_host() {
   code="${code//[[:space:]]/}"
   if [[ -z "$code" ]]; then
     _pp_err "this project says plane_mirror but its config.json names no code_repo — refusing."
+    return 2
+  fi
+  local discussion
+  discussion="$(_pp_slug_of_config discussion_repo repo)"
+  if [[ -z "$discussion" || "$discussion" == "$code" ]]; then
+    _pp_err "config.json (or project.json) must name the private repository (discussion_repo or repo), and it must not be code_repo — refusing to push."
     return 2
   fi
   urls="$(git remote get-url --push --all "$1" && git remote get-url "$1")" || return 2

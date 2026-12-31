@@ -208,6 +208,15 @@ local ref, branch, index, or working tree.
   build   --target-ref <ref> --base-ref <ref> --branch <name>
           --message <msg> [--skip-guards <reason>] [--code-repo <owner/name>]
           [--overlay-file <path>]
+          [--delete <repo-path>] [--merged <repo-path>] [--allow-revert <repo-path>]
+          --delete removes a file (refused like a change if the target's
+          version is not the base's). --merged: that file differs on the target
+          and already holds the target's change (a clean three-way merge).
+          In a project that mirrors, build also requires --target-ref to be the
+          freshly fetched default branch of the code repository, refuses a
+          rebuild of an existing branch that drops lines the base gained
+          (exit 8; --allow-revert <path> accepts it for that file) and runs the
+          same checks as push on the commit before printing it.
           When config has code_branch_prefix (two-repo mode writes "fx/"), --branch
           must start with it and anything else is refused (exit 5); unset = unchecked,
           except that an fx/ branch is refused (exit 5) unless the prefix is "fx/":
@@ -877,6 +886,24 @@ PYEOF
 
 # ── build ─────────────────────────────────────────────────────────────────────
 
+# _cpp_merged_ok <path> <base-blob> <target-blob> <file> <--merged paths...> — the
+# caller named <path>, and a three-way merge of target, base and the file is
+# clean and gives the file: it already holds the target's change.
+_cpp_merged_ok() {
+  local path="$1" base="$2" target="$3" file="$4" m named=1 dir rc=1
+  shift 4
+  for m in "$@"; do [[ "$m" == "$path" ]] && named=0; done
+  [[ "$named" -eq 0 ]] || return 1
+  dir="$(mktemp -d)" || return 1
+  if git cat-file blob "$target" >"$dir/ours" && git cat-file blob "$base" >"$dir/base" \
+     && git merge-file -p "$dir/ours" "$dir/base" "$file" >"$dir/out" 2>/dev/null \
+     && cmp -s "$dir/out" "$file"; then
+    rc=0
+  fi
+  rm -rf "$dir"
+  return "$rc"
+}
+
 code_plane_pr_build() {
   # Read history as it is: replace refs and grafts can give a commit other parents.
   local -x GIT_NO_REPLACE_OBJECTS=1 GIT_GRAFT_FILE=/dev/null
@@ -885,6 +912,7 @@ code_plane_pr_build() {
   local skip_guards_given=false skip_guards_reason=""
   local -a pairs=()
   local -a mode_specs=()
+  local -a dels=() merged=() allow_revert=()
 
   while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -895,6 +923,9 @@ code_plane_pr_build() {
       --code-repo)    code_repo="$2";    shift 2 ;;
       --overlay-file) overlay_file="$2"; shift 2 ;;
       --mode)         mode_specs+=("$2"); shift 2 ;;
+      --delete)       dels+=("$2");         shift 2 ;;
+      --merged)       merged+=("$2");       shift 2 ;;
+      --allow-revert) allow_revert+=("$2"); shift 2 ;;
       --skip-guards)  skip_guards_given=true; skip_guards_reason="$2"; shift 2 ;;
       --) shift; pairs+=("$@"); break ;;
       -*) _cpp_err "build: unknown flag '$1'"; return 2 ;;
@@ -902,7 +933,7 @@ code_plane_pr_build() {
     esac
   done
 
-  if [[ -z "$target_ref" || -z "$branch" || -z "$message" || ${#pairs[@]} -eq 0 ]]; then
+  if [[ -z "$target_ref" || -z "$branch" || -z "$message" || $((${#pairs[@]} + ${#dels[@]})) -eq 0 ]]; then
     _cpp_err "build: --target-ref, --branch, --message and at least one PATH=LOCALFILE are required"
     return 2
   fi
@@ -910,6 +941,16 @@ code_plane_pr_build() {
   local pair
   local -a pair_paths=()
   for pair in "${pairs[@]}"; do pair_paths+=("${pair%%=*}"); done
+  pair_paths+=("${dels[@]}")
+  local listed named one
+  for named in "${merged[@]}" "${allow_revert[@]}"; do
+    listed=false
+    for one in "${pair_paths[@]}"; do [[ "$one" == "$named" ]] && listed=true; done
+    if [[ "$listed" != true ]]; then
+      _cpp_err "build: --merged/--allow-revert '$named' is not one of the listed or deleted files"
+      return 2
+    fi
+  done
   # The checkout's own list always holds; a named one is checked on top of it.
   _cpp_check_overlay build "" "${pair_paths[@]}" || return $?
   if [[ -n "$overlay_file" ]]; then
@@ -1026,7 +1067,8 @@ code_plane_pr_build() {
         base_line="$(git ls-tree "$base_sha" -- "$repo_path")"
         if [[ -n "$base_line" ]]; then
           read -r _bmode _btype base_blob _brest <<<"$base_line"
-          if [[ "$base_blob" != "$target_blob" ]]; then
+          if [[ "$base_blob" != "$target_blob" ]] \
+             && ! _cpp_merged_ok "$repo_path" "$base_blob" "$target_blob" "$local_file" "${merged[@]}"; then
             _cpp_err "build: diverged: $repo_path base=${base_blob:0:7} target=${target_blob:0:7}"
             rm -rf "$scratch"
             return 3
@@ -1077,6 +1119,46 @@ code_plane_pr_build() {
     fi
     written_paths+=("$repo_path")
   done
+
+  local del_path del_line
+  for del_path in "${dels[@]}"; do
+    del_line="$(git ls-tree "$target_sha" -- "$del_path")"
+    read -r _mode _type target_blob _rest <<<"$del_line"
+    if [[ -z "$del_line" || "$_type" != blob ]]; then
+      _cpp_err "build: --delete: '$del_path' is not a file on --target-ref — nothing to delete"
+      rm -rf "$scratch"
+      return 2
+    fi
+    if [[ "$base_sha" != "$target_sha" ]]; then
+      base_blob="$(git rev-parse -q --verify "${base_sha}:${del_path}" || true)"
+      if [[ "$base_blob" != "$target_blob" ]]; then
+        _cpp_err "build: diverged: $del_path base=${base_blob:0:7} target=${target_blob:0:7} (the deletion would drop someone else's change)"
+        rm -rf "$scratch"
+        return 3
+      fi
+    fi
+    if ! GIT_INDEX_FILE="$idx" git update-index --force-remove -- "$del_path" 2>/dev/null; then
+      _cpp_err "build: could not remove $del_path"
+      rm -rf "$scratch"
+      return 2
+    fi
+    written_paths+=("$del_path")
+  done
+
+  # A project that mirrors: --target-ref is the public tip of now, and a rebuild
+  # drops nothing the base gained.
+  local default_branch guard_rc=0 ar
+  local -a guard_args=()
+  for ar in "${allow_revert[@]}"; do guard_args+=(--allow-revert "$ar"); done
+  guard_args+=(--)
+  guard_args+=("${pairs[@]}")
+  for del_path in "${dels[@]}"; do guard_args+=("$del_path=/dev/null"); done
+  default_branch="$(_cpp_default_ref)"
+  _cpp_plane_lib plane-build.sh guard "$target_sha" "$branch" "${default_branch#code-plane/}" "${guard_args[@]}" || guard_rc=$?
+  if [[ "$guard_rc" -ne 0 ]]; then
+    rm -rf "$scratch"
+    return "$guard_rc"
+  fi
 
   local tree
   tree="$(GIT_INDEX_FILE="$idx" git write-tree 2>/dev/null)" || {
@@ -1157,6 +1239,11 @@ code_plane_pr_build() {
   fi
 
   rm -rf "$scratch"
+  # A project that mirrors: a commit that would be refused at push is not handed out.
+  if ! _cpp_plane_lib plane-scan.sh push "$commit_sha" "$branch"; then
+    _cpp_err "build: refusing to hand back commit $commit_sha — a check of what would be published failed"
+    return 5
+  fi
   _cpp_err "build: parent=$target_sha branch=$branch commit=$commit_sha"
   printf '%s\n' "$commit_sha"
 }
@@ -1462,7 +1549,13 @@ code_plane_pr() {
     extract) code_plane_pr_extract "$@" ;;
     default-ref) _cpp_default_ref ;;
     push)    code_plane_pr_push "$@" ;;
-    scan)    bash "$(dirname "${BASH_SOURCE[0]}")/plane-scan.sh" commit "$@" ;;
+    scan)
+      # The base must be the public tip of now, else the scan misses what the
+      # pull request shows.
+      local branch
+      branch="$(_cpp_default_ref)"
+      _cpp_plane_lib plane-build.sh fresh "${2:?base}" "${branch#code-plane/}" || return $?
+      _cpp_plane_lib plane-scan.sh commit "$@" ;;
     ""|help|-h|--help) code_plane_pr_usage ;;
     *) _cpp_err "unknown command '$cmd'"; code_plane_pr_usage; return 2 ;;
   esac

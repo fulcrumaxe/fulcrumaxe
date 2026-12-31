@@ -12,7 +12,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 2012 |
+| engine | 2013 |
 | project | 423 |
 | unclear | 1327 |
 | files | 713 |
@@ -436,7 +436,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_cleanup_pre_845_pm_dupes.py | 2 | 0 | 0 |
 | tests/test_cloud_merge_paths.py | 0 | 0 | 2 |
 | tests/test_code_copy.sh | 7 | 0 | 0 |
-| tests/test_code_plane_pr.sh | 25 | 3 | 5 |
+| tests/test_code_plane_pr.sh | 26 | 3 | 5 |
 | tests/test_codebase_index.py | 2 | 1 | 0 |
 | tests/test_coldstart_backlog_template.sh | 6 | 0 | 0 |
 | tests/test_coldstart_code_plane.sh | 1 | 0 | 1 |

@@ -39,6 +39,12 @@ _fail() { echo "FAIL: $1"; FAIL=$((FAIL+1)); }
 TEST_SCRATCH="$(mktemp -d)"
 trap 'rm -rf "$TEST_SCRATCH"' EXIT
 
+# The tool is run from a copy that is its own project: its pushes go to local
+# paths, which a mirroring project the tests may sit in would rightly refuse.
+mkdir -p "$TEST_SCRATCH/tool/scripts"
+cp -a "$REPO_ROOT/scripts/lib" "$TEST_SCRATCH/tool/scripts/lib"
+HELPER="$TEST_SCRATCH/tool/scripts/lib/code-plane-pr.sh"
+
 # ── Case 1/2: file exists, executable, syntactically valid ───────────────────
 echo ""
 echo "=== Case: helper exists, is executable, and parses ==="
