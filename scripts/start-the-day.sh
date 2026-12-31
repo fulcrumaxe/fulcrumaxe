@@ -444,7 +444,7 @@ if ! echo "$HOOK_AUDIT_OUTPUT" | grep -q '^sandbox-hook: REGISTERED' &&
   ! selfheal_sandbox_install_ok "$OWN_ROOT/.autonomous-team/config.json" "$REPO_ROOT"; then
   # gates.sandbox_install_asks_dial: the dial is asked before anything is changed.
   SELFHEAL_WARNS+=("sandbox hook not registered; not installed without a yes")
-  echo "  [PROPOSE] Sandbox hook missing for some tools or its script is absent, and sandbox.modify does not let this run install it. Apply: bash $SCRIPT_DIR/install-sandbox-hook.sh --local"
+  echo "  [PROPOSE] Sandbox hook missing for some tools or its script is absent: the sandbox is not active, and sandbox.modify does not let this run install it. Apply: bash \"$SCRIPT_DIR/install-sandbox-hook.sh\" --local"
 elif ! echo "$HOOK_AUDIT_OUTPUT" | grep -q '^sandbox-hook: REGISTERED'; then
   echo "  [FIX] Sandbox hook missing for some tools or its script is absent — installing into .claude/settings.local.json..."
   if bash "$REPO_ROOT/scripts/install-sandbox-hook.sh" --local >/dev/null 2>&1; then

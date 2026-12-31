@@ -148,7 +148,9 @@ if [[ -e "$LOCAL_LIST" || -L "$LOCAL_LIST" ]]; then
     echo "FAIL: $LOCAL_LIST exists but cannot be read" >&2
     exit 1
   fi
-  lineno=0
+fi
+read_local() { # <where from>; entries on stdin, added to LOCAL_ENTRIES
+  local lineno=0 line path
   while IFS= read -r line || [[ -n "$line" ]]; do
     lineno=$((lineno + 1))
     line="${line%$'\r'}"
@@ -158,12 +160,13 @@ if [[ -e "$LOCAL_LIST" || -L "$LOCAL_LIST" ]]; then
     # its ends, no glob or backslash, no empty, "." or ".." segment.
     if [[ "$line" != *$'\t'* || "${line#*$'\t'}" == *$'\t'* || -z "${line#*$'\t'}" || -z "$path" ||
           "$path" =~ ^[[:space:]]|[[:space:]]$|[][*?\\] || "/$path" =~ //|/\.\.?(/|$) ]]; then
-      echo "FAIL: malformed entry at $LOCAL_LIST:$lineno — expected '<path><TAB><authority>' with a plain relative path" >&2
+      echo "FAIL: malformed entry at $1:$lineno — expected '<path><TAB><authority>' with a plain relative path" >&2
       exit 1
     fi
     LOCAL_ENTRIES+=("$path")
-  done <"$LOCAL_LIST"
-fi
+  done
+}
+[[ ! -f "$LOCAL_LIST" ]] || read_local "$LOCAL_LIST" <"$LOCAL_LIST"
 
 # The project's entries alone. Prints the rule and returns 0 on a hit.
 denied_by_local() {
@@ -285,6 +288,16 @@ if [[ -z "$BASE_SHA" ]]; then
   echo "      actions/checkout with fetch-depth: 0) before running this gate." >&2
   echo "      Refusing to pass without measuring anything." >&2
   exit 1
+fi
+
+# A PR can edit the project's list, so the base commit's entries count too.
+if BASE_REL="$(git -C "$(dirname "$LOCAL_LIST")" rev-parse --show-prefix 2>/dev/null)" &&
+   git cat-file -e "$BASE_SHA:${BASE_REL}publish-denylist.local" 2>/dev/null; then
+  BASE_LIST="$(git show "$BASE_SHA:${BASE_REL}publish-denylist.local")" || {
+    echo "FAIL: the base commit's publish-denylist.local cannot be read" >&2
+    exit 1
+  }
+  read_local "the base commit's publish-denylist.local" <<<"$BASE_LIST"
 fi
 
 # -z, and not the plain --name-only this first shipped with. Without it git

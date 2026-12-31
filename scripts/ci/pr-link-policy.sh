@@ -150,7 +150,10 @@
 # a fx/p-<uuid> branch, a `Run: <uuid v4>` line in place of a D# reference
 # ($PR_AUTHOR_LOGIN, $PR_AUTHOR_TYPE, $PR_HEAD_REF). Without the file nothing
 # changes. A file that cannot be read, or a line that is not one of the two,
-# fails the check.
+# fails the check. With the file, owner/name#N, owner/name@sha, the SSH form and
+# GitHub's other hosts count as links, and ".." or "%" in a path is refused.
+# With $PR_BASE_SHA set the base commit's copy counts too: only what both allow
+# is allowed, and an app_login counts once the base names it.
 #
 # Usage:
 #   PR_BODY_FILE=/path/to/body.txt bash scripts/ci/pr-link-policy.sh
@@ -204,27 +207,83 @@ SETTINGS="$SCRIPT_DIR/pr-link-policy.local"
 CODE_REPO="" # set only with a settings file: rule 2 then compares owner/name
 ALLOWED=()
 APP_LOGINS=()
-if [[ -e "$SETTINGS" || -L "$SETTINGS" ]]; then
-  if [[ ! -f "$SETTINGS" || ! -r "$SETTINGS" ]]; then
-    echo "FAIL: $SETTINGS exists but cannot be read." >&2
-    exit 1
-  fi
-  lineno=0
+
+read_settings() { # <where from>; settings on stdin, into R_ALLOWED and R_APPS
+  local lineno=0 line key value extra
+  R_ALLOWED=()
+  R_APPS=()
   while IFS= read -r line || [[ -n "$line" ]]; do
     lineno=$((lineno + 1))
     line="${line%$'\r'}"
     [[ "$line" =~ ^[[:space:]]*(#|$) ]] && continue
     read -r key value extra <<<"$line"
     if [[ "$key" == "allow_repo" && -z "$extra" && "$value" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]]; then
-      ALLOWED+=("${value,,}")
+      R_ALLOWED+=("${value,,}")
     elif [[ "$key" == "app_login" && -z "$extra" && "$value" =~ ^[A-Za-z0-9._/-]+(\[bot\])?$ ]]; then
-      APP_LOGINS+=("$value")
+      R_APPS+=("$value")
     else
-      echo "FAIL: unknown or malformed setting at $SETTINGS:$lineno." >&2
+      echo "FAIL: unknown or malformed setting at $1:$lineno." >&2
       exit 1
     fi
-  done <"$SETTINGS"
+  done
+}
 
+# Keeps the entries of $1 (an array name) that are also in the rest.
+keep_common() {
+  local -n mine="$1"
+  shift
+  local kept=() a b
+  for a in "${mine[@]+"${mine[@]}"}"; do
+    for b in "$@"; do
+      [[ "$a" != "$b" ]] || kept+=("$a")
+    done
+  done
+  mine=("${kept[@]+"${kept[@]}"}")
+}
+
+# A PR can edit the file it is judged by, so the base commit's version counts
+# too: a link or a login is allowed only when both allow it.
+BASE_SETTINGS="" HAVE_BASE=""
+if [[ -n "${PR_BASE_SHA:-}" ]]; then
+  if ! git -C "$SCRIPT_DIR" rev-parse --verify --quiet "${PR_BASE_SHA}^{commit}" >/dev/null 2>&1; then
+    echo "FAIL: PR_BASE_SHA is not a commit in this checkout (fetch the history), so the base's settings cannot be read." >&2
+    exit 1
+  fi
+  rel="$(git -C "$SCRIPT_DIR" rev-parse --show-prefix)pr-link-policy.local"
+  if git -C "$SCRIPT_DIR" cat-file -e "$PR_BASE_SHA:$rel" 2>/dev/null; then
+    BASE_SETTINGS="$(git -C "$SCRIPT_DIR" show "$PR_BASE_SHA:$rel")" || {
+      echo "FAIL: the base commit's $rel cannot be read." >&2
+      exit 1
+    }
+    HAVE_BASE=1
+  fi
+fi
+
+HAVE_OWN=""
+if [[ -e "$SETTINGS" || -L "$SETTINGS" ]]; then
+  if [[ ! -f "$SETTINGS" || ! -r "$SETTINGS" ]]; then
+    echo "FAIL: $SETTINGS exists but cannot be read." >&2
+    exit 1
+  fi
+  HAVE_OWN=1
+  read_settings "$SETTINGS" <"$SETTINGS"
+  ALLOWED=("${R_ALLOWED[@]+"${R_ALLOWED[@]}"}")
+  APP_LOGINS=("${R_APPS[@]+"${R_APPS[@]}"}")
+fi
+if [[ -n "$HAVE_BASE" ]]; then
+  read_settings "the base commit's pr-link-policy.local" <<<"$BASE_SETTINGS"
+  if [[ -n "$HAVE_OWN" ]]; then
+    keep_common ALLOWED "${R_ALLOWED[@]+"${R_ALLOWED[@]}"}"
+    keep_common APP_LOGINS "${R_APPS[@]+"${R_APPS[@]}"}"
+  else
+    ALLOWED=("${R_ALLOWED[@]+"${R_ALLOWED[@]}"}")
+    APP_LOGINS=("${R_APPS[@]+"${R_APPS[@]}"}")
+  fi
+elif [[ -n "${PR_BASE_SHA:-}" ]]; then
+  APP_LOGINS=() # a login the PR itself introduces does not count yet
+fi
+
+if [[ -n "$HAVE_OWN$HAVE_BASE" ]]; then
   CODE_REPO="${PR_LINK_POLICY_CODE_REPO:-${GITHUB_REPOSITORY:-}}"
   if [[ -z "$CODE_REPO" && -f "$REPO_ROOT/.autonomous-team/config.json" ]]; then
     CODE_REPO="$(sed -n 's/.*"code_repo"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' \
@@ -305,6 +364,27 @@ has_run_provenance() {
 has_foreign_owner_url() {
   local body="$1" candidate host_lc segment name owner_lc
   owner_lc="${OWNER,,}"
+  if [[ -n "$CODE_REPO" ]]; then
+    body="${body,,}"
+    # Other addresses of the same repositories, written as github.com.
+    body="$(printf '%s' "$body" | sed -E \
+      -e 's#(^|[^a-z0-9.-])(api\.github\.com/repos|raw\.githubusercontent\.com|gist\.github\.com|github\.dev)/#\1github.com/#g' \
+      -e 's#(github\.com):[0-9]+/#\1/#g' \
+      -e 's#git@github\.com:#git@github.com/#g')"
+    # A path that can lead somewhere else than it reads is refused.
+    while IFS= read -r candidate; do
+      segment="${candidate#*github.com/}"
+      segment="${segment%%[?#]*}"
+      [[ "$segment" != *%* && "/$segment/" != */../* ]] || return 0
+    done < <(printf '%s' "$body" | grep -oE '(^|[^a-z0-9.-])(www\.)?github\.com/[^][:space:])>"]*')
+    # owner/name#N and owner/name@sha, which GitHub turns into links.
+    while IFS= read -r candidate; do
+      [[ -n "$candidate" ]] || continue
+      name="${candidate%[#@]*}"
+      name="$owner_lc/${name##*/}"
+      [[ " ${ALLOWED[*]} " == *" $name "* ]] || return 0
+    done < <(printf '%s' "$body" | grep -oE "(^|[^a-z0-9._/@-])${owner_lc}/[a-z0-9._-]+(#[0-9]+|@[0-9a-f]{7,40})")
+  fi
   while IFS= read -r candidate; do
     [[ -z "$candidate" ]] && continue
     [[ "$candidate" =~ ^([A-Za-z0-9.-]+)(/([^/]+)(/(.*))?)?$ ]] || continue

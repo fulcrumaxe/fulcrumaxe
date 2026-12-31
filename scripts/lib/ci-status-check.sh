@@ -481,7 +481,16 @@ _ci_resolve_required() {
   fi
   if [ "$crc" = 0 ]; then
     local protected=""
-    protected="$(_ci_protection_required_checks "$repo" "$base")" || protected=""
+    if ! protected="$(_ci_protection_required_checks "$repo" "$base")"; then
+      # Without branch protection a named check comes from the PR's own
+      # workflow files, so an edit to them is refused as it is without the list.
+      protected=""
+      local edited
+      edited="$(_ci_pr_workflow_edit "$pr" "$repo")" || {
+        CI_STATUS_FAIL_REASON="$edited"
+        return 1
+      }
+    fi
     CI_REQUIRED_SOURCE="config"
     mapfile -t CI_REQUIRED_SET < <(printf '%s\n%s\n' "$configured" "$protected" | awk 'NF && !seen[$0]++')
     _ci_require_generated "$gen" "$ran" || return 4

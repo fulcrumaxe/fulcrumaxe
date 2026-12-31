@@ -195,6 +195,64 @@ def test_a_named_apps_run_stands_in_for_a_reference(tmp_path: Path, change: dict
     assert _with_settings(tmp_path, settings, "Run: " + _RUN, **{**_APP, **change}) == code
 
 
+@pytest.mark.parametrize(
+    "link",
+    [
+        "testowner/planning#3",
+        "testowner/planning@0123abc",
+        "git@github.com:testowner/planning",
+        "https://api.github.com/repos/testowner/planning/issues/3",
+        "https://raw.githubusercontent.com/testowner/planning/main/x",
+        "https://github.dev/testowner/planning",
+        "https://github.com:443/testowner/planning",
+        "https://github.com/testowner/product/../planning",
+        "https://github.com/testowner/%70lanning",
+    ],
+)
+def test_other_spellings_of_a_link_are_links(tmp_path: Path, link: str) -> None:
+    body = "Refs D#1\nsee " + link
+    assert _with_settings(tmp_path, "# repo names count\n", body) == 1
+    assert _with_settings(tmp_path / "none", None, "Refs D#1\nsee testowner/planning#3") == 0
+
+
+def test_own_repo_and_outside_references_still_pass(tmp_path: Path) -> None:
+    body = (
+        "Refs D#1\ntestowner/product#4 other/thing#2 @testowner/pkg@1.2.3\n"
+        "https://github.com/testowner/product/compare/main...next?q=a%20b"
+    )
+    assert _with_settings(tmp_path, "# repo names count\n", body) == 0
+
+
+@pytest.mark.parametrize("in_pr", ["allow_repo testowner/planning\n", None])
+def test_the_base_commits_settings_count_too(tmp_path: Path, in_pr: str | None) -> None:
+    def git(*args: str) -> str:
+        cmd = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-C", str(tmp_path), *args]
+        return subprocess.run(cmd, capture_output=True, text=True, check=True, timeout=_TIMEOUT).stdout.strip()
+
+    local = tmp_path / "scripts" / "ci" / "pr-link-policy.local"
+    local.parent.mkdir(parents=True)
+    local.write_text("# repo names count\n")
+    git("init", "-q")
+    git("add", "scripts")
+    git("commit", "-qm", "base")
+    local.unlink()
+    assert _with_settings(tmp_path, in_pr, _TWIN, PR_BASE_SHA=git("rev-parse", "HEAD")) == 1
+
+
+def test_an_app_the_pr_itself_names_does_not_count_yet(tmp_path: Path) -> None:
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True, timeout=_TIMEOUT)
+    subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-C", str(tmp_path),
+         "commit", "-qm", "base", "--allow-empty"],
+        check=True, timeout=_TIMEOUT,
+    )
+    head = subprocess.run(
+        ["git", "-C", str(tmp_path), "rev-parse", "HEAD"], capture_output=True, text=True, check=True, timeout=_TIMEOUT
+    ).stdout.strip()
+    settings = "app_login example-app[bot]\n"
+    assert _with_settings(tmp_path, settings, "Run: " + _RUN, PR_BASE_SHA=head, **_APP) == 1
+
+
 def test_no_app_is_trusted_unless_named(tmp_path: Path) -> None:
     assert _with_settings(tmp_path, None, "Run: " + _RUN, **_APP) == 1
 
