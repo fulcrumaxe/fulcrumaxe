@@ -234,7 +234,7 @@ run "$(commit inherited)" --compare-base "$SEVERAL"
 
 printf 'import pytest\n\n\ndef test_fine():\n    assert True\n\n\n@pytest.mark.parametrize("n", [1])\ndef test_each(n):\n    assert n\n\n\nclass TestKept:\n    def test_one(self):\n        pass\n\n    def test_two(self):\n        pass\n' >"$TREE/tests/test_z.py"
 run "$(commit case-dropped)" --compare-base "$SEVERAL"
-[ "$RC" -ne 0 ] && [[ "$(gate_says)" == *"did not run: tests.test_z::test_each[2]"*"dropped on purpose"* ]] &&
+[ "$RC" -ne 0 ] && [[ "$(gate_says)" == *"did not run: tests.test_z::test_each[2]"*"dropped on purpose"*"marks=pytest.mark.skip"*"rename the file"* ]] &&
   pass "a dropped parametrize case counts as not run and the message says what to do" || fail "case-dropped" "rc=$RC $(gate_says)"
 
 # A unittest.TestCase base brings no tests, so a method deleted from such a class is removed.

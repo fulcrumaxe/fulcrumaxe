@@ -216,7 +216,9 @@ if why:
             why += " ..." if len(missing) > 10 else ""
             if any(str(n).endswith("]") for n in missing):
                 why += (" (a parametrize case dropped on purpose counts while its test is still there:"
-                        " keep it, marked skip, or rename the test)")
+                        " keep it as pytest.param(..., marks=pytest.mark.skip). Renaming the test helps only"
+                        " in a file the gate can read for certain; with a star import, globals or exec, or an"
+                        " inherited or decorated class, keep the skip or rename the file)")
     except (AttributeError, KeyError, TypeError, ValueError):
         pass
     print(f"Gate 1: {why}. Fix it and run gate1-invoke.sh again.")
