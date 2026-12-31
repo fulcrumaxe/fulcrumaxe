@@ -122,6 +122,8 @@ MAIN_ROOT="$(fx_main_root)" || exit 1   # worktree registry: one copy for every 
 source "$SCRIPT_DIR/lib/repo-resolve.sh"
 # shellcheck source=scripts/lib/pr-plane.sh
 source "$SCRIPT_DIR/lib/pr-plane.sh"
+# shellcheck source=scripts/lib/plane-config.sh
+source "$SCRIPT_DIR/lib/plane-config.sh"
 # Two planes, because this file talks to both harder than anything else in the
 # tree. Everything that names a PR takes the code slug: `gh pr view`, `gh pr
 # list`, the `repos/<slug>/issues/<pr>/timeline` REST read, and the two python
@@ -849,6 +851,17 @@ fi
 if ! python3 -I "$SCRIPT_DIR/lib/code_copy.py" "$PROJECT_ROOT"; then
   bash "$SCRIPT_DIR/rotate-team-log.sh" comment "needs-boss: PR #$PR is merged, but the plans repository's copy of the code was not refreshed. Repeat it: python3 -I $SCRIPT_DIR/lib/code_copy.py $PROJECT_ROOT" \
     || echo "[post-merge-hook] Warning: could not log the failed code copy" >&2
+fi
+
+# ── 3d. A project that mirrors a public repository: bring private main up ─────
+# Before the pull below, so the pull sees the sync commit. Silent and nothing
+# unless "plane_mirror" is on. A failure is logged and never undoes the merge.
+if pc_mirror_wanted && ! hook_event_has_step "plane_parity_sync"; then
+  if pc_sync_step "$(fx_own_project_root)" "$SCRIPT_DIR" "$PR"; then
+    hook_event_mark_step "plane_parity_sync"
+  else
+    echo "[post-merge-hook] WARNING: plane-parity sync failed — step NOT marked complete; the merge stands" >&2
+  fi
 fi
 
 # ── 4. Auto-pull main — keep local checkout current after merge ───────────────
