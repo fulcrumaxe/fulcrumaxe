@@ -447,38 +447,58 @@ mc_gate label_freshness
 # new event) — is always available and leaves a visible trail on the PR itself.
 _TIMELINE_RC=0
 _TIMELINE="$(gh api "repos/${_PR_REPO}/issues/${PR}/timeline" --paginate \
-  -q '.[] | select(.event=="labeled" or .event=="head_ref_force_pushed" or .event=="committed" or (.event // "" | startswith("base_ref_"))) | "\(.created_at // .committer.date)\t\(.event)\t\(.label.name // "")"' \
+  -q '.[] | select(.event=="labeled" or .event=="head_ref_force_pushed" or .event=="committed" or (.event // "" | startswith("base_ref_"))) | "\(.created_at // .committer.date)\t\(.event)\t\(.label.name // "")\t\(.id // "" | tostring)"' \
   2>/dev/null)" || _TIMELINE_RC=$?
 if [[ "$_TIMELINE_RC" -ne 0 ]]; then
   echo "[merge-and-hook] ERROR: could not fetch PR #$PR's issue timeline to verify pass-label freshness against the current head. Refusing to merge rather than trusting a label that may predate a later push." >&2
   exit 1
 fi
-
-_STALE_AFTER_TS=""
-_STALE_AFTER_EVENT=""
-if [[ -n "$_TIMELINE" ]]; then
-  _STALE_PAIR="$(printf '%s\n' "$_TIMELINE" | awk -F'\t' '
-    ($2=="head_ref_force_pushed" || $2=="committed" || $2 ~ /^base_ref_/) && $1 > ts {ts=$1; ev=$2}
-    END{print ts "\t" ev}')"
-  IFS=$'\t' read -r _STALE_AFTER_TS _STALE_AFTER_EVENT <<< "$_STALE_PAIR"
+# Every label on a PR leaves a 'labeled' event, so an empty answer is not one.
+if [[ -z "$_TIMELINE" ]]; then
+  echo "[merge-and-hook] ERROR: PR #$PR's issue timeline came back empty, so pass-label freshness cannot be verified. Refusing to merge." >&2
+  exit 1
 fi
 
-if [[ -n "$_STALE_AFTER_TS" ]]; then
+# Event id, not clock: the stamps can be skewed, so a force-push may be dated
+# before a label that was set after it. GitHub assigns the id when it creates
+# the event. A pass label counts only if the id of its last 'labeled' event is
+# greater than that of every force-push and base_ref_* event. 'committed'
+# events carry no id and keep the date rule. Any other line without a numeric
+# id is unreadable. Ids are compared as digit strings (length, then text),
+# never as awk floats.
+if ! printf '%s\n' "$_TIMELINE" | awk -F'\t' '$2!="committed" && $4 !~ /^[0-9]+$/ {bad=1} END{exit bad}'; then
+  echo "[merge-and-hook] ERROR: PR #$PR's issue timeline has a labeled, force-push or base_ref event without a numeric id, so pass-label freshness cannot be verified. Refusing to merge." >&2
+  exit 1
+fi
+
+_STALE_AFTER_EVENT="$(printf '%s\n' "$_TIMELINE" | awk -F'\t' '
+  $2=="head_ref_force_pushed" || $2=="committed" || $2 ~ /^base_ref_/ {ev=$2}
+  END{print ev}')"
+
+if [[ -n "$_STALE_AFTER_EVENT" ]]; then
   for _gate_label in "${MERGE_GATE_REQUIRED_PASS_LABELS[@]}"; do
-    _LABEL_TS="$(printf '%s\n' "$_TIMELINE" | awk -F'\t' -v want="$_gate_label" '
-      $2=="labeled" && $3==want && $1 > ts {ts=$1}
-      END{print ts}')"
-    if [[ -z "$_LABEL_TS" ]]; then
-      echo "[merge-and-hook] ERROR: PR #$PR carries '$_gate_label' but the issue timeline has no 'labeled' event for it, so its freshness against the current head ($_STALE_AFTER_EVENT at $_STALE_AFTER_TS) cannot be verified. Refusing to merge." >&2
+    _VERDICT="$(printf '%s\n' "$_TIMELINE" | awk -F'\t' -v want="$_gate_label" '
+      function gt(a, b) { a = a ""; b = b ""; return length(a) != length(b) ? length(a) > length(b) : a > b }
+      function norm(x) { sub(/^0+/, "", x); return x == "" ? "0" : x }
+      $2=="committed" { if ($1 > maxc) maxc = $1; next }
+      $2=="labeled" { if ($3==want && (!lseen || gt(norm($4), lid))) { lseen=1; lid=norm($4); lts=$1 }; next }
+      $2=="head_ref_force_pushed" || $2 ~ /^base_ref_/ { if (!mseen || gt(norm($4), mid)) { mseen=1; mid=norm($4); mev=$2; mts=$1 } }
+      END{ if (!lseen) print "NOLABEL"
+           else if (mseen && !gt(lid, mid)) print "STALE\t" lts "\t" mev "\t" mts
+           else if (maxc > lts) print "STALE\t" lts "\tcommitted\t" maxc
+           else print "OK" }')"
+    if [[ "$_VERDICT" == "NOLABEL" ]]; then
+      echo "[merge-and-hook] ERROR: PR #$PR carries '$_gate_label' but the issue timeline has no 'labeled' event for it, so its freshness against the current head ($_STALE_AFTER_EVENT) cannot be verified. Refusing to merge." >&2
       exit 1
     fi
-    if [[ "$_LABEL_TS" < "$_STALE_AFTER_TS" ]]; then
-      echo "[merge-and-hook] ERROR: PR #$PR's '$_gate_label' label is stale — labeled $_LABEL_TS, but $_STALE_AFTER_EVENT happened after, at $_STALE_AFTER_TS. The reviewed commit is not the current head. Refusing to merge." >&2
+    if [[ "$_VERDICT" != "OK" ]]; then
+      IFS=$'\t' read -r _ _LABEL_TS _MOVE_EV _MOVE_TS <<<"$_VERDICT"
+      echo "[merge-and-hook] ERROR: PR #$PR's '$_gate_label' label is stale — labeled $_LABEL_TS, but $_MOVE_EV happened after, at $_MOVE_TS. The reviewed commit is not the current head. Refusing to merge." >&2
       echo "[merge-and-hook] Have the new head reviewed; the reviewer then sets the label with the sha it reviewed: bash scripts/refresh-gate-label.sh $PR $_gate_label <reviewed sha> $_PR_REPO. There is no override flag for this check." >&2
       exit 1
     fi
   done
-  echo "[merge-and-hook] pass-label freshness OK for PR #$PR — every required pass label postdates the most recent $_STALE_AFTER_EVENT ($_STALE_AFTER_TS)."
+  echo "[merge-and-hook] pass-label freshness OK for PR #$PR — every required pass label was set after the last force-push or retarget, and no commit is dated after it."
 fi
 mc_pass
 mc_gate browser_test

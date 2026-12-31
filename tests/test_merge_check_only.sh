@@ -61,6 +61,7 @@ case "$*" in
   *"--json baseRefName"*) echo main; exit 0 ;;
   *"--json headRefName"*) echo test-branch; exit 0 ;;
   *"--json headRefOid"*) cat "$STUB_HEAD_FILE"; exit 0 ;;
+  *"/timeline"*) printf '2026-01-01T00:00:00Z\tlabeled\tcode-review-passed\t1\n'; exit 0 ;;
   *) exit 0 ;;
 esac
 EOF

@@ -46,6 +46,7 @@ echo "$ARGS" >> "${STUB_CALL_LOG:?}"
 if [[ "$ARGS" == *"--json headRefOid"* ]]; then echo "${STUB_SHA:?}"; exit 0; fi
 if [[ "$ARGS" == *"--json body"* ]]; then printf 'Gate 1: PASS\nGate 2: PASS\nCloses D#4200\n'; exit 0; fi
 if [[ "$ARGS" == *"--json labels"* ]]; then echo "code-review-passed"; exit 0; fi
+if [[ "$ARGS" == *"/timeline"* ]]; then printf '2026-01-01T00:00:00Z\tlabeled\tcode-review-passed\t1\n'; exit 0; fi
 if [[ "$ARGS" == *"--json headRefName"* ]]; then echo "add-thing"; exit 0; fi
 if [[ "$ARGS" == *"--json mergeable"* ]]; then echo "MERGEABLE|CLEAN"; exit 0; fi
 if [[ "$ARGS" == *"--json baseRefName"* ]]; then echo "main"; exit 0; fi

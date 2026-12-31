@@ -286,7 +286,11 @@ if [[ "$ARGS" == *"issues/"*"/timeline"* ]]; then
   if [[ "${STUB_TIMELINE_RC:-0}" != "0" ]]; then
     exit "${STUB_TIMELINE_RC}"
   fi
-  printf '%s\n' "${STUB_TIMELINE:-}"
+  # A real timeline is never empty on a labelled PR, so the default is one
+  # label event. Lines written with three fields get their line number as the
+  # event id; a test about ids writes the fourth field itself.
+  printf '%s\n' "${STUB_TIMELINE:-2026-01-01T00:00:00Z	labeled	code-review-passed}" |
+    awk -F'\t' 'NF==0 {next} NF<4 {print $0 "\t" NR; next} 1'
   exit 0
 fi
 
@@ -446,6 +450,7 @@ print(json.dumps({
     AUTONOMOUS_TEAM_STATE_DIR="$tmpdir/state" \
     MERGE_AND_HOOK_LOG_DIR="$tmpdir/logs" \
     CI_STATUS_TEST_MODE=1 \
+    CI_STATUS_CONFIG_FILE="${CI_STATUS_CONFIG_FILE:-$tmpdir/no-config.json}" \
     MERGE_GATE_TEST_MODE="${MERGE_GATE_TEST_MODE-1}" \
     FX_TEST_GH="${FX_TEST_GH-$tmpdir/bin/gh}" \
     CI_KILL_SWITCH_OVERRIDE="${CI_KILL_SWITCH_OVERRIDE:-HTTP_404}" \
@@ -1881,6 +1886,39 @@ for MGL_LABEL in "${MERGE_GATE_REQUIRED_PASS_LABELS[@]}"; do
   unset TWO_GATE_PR_BODY_999 STUB_PR_LABELS STUB_PR_LABELS_EXACT STUB_TIMELINE
   rm -rf "$T_MGL8"
 done
+
+# MGL-9..11: the event id decides, not the stamp. Columns: stamp, event, label, id.
+_mgl_labels() { # <stamp> <id> — one labeled line per required label
+  local l
+  for l in "${MERGE_GATE_REQUIRED_PASS_LABELS[@]}"; do printf '%s\tlabeled\t%s\t%s\n' "$1" "$l" "$2"; done
+}
+_mgl_run() { # <name> <timeline> <wanted exit> <wanted text>
+  local t out rc
+  t=$(mktemp -d)
+  setup_stubs "$t" 0
+  export TWO_GATE_PR_BODY_999="Gate 1: PASS\nGate 2: PASS"
+  export STUB_PR_LABELS_EXACT=1
+  export STUB_PR_LABELS="$(printf '%s\n' "${MERGE_GATE_REQUIRED_PASS_LABELS[@]}")"
+  export STUB_TIMELINE="$2"
+  out=$(run_script "$t" --pr 999 2>&1)
+  rc=$?
+  assert_exit "$1: exit" "$3" "$rc"
+  assert_contains "$1: output" "$4" "$out"
+  unset TWO_GATE_PR_BODY_999 STUB_PR_LABELS STUB_PR_LABELS_EXACT STUB_TIMELINE
+  rm -rf "$t"
+}
+echo "Test MGL-9..11: label freshness by event id"
+_mgl_run "MGL-9 force-push dated before the label but created after it" \
+  "$(_mgl_labels "$_MGL_T1" 100000000010; printf '%s\thead_ref_force_pushed\t\t100000000020' "$_MGL_T0")" \
+  1 "label is stale"
+_mgl_run "MGL-10 force-push dated after the label but created before it" \
+  "$(_mgl_labels "$_MGL_T1" 100000000020; printf '%s\thead_ref_force_pushed\t\t99999999999' "$_MGL_T2")" \
+  0 "pass-label freshness OK"
+_mgl_run "MGL-11 an event without an id" \
+  "$(_mgl_labels "$_MGL_T1" 5; printf '%s\thead_ref_force_pushed\t\tnone' "$_MGL_T0")" \
+  1 "without a numeric id"
+# A jq that answered nothing at all: one blank line, which $(...) drops.
+_mgl_run "MGL-12 an empty timeline" $'\n' 1 "timeline came back empty"
 
 # ═══════════════════════════════════════════════════════════════════════════
 # D#2646 — --force-no-ci must override only the CI status result, never the

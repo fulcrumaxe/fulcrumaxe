@@ -186,7 +186,11 @@ if path.startswith("repos/"):
         if rest[2] == "commits":
             emit([{"sha": pr_obj(n)["headRefOid"],
                    "commit": {"message": p["title"], "committer": {"date": "2026-01-01T11:00:00Z"}}}])
-        if rest[2] in ("comments", "reviews", "timeline", "events"):
+        if rest[2] == "timeline":
+            # As on GitHub, each label the PR carries left a 'labeled' event.
+            emit([{"event": "labeled", "id": 100 + i, "created_at": "2026-01-01T12:00:00Z", "label": {"name": x}}
+                  for i, x in enumerate(p["labels"])])
+        if rest[2] in ("comments", "reviews", "events"):
             emit([])
     if rest == ["pulls"]:
         emit([rest_pr(n) for n, p in st["prs"].items() if p["state"] == "OPEN"] if full == CODE_SLUG else [])

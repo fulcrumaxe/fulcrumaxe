@@ -77,7 +77,7 @@ if [[ "$ARGS" == *"check-runs"* ]]; then
   printf '%s' '[{"name":"tui","status":"completed","conclusion":"success","app":{"slug":"github-actions"},"html_url":""},{"name":"dashboard","status":"completed","conclusion":"success","app":{"slug":"github-actions"},"html_url":""},{"name":"ts-backend","status":"completed","conclusion":"success","app":{"slug":"github-actions"},"html_url":""},{"name":"backend (import-smoke)","status":"completed","conclusion":"success","app":{"slug":"github-actions"},"html_url":""},{"name":"preflight (always-on gates)","status":"completed","conclusion":"success","app":{"slug":"github-actions"},"html_url":""},{"name":"publish denylist","status":"completed","conclusion":"success","app":{"slug":"github-actions"},"html_url":""},{"name":"PR link policy","status":"completed","conclusion":"success","app":{"slug":"github-actions"},"html_url":""},{"name":"PR mutation evidence","status":"completed","conclusion":"success","app":{"slug":"github-actions"},"html_url":""},{"name":"bootstrap-suite (loop-bootstrap)","status":"completed","conclusion":"success","app":{"slug":"github-actions"},"html_url":""},{"name":"install-layouts (both layouts)","status":"completed","conclusion":"success","app":{"slug":"github-actions"},"html_url":""},{"name":"open-source export audit","status":"completed","conclusion":"success","app":{"slug":"github-actions"},"html_url":""}]'
   exit 0
 fi
-if [[ "$ARGS" == *"issues/"*"/timeline"* ]]; then exit 0; fi
+if [[ "$ARGS" == *"issues/"*"/timeline"* ]]; then printf '2026-01-01T00:00:00Z\tlabeled\tcode-review-passed\t1\n'; exit 0; fi
 if [[ "$ARGS" == *"pr merge"* ]]; then echo "MERGE-CALLED: $ARGS"; exit 0; fi
 # Any other call (pulls/<n> existence probe, etc.) succeeds with an empty body.
 echo "{}"
