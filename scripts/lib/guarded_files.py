@@ -63,8 +63,13 @@ def is_test(path):
 
 def main():
     if sys.argv[1:] == ["--removed-tests"]:
-        lines = sys.stdin.read().split("\n")
-        print(", ".join(shown(line[2:]) for line in lines if line.startswith("D:") and is_test(line[2:])))
+        gone = []
+        for line in sys.stdin.read().split("\n"):
+            old, _, new = line[2:].partition("\t")
+            # A test renamed to another test's name is still there.
+            if line.startswith("D:") and is_test(old) and not (new and is_test(new)):
+                gone.append(shown(old))
+        print(", ".join(gone))
         return
     guarded = Guarded(sys.argv[1])
     changed = [posixpath.normpath(e["file"]) for e in json.load(sys.stdin) if e.get("file")]

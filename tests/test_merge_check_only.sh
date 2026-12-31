@@ -262,7 +262,9 @@ run_mah GATE_RC=1 -- --check-only
 _assert_eq "merge gate: refuses a check" "1 refused false" "$RC $(gate merge_gate) $(field .ok)"
 run_mah GATE_RC=1 --
 _assert_eq "merge gate: refuses a merge" "1 0 0 0" "$(did)"
-run_mah FX_MERGE_EXCEPTION=https://example.invalid/run/1 --
+run_mah FX_MERGE_EXCEPTION=8:https://example.invalid/run/1 --
+_assert_eq "an exception for another pull request is refused" "1 0 0 0" "$(did)"
+run_mah FX_MERGE_EXCEPTION=7:https://example.invalid/run/1 --
 _assert_eq "merge gate: passes a merge ($ERR)" "0 1 0 1" "$(did)"
 _assert_contains "an exception is said" "FX_MERGE_EXCEPTION): https://example.invalid/run/1" "$ERR"
 _assert_contains "and recorded" "merge_exception" "$(cat "$TMP/audit")"
@@ -292,17 +294,16 @@ hooks '"merge_gate":"scripts/local/gone.sh"'
 run_mah -- --check-only
 _assert_eq "merge gate: a missing script refuses" "1 refused" "$RC $(gate merge_gate)"
 
-# The loop merges past the wrapper, so it refuses with either setting.
-loop_merge() {
-  bash -c 'eval "$(sed -n "/^_gh_merge() {/,/^}/p" "$1/scripts/loop-phased-step5.sh")"
-    SCRIPT_DIR="$2/scripts" TRUSTED_ROOT="$2" GH_MERGE=echo; _step5_test_mode() { return 0; }; _log() { :; }
-    _gh_merge 7' x "$REPO_ROOT" "$ROOT" >/dev/null 2>&1 && echo merged || echo refused
-}
+# What the scripts are told about the run, and what is said about the config.
+printf 'echo "env $FX_MERGE_CHECK_ONLY/$FX_MERGE_FORCE/$FX_MERGE_BYPASS_REASON_GIVEN/${FX_MERGE_EXCEPTION:-}" >>"$STUB_CALLS"\n' >"$ROOT/scripts/local/gate.sh"
 hooks '"merge_gate":"scripts/local/gate.sh"'
-_assert_eq "loop: refuses with a merge gate" "refused" "$(loop_merge)"
-hooks '"merge_handoff":"scripts/local/hand.sh"'
-_assert_eq "loop: refuses with a handoff" "refused" "$(loop_merge)"
-hooks ''
-_assert_eq "loop: merges without" "merged" "$(loop_merge)"
+run_mah FX_MERGE_FORCE=inherited -- --check-only --force-no-two-gate --bypass-reason why
+_assert_eq "gate told: a check, the flags, a reason" "env true/--force-no-two-gate/true/" "$(grep '^env' "$TMP/calls")"
+run_mah FX_MERGE_EXCEPTION=7:why --
+_assert_eq "gate told: a merge, and the exception without the number" "env false//false/why" "$(grep '^env' "$TMP/calls")"
+hooks '"merge_gates":"scripts/local/gate.sh"'
+run_mah -- --check-only
+_assert_contains "a misspelt setting is said" "project_hooks.'merge_gates' is not a setting" "$ERR"
+_assert_contains "and the comparison with main" "could not be compared with the main branch" "$ERR"
 
 summary

@@ -278,6 +278,9 @@ mc_gate merge_gate
 _MERGE_GATE="$(ph_script "$TRUSTED_ROOT" merge_gate)" || { MC_ALL="$MC_ALL merge_gate"; exit 1; }
 mc_gate ""
 _HANDOFF="$(ph_script "$TRUSTED_ROOT" merge_handoff)" || exit 1
+ph_unknown_keys "$TRUSTED_ROOT"
+# Also with neither set: a local change to the config can have taken one out.
+ph_unlike_main "$TRUSTED_ROOT" ${_MERGE_GATE:+"$_MERGE_GATE"} ${_HANDOFF:+"$_HANDOFF"}
 # A handoff is for the code plane; the other plane is merged here as always.
 [[ "$PR_PLANE_NAME" == "code" ]] || _HANDOFF=""
 if [[ -n "$_HANDOFF" && ( "$FORCE_NO_CI" == "true" || "$FORCE_NO_TWO_GATE" == "true" || "$FORCE_NO_BROWSER_TEST" == "true" ) ]]; then
@@ -285,8 +288,21 @@ if [[ -n "$_HANDOFF" && ( "$FORCE_NO_CI" == "true" || "$FORCE_NO_TWO_GATE" == "t
   exit 1
 fi
 [[ -z "$_MERGE_GATE" ]] || MC_ALL="${MC_ALL/ same_head/ merge_gate same_head}"
-# The project's scripts read FX_MERGE_EXCEPTION themselves; it is never silent.
+# How this run was asked, for both scripts: flag names only, never the reason.
+_FORCE_USED=""
+[[ "$FORCE_NO_CI" != "true" ]] || _FORCE_USED+=" --force-no-ci"
+[[ "$FORCE_NO_TWO_GATE" != "true" ]] || _FORCE_USED+=" --force-no-two-gate"
+[[ "$FORCE_NO_BROWSER_TEST" != "true" ]] || _FORCE_USED+=" --force-no-browser-test"
+export FX_MERGE_CHECK_ONLY="$CHECK_ONLY" FX_MERGE_FORCE="${_FORCE_USED# }" FX_MERGE_BYPASS_REASON_GIVEN=false
+[[ -z "${BYPASS_REASON//[[:space:]]/}" ]] || FX_MERGE_BYPASS_REASON_GIVEN=true
+# FX_MERGE_EXCEPTION="<pr>:<text>" hands <text> to the project's scripts, for
+# that pull request only; it is never silent.
 if [[ -n "${FX_MERGE_EXCEPTION:-}" && -n "$_MERGE_GATE$_HANDOFF" ]]; then
+  if [[ "$FX_MERGE_EXCEPTION" != "$PR:"?* ]]; then
+    echo "[merge-and-hook] ERROR: FX_MERGE_EXCEPTION must be \"$PR:<text>\" for this pull request. Refusing PR #$PR." >&2
+    exit 1
+  fi
+  export FX_MERGE_EXCEPTION="${FX_MERGE_EXCEPTION#"$PR":}"
   echo "[merge-and-hook] an exception was given to the project's merge scripts (FX_MERGE_EXCEPTION): ${FX_MERGE_EXCEPTION//[^[:print:]]/?}" >&2
   ci_write_audit "merge_exception" "$PR" "$_HEAD" "" "" "$FX_MERGE_EXCEPTION"
 fi
@@ -874,13 +890,15 @@ if [[ -n "$_HANDOFF" ]]; then
   if [[ "$_HOOK_RC" -eq 0 || "$_HOOK_RC" -eq 3 ]]; then
     ci_write_audit "merge_handoff" "$PR" "$_MERGE_SHA" "" "" "handed to the project's script (exit $_HOOK_RC)"
     echo "[merge-and-hook] PR #$PR at $_MERGE_SHA handed to the project's merge script (exit $_HOOK_RC); not merged here." >&2
+    # Only a handoff prints this: the cloud's "ask" also exits 3.
+    echo "MERGE_HANDOFF exit=$_HOOK_RC"
     exit "$_HOOK_RC"
   fi
   echo "[merge-and-hook] ERROR: the project's merge handoff refused PR #$PR (exit $_HOOK_RC; 124 = time limit)." >&2
   _engine_lane failed
   exit 1
 fi
-echo "[merge-and-hook] merging PR #$PR (squash,delete-branch=$([[ "$_DELETE_BRANCH_MODE" == "delete" ]] && echo yes || echo no), sha=$_MERGE_SHA)..."
+echo "[merge-and-hook] merging PR #$PR (squash, delete-branch=$([[ "$_DELETE_BRANCH_MODE" == "delete" ]] && echo yes || echo no), sha=$_MERGE_SHA)..."
 # Bounded: at most one 409 re-gate retry (two attempts total), never open-ended.
 _MERGE_OK=false
 for _MERGE_ATTEMPT in 1 2; do

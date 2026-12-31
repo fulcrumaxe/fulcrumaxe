@@ -116,6 +116,21 @@ done
 
 step5 "$OLD_SHA"; expect "step5: CI passed on another commit than the tested one, no merge" 0
 
+# Both loops go past merge-and-hook.sh, so not with a merge gate or handoff of
+# the project's own. A gate that would say no, a handoff, a missing script.
+receipt 70 "$HEAD_SHA"
+cp "$P/.autonomous-team/config.json" "$WORK/config.keep"
+printf 'exit 1\n' > "$P/no.sh"
+for hook in '"merge_gate":"no.sh"' '"merge_handoff":"no.sh"' '"merge_gate":"gone.sh"'; do
+  printf '{"repo": "acme/widget", "tests": {"command": ["true"]}, "project_hooks": {%s}}\n' "$hook" > "$P/.autonomous-team/config.json"
+  for loop in step5 team_lead; do
+    "$loop"; expect "$loop: no merge with $hook" 0
+    grep -q 'merge with scripts/merge-and-hook.sh' <<<"$OUT" || fail "$loop: the reason for $hook is not said" "$OUT"
+  done
+done
+cp "$WORK/config.keep" "$P/.autonomous-team/config.json"
+rm "$P/no.sh"
+
 # The team-lead loop has no test mode: a result handed in through the environment
 # is not one, whatever STEP5_TEST_MODE says.
 rm -rf "$AUTONOMOUS_TEAM_STATE_DIR/gate1-receipts"

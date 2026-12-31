@@ -381,17 +381,6 @@ _gh_merge() {
   # above and ignored here, falling through to the real `gh pr merge` call
   # below.
 
-  # This merges past scripts/merge-and-hook.sh, so never for a project with a
-  # merge gate or handoff of its own.
-  local _key _script
-  for _key in merge_handoff merge_gate; do
-    if ! source "$SCRIPT_DIR/lib/project-hooks.sh" || ! _script="$(ph_script "$TRUSTED_ROOT" "$_key")" ||
-       [ -n "$_script" ]; then
-      _log "PR#$1: not merged by the loop: project_hooks.$_key is set or cannot be read; merge with scripts/merge-and-hook.sh"
-      return 1
-    fi
-  done
-
   if [ "${GH_MERGE:-}" = "echo" ] && _step5_test_mode; then
     echo "GH_MERGE_ARGS: $*"
     return 0
@@ -1901,6 +1890,14 @@ ${_ci_gate_detail}"
           # before the squash-merge (decide engine_merge, key merge:<pr>:<head sha>). Operate off or
           # absent: the gate returns 0 at once and nothing here changes.
           _CLOUD_GATE_RC=0
+          # A project's own merge gate or handoff: this loop goes past both.
+          if [ -z "$TESTS_FAILED_REASON" ]; then
+            if ! source "$SCRIPT_DIR/lib/project-hooks.sh"; then
+              TESTS_FAILED_REASON="the project's settings cannot be read"
+            elif _HOOKS_WHY="$(ph_loop_refuses "$TRUSTED_ROOT")"; then
+              TESTS_FAILED_REASON="$_HOOKS_WHY"
+            fi
+          fi
           if [ -n "$TESTS_FAILED_REASON" ]; then
             : # Gate 1 refuses below. The cloud is not asked about a merge that cannot happen.
           elif [ -f "$SCRIPT_DIR/lib/cloud-merge-gate.sh" ]; then

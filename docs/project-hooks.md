@@ -86,16 +86,30 @@ checkout, within `timeout_seconds`, with your environment.
 `--check-only`. Anything but exit 0 refuses.
 
 `merge_handoff` replaces the merge step, for a merge queue say, after every
-gate, the cloud decision and the last look at the head. Exit 0: handed off, not
-merged, and no post-merge hook (run `post-merge-hook.sh --pr N` once it is
-merged). Exit 3 is passed on as the wrapper's own. Anything else refuses. With
-it set, no `--force` flag is accepted for a code-plane pull request; a pull
+gate, the cloud decision and the last look at the head. Your script must merge
+only the head it is given, and may be called more than once for one pull
+request. Exit 0: handed off, not merged, and no post-merge hook (run
+`post-merge-hook.sh --pr N` once it is merged). Exit 3 is passed on as the
+wrapper's own. Anything else refuses. After 0 or 3 the wrapper prints
+`MERGE_HANDOFF exit=N`; exit 3 without that line is the cloud asking. With the
+setting, no `--force` flag is accepted for a code-plane pull request; a pull
 request on the other plane is merged as usual.
 
-To give either script an exception (the run a fix answers, say), set
-`FX_MERGE_EXCEPTION`; the engine prints it and writes a `merge_exception` audit
-row. With either setting the engine loop does not merge: use
-`merge-and-hook.sh`.
+Both scripts are told how the run was asked: `FX_MERGE_CHECK_ONLY` (`true` or
+`false`; write nothing when `true`), `FX_MERGE_FORCE` (the `--force` flags used,
+by name, space separated) and `FX_MERGE_BYPASS_REASON_GIVEN` (`true` or
+`false`).
+
+To give them an exception (the run a fix answers, say), set
+`FX_MERGE_EXCEPTION="<pr>:<text>"`. Gate and handoff both get `<text>` in that
+variable and must each check it: what lets a change past the gate reaches the
+handoff too, and a queue may use it to jump. It is refused for another pull
+request, printed, and written as a `merge_exception` audit row.
+
+With either setting the engine loops do not merge: use `merge-and-hook.sh`. A
+line says when the config or either script, as they count, differ from the main
+branch, also with neither set, and a name under `project_hooks` that is not a
+setting is warned about.
 
 ## The scan hook
 
@@ -146,9 +160,10 @@ is all there is and the reviewer decides.
 
 A deleted test script, or the old name of a renamed one, runs nothing and needs
 cover like any file no test claims. From the pull request's file list the merge
-check says "this change removes tests: ..." (deleted files and old names that
-are tests by the usual names: `test_*.py`, `*_test.*`, `*.test.*`, `*.spec.*`,
-files under `test/`, `tests/`, `spec/`, `__tests__/`), also in `notice`; it says
+check says "this change removes tests: ..." (deleted files, and old names of
+renames to a name that is no test, going by the usual names: `test_*.py`,
+`*_test.*`, `*.test.*`, `*.spec.*`, files under `test/`, `tests/`, `spec/`,
+`__tests__/`), also in `notice`; it says
 "was not checked" where it cannot work that or what runs after the merge out.
 Not covered: names that differ only in upper
 and lower case count as different files, though a Mac's disk treats them as one.

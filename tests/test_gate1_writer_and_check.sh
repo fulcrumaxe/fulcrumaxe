@@ -35,7 +35,7 @@ case "$*" in
   *"--json baseRefOid"*) echo "$SHA" ;;
   *"--json baseRefName"*) echo main ;;
   *"--json body"*) echo "Gate 1: PASS" ;;
-  *"/pulls/7/files"*"removed"*) for f in ${REMOVED:-}; do echo "D:$f"; done ;;
+  *"/pulls/7/files"*"removed"*) for f in ${REMOVED:-}; do echo "D:$f" | tr '|' '\t'; done ;;
   *"/pulls/7/files"*) [ -n "${FILES:-}" ] && printf '%s\n' "$FILES" ;;
   *) exit 1 ;;
 esac
@@ -81,6 +81,10 @@ REMOVED="a/x_test.go web/y.spec.ts web/__tests__/z.js spec/m.rb src/a.py tests/f
   run tests/test_new.sh
 _assert_eq "test names of other languages, and nothing else" \
   'this change removes tests: "a/x_test.go", "web/y.spec.ts", "web/__tests__/z.js", "spec/m.rb"' \
+  "$GATE1_RECEIPT_CHECK_NOTICE"
+rm -rf "$TMP/state/gate1-receipts"
+REMOVED="test_a.py|test_b.py test_off.py|off.py" run tests/test_new.sh
+_assert_eq "a test renamed to another test's name is not removed" 'this change removes tests: "test_off.py"' \
   "$GATE1_RECEIPT_CHECK_NOTICE"
 rm -rf "$TMP/state/gate1-receipts"
 REMOVED=test_gone.py gate1_receipt_check 7 acme/app "$SHA" 2>/dev/null || true

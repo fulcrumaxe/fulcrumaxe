@@ -11,10 +11,10 @@
 # Says why on stderr.
 
 # pr_removed_names <owner/name> <number> prints "D:<path>" for every file the PR
-# deletes and every old name of a rename.
+# deletes, and "D:<old><tab><new>" for every rename.
 pr_removed_names() {
   gh api "repos/$1/pulls/$2/files?per_page=100" --paginate \
-    --jq '.[] | if .status == "removed" then "D:" + .filename elif .status == "renamed" then "D:" + .previous_filename else empty end'
+    --jq 'def n: gsub("[\t\n]"; "?"); .[] | if .status == "removed" then "D:" + (.filename | n) elif .status == "renamed" then "D:" + (.previous_filename | n) + "\t" + (.filename | n) else empty end'
 }
 
 pr_changed_names() {

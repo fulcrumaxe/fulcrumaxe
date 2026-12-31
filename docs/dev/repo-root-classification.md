@@ -14,7 +14,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 |---|---|
 | engine | 2022 |
 | project | 423 |
-| unclear | 1334 |
+| unclear | 1333 |
 | files | 714 |
 
 | File | engine | project | unclear |
@@ -521,7 +521,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_memory_triage.sh | 5 | 0 | 1 |
 | tests/test_merge_and_hook.sh | 21 | 0 | 0 |
 | tests/test_merge_and_hook_product_pr.sh | 3 | 0 | 1 |
-| tests/test_merge_check_only.sh | 7 | 0 | 2 |
+| tests/test_merge_check_only.sh | 7 | 0 | 1 |
 | tests/test_merge_gate.sh | 4 | 0 | 17 |
 | tests/test_merge_gate_label_lane.sh | 2 | 0 | 0 |
 | tests/test_metrics.py | 1 | 2 | 0 |

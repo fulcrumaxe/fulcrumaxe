@@ -637,6 +637,12 @@ else
 
     if [ "$has_code_review" -gt 0 ]; then
       log "Merging PR #$pr_num: $pr_title"
+      # A project's own merge gate or handoff: this loop goes past both.
+      _why="the project's settings cannot be read"
+      if ! source "$SCRIPT_DIR/lib/project-hooks.sh" || _why="$(ph_loop_refuses "$TRUSTED_ROOT")"; then
+        log "PR #$pr_num: not merging: $_why"
+        continue
+      fi
       # A label does not stand in for a test run of this head (gate1_loop_refuses).
       # Asked first: the cloud is not asked about a merge that cannot happen.
       if ! source "$SCRIPT_DIR/lib/gate1-receipt-check.sh"; then

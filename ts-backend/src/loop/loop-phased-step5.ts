@@ -545,6 +545,20 @@ function _gate1Head(prNum: number): string {
 }
 
 /**
+ * A project's own merge gate or handoff is run by merge-and-hook.sh only, and this
+ * loop goes past it. Same check as both bash loops, through the same helper; anything
+ * but its plain "no" refuses.
+ */
+function _projectStepsRefuse(): boolean {
+  const helper = join(engineRoot(), "scripts", "lib", "project-hooks.sh");
+  const r = spawnSync("bash", ["-c", 'source "$1" || exit 0; ph_loop_refuses "$2"', "_", helper, _gateRoot()], {
+    timeout: 20_000,
+    stdio: "inherit",
+  });
+  return r.status !== 1;
+}
+
+/**
  * The merging phase's merge: Gate 1, then the cloud gate, then gh pr merge, pinned
  * (--match-head-commit) to the commit Gate 1 checked, as the bash step5 does. Returns the
  * merge exit code, or 6 when Gate 1 refused, or the gate's (3/4/5) when the cloud refused;
@@ -555,6 +569,10 @@ export function mergeGated(prNum: number, discNum: number): number {
   const sha = _gate1Head(prNum);
   if (!sha) {
     _log(`D#${discNum} PR#${prNum}: Gate 1 refused — not merging (exit 6)`);
+    return 6;
+  }
+  if (_projectStepsRefuse()) {
+    _log(`D#${discNum} PR#${prNum}: the project has its own merge steps — not merging (exit 6)`);
     return 6;
   }
   const args = [String(prNum), "--squash", "--delete-branch", "--repo", _codeRepo(), "--match-head-commit", sha];
