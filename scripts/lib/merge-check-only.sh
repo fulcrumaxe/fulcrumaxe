@@ -52,6 +52,15 @@ mc_start() {
   trap _mc_report EXIT
 }
 
+# mc_operate_off <lib dir> <root> — 0 only if cloud_bridge.operate is plainly off,
+# read as cloud_decide.py reads it. Anything unreadable is not off.
+mc_operate_off() {
+  python3 -I -c 'import sys
+sys.path.insert(0, sys.argv[1])
+import cloud_decide as cd
+sys.exit(1 if cd.operate_enabled(cd.load_bridge(sys.argv[2])) else 0)' "$1" "$2" >/dev/null 2>&1
+}
+
 mc_head() { _MC_HEAD="$1"; _MC_BASE="$(_mc_read_base "$2" "$3")"; }
 _mc_read_base() { gh pr view "$1" --repo "$2" --json baseRefName --jq '.baseRefName // ""' 2>/dev/null || true; }
 # The base, like the head, has to be the one the run began with.

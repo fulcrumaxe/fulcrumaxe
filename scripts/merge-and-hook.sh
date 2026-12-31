@@ -812,8 +812,8 @@ if [[ "$CHECK_ONLY" == "true" ]]; then
   mc_gate cloud_decide
   # Asking the cloud is a write (it records the decision and the team log gets a
   # line), so a check does not ask: with operate on it cannot say ok.
-  if grep -qE '"operate"[[:space:]]*:[[:space:]]*(true|"|[^f[:space:]])' "$TRUSTED_ROOT/.autonomous-team/config.json" 2>/dev/null; then
-    mc_blocked "cloud_bridge.operate is on: the cloud decides only at a real merge, so a check cannot say ok"
+  if ! mc_operate_off "$SCRIPT_DIR/lib" "$TRUSTED_ROOT"; then
+    mc_blocked "cloud_bridge.operate is on or cannot be read: the cloud decides only at a real merge, so a check cannot say ok"
   fi
   mc_gate same_head
   _require_same_head
