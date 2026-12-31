@@ -25,7 +25,7 @@ printf '{"repo":"acme/app"}\n' > "$ROOT/.autonomous-team/config.json"
 printf '{"repo":"acme/app"}\n' > "$ROOT/.autonomous-team/project.json"
 
 cat > "$ROOT/scripts/lib/two-gate-check.sh" <<'EOF'
-check_two_gate_markers() { TWO_GATE_FAIL_REASON="no markers"; return "${STUB_TWO_GATE_RC:-0}"; }
+check_two_gate_markers() { TWO_GATE_FAIL_REASON="no markers"; GATE1_RECEIPT_CHECK_VOUCHER="${STUB_VOUCHER:-}"; return "${STUB_TWO_GATE_RC:-0}"; }
 gate1_receipt_check() { GATE1_RECEIPT_CHECK_STATE=ok; GATE1_RECEIPT_CHECK_REASON=""; GATE1_RECEIPT_CHECK_NOTICE="${STUB_NOTICE:-}"; }
 EOF
 cat > "$ROOT/scripts/lib/ci-status-check.sh" <<'EOF'
@@ -186,6 +186,12 @@ _assert_eq "gate 1 gets both names of a rename" "notes/guard.md scripts/guard.sh
 _assert_eq "gate 1: an empty list is not a read" "rc=1" "$(_names "$TMP/none.json" | tail -1)"
 _assert_eq "3000 files may be incomplete: the label decides" "0" "$(_listed $(for _i in $(seq 30); do echo "$TMP/p1.json"; done))"
 _assert_eq "2999 files are a whole list" "1" "$(_listed $(for _i in $(seq 29); do echo "$TMP/p1.json"; done) <(jq -n '[range(99) | {filename: "x\(.)"}]'))"
+
+run_mah STUB_VOUCHER="checker x.sh" -- --check-only
+_assert_contains "a checker's receipt is said plainly" "Gate 1 was not run by the engine: checker x.sh." "$ERR"
+wrote_nothing "checker's receipt"
+run_mah STUB_VOUCHER="checker x.sh" --
+_assert_contains "a merge keeps the checker in the audit" "gate1_external_checker 7 abc123" "$(cat "$TMP/audit")"
 
 run_mah STUB_LABELS= -- --check-only
 _assert_eq "missing label" "1 false refused" "$RC $(field .ok) $(gate labels)"

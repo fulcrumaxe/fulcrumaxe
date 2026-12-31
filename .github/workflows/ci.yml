@@ -695,6 +695,9 @@ jobs:
       - name: The receipt check reads what the receipt writer wrote
         run: bash tests/test_gate1_writer_and_check.sh
 
+      - name: A project's own checker vouches only for this head, base and receipt
+        run: bash tests/test_gate1_checker.sh
+
       - name: A test run without a result leaves no earlier one standing
         run: bash tests/test_gate1_invoke.sh
 

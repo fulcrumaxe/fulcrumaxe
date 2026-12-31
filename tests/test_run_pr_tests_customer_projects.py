@@ -221,7 +221,7 @@ def test_no_tests_at_all_keeps_unrouted_and_says_so(repo):
     assert p.returncode == 0
     assert m["routing"] == [{"file": "README.md", "suite": None}]
     assert m["tests_run"] == []
-    assert "no suite claims: README.md" in p.stderr
+    assert 'no suite claims: "README.md"' in p.stderr
     assert "declares no tests" in p.stderr
     assert m["project_tests"]["detected"] is False
 
