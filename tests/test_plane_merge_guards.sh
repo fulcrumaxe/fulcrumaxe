@@ -368,6 +368,15 @@ printf '{"repo":' > "$ROOT/.autonomous-team/config.json"
 run_mah --pr "$PR" --plane code
 _assert_eq "assert: an unreadable config.json refuses" "1" "$RC"
 _assert_eq "assert: before any gh call" "" "$(calls)"
+_assert_contains "assert: names the file" "$ROOT/.autonomous-team/config.json is not valid JSON" "$OUT"
+_assert_contains "assert: and the line" "line 1, column" "$OUT"
+
+new_case overlay_no_files "$DIVERGED"
+exists_on "$PRIV"
+printf '[]\n' > "$FAKE/files.${PRIV//\//_}.$PR"
+run_mah --pr "$PR" --plane discussion
+_assert_eq "overlay: a list of no files refuses" "1" "$RC"
+_assert_contains "overlay: says it lists none" "lists no changed file" "$OUT"
 
 # ── off: a second repository without plane_mirror adds nothing ───────────────
 MIRROR=0 new_case off_outsider "$DIVERGED"

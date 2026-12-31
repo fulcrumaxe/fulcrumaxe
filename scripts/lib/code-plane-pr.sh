@@ -1211,42 +1211,56 @@ _cpp_net() {
   "${run[@]}"
 }
 
+# A push the time limit cut off was not refused by anybody: say what happened,
+# and what the repository holds now.
+_cpp_push_timed_out() {
+  local remote="$1" branch="$2" commit="$3" limit="${CPP_NET_TIMEOUT:-300}" heads state
+  if ! heads="$(_cpp_net ls-remote "$remote" "refs/heads/${branch}" 2>/dev/null)"; then
+    state="whether '$branch' changed could not be read; look before you push again"
+  elif [[ "$heads" == "$commit"* ]]; then
+    state="'$branch' on the code repository is at $commit: it did arrive"
+  else
+    state="nothing was changed on the code repository"
+  fi
+  _cpp_err "push: took longer than $limit seconds and was stopped; $state. To allow more time, set CPP_NET_TIMEOUT=<seconds> (default 300) and run the same push again; --force is not the remedy."
+}
+
 # _cpp_plane_lib <script> <arguments> — run a library that sits beside this
 # file. A lone copy (see the header) has none: that is fine unless the project
 # mirrors, where a missing check refuses.
 _cpp_plane_lib() {
-  local lib cfg="${AUTONOMOUS_TEAM_CONFIG:-}" top
+  local lib top common main=""
   lib="$(dirname "${BASH_SOURCE[0]}")/$1"
   shift
   if [[ -f "$lib" ]]; then
     bash "$lib" "$@"
     return
   fi
-  if [[ -z "$cfg" ]]; then
-    top="$(git rev-parse --show-toplevel 2>/dev/null || true)"
-    [[ -n "$top" ]] && cfg="$top/.autonomous-team/config.json"
-  fi
-  [[ -n "$cfg" && -f "$cfg" ]] || return 0
-  python3 -I -c 'import json,sys; sys.exit(1 if json.load(open(sys.argv[1])).get("plane_mirror") is True else 0)' \
-    "$cfg" 2>/dev/null && return 0
+  # The same files the library would ask; any of them can say "mirrors".
+  top="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+  common="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+  [[ "$common" == */.git ]] && main="${common%/.git}"
+  python3 -I -c '
+import json, os, sys
+for path in sys.argv[1:]:
+    if path and os.path.exists(path):
+        try:
+            with open(path) as f:
+                value = json.load(f).get("plane_mirror", False)
+        except (OSError, ValueError, AttributeError):
+            sys.exit(1)
+        if value is not False:
+            sys.exit(1)
+' "${top:+$top/.autonomous-team/config.json}" "${main:+$main/.autonomous-team/config.json}" \
+    "${AUTONOMOUS_TEAM_CONFIG:-}" && return 0
   _cpp_err "this project mirrors (plane_mirror, or its config cannot be read) and $lib is missing beside this copy — refusing"
   return 5
 }
 
-
-# _cpp_require_public_parent <remote> <sha> — a push sends the commit and every
-# ancestor the remote does not have, so private history must not be one of them.
-# <remote> must be the code repository both ways, and <sha> must be exactly one
-# commit on top of its freshly fetched default branch. 1 refused, 7 fetch failed.
-_cpp_require_public_parent() {
-  local remote="$1" sha="$2" code url urls branch ref
-  local fix="for a review fix, build again with --target-ref <default-ref>, list every file the pull request changes, and push --force"
-  local -a parents=()
-  code="$(_cpp_config_get code_repo)"
-  if [[ -z "$code" ]]; then
-    _cpp_err "push: code_repo is not set in .autonomous-team/config.json — cannot tell which repository is the code repository; refusing"
-    return 1
-  fi
+# _cpp_remote_is_code <remote> <owner/name> — every push and fetch address of
+# the remote is the code repository, and in a mirroring project on its host.
+_cpp_remote_is_code() {
+  local remote="$1" code="$2" urls url
   if ! urls="$(git remote get-url --push --all "$remote" 2>/dev/null && git remote get-url "$remote" 2>/dev/null)"; then
     _cpp_err "push: '$remote' is not a configured git remote — refusing"
     return 1
@@ -1260,6 +1274,23 @@ _cpp_require_public_parent() {
   done <<<"$urls"
   # A project that mirrors also pins the host (run, not sourced: see item 12).
   _cpp_plane_lib plane-parity.sh push-host "$remote" || return 1
+}
+
+
+# _cpp_require_public_parent <remote> <sha> — a push sends the commit and every
+# ancestor the remote does not have, so private history must not be one of them.
+# <remote> must be the code repository both ways, and <sha> must be exactly one
+# commit on top of its freshly fetched default branch. 1 refused, 7 fetch failed.
+_cpp_require_public_parent() {
+  local remote="$1" sha="$2" code branch ref
+  local fix="for a review fix, build again with --target-ref <default-ref>, list every file the pull request changes, and push --force"
+  local -a parents=()
+  code="$(_cpp_config_get code_repo)"
+  if [[ -z "$code" ]]; then
+    _cpp_err "push: code_repo is not set in .autonomous-team/config.json — cannot tell which repository is the code repository; refusing"
+    return 1
+  fi
+  _cpp_remote_is_code "$remote" "$code" || return 1
   branch="$(_cpp_default_ref)"; branch="${branch#code-plane/}"
   ref="refs/remotes/${remote}/${branch}"
   if ! _cpp_net fetch --quiet "$remote" "+refs/heads/${branch}:${ref}" 2>/dev/null; then
@@ -1369,7 +1400,12 @@ code_plane_pr_push() {
   rm -f "$list"
   _cpp_check_overlay push "" "${changed[@]}" || return $?
   # A project that mirrors also scans what goes out. Not skipped by --skip-guards.
-  _cpp_plane_lib plane-scan.sh push "$commit" || return 5
+  # The target is remembered from before: the project's own scan runs in between.
+  local code_before
+  code_before="$(_cpp_config_get code_repo)"
+  _cpp_plane_lib plane-scan.sh push "$commit" "$branch" || return 5
+  # Asked again after that scan, right before the push.
+  _cpp_remote_is_code "$remote" "$code_before" || return 1
 
   # Every `build` starts fresh from --target-ref rather than the previous
   # round's commit (see the header comment), so a second round's commit is a
@@ -1400,12 +1436,14 @@ code_plane_pr_push() {
     fi
     _cpp_net push --no-follow-tags --force-with-lease="refs/heads/${branch}:${expect}" "$remote" "${commit}:refs/heads/${branch}" || {
       rc=$?
+      [[ "$rc" -ne 124 ]] || { _cpp_push_timed_out "$remote" "$branch" "$commit"; return "$rc"; }
       _cpp_err "push: the forced push was refused and nothing was overwritten. git fetch $remote $branch, take what is there into your files, then build and push --force again"
       return "$rc"
     }
   else
     _cpp_net push --no-follow-tags "$remote" "${commit}:refs/heads/${branch}" || {
       rc=$?
+      [[ "$rc" -ne 124 ]] || { _cpp_push_timed_out "$remote" "$branch" "$commit"; return "$rc"; }
       _cpp_err "push: the push was rejected. For a review fix, build again with --target-ref <default-ref>, list every file the pull request changes, and push --force"
       return "$rc"
     }

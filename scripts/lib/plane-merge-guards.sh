@@ -104,6 +104,10 @@ _pm_overlay_only() {
     esac
     pp_is_overlay "$path" || outside+="  $path"$'\n'
   done <<<"$files"
+  if [[ "$count" -eq 0 ]]; then
+    echo "[merge-and-hook] ERROR: PR #$pr lists no changed file, so it cannot be shown to be overlay-only. Refusing to merge." >&2
+    return 1
+  fi
   # GitHub lists at most this many files, so a full list may be a cut one.
   if [[ "$count" -ge "$cap" ]]; then
     echo "[merge-and-hook] ERROR: PR #$pr changes $count files, which reaches GitHub's $cap-file listing cap, so it cannot be shown to be overlay-only. Split it. Refusing to merge." >&2

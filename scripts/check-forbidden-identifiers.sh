@@ -147,6 +147,17 @@ if [[ -n "$COMMIT_SHA" && -z "$BASE_REF" && "$LIST_ONLY" -eq 0 ]]; then
   exit 2
 fi
 
+# What is published is the project's, so its own rules and login come first: in
+# an installed layout the folder this script sits in has none.
+SELF_ROOT="$REPO_ROOT"
+if [[ -n "$COMMIT_SHA" || "$TEXT_ONLY" -eq 1 ]]; then
+  SELF_ROOT="$GIT_ROOT"
+  if [[ -f "$GIT_ROOT/open-source/IDENTIFIER-RULES.txt" ]]; then
+    REPO_ROOT="$GIT_ROOT"
+    RULES_FILE_CANDIDATE="$GIT_ROOT/open-source/IDENTIFIER-RULES.txt"
+  fi
+fi
+
 # D#2399: resolve through the shared state resolver instead of a bare
 # [[ -f ]]. "missing" covers both no-file-at-all and a file that says
 # nothing about itself; "present" and "declared-none" both proceed here,
@@ -245,6 +256,11 @@ parse_block() {
 }
 
 HITS=0
+COMMIT_ADDS=0
+# Lines are read and matched byte for byte, so that a broken UTF-8 byte cannot
+# swallow a line or hide a hit. No pattern is matched ignoring case, so no
+# letter loses its other case here; a class such as \w covers ASCII only.
+export LC_ALL=C
 
 # --- IDENTITIES ---
 declare -A IDENTITIES
@@ -312,7 +328,7 @@ redact_self_login() {
 # engine-side IDENTITIES entries are what build-public-seed.sh's leak check
 # depends on seeing filled.
 SELF_LOGIN_RESOLVED=""
-if [[ "$LIST_ONLY" -eq 0 ]] && SELF_LOGIN_RESOLVED="$(resolve_self_login)"; then
+if [[ "$LIST_ONLY" -eq 0 ]] && SELF_LOGIN_RESOLVED="$(resolve_self_login "$SELF_ROOT")"; then
   IDENTITIES["SELF_LOGIN"]="$SELF_LOGIN_RESOLVED"
 fi
 
@@ -558,10 +574,14 @@ trap cleanup EXIT
 
 # The diff goes to a file so that its exit status is reachable.
 DIFF_FILE="$(mktemp)"
-DIFF_OPTS=(-c core.quotepath=off diff -U0 --no-color --no-ext-diff --no-renames)
+DIFF_OPTS=(-c core.quotepath=off diff -U0 --no-color --no-ext-diff --no-renames
+  --no-textconv --no-relative --src-prefix=a/ --dst-prefix=b/)
+# A commit is read with plumbing, which personal git settings do not reach.
+TREE_OPTS=(-c core.quotepath=off diff-tree -r --no-renames --no-relative --no-textconv
+  --no-ext-diff --no-color --ignore-submodules=none)
 diff_rc=0
 if [[ -n "$COMMIT_SHA" ]]; then
-  git -C "$GIT_ROOT" "${DIFF_OPTS[@]}" "$BASE_REF" "$COMMIT_SHA" -- . >"$DIFF_FILE" 2>"$GREP_ERR" || diff_rc=$?
+  git -C "$GIT_ROOT" "${TREE_OPTS[@]}" -p -U0 --src-prefix=a/ --dst-prefix=b/ "$BASE_REF" "$COMMIT_SHA" >"$DIFF_FILE" 2>"$GREP_ERR" || diff_rc=$?
 elif [[ "$TEXT_ONLY" -eq 0 ]]; then
   git -C "$REPO_ROOT" "${DIFF_OPTS[@]}" "$BASE_REF" -- . >"$DIFF_FILE" 2>"$GREP_ERR" || diff_rc=$?
 fi
@@ -571,7 +591,7 @@ if [[ "$diff_rc" -ne 0 ]]; then
 fi
 if [[ -n "$COMMIT_SHA" ]]; then
   # A binary file has no hunks in a -U0 diff, so it cannot be scanned: refused.
-  if ! git -C "$GIT_ROOT" -c core.quotepath=off diff --numstat -z --no-renames "$BASE_REF" "$COMMIT_SHA" -- . >"$GREP_OUT" 2>"$GREP_ERR"; then
+  if ! git -C "$GIT_ROOT" "${TREE_OPTS[@]}" --numstat -z "$BASE_REF" "$COMMIT_SHA" >"$GREP_OUT" 2>"$GREP_ERR"; then
     echo "FAIL: git diff --numstat failed — refusing to report a clean scan"
     exit 1
   fi
@@ -579,10 +599,31 @@ if [[ -n "$COMMIT_SHA" ]]; then
     if [[ "$numstat_rec" == $'-\t-\t'* ]]; then
       echo "FAIL: binary file in the commit cannot be scanned and is refused: ${numstat_rec#$'-\t-\t'}"
       HITS=$((HITS + 1))
+      continue
+    fi
+    numstat_added="${numstat_rec%%$'\t'*}"
+    COMMIT_ADDS=$((COMMIT_ADDS + numstat_added))
+  done < "$GREP_OUT"
+  # git calls a file binary only for an early NUL byte. A later one, as in
+  # UTF-16 text, would pass through the line scan unread: refused.
+  if ! git -C "$GIT_ROOT" "${TREE_OPTS[@]}" --raw -z --no-abbrev "$BASE_REF" "$COMMIT_SHA" >"$GREP_OUT" 2>"$GREP_ERR"; then
+    echo "FAIL: git diff --raw failed — refusing to report a clean scan"
+    exit 1
+  fi
+  while IFS= read -r -d '' raw_meta && IFS= read -r -d '' raw_path; do
+    read -r _ raw_mode _ raw_blob _ <<<"$raw_meta"
+    # Deletions and submodule pointers have no content here.
+    [[ "$raw_blob" == *[!0]* && "$raw_mode" != 160000 ]] || continue
+    raw_size="$(git -C "$GIT_ROOT" cat-file -s "$raw_blob")" || { echo "FAIL: cannot read $raw_path in the commit"; exit 1; }
+    raw_clean="$(git -C "$GIT_ROOT" cat-file blob "$raw_blob" | tr -d '\000' | wc -c)"
+    if [[ "${raw_clean//[[:space:]]/}" != "$raw_size" ]]; then
+      echo "FAIL: a NUL byte in a file of the commit (binary or UTF-16) cannot be scanned and is refused: $raw_path"
+      HITS=$((HITS + 1))
     fi
   done < "$GREP_OUT"
 fi
 
+commit_seen=0
 cur_file=""
 cur_line=0
 in_hunks=0
@@ -642,9 +683,16 @@ while IFS= read -r line; do
       HIT_LINES+=("$cur_line")
       printf '%s\n' "${line:1}" >> "$CONTENT_FILE"
       cur_line=$((cur_line + 1))
+      commit_seen=$((commit_seen + 1))
       ;;
   esac
 done < "$DIFF_FILE"
+
+# Every line git says the commit adds has to have been read above.
+if [[ -n "$COMMIT_SHA" && "$commit_seen" -ne "$COMMIT_ADDS" ]]; then
+  echo "FAIL: the commit adds $COMMIT_ADDS line(s) but the scan saw $commit_seen — refusing to report a clean scan"
+  HITS=$((HITS + 1))
+fi
 
 # Untracked files are absent from `git diff` entirely, so a brand-new file
 # carrying a forbidden identifier would read as clean right up until the
@@ -692,7 +740,7 @@ for text_spec in "${TEXT_SPECS[@]}"; do
 done
 
 ADDED_LINES="${#HIT_PATHS[@]}"
-SUMMARY="base=$BASE_REF${COMMIT_SHA:+ commit=${COMMIT_SHA:0:12}}patterns=${#PATTERNS[@]}/${#ALL_PATTERNS[@]} allowlist=$ALLOWLIST_COUNT files=$scanned_files added_lines=$ADDED_LINES"
+SUMMARY="base=$BASE_REF${COMMIT_SHA:+ commit=${COMMIT_SHA:0:12}} patterns=${#PATTERNS[@]}/${#ALL_PATTERNS[@]} allowlist=$ALLOWLIST_COUNT files=$scanned_files added_lines=$ADDED_LINES"
 
 if [[ "$ADDED_LINES" -gt 0 ]]; then
   for pattern in "${PATTERNS[@]}"; do
@@ -700,8 +748,15 @@ if [[ "$ADDED_LINES" -gt 0 ]]; then
     # reachable: 0 = matches, 1 = none, 2+ = the pattern itself errored.
     # Swallowing 2+ means a broken pattern checks nothing and nobody can
     # tell (D#1844 security review, warning 4).
-    grep -nE -- "$pattern" "$CONTENT_FILE" >"$GREP_OUT" 2>"$GREP_ERR"
+    # -a and the C locale: a line with a broken UTF-8 byte is matched like any
+    # other, not reported as "binary file matches" with nothing to read.
+    LC_ALL=C grep -anE -- "$pattern" "$CONTENT_FILE" >"$GREP_OUT" 2>"$GREP_ERR"
     grep_rc=$?
+    if [[ "$grep_rc" -eq 0 && ! -s "$GREP_OUT" ]]; then
+      echo "FAIL: grep reported a match and printed none, treating as a hard failure: $(redact_self_login "$pattern")"
+      HITS=$((HITS + 1))
+      continue
+    fi
     if [[ "$grep_rc" -ge 2 ]]; then
       echo "FAIL: pattern errored during scan (grep exit $grep_rc), treating as a hard failure rather than a silent skip: $(redact_self_login "$pattern")"
       if [[ -s "$GREP_ERR" ]]; then

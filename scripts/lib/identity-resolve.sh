@@ -68,7 +68,8 @@ _self_login_grammar_ok() {
 resolve_self_login() {
   local repo_root cj val=""
 
-  repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+  # $1 names another checkout to ask, e.g. the project an engine is installed in.
+  repo_root="${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
   cj="$repo_root/.autonomous-team/config.json"
   if [[ -f "$cj" ]]; then
     val="$(python3 -c '

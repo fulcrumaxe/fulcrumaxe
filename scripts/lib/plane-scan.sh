@@ -2,17 +2,23 @@
 # scripts/lib/plane-scan.sh — what is checked before something leaves a private
 # checkout for the public repository.
 #
-#   plane-scan.sh commit <sha> <base-sha>   the lines the commit adds
+#   plane-scan.sh commit <sha> <base-sha>   what the commit adds
 #   plane-scan.sh text <label>=<file> ...   published text (title, body, message)
-#   plane-scan.sh push <sha>                for code-plane-pr.sh: "commit" against
-#                                           the parent, only when the project
-#                                           mirrors (plane_mirror); else nothing
+#   plane-scan.sh push <sha> [<branch>]     for code-plane-pr.sh: "commit" against
+#                                           the parent plus the branch name, only
+#                                           when the project mirrors
+#                                           (plane_mirror); else nothing
 #
-# Checks: no path on the private list (commit, in a project that mirrors),
-# merge-conflict markers (commit), the forbidden-identifier rules, and
-# the project's own scan if config.json names one in "plane_mirror_scan_hook"
-# (a path inside the project, run with --commit SHA --base SHA, or --text
-# label=file ...). A scan that is missing or cannot run refuses.
+# Checks of a commit: in a project that mirrors, nothing added or changed on the
+# private list (deleting is allowed: that is how a leaked file is taken out), no
+# copy of a private file's content and no change to the project's scan hook;
+# always merge-conflict markers, then the forbidden-identifier rules and the
+# project's own scan over the added lines, the commit message, the changed file
+# names and the author and committer. The own scan is the script config.json
+# names in "plane_mirror_scan_hook" (a path inside the project, run with --commit
+# SHA --base SHA, or --text label=file ...), with a time limit
+# (PLANE_SCAN_HOOK_TIMEOUT seconds, 300). A check that is missing or cannot run
+# refuses.
 # Exit 0 clean, 5 refused.
 
 _PS_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -21,12 +27,18 @@ source "$_PS_LIB_DIR/plane-parity.sh"
 
 _ps_err() { echo "plane-scan: $1" >&2; }
 
+# What a commit changes is read with plumbing and fixed options, so that no
+# personal git setting (prefixes, textconv, external diff, diff.relative) can
+# show the checks something else than what gets pushed.
+_PS_DIFF=(-c core.quotepath=off diff-tree -r --no-renames --no-relative --no-textconv
+  --no-ext-diff --no-color --ignore-submodules=none)
+
 # Raw conflict markers on added lines: names file and line, never the content.
 # Inside a hunk every "+"/"-" line is content, so an added "++ /dev/null" is not
 # taken for a file header.
 _ps_conflict_markers() {
   local out
-  out="$(git -c core.quotepath=off diff --no-color --no-ext-diff --unified=0 --no-renames "$2" "$1" | awk '
+  out="$(git "${_PS_DIFF[@]}" -p --unified=0 --src-prefix=a/ --dst-prefix=b/ "$2" "$1" | LC_ALL=C awk '
     ro > 0 || rn > 0 {
       c = substr($0,1,1)
       if (c == "+") {
@@ -50,51 +62,95 @@ _ps_conflict_markers() {
   fi
 }
 
-# A path on the private list (scripts/ci/publish-denylist.local, the list the
-# parity check uses) never goes out, whatever it holds. Case is ignored. A list
-# that is missing, empty or malformed refuses.
-_ps_private_paths() {
-  local root path entry lower hit=0 listed
-  pp_mirror_on || return 0
+# _ps_is_private <path> — on the private list (case ignored). The list itself is
+# private whether it names itself or not. The list must be loaded.
+_ps_is_private() {
+  local lower="${1,,}" entry
+  [[ "$lower" == "${PP_OVERLAY_PATH,,}" ]] && return 0
+  for entry in ${PP_OVERLAY_EXACT[@]+"${PP_OVERLAY_EXACT[@]}"}; do
+    [[ "$lower" == "${entry,,}" ]] && return 0
+  done
+  for entry in ${PP_OVERLAY_PREFIXES[@]+"${PP_OVERLAY_PREFIXES[@]}"}; do
+    [[ "$lower" == "${entry,,}"* ]] && return 0
+  done
+  return 1
+}
+
+# _ps_changed_paths <sha> <base> — in a mirroring project: nothing added or
+# changed on the private list, no copy of a private file, no change to the scan
+# hook. A list that is missing, empty or malformed refuses.
+_ps_changed_paths() {
+  local sha="$1" base="$2" root ref meta path rec blob status hook listed hit=0
+  local -A private=() public=()
   root="$(fx_own_project_root)"
   pp_overlay_load "$root/$PP_OVERLAY_PATH" || { _ps_err "$PP_ERR — refusing"; return 5; }
+  hook="$(_repo_config_field plane_mirror_scan_hook)"
   listed="$(mktemp)" || return 5
-  if ! git diff --name-only -z --no-renames "$2" "$1" >"$listed"; then
+  # The content of private files, in the checkout and on the private main.
+  for ref in HEAD "refs/remotes/${PP_PRIVATE_REMOTE:-origin}/${PP_PRIVATE_BRANCH:-main}"; do
+    git rev-parse -q --verify "$ref^{commit}" >/dev/null || continue
+    git ls-tree -r -z --full-tree "$ref" >"$listed" || { rm -f "$listed"; _ps_err "cannot list $ref — refusing"; return 5; }
+    while IFS= read -r -d '' rec; do
+      path="${rec#*$'\t'}"
+      _ps_is_private "$path" || continue
+      blob="${rec%%$'\t'*}"
+      private["${blob##* }"]="$path"
+    done <"$listed"
+  done
+  # What the public repository already has is no secret.
+  git ls-tree -r -z --full-tree "$base" >"$listed" || { rm -f "$listed"; _ps_err "cannot list the base — refusing"; return 5; }
+  while IFS= read -r -d '' rec; do
+    blob="${rec%%$'\t'*}"
+    public["${blob##* }"]=1
+  done <"$listed"
+  public["$(git hash-object -t blob /dev/null)"]=1
+  if ! git "${_PS_DIFF[@]}" --raw -z --no-abbrev "$base" "$sha" >"$listed"; then
     rm -f "$listed"
     _ps_err "could not list what the commit changes — refusing"
     return 5
   fi
-  while IFS= read -r -d '' path; do
-    lower="${path,,}"
-    for entry in ${PP_OVERLAY_EXACT[@]+"${PP_OVERLAY_EXACT[@]}"}; do
-      [[ "$lower" == "${entry,,}" ]] && { _ps_err "private path, never published: $path"; hit=5; }
-    done
-    for entry in ${PP_OVERLAY_PREFIXES[@]+"${PP_OVERLAY_PREFIXES[@]}"}; do
-      [[ "$lower" == "${entry,,}"* ]] && { _ps_err "private path, never published: $path"; hit=5; }
-    done
+  while IFS= read -r -d '' meta && IFS= read -r -d '' path; do
+    read -r _ _ _ blob status <<<"$meta"
+    if [[ -n "$hook" && "${path,,}" == "${hook,,}" ]]; then
+      _ps_err "the commit changes the project's own scan ($hook), which would then check itself — refusing"
+      hit=5
+    fi
+    [[ "$status" == D ]] && continue
+    if _ps_is_private "$path"; then
+      _ps_err "private path, never published: $path"
+      hit=5
+    fi
+    if [[ -n "${private[$blob]:-}" && -z "${public[$blob]:-}" ]]; then
+      _ps_err "$path holds the content of the private file ${private[$blob]} — refusing"
+      hit=5
+    fi
   done <"$listed"
   rm -f "$listed"
   return "$hit"
 }
 
 # _ps_run <what> <command...> — show a scan's output when it refuses; of a
-# passing one only its "WARNING: " lines.
+# passing one only its "WARNING: " lines. The output goes to a file, so that a
+# process the command leaves behind cannot keep this waiting.
 _ps_run() {
   local what="$1" out rc=0
   shift
-  out="$("$@" 2>&1)" || rc=$?
+  out="$(mktemp)" || return 5
+  "$@" >"$out" 2>&1 </dev/null || rc=$?
   if [[ "$rc" -eq 0 ]]; then
-    printf '%s\n' "$out" | grep '^WARNING: ' | sed 's/^/plane-scan: /' >&2
+    LC_ALL=C grep -a '^WARNING: ' "$out" | sed 's/^/plane-scan: /' >&2
+    rm -f "$out"
     return 0
   fi
   _ps_err "$what FAILED (exit $rc):"
-  printf '%s\n' "$out" | head -n 40 | sed 's/^/    /' >&2
+  head -n 40 "$out" | sed 's/^/    /' >&2
+  rm -f "$out"
   return 5
 }
 
 # _ps_scan <scanner arguments> — the identifier rules, then the project's hook.
 _ps_scan() {
-  local root hook scanner="$_PS_LIB_DIR/../check-forbidden-identifiers.sh"
+  local root hook limit="${PLANE_SCAN_HOOK_TIMEOUT:-300}" scanner="$_PS_LIB_DIR/../check-forbidden-identifiers.sh"
   [[ -f "$scanner" ]] || { _ps_err "the identifier scanner is missing — refusing"; return 5; }
   _ps_run "forbidden-identifier scan" bash "$scanner" "$@" || return 5
   _pp_load_resolvers
@@ -105,32 +161,53 @@ _ps_scan() {
     _ps_err "plane_mirror_scan_hook is set but is not a file inside the project — refusing"
     return 5
   fi
-  _ps_run "the project's own scan ($hook)" env -u GH_TOKEN -u GITHUB_TOKEN bash "$root/$hook" "$@"
+  [[ "$limit" =~ ^[1-9][0-9]{0,3}$ ]] || limit=300
+  command -v timeout >/dev/null 2>&1 || { _ps_err "no timeout command to limit the project's scan — refusing"; return 5; }
+  _ps_run "the project's own scan ($hook, time limit ${limit} s)" \
+    env -u GH_TOKEN -u GITHUB_TOKEN timeout -k 5 "$limit" bash "$root/$hook" "$@"
+}
+
+# _ps_commit <sha> <base> <mirroring 0|1> [<branch>] — every check of a commit.
+_ps_commit() {
+  local sha="$1" base="$2" branch="${4:-}" dir rc=0
+  local -a texts
+  if [[ "$3" -eq 0 ]]; then
+    _ps_changed_paths "$sha" "$base" || return 5
+  fi
+  _ps_conflict_markers "$sha" "$base" || return 5
+  _ps_scan --commit "$sha" --base "$base" || return 5
+  # Published with it: the message, the file names, who made it, the branch.
+  dir="$(mktemp -d)" || return 5
+  git cat-file commit "$sha" | sed '1,/^$/d' >"$dir/message"
+  git cat-file commit "$sha" | sed '/^$/q' | LC_ALL=C grep -a -E '^(author|committer) ' >"$dir/identity"
+  git "${_PS_DIFF[@]}" --name-only "$base" "$sha" >"$dir/names" || rc=5
+  texts=(--text "commit-message=$dir/message" --text "identity=$dir/identity" --text "file-names=$dir/names")
+  if [[ -n "$branch" ]]; then
+    printf '%s\n' "$branch" >"$dir/branch"
+    texts+=(--text "branch-name=$dir/branch")
+  fi
+  [[ "$rc" -ne 0 ]] || _ps_scan "${texts[@]}" || rc=$?
+  rm -rf "$dir"
+  return "$rc"
 }
 
 ps_main() {
-  local mode="${1:-}" sha base spec
+  local mode="${1:-}" sha base spec branch="" mirror=0
   [[ $# -gt 0 ]] && shift
+  pp_push_mirror || mirror=$?
+  [[ "$mirror" -ne 2 ]] || return 5
   case "$mode" in
     push)
-      pp_mirror_on || return 0
+      [[ "$mirror" -eq 0 ]] || return 0
       sha="${1:?sha}"
+      branch="${2:-}"
       base="$(git rev-parse -q --verify "${sha}^")" || { _ps_err "the commit has no parent — refusing"; return 5; }
       set -- "$sha" "$base"
       ;&
     commit)
       sha="$(git rev-parse -q --verify "${1:?sha}^{commit}")" || { _ps_err "cannot resolve the commit — refusing"; return 5; }
       base="$(git rev-parse -q --verify "${2:?base}^{commit}")" || { _ps_err "cannot resolve the base — refusing"; return 5; }
-      _ps_private_paths "$sha" "$base" || return 5
-      _ps_conflict_markers "$sha" "$base" || return 5
-      _ps_scan --commit "$sha" --base "$base" || return 5
-      # The commit message is published with it.
-      spec="$(mktemp)" || return 5
-      git log -1 --format=%B "$sha" >"$spec"
-      local rc=0
-      _ps_scan --text "commit-message=$spec" || rc=$?
-      rm -f "$spec"
-      return "$rc"
+      _ps_commit "$sha" "$base" "$mirror" "$branch"
       ;;
     text)
       [[ $# -gt 0 ]] || { _ps_err "text: nothing to scan"; return 5; }
@@ -139,7 +216,7 @@ ps_main() {
       _ps_scan "${args[@]}"
       ;;
     *)
-      echo "usage: plane-scan.sh commit <sha> <base> | text <label>=<file>... | push <sha>" >&2
+      echo "usage: plane-scan.sh commit <sha> <base> | text <label>=<file>... | push <sha> [<branch>]" >&2
       return 5
       ;;
   esac

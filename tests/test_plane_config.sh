@@ -27,8 +27,7 @@ run() {
 }
 
 # ── off: an existing install, with or without a second repository ────────────
-for off in '{}' '{"repo": "acme/plans", "code_repo": "acme/public", "pr_plane_default": "code"}' \
-    '{"plane_mirror": "true", "code_repo": "acme/public"}'; do
+for off in '{}' '{"repo": "acme/plans", "code_repo": "acme/public", "pr_plane_default": "code"}'; do
   config "$off"; rm -f "$TMP/calls"
   before="$(cd "$P" && find . -type f -exec cksum {} + | sort)"
   for call in "pc_assert_mirror $P" "pc_parity_report $P" "pc_sync_step $P $P/scripts 7"; do
@@ -42,6 +41,15 @@ for off in '{}' '{"repo": "acme/plans", "code_repo": "acme/public", "pr_plane_de
     "$(grep -v '^git rev-parse ' "$TMP/calls" 2>/dev/null || true)"
   _assert_eq "off: no file changed ($off)" "$before" "$(cd "$P" && find . -type f -exec cksum {} + | sort)"
 done
+
+# A value that is neither true nor false is not read as "off".
+config '{"plane_mirror": "true", "code_repo": "acme/public"}'
+run pc_mirror_wanted "$P"
+_assert_eq "neither: plane_mirror as a string is refused, not off" "2" "$RC"
+case "$OUT" in
+  *"neither true nor false"*) _assert_eq "neither: says why" "1" "1" ;;
+  *) _assert_eq "neither: says why" "neither true nor false" "$OUT" ;;
+esac
 
 # ── on: complete or refused ──────────────────────────────────────────────────
 ON='{"plane_mirror": true, "repo": "acme/plans", "code_repo": "acme/public"}'
