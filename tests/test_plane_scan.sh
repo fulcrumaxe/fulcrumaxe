@@ -1,0 +1,120 @@
+#!/usr/bin/env bash
+# tests/test_plane_scan.sh — scripts/lib/plane-scan.sh and the scanner's commit
+# and text modes, in a throwaway repository with invented rules.
+set -u
+
+SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.test GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.test
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+
+PASS=0
+FAIL=0
+_ok() { PASS=$((PASS + 1)); echo "PASS: $1"; }
+_no() { FAIL=$((FAIL + 1)); echo "FAIL: $1"; echo "      $2"; }
+_assert_eq() { if [[ "$2" == "$3" ]]; then _ok "$1"; else _no "$1" "expected '$2', got '$3' :: $OUT"; fi; }
+_assert_contains() { if [[ "$3" == *"$2"* ]]; then _ok "$1"; else _no "$1" "missing '$2' in: $3"; fi; }
+_assert_not_contains() { if [[ "$3" != *"$2"* ]]; then _ok "$1"; else _no "$1" "'$2' in: $3"; fi; }
+
+W="$TMP/w"
+mkdir -p "$W/scripts/lib" "$W/open-source" "$W/.autonomous-team" "$W/notes"
+cp "$SRC/scripts/check-forbidden-identifiers.sh" "$W/scripts/"
+cp "$SRC"/scripts/lib/{plane-scan,plane-parity,project-root,repo-resolve,fx-paths,identity-resolve,identifier-rules-resolve}.sh "$W/scripts/lib/"
+# Built from parts so this file itself holds no hit.
+word="zebra""crossing"
+cat >"$W/open-source/IDENTIFIER-RULES.txt" <<EOF
+NO_IDENTITIES=declared
+=== FORBIDDEN_PATTERNS_START ===
+$word
+=== FORBIDDEN_PATTERNS_END ===
+EOF
+ON='{"plane_mirror": true, "code_repo": "acme/public"}'
+config() { printf '%s\n' "$1" >"$W/.autonomous-team/config.json"; }
+config "$ON"
+git -C "$W" init -q -b main
+git -C "$W" add -A
+git -C "$W" commit -qm base
+BASE="$(git -C "$W" rev-parse HEAD)"
+
+# commit_with <path> <content> [message] — one commit on the base, its sha in SHA.
+commit_with() {
+  git -C "$W" reset -q --hard "$BASE"
+  mkdir -p "$W/$(dirname "$1")"
+  printf '%b' "$2" >"$W/$1"
+  git -C "$W" add -f "$1"
+  git -C "$W" commit -qm "${3:-change}"
+  SHA="$(git -C "$W" rev-parse HEAD)"
+}
+ps() { RC=0; OUT="$(cd "$W" && bash scripts/lib/plane-scan.sh "$@" 2>&1)" || RC=$?; }
+
+commit_with apps/a.txt 'fine\n'
+ps commit "$SHA" "$BASE"
+_assert_eq "commit: a clean one passes" "0" "$RC"
+
+commit_with apps/a.txt "about $word\n"
+ps commit "$SHA" "$BASE"
+_assert_eq "commit: a forbidden line refuses" "5" "$RC"
+_assert_contains "commit: names the file" "apps/a.txt" "$OUT"
+
+commit_with .autonomous-team/x.md "$word\n"
+ps commit "$SHA" "$BASE"
+_assert_eq "commit: no path is excluded" "5" "$RC"
+
+commit_with apps/a.txt "$word\n"
+git -C "$W" reset -q --hard "$BASE"
+printf 'clean\n' >"$W/apps-untracked.txt"
+ps commit "$SHA" "$BASE"
+_assert_eq "commit: read from git objects, not the working tree" "5" "$RC"
+rm -f "$W/apps-untracked.txt"
+
+commit_with apps/b.bin 'a\0b'
+ps commit "$SHA" "$BASE"
+_assert_eq "commit: a binary file refuses" "5" "$RC"
+
+commit_with apps/a.txt '<<<<<<< mine\nx\n=======\n'
+ps commit "$SHA" "$BASE"
+_assert_eq "commit: conflict markers refuse" "5" "$RC"
+_assert_not_contains "commit: the marked content is not printed" "mine" "$OUT"
+
+commit_with apps/a.txt 'fine\n' "say $word"
+ps commit "$SHA" "$BASE"
+_assert_eq "commit: the message is scanned" "5" "$RC"
+
+printf 'title %s\n' "$word" >"$TMP/title"
+ps text "title=$TMP/title"
+_assert_eq "text: a forbidden title refuses" "5" "$RC"
+_assert_contains "text: names it by label and line" "title:1" "$OUT"
+ps text "body=$TMP/absent"
+_assert_eq "text: a missing file refuses" "5" "$RC"
+
+commit_with apps/a.txt "$word\n"
+ps push "$SHA"
+_assert_eq "push: scans when the project mirrors" "5" "$RC"
+config '{"code_repo": "acme/public"}'
+ps push "$SHA"
+_assert_eq "push: nothing when it does not" "0" "$RC"
+_assert_eq "push: and says nothing" "" "$OUT"
+
+HOOKED="${ON%\}}, \"plane_mirror_scan_hook\": \"notes/scan.sh\"}"
+commit_with apps/a.txt 'fine\n'
+config "$HOOKED"
+ps commit "$SHA" "$BASE"
+_assert_eq "hook: configured but missing refuses" "5" "$RC"
+printf 'printf "%%s\\n" "$*" >>"%s"; [[ -z "${GH_TOKEN:-}" ]]\n' "$TMP/hook.log" >"$W/notes/scan.sh"
+GH_TOKEN="not-a-""token" ps commit "$SHA" "$BASE"
+_assert_eq "hook: a passing one passes, without the token" "0" "$RC"
+_assert_contains "hook: gets the commit and base" "--commit $SHA --base $BASE" "$(cat "$TMP/hook.log")"
+_assert_contains "hook: and the message text" "--text commit-message=" "$(cat "$TMP/hook.log")"
+printf 'echo "plan figure at a.txt:1"; exit 1\n' >"$W/notes/scan.sh"
+ps commit "$SHA" "$BASE"
+_assert_eq "hook: a refusing one refuses" "5" "$RC"
+_assert_contains "hook: its words are shown" "plan figure" "$OUT"
+
+rm "$W/scripts/check-forbidden-identifiers.sh"
+config "$ON"
+ps commit "$SHA" "$BASE"
+_assert_eq "scanner missing: refuses" "5" "$RC"
+
+echo "Results: $PASS passed, $FAIL failed"
+[[ "$FAIL" -eq 0 ]]

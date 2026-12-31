@@ -26,6 +26,8 @@
 #   bash scripts/lib/code-plane-pr.sh extract --ref <ref>
 #   bash scripts/lib/code-plane-pr.sh push --remote <name> --branch <name> \
 #     --commit <sha> [--skip-guards <reason>]
+#   bash scripts/lib/code-plane-pr.sh scan <sha> <base-sha>   (plane-scan.sh;
+#     `push` runs the same checks itself in a project that mirrors)
 #
 # Three disciplines this file enforces so an agent never has to remember them:
 #
@@ -1344,6 +1346,8 @@ code_plane_pr_push() {
   mapfile -d '' -t changed <"$list"
   rm -f "$list"
   _cpp_check_overlay push "" "${changed[@]}" || return $?
+  # A project that mirrors also scans what goes out. Not skipped by --skip-guards.
+  bash "$(dirname "${BASH_SOURCE[0]}")/plane-scan.sh" push "$commit" || return 5
 
   # Every `build` starts fresh from --target-ref rather than the previous
   # round's commit (see the header comment), so a second round's commit is a
@@ -1398,6 +1402,7 @@ code_plane_pr() {
     extract) code_plane_pr_extract "$@" ;;
     default-ref) _cpp_default_ref ;;
     push)    code_plane_pr_push "$@" ;;
+    scan)    bash "$(dirname "${BASH_SOURCE[0]}")/plane-scan.sh" commit "$@" ;;
     ""|help|-h|--help) code_plane_pr_usage ;;
     *) _cpp_err "unknown command '$cmd'"; code_plane_pr_usage; return 2 ;;
   esac
