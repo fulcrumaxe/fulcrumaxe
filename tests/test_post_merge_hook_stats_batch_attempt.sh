@@ -70,7 +70,7 @@ fail() { echo "  FAIL: $1"; FAIL=$((FAIL + 1)); ERRORS+=("$1"); }
 # Anchored on literal, unique lines in the shipping file — never a
 # hand-retyped copy of the logic.
 REGION="$(awk '
-  /^  python3 - <<PYEOF$/ { inside = 1 }
+  /^  _PMH_REPO_ROOT=.*python3 - <<.PYEOF.$/ { inside = 1 }
   inside                  { print }
   inside && /^  fi$/      { exit }
 ' "$HOOK")"
