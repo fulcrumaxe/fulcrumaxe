@@ -79,6 +79,12 @@ trap cleanup EXIT INT TERM
 command -v tmux &>/dev/null  || die "tmux is required but not installed"
 command -v jq   &>/dev/null  || die "jq is required but not installed"
 
+# A tmux server of this run's own: it starts from this script's environment, so
+# the session inherits ANTHROPIC_API_KEY. `tmux setenv` would put the key on a
+# command line, and a server that was already running would not have it.
+TMUX_SOCKET="fx-visual-verify-$$"
+tmux() { command tmux -L "$TMUX_SOCKET" "$@"; }
+
 # Kill any leftover session from a previous run.
 tmux kill-session -t "$SESSION" 2>/dev/null || true
 
@@ -89,11 +95,6 @@ mkdir -p "$OUT_DIR"
 # ── Launch target process in a dedicated tmux session ────────────────────────
 log "Creating tmux session '$SESSION' (120x40)"
 tmux new-session -d -s "$SESSION" -x 120 -y 40
-
-# Pass API key into the tmux environment if available.
-if [[ -n "${ANTHROPIC_API_KEY:-}" ]]; then
-  tmux setenv -t "$SESSION" ANTHROPIC_API_KEY "$ANTHROPIC_API_KEY"
-fi
 
 log "Starting target: $TARGET_CMD"
 # Run from the repo root so relative paths (e.g. 'cd tui') resolve correctly.

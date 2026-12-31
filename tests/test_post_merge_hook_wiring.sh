@@ -199,6 +199,8 @@ run_hook_fixture() {
   cp "$hook_src" "$stageroot/scripts/post-merge-hook.sh"
   cp -r "$TESTS_DIR/../scripts/lib" "$stageroot/scripts/lib"
   stage_script_with_libs "$stageroot" "post-merge-hook.sh" "$tmpdir/scripts"
+  # Run by path, not sourced, so the fixture helper does not see it.
+  cp "$stageroot/scripts/lib/read_discussion.py" "$tmpdir/scripts/lib/"
   rm -rf "$stageroot"
 
   local s

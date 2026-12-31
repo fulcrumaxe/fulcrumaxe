@@ -330,16 +330,16 @@ if ! hook_event_has_step "discussion_close"; then
     # holds instead, closing that fail-open gap at the source.
     # D#2064: also fetch comments — PMs post Specs (and therefore
     # planned_prs) as comments, and a body-only query never sees them.
-    # first:100 covers every Discussion's comment count in this repo today;
-    # no pagination here (resolve-spec-text.sh owns that job for its own,
-    # narrower use). If a Discussion ever exceeds 100 comments, warn loudly
-    # below rather than silently maximising over a truncated population.
+    # read_discussion.py reads every comment page and says whether it got them
+    # all. `complete` must be literally true; anything else holds the close.
     # SPEC_COMMENTS_TEXT is newline-joined comment bodies; discussion-close-
     # guard.sh does the max-across-body-and-comments resolution, not this
     # hub file.
-    DISC_DATA=$(gh api graphql \
-      -f query="query { repository(owner:\"${_DISCUSSION_OWNER}\", name:\"${_DISCUSSION_NAME}\") { discussion(number:$DISCUSSION) { id body comments(first:100) { pageInfo { hasNextPage } nodes { body } } } } }" \
-      --jq '.data.repository.discussion' 2>/dev/null || echo "")
+    DISC_DATA=$(python3 "$SCRIPT_DIR/lib/read_discussion.py" "$DISCUSSION" --repo "$_DISCUSSION_REPO") || DISC_DATA=""
+    _DISC_PARTIAL=true
+    if printf '%s' "$DISC_DATA" | python3 -c "import json,sys; sys.exit(0 if json.load(sys.stdin).get('complete') is True else 1)" 2>/dev/null; then
+      _DISC_PARTIAL=false
+    fi
     DISC_ID=$(echo "$DISC_DATA" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('id',''))" 2>/dev/null || echo "")
     CURRENT_BODY=$(echo "$DISC_DATA" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('body',''))" 2>/dev/null || echo "")
     SPEC_COMMENTS_TEXT=$(echo "$DISC_DATA" | python3 -c "
@@ -348,8 +348,8 @@ d = json.load(sys.stdin)
 nodes = (d.get('comments') or {}).get('nodes') or []
 print('\n'.join(n.get('body', '') for n in nodes))
 " 2>/dev/null || echo "")
-    if echo "$DISC_DATA" | python3 -c "import json,sys; d=json.load(sys.stdin); sys.exit(0 if (d.get('comments') or {}).get('pageInfo',{}).get('hasNextPage') else 1)" 2>/dev/null; then
-      echo "[post-merge-hook] Warning: Discussion #$DISCUSSION has more than 100 comments — planned_prs resolution only saw the first 100, a later comment may be missed (non-fatal)" >&2
+    if [[ "$_DISC_PARTIAL" == "true" ]]; then
+      echo "[post-merge-hook] Warning: Discussion #$DISCUSSION comment read was incomplete — not closing on a partial planned_prs read" >&2
     fi
 
     # Record this merge in the pr_state registry (D#2021 §3) — becomes the
@@ -380,6 +380,12 @@ print('\n'.join(n.get('body', '') for n in nodes))
 
     discussion_close_decision "$CURRENT_BODY" "$MERGED_FOR_GUARD" "$UMBRELLA_IS_UMBRELLA" "${SPEC_COMMENTS_TEXT:-}"
 
+    # A later comment may raise planned_prs: never close on a partial read.
+    if [[ "$_DISC_PARTIAL" == "true" && "$CLOSE_DECISION" == "close" ]]; then
+      CLOSE_DECISION="hold"
+      CLOSE_REASON="the comment read was incomplete, so a later planned_prs declaration may have been missed"
+    fi
+
     if [[ "$CLOSE_DECISION" == "close" ]]; then
       echo "[post-merge-hook] Closing Discussion #$DISCUSSION ($CLOSE_REASON)"
 
@@ -405,7 +411,7 @@ print('\n'.join(n.get('body', '') for n in nodes))
           UPDATED_BODY=$(printf '%s' "$CURRENT_BODY" | python3 "$REPO_ROOT/fx_engine/discussion_status.py" set-status --stdin DONE 2>/dev/null)
           SET_STATUS_RC=$?
           if [[ "$SET_STATUS_RC" -eq 0 && -n "$UPDATED_BODY" && "$UPDATED_BODY" != "$CURRENT_BODY" ]]; then
-            ESCAPED_BODY=$(python3 -c "import json,sys; print(json.dumps(sys.argv[1]))" "$UPDATED_BODY" 2>/dev/null || echo "")
+            ESCAPED_BODY=$(printf '%s' "$UPDATED_BODY" | python3 -c "import json,sys; print(json.dumps(sys.stdin.read()))" 2>/dev/null || echo "")
             if [[ -n "$ESCAPED_BODY" ]]; then
               gh api graphql \
                 -f query="mutation { updateDiscussion(input:{discussionId:\"$DISC_ID\", body:$ESCAPED_BODY}) { discussion { id } } }" \
@@ -599,7 +605,7 @@ print(cleaned.rstrip() + block)
 " "$CURRENT_BODY" "$COMPLETION_BLOCK" 2>/dev/null || echo "")
 
           if [[ -n "$UPDATED_BODY" ]]; then
-            ESCAPED_BODY=$(python3 -c "import json,sys; print(json.dumps(sys.argv[1]))" "$UPDATED_BODY" 2>/dev/null || echo "")
+            ESCAPED_BODY=$(printf '%s' "$UPDATED_BODY" | python3 -c "import json,sys; print(json.dumps(sys.stdin.read()))" 2>/dev/null || echo "")
             if [[ -n "$ESCAPED_BODY" ]]; then
               gh api graphql \
                 -f query="mutation { updateDiscussion(input:{discussionId:\"$DISC_ID\", body:$ESCAPED_BODY}) { discussion { id } } }" \
