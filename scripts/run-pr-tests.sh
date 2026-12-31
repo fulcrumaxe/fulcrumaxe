@@ -533,6 +533,8 @@ if [ -n "$ROUTER" ] && [ "$PROJECT_GATE_CHANGED" != true ]; then
     exit 1
   }
   while IFS= read -r _f; do
+    while [[ "$_f" == *//* ]]; do _f="${_f//\/\//\/}"; done
+    while [[ "$_f" == ./* ]]; do _f="${_f#./}"; done
     [ -n "$_f" ] || continue
     if ! grep -qxF -- "$_f" "$_ROUTER_LIST"; then
       echo "[run-pr-tests] the project's test router claims a file the change does not have; no test is run" >&2

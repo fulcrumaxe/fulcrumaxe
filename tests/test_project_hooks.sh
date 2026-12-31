@@ -100,12 +100,50 @@ hooks '{"start_the_day_dir":"scripts/local/day","timeout_seconds":1}'
 day
 _assert_eq "folder: a failure does not stop the run" "0" "$RC"
 _assert_contains "folder: the variables arrive" "first yes" "$OUT"
-_assert_contains "folder: the failure is said" "1.sh failed (exit 4" "$OUT"
+_assert_contains "folder: the failure is said" "1.sh failed or was not run (exit 4" "$OUT"
 _assert_contains "folder: the next one runs" "second" "$OUT"
-_assert_contains "folder: the time limit" "3.sh failed (exit 124" "$OUT"
+_assert_contains "folder: the time limit" "3.sh failed or was not run (exit 124" "$OUT"
 hooks '{"start_the_day_dir":"scripts/local/nothing"}'
 day
-_assert_contains "folder: named and missing is said" "WARNING" "$OUT"
+_assert_contains "folder: named and missing is said" "[WARN]" "$OUT"
+
+# Through the start-of-day summary: a failed script is listed as a problem.
+summary_of() {
+  printf 'Team Lead — Start the Day\n## 5. Plan staleness check\n%s\n' "$1" >"$TMP/day.log"
+  python3 -I "$SRC/scripts/lib/morning_report.py" "$TMP/day.log" --no-sweeps
+}
+hooks '{"start_the_day_dir":"scripts/local/day","timeout_seconds":1}'
+day
+_assert_contains "summary: a failing script" "1.sh failed" "$(summary_of "$OUT")"
+_assert_not_contains "summary: not reported as none" "Problems: none found" "$(summary_of "$OUT")"
+hooks '{"start_the_day_dir":"scripts/local/nothing"}'
+day
+_assert_contains "summary: a missing folder" "names no folder" "$(summary_of "$OUT")"
+
+# No timeout command: a check is refused, a report script is skipped and said.
+hooks '{"start_the_day_dir":"scripts/local/day"}'
+mkdir -p "$TMP/nt"
+for c in bash python3; do ln -sf "$(command -v "$c")" "$TMP/nt/$c"; done
+RC=0
+OUT="$(PATH="$TMP/nt"; ph_run "$W" "$W/scripts/local/day/2.sh" 2>&1)" || RC=$?
+_assert_eq "no timeout: not run" "126" "$RC"
+_assert_not_contains "no timeout: nothing ran" "second" "$OUT"
+
+# A link that leaves the project is refused, and so is its target.
+echo 'echo outside' >"$TMP/outside.sh"
+ln -s "$TMP/outside.sh" "$W/scripts/local/out.sh"
+hooks '{"test_router":"scripts/local/out.sh"}'
+run_tests apps/a.txt
+_assert_eq "link: a router that leaves refuses" "1" "$RC"
+ln -s "$TMP/outside.sh" "$W/scripts/local/day/4.sh"
+hooks '{"start_the_day_dir":"scripts/local/day","timeout_seconds":1}'
+day
+_assert_contains "link: in a folder it is said" "4.sh is a link that leaves the project" "$OUT"
+_assert_not_contains "link: and not run" $'\noutside' "$OUT"
+rm "$W/scripts/local/out.sh" "$W/scripts/local/day/4.sh"
+hooks '{"test_router":"./scripts//local/router.sh"}'
+run_tests apps/a.txt scripts/local/router.sh
+_assert_eq "paths: written oddly, still not itself" "null" "$(suite_of scripts/local/router.sh)"
 
 # ── routing ledger ───────────────────────────────────────────────────────────
 # shellcheck source=scripts/lib/gate1-receipt-check.sh
@@ -117,9 +155,9 @@ echo '{"ledger": {}}' >"$TMP/engine.json"
 # decide <path> <project ledger> — the state the real receipt check gives
 decide() {
   local receipt
-  receipt="$(python3 -I - "$1" "$HEAD_SHA" <<'PY'
+  receipt="$(python3 -I - "$1" "$HEAD_SHA" "${ALSO:-}" <<'PY'
 import json, sys
-path, sha = sys.argv[1:]
+path, sha, also = sys.argv[1:]
 caller = {"pr": 1, "repo": "acme/app", "pr_head_sha": sha, "tree_root": "/t",
           "gate1_runner_copy": "/r/run-pr-tests.sh", "gate1_containment": "NONE (same-uid)",
           "containment_probes": {k: "NOT-DENIED" for k in
@@ -129,11 +167,14 @@ caller = {"pr": 1, "repo": "acme/app", "pr_head_sha": sha, "tree_root": "/t",
                   "seed_files": {".autonomous-team/config.json": False, ".autonomous-team/project.json": False}},
           "written_at": "2026-01-01T00:00:00Z", "receipt_path": "/r/receipt.json"}
 print(json.dumps({"schema": 1, "caller": caller,
-                  "head_reported": {"partial": False, "routing": [{"file": path, "suite": None}],
+                  "head_reported": {"partial": False, "routing": [{"file": path, "suite": None}]
+                                    + ([{"file": also, "suite": "pytest"}] if also else []),
                                     "tests_run": [], "measured_tree": {"pr_head_sha": sha}}}))
 PY
 )"
-  _g1rc_decide "$receipt" 1 "$HEAD_SHA" "$TMP/engine.json" "Gate 1: N/A" acme/app "$2" 2>/dev/null | head -1
+  local says="Gate 1: N/A"
+  [[ -z "${ALSO:-}" ]] || says="Gate 1: PASS"
+  _g1rc_decide "$receipt" 1 "$HEAD_SHA" "$TMP/engine.json" "$says" acme/app "$2" 2>/dev/null | head -1
 }
 _assert_eq "ledger: an exact entry" "ok" "$(decide apps/a.sh "$TMP/own.json")"
 _assert_eq "ledger: without the project's file it refuses" "unrouted" "$(decide apps/a.sh "")"
@@ -141,6 +182,22 @@ _assert_eq "ledger: a pattern covers a document" "ok" "$(decide notes/x.md "$TMP
 _assert_eq "ledger: not a script" "unrouted" "$(decide notes/x.sh "$TMP/own.json")"
 _assert_eq "ledger: not under scripts/" "unrouted" "$(decide scripts/x.md "$TMP/own.json")"
 _assert_eq "ledger: never a .py file" "unrouted" "$(decide notes/x.py "$TMP/own.json")"
+cat >"$TMP/wide.json" <<'EOF'
+{"ledger": {"./apps//b.sh": "by hand", "apps/c.sh": null}, "patterns": {"*": "everything", "apps/c*": null}}
+EOF
+for f in .autonomous-team/config.json .claude/settings.json .github/x.md package.json web/package-lock.json \
+  requirements.txt hooks/notes.md scripts/x.json tools/scripts/x.json; do
+  _assert_eq "ledger: no pattern covers $f" "unrouted" "$(decide "$f" "$TMP/wide.json")"
+done
+_assert_eq "ledger: a wide pattern still covers a document" "ok" "$(decide notes/x.md "$TMP/wide.json")"
+_assert_eq "ledger: paths are compared tidied" "ok" "$(decide apps/b.sh "$TMP/wide.json")"
+_assert_eq "ledger: null is no reason" "unrouted" "$(decide apps/c.sh "$TMP/wide.json")"
+# A file one suite takes says nothing about its neighbour.
+ALSO=fx_engine/x.sh
+_assert_eq "each file needs its own cover" "unrouted" "$(decide apps/zz.sh "$TMP/own.json")"
+_assert_eq "each file: covered is fine" "ok" "$(decide apps/a.sh "$TMP/own.json")"
+ALSO=""
+
 echo '{' >"$TMP/broken.json"
 _assert_eq "ledger: a broken one covers nothing" "unrouted" "$(decide apps/a.sh "$TMP/broken.json")"
 

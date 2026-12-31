@@ -44,8 +44,14 @@ try:
         if type(value) is not int or not 1 <= value <= 3600:
             raise ValueError("must be a whole number from 1 to 3600")
     elif (not isinstance(value, str) or not value.strip() or os.path.isabs(value)
-          or ".." in value.split("/") or not value.isprintable()):
+          or ".." in value.split("/") or not value.isprintable()
+          or os.path.normpath(value) == "."):
         raise ValueError("must be a path inside the project")
+    else:
+        value = os.path.normpath(value)
+        root = os.path.realpath(os.path.dirname(os.path.dirname(path)))
+        if not os.path.realpath(os.path.join(root, value)).startswith(root.rstrip("/") + "/"):
+            raise ValueError("is a link that leaves the project")
 except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
     print(f"[project-hooks] cannot use project_hooks.{key} in {path}: {exc}", file=sys.stderr)
     sys.exit(2)
@@ -60,28 +66,43 @@ ph_path() {
   printf '%s/%s\n' "$1" "$value"
 }
 
+# _ph_inside <root> <path> — 0 if the path, links followed, is inside the root.
+_ph_inside() {
+  python3 -I -c 'import os, sys
+root, path = (os.path.realpath(p) for p in sys.argv[1:])
+sys.exit(0 if path.startswith(root.rstrip("/") + "/") else 1)' "$1" "$2"
+}
+
+# Exit 126, with the reason, when the script is not run at all.
 ph_run() {
   local root="$1" seconds
   shift
   seconds="$(ph_value "$root" timeout_seconds 2>/dev/null)" || seconds=300
-  local -a run=(bash "$@")
-  command -v timeout >/dev/null 2>&1 && run=(timeout -k 5 "$seconds" "${run[@]}")
-  (cd "$root" && "${run[@]}")
+  if ! command -v timeout >/dev/null 2>&1; then
+    echo "[project-hooks] there is no timeout command, so no project script is run" >&2
+    return 126
+  fi
+  if ! _ph_inside "$root" "$1"; then
+    echo "[project-hooks] ${1#"$root"/} is a link that leaves the project, so it is not run" >&2
+    return 126
+  fi
+  (cd "$root" && timeout -k 5 "$seconds" bash "$@")
 }
 
 ph_run_dir() {
   local root="$1" key="$2" label="$3" dir script rc=0
   dir="$(ph_path "$root" "$key")" || rc=$?
   [[ "$rc" -ne 1 ]] || return 0
+  # "[WARN]" is what the start-of-day summary lists as a problem.
   if [[ "$rc" -ne 0 || ! -d "$dir" ]]; then
-    echo "[$label] WARNING: project_hooks.$key names no folder that can be used; nothing was run for it" >&2
+    echo "[$label] [WARN] project_hooks.$key names no folder that can be used; nothing was run for it" >&2
     return 0
   fi
   for script in "$dir"/*.sh; do
     [[ -f "$script" ]] || continue
     rc=0
     ph_run "$root" "$script" </dev/null || rc=$?
-    [[ "$rc" -eq 0 ]] || echo "[$label] WARNING: project hook ${script#"$root"/} failed (exit $rc; 124 = time limit)" >&2
+    [[ "$rc" -eq 0 ]] || echo "[$label] [WARN] project hook ${script#"$root"/} failed or was not run (exit $rc; 124 = time limit)" >&2
   done
   return 0
 }

@@ -129,6 +129,14 @@ _g1rc_project_ledger() {
   printf '%s' "$path"
 }
 
+_g1rc_project_config() {
+  local root
+  [[ -f "$_G1RC_SCRIPT_DIR/project-hooks.sh" ]] || return 0
+  # shellcheck source=scripts/lib/project-hooks.sh
+  source "$_G1RC_SCRIPT_DIR/project-hooks.sh" && root="$(ph_root)" || return 0
+  printf '%s' "$root/.autonomous-team/config.json"
+}
+
 _g1rc_pr_body() {
   local pr="$1" repo="$2" mock="GATE1_RECEIPT_PR_BODY_${pr}"
   if [ -n "${!mock:-}" ]; then
@@ -215,11 +223,13 @@ _g1rc_decide() {
   python3 - "$@" <<'PYEOF'
 import fnmatch
 import json
+import posixpath
 import re
 import sys
 
 raw, pr, head_sha, ledger_path, pr_body, repo = sys.argv[1:7]
 project_ledger_path = sys.argv[7] if len(sys.argv) > 7 else ""
+config_file = sys.argv[8] if len(sys.argv) > 8 else ""
 
 
 def emit(state, reason):
@@ -458,23 +468,58 @@ if project_ledger_path:
               "only the engine's counts", file=sys.stderr)
 
 
+def reason_given(why):
+    return isinstance(why, str) and bool(why.strip())
+
+
+def norm(path):
+    return posixpath.normpath(path) if path else ""
+
+
+# What a pattern never covers, whatever it says: what decides how code is built,
+# tested or merged, and the project's own hook files and ledger.
+MANIFESTS = ("package.json", "package-lock.json", "npm-shrinkwrap.json", "composer.json",
+             "composer.lock", "deno.json", "cmakelists.txt", "requirements*.txt",
+             "constraints*.txt")
+own_files = []
+if project_ledger_path and config_file:
+    project_root = posixpath.dirname(posixpath.dirname(config_file))
+    own_files.append(norm(posixpath.relpath(project_ledger_path, project_root)))
+    try:
+        with open(config_file) as f:
+            config = json.load(f)
+        named = list((config.get("project_hooks") or {}).values())
+        named.append(config.get("plane_mirror_scan_hook"))
+        own_files += [norm(v) for v in named if isinstance(v, str)]
+    except Exception:
+        patterns = {}
+
+
 def covered_by_pattern(path):
-    if (path.startswith(("/", "scripts/")) or ".." in path.split("/")
-            or not path.endswith((".md", ".json", ".txt"))):
+    parts = path.split("/")
+    if (path.startswith(("/", "scripts/")) or ".." in parts
+            or not path.endswith((".md", ".json", ".txt"))
+            or {".claude", ".github", "scripts", "hooks"} & set(parts[:-1])
+            or (parts[:-1] == [".autonomous-team"] and parts[-1] in ("config.json", "project.json"))
+            or any(fnmatch.fnmatchcase(parts[-1].lower(), m) for m in MANIFESTS)
+            or any(path == own or path.startswith(own + "/") for own in own_files)):
         return False
-    return any(str(why).strip() and fnmatch.fnmatchcase(path, glob) for glob, why in patterns.items())
+    return any(reason_given(why) and fnmatch.fnmatchcase(path, norm(glob))
+               for glob, why in patterns.items())
 
 
+ledger = {norm(k): v for k, v in ledger.items()}
 null_entries = [r for r in routing if r.get("suite") is None]
 real_entries = [r for r in routing if r.get("suite") is not None]
 all_null = len(real_entries) == 0
 
-if all_null and null_entries:
+# Every changed file needs its own cover: a suite that takes one file says
+# nothing about another.
+if null_entries:
     unledgered = []
     for r in null_entries:
-        path = r.get("file", "")
-        reason = ledger.get(path)
-        if (not reason or not str(reason).strip()) and not covered_by_pattern(path):
+        path = norm(r.get("file", ""))
+        if not reason_given(ledger.get(path)) and not covered_by_pattern(path):
             unledgered.append(path)
     if unledgered:
         emit(
@@ -569,7 +614,7 @@ gate1_receipt_check() {
 
   local ledger_path result state reason
   ledger_path="$(_g1rc_ledger_path)"
-  result="$(_g1rc_decide "$receipt_json" "$pr" "$head_sha" "$ledger_path" "$body" "$repo" "$(_g1rc_project_ledger)")"
+  result="$(_g1rc_decide "$receipt_json" "$pr" "$head_sha" "$ledger_path" "$body" "$repo" "$(_g1rc_project_ledger)" "$(_g1rc_project_config)")"
   state="$(printf '%s\n' "$result" | sed -n '1p')"
   reason="$(printf '%s\n' "$result" | sed -n '2,$p')"
 

@@ -14,9 +14,14 @@ overwrite. It keeps the script in its own tree and names it in
 }
 ```
 
-Every path is inside the project. The setting and the file are read from the
-main checkout, never from the tree of the pull request under test. A setting
-that is left out is off.
+Every path is inside the project; one that is a link leaving it is refused. The
+setting and the file are read from the main checkout, never from the tree of the
+pull request under test. A setting that is left out is off.
+
+These scripts are your project's own code and run as you: the folder scripts see
+your environment, tokens included, and their output is not filtered. Scripts run
+only where the `timeout` command exists: without it a check refuses and a report
+script is skipped with a warning.
 
 | Setting | Kind | If it fails, or is named and missing |
 |---|---|---|
@@ -61,11 +66,19 @@ checkout was pulled. It may run again when the post-merge hook is run again.
 
 ## start_the_day_dir
 
-Every `*.sh` in the folder, at the end of `start-the-day.sh`.
+Every `*.sh` in the folder, at the end of `start-the-day.sh`. The short summary
+lists a failed or skipped script under "Problems" but does not show a script's
+own output; `FX_START_DAY_FULL=1` shows everything, or print a line with
+`[WARN]` in it to have it listed.
 
 ## routing_ledger
 
 The same shape as `scripts/ci/gate1-routing-ledger.json`, added to it: `ledger`
 maps an exact path to why it needs no test. It may also hold `patterns`, a glob
-to a reason, which covers only `.md`, `.json` and `.txt` files outside
-`scripts/`. A `.py` file is never covered.
+to a reason, which covers only `.md`, `.json` and `.txt` files, and never
+anything under `scripts/`, `hooks/`, `.claude/` or `.github/`, the engine's
+config, a package manifest or lockfile, your hook files or the ledger itself. A
+reason is a non-empty text. A `.py` file is never covered.
+
+Every changed file needs its own cover: a test suite, the router or a ledger. A
+file that nothing covers stops the merge, whatever covers the others.

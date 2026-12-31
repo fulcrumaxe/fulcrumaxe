@@ -401,7 +401,7 @@ fi
 MOCK_PROJECT_HOOK=1 run_hook_fixture "$HOOK" "$FIXTURE_ROOT/own" --discussion 4001
 assert_log_contains "own script: runs with what the sync and the pull did" \
   "own hook: pr=4242 pushed=no pull=" "$FIXTURE_ROOT/own/output.txt"
-assert_log_contains "own script: its failure is said" "x.sh failed (exit 7" "$FIXTURE_ROOT/own/output.txt"
+assert_log_contains "own script: its failure is said" "x.sh failed or was not run (exit 7" "$FIXTURE_ROOT/own/output.txt"
 assert_log_contains "own script: the hook goes on to the end" "0" "$FIXTURE_ROOT/own/rc.txt"
 
 # ── Without --discussion, a PR that only mentions Discussions counts for none ─
