@@ -297,16 +297,16 @@ _coldstart_backlog_importer_status_count() {
     return 1
   fi
 
-  local out rc
-  # `if out=$(...); then rc=0; else rc=$?; fi`, not a bare assignment followed
-  # by `rc=$?` -- this file runs under set -e, and a bare
-  # `out="$(cmd_that_can_fail)"` aborts the whole sourcing script the moment
-  # cmd exits non-zero, never reaching the rc=$? line below it. That would
-  # turn every one of this function's fail-closed paths (D#2451 item 5) into
-  # an uncontrolled crash of whatever sourced this file instead of a graceful
-  # refusal. Wrapping the assignment in the if-condition is what keeps it
-  # from tripping errexit.
-  if out="$(timeout "${_COLDSTART_BACKLOG_IMPORTER_TIMEOUT}s" \
+  local _cb_out rc
+  # `if _cb_out=$(...); then rc=0; else rc=$?; fi`, not a bare assignment
+  # followed by `rc=$?` -- this file runs under set -e, and a bare
+  # `_cb_out="$(cmd_that_can_fail)"` aborts the whole sourcing script the
+  # moment cmd exits non-zero, never reaching the rc=$? line below it. That
+  # would turn every one of this function's fail-closed paths (D#2451 item 5)
+  # into an uncontrolled crash of whatever sourced this file instead of a
+  # graceful refusal. Wrapping the assignment in the if-condition is what
+  # keeps it from tripping errexit.
+  if _cb_out="$(timeout "${_COLDSTART_BACKLOG_IMPORTER_TIMEOUT}s" \
         python3 "$importer" "$proxy" --repo "$_COLDSTART_BACKLOG_DUMMY_REPO" --dry-run 2>&1)"; then
     rc=0
   else
@@ -319,7 +319,7 @@ _coldstart_backlog_importer_status_count() {
     return 1
   fi
   if [[ $rc -ne 0 ]]; then
-    _COLDSTART_BACKLOG_REFUSAL_REASON="importer exited $rc: $(tail -n 1 <<<"$out" | tr -s '[:space:]' ' ')"
+    _COLDSTART_BACKLOG_REFUSAL_REASON="importer exited $rc: $(tail -n 1 <<<"$_cb_out" | tr -s '[:space:]' ' ')"
     return 1
   fi
 
@@ -330,7 +330,7 @@ _coldstart_backlog_importer_status_count() {
   # bare assignment -- "fail". Without the guard, the one failure this
   # function is supposed to catch and report would instead crash past the
   # check below and abort the caller.
-  n="$(grep -E '^After status filter: [0-9]+ task' <<<"$out" | head -n 1 \
+  n="$(grep -E '^After status filter: [0-9]+ task' <<<"$_cb_out" | head -n 1 \
         | sed -E 's/^After status filter: ([0-9]+) task.*/\1/')" || true
   if [[ ! "$n" =~ ^[0-9]+$ ]]; then
     _COLDSTART_BACKLOG_REFUSAL_REASON="importer output did not carry the expected 'After status filter: N' line -- its format may have changed"

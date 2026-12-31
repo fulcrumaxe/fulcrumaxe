@@ -199,6 +199,8 @@ run_hook_fixture() {
   cp "$hook_src" "$stageroot/scripts/post-merge-hook.sh"
   cp -r "$TESTS_DIR/../scripts/lib" "$stageroot/scripts/lib"
   stage_script_with_libs "$stageroot" "post-merge-hook.sh" "$tmpdir/scripts"
+  # Run by path, not sourced, so the fixture helper does not see it.
+  cp "$stageroot/scripts/lib/read_discussion.py" "$tmpdir/scripts/lib/"
   rm -rf "$stageroot"
 
   local s
@@ -213,6 +215,7 @@ SH
   chmod +x "$tmpdir/scripts/lib/worktree-registry.sh"
 
   : > "$tmpdir/fx_engine/__init__.py"
+  cp "$TESTS_DIR/../fx_engine/discussion_status.py" "$tmpdir/fx_engine/"
   cat > "$tmpdir/fx_engine/lessons.py" <<'PY'
 class LessonsStore:
     def record(self, **kwargs): pass
@@ -278,6 +281,13 @@ if [[ "$ARGS" == *"issues/"*"/timeline"* ]]; then
   echo "[]"; exit 0
 fi
 
+# A body sent on stdin.
+if [[ "$ARGS" == *"body=@-"* ]]; then
+  cat >> "$GH_CALL_LOG.bodies"
+  echo >> "$GH_CALL_LOG.bodies"
+  exit 0
+fi
+
 if [[ "$ARGS" == *"graphql"* ]]; then
   # resolve_pr_discussion --all's per-candidate validation: "{ id } }" only.
   if [[ "$ARGS" == *"{ id } }"* ]]; then
@@ -292,7 +302,12 @@ if [[ "$ARGS" == *"graphql"* ]]; then
   if [[ "$ARGS" == *"id body comments"* ]]; then
     for n in 4001 4002 4003; do
       if [[ "$ARGS" == *"discussion(number:$n)"* ]]; then
-        printf '{"id":"D_disc%sid","body":"---\\nplanned_prs: 1\\n---\\n","comments":{"pageInfo":{"hasNextPage":false},"nodes":[]}}' "$n"
+        more=false pad=""
+        # A read that says there is more and gives no cursor is incomplete.
+        [[ "${MOCK_PARTIAL:-}" == "$n" ]] && more=true
+        # A body over the 128 KiB limit of one command-line argument.
+        [[ "${MOCK_BIG:-}" == "$n" ]] && pad="$(head -c 200000 /dev/zero | tr '\0' x)"
+        printf '{"id":"D_disc%sid","body":"<!-- STATUS:SPEC_READY -->\\n---\\nplanned_prs: 1\\n---\\n%s","comments":{"pageInfo":{"hasNextPage":%s},"nodes":[]}}' "$n" "$pad" "$more"
         exit 0
       fi
     done
@@ -326,6 +341,11 @@ GH
   chmod +x "$tmpdir/mockbin/gh"
 
   (
+    # Run from the fixture: the hook takes its project from the folder it is run
+    # in, and its pull step would otherwise fetch and pull the checkout under test.
+    cd "$tmpdir" || exit 1
+    unset FX_PROJECT_ROOT FX_ENGINE_DIR CLAUDE_PROJECT_DIR AUTONOMOUS_TEAM_REPO_ROOT
+    export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=true SSH_ASKPASS=
     export GH_CALL_LOG="$gh_call_log"
     export PATH="$tmpdir/mockbin:$PATH"
     REPO_ROOT="$tmpdir" AUTONOMOUS_TEAM_REPO="test-org/test-repo" \
@@ -336,6 +356,7 @@ GH
 
   mkdir -p "$out_dir"
   cp "$gh_call_log" "$out_dir/gh-calls.txt"
+  cat "$gh_call_log.bodies" > "$out_dir/bodies.txt" 2>/dev/null || : > "$out_dir/bodies.txt"
   cp "$tmpdir/output.txt" "$out_dir/output.txt"
   cp "$tmpdir/rc.txt" "$out_dir/rc.txt"
   rm -rf "$tmpdir"
@@ -410,6 +431,27 @@ if grep -qF -- 'discussion(number:4003) { title }' "$MUTANT_LOG"; then
   pass "RED (expected): with the fix reverted, stats_metrics now wrongly targets Discussion #4003 (last)"
 else
   fail "RED (expected) did not reproduce: reverting the fix should have flipped stats_metrics to Discussion #4003"
+fi
+
+echo ""
+echo "A partial read, and a body over the argument limit"
+MOCK_PARTIAL=4001 run_hook_fixture "$HOOK" "$FIXTURE_ROOT/partial"
+assert_log_absent "partial read: no completion block is written" \
+  'actual_hours:' "$FIXTURE_ROOT/partial/bodies.txt"
+assert_log_absent "partial read: the completion step asks for no createdAt" \
+  'discussion(number:4001) { createdAt }' "$FIXTURE_ROOT/partial/gh-calls.txt"
+assert_log_absent "partial read: Discussion #4001 is not closed" \
+  'closeDiscussion(input:{discussionId:"D_disc4001id"' "$FIXTURE_ROOT/partial/gh-calls.txt"
+
+MOCK_BIG=4001 run_hook_fixture "$HOOK" "$FIXTURE_ROOT/big"
+assert_log_contains "large body: the status is written" \
+  '<!-- STATUS:DONE' "$FIXTURE_ROOT/big/bodies.txt"
+assert_log_contains "large body: the completion block is written" \
+  'actual_hours:' "$FIXTURE_ROOT/big/bodies.txt"
+if [[ $(wc -c < "$FIXTURE_ROOT/big/bodies.txt") -gt 400000 ]]; then
+  pass "large body: both updates carry the whole body"
+else
+  fail "large body: the updates are shorter than the body"
 fi
 
 echo ""

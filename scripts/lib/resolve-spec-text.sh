@@ -83,12 +83,13 @@ resolve_spec_text() {
   # close. Each page's raw GraphQL response is appended as one line to
   # pages_file; the final merge (body + all comment nodes + the freeze-link
   # resolution) happens in a single python pass over that file.
-  local pages_file
+  local pages_file page_file
   pages_file=$(mktemp) || return 1
+  page_file=$(mktemp) || { rm -f "$pages_file"; return 1; }
   # shellcheck disable=SC2064
-  trap "rm -f '$pages_file'" RETURN
+  trap "rm -f '$pages_file' '$page_file'" RETURN
 
-  local cursor="" after_clause="" query raw page_info
+  local cursor="" after_clause="" query page_info
   local has_next="true"
   local page=0
   local truncated="false"
@@ -106,32 +107,37 @@ resolve_spec_text() {
     fi
     query="query { repository(owner:\"$owner\", name:\"$name\") { discussion(number:$disc_num) { body comments(first:100${after_clause}) { pageInfo { hasNextPage endCursor } nodes { databaseId body } } } } }"
 
-    raw=$(gh api graphql -f query="$query" 2>/dev/null)
-    if [[ -z "$raw" ]]; then
+    # The response goes to a file and is parsed from that file: a page of 100
+    # real comments is 300+ KB, and handing it to python through an
+    # environment variable fails at Linux's 128 KiB per-string cap, which
+    # used to end the loop after page 1 with no warning at all. The parse
+    # step also appends the page, compacted to one line, to pages_file.
+    if ! gh api graphql -f query="$query" >"$page_file" 2>/dev/null || [[ ! -s "$page_file" ]]; then
       echo "resolve_spec_text: gh api graphql returned nothing for discussion #$disc_num in $repo (page $page)" >&2
       return 1
     fi
-    echo "$raw" >> "$pages_file"
 
-    page_info=$(RESOLVE_SPEC_TEXT_PAGE_JSON="$raw" python3 -c '
+    page_info=$(python3 - "$page_file" "$pages_file" <<'PY'
 import json
-import os
 import sys
 
-raw = os.environ["RESOLVE_SPEC_TEXT_PAGE_JSON"]
 try:
-    data = json.loads(raw)
+    with open(sys.argv[1], encoding="utf-8") as fh:
+        data = json.load(fh)
     disc = data["data"]["repository"]["discussion"]
-except (json.JSONDecodeError, TypeError, KeyError):
+except (OSError, ValueError, TypeError, KeyError):
     print("PARSE_ERROR")
     sys.exit(0)
 if disc is None:
     print("NOT_FOUND")
     sys.exit(0)
 page_info = disc.get("comments", {}).get("pageInfo") or {}
+with open(sys.argv[2], "a", encoding="utf-8") as out:
+    out.write(json.dumps(data) + "\n")
 tag = "NEXT" if page_info.get("hasNextPage") else "STOP"
 print(tag + "\t" + (page_info.get("endCursor") or ""))
-')
+PY
+) || page_info=""
     case "$page_info" in
       PARSE_ERROR)
         echo "resolve_spec_text: could not parse discussion #$disc_num (page $page)" >&2
@@ -145,8 +151,15 @@ print(tag + "\t" + (page_info.get("endCursor") or ""))
         has_next="true"
         cursor="${page_info#NEXT$'\t'}"
         ;;
-      *)
+      STOP*)
         has_next="false"
+        ;;
+      *)
+        # Anything else means the page parser itself did not run. Stopping
+        # here would hand back a page-1-only result that looks complete;
+        # fail loudly instead.
+        echo "resolve_spec_text: page parser gave no answer for discussion #$disc_num (page $page) - refusing to return a partial read" >&2
+        return 1
         ;;
     esac
     page=$((page + 1))

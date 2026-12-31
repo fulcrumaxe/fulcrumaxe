@@ -321,6 +321,7 @@ if ! hook_event_has_step "discussion_close"; then
   # are restored to it right after the loop.
   PRIMARY_DISC_ID=""
   PRIMARY_CURRENT_BODY=""
+  PRIMARY_DISC_PARTIAL=true
   PRIMARY_CAPTURED=false
   # END D#2372 discussion-targeting-fix
   for DISCUSSION in "${DISCUSSIONS[@]}"; do
@@ -330,16 +331,16 @@ if ! hook_event_has_step "discussion_close"; then
     # holds instead, closing that fail-open gap at the source.
     # D#2064: also fetch comments — PMs post Specs (and therefore
     # planned_prs) as comments, and a body-only query never sees them.
-    # first:100 covers every Discussion's comment count in this repo today;
-    # no pagination here (resolve-spec-text.sh owns that job for its own,
-    # narrower use). If a Discussion ever exceeds 100 comments, warn loudly
-    # below rather than silently maximising over a truncated population.
+    # read_discussion.py reads every comment page and says whether it got them
+    # all. `complete` must be literally true; anything else holds the close.
     # SPEC_COMMENTS_TEXT is newline-joined comment bodies; discussion-close-
     # guard.sh does the max-across-body-and-comments resolution, not this
     # hub file.
-    DISC_DATA=$(gh api graphql \
-      -f query="query { repository(owner:\"${_DISCUSSION_OWNER}\", name:\"${_DISCUSSION_NAME}\") { discussion(number:$DISCUSSION) { id body comments(first:100) { pageInfo { hasNextPage } nodes { body } } } } }" \
-      --jq '.data.repository.discussion' 2>/dev/null || echo "")
+    DISC_DATA=$(python3 "$SCRIPT_DIR/lib/read_discussion.py" "$DISCUSSION" --repo "$_DISCUSSION_REPO") || DISC_DATA=""
+    _DISC_PARTIAL=true
+    if printf '%s' "$DISC_DATA" | python3 -c "import json,sys; sys.exit(0 if json.load(sys.stdin).get('complete') is True else 1)" 2>/dev/null; then
+      _DISC_PARTIAL=false
+    fi
     DISC_ID=$(echo "$DISC_DATA" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('id',''))" 2>/dev/null || echo "")
     CURRENT_BODY=$(echo "$DISC_DATA" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('body',''))" 2>/dev/null || echo "")
     SPEC_COMMENTS_TEXT=$(echo "$DISC_DATA" | python3 -c "
@@ -348,8 +349,8 @@ d = json.load(sys.stdin)
 nodes = (d.get('comments') or {}).get('nodes') or []
 print('\n'.join(n.get('body', '') for n in nodes))
 " 2>/dev/null || echo "")
-    if echo "$DISC_DATA" | python3 -c "import json,sys; d=json.load(sys.stdin); sys.exit(0 if (d.get('comments') or {}).get('pageInfo',{}).get('hasNextPage') else 1)" 2>/dev/null; then
-      echo "[post-merge-hook] Warning: Discussion #$DISCUSSION has more than 100 comments — planned_prs resolution only saw the first 100, a later comment may be missed (non-fatal)" >&2
+    if [[ "$_DISC_PARTIAL" == "true" ]]; then
+      echo "[post-merge-hook] Warning: Discussion #$DISCUSSION comment read was incomplete — not closing on a partial planned_prs read" >&2
     fi
 
     # Record this merge in the pr_state registry (D#2021 §3) — becomes the
@@ -380,6 +381,12 @@ print('\n'.join(n.get('body', '') for n in nodes))
 
     discussion_close_decision "$CURRENT_BODY" "$MERGED_FOR_GUARD" "$UMBRELLA_IS_UMBRELLA" "${SPEC_COMMENTS_TEXT:-}"
 
+    # A later comment may raise planned_prs: never close on a partial read.
+    if [[ "$_DISC_PARTIAL" == "true" && "$CLOSE_DECISION" == "close" ]]; then
+      CLOSE_DECISION="hold"
+      CLOSE_REASON="the comment read was incomplete, so a later planned_prs declaration may have been missed"
+    fi
+
     if [[ "$CLOSE_DECISION" == "close" ]]; then
       echo "[post-merge-hook] Closing Discussion #$DISCUSSION ($CLOSE_REASON)"
 
@@ -405,15 +412,14 @@ print('\n'.join(n.get('body', '') for n in nodes))
           UPDATED_BODY=$(printf '%s' "$CURRENT_BODY" | python3 "$REPO_ROOT/fx_engine/discussion_status.py" set-status --stdin DONE 2>/dev/null)
           SET_STATUS_RC=$?
           if [[ "$SET_STATUS_RC" -eq 0 && -n "$UPDATED_BODY" && "$UPDATED_BODY" != "$CURRENT_BODY" ]]; then
-            ESCAPED_BODY=$(python3 -c "import json,sys; print(json.dumps(sys.argv[1]))" "$UPDATED_BODY" 2>/dev/null || echo "")
-            if [[ -n "$ESCAPED_BODY" ]]; then
-              gh api graphql \
-                -f query="mutation { updateDiscussion(input:{discussionId:\"$DISC_ID\", body:$ESCAPED_BODY}) { discussion { id } } }" \
-                2>/dev/null \
-                || echo "[post-merge-hook] Warning: updateDiscussion STATUS mutation failed (non-fatal)" >&2
-              echo "[post-merge-hook] Discussion #$DISCUSSION STATUS updated to DONE"
-              CURRENT_BODY="$UPDATED_BODY"
-            fi
+            # The body goes on stdin: one argument is limited to 128 KiB.
+            printf '%s' "$UPDATED_BODY" | gh api graphql \
+              -f query='mutation($id:ID!,$body:String!){ updateDiscussion(input:{discussionId:$id, body:$body}) { discussion { id } } }' \
+              -f id="$DISC_ID" -F body=@- \
+              2>/dev/null \
+              || echo "[post-merge-hook] Warning: updateDiscussion STATUS mutation failed (non-fatal)" >&2
+            echo "[post-merge-hook] Discussion #$DISCUSSION STATUS updated to DONE"
+            CURRENT_BODY="$UPDATED_BODY"
           else
             echo "[post-merge-hook] Discussion #$DISCUSSION STATUS not updated (unanchored or set-status failed, rc=$SET_STATUS_RC — non-fatal)"
           fi
@@ -466,6 +472,7 @@ print('\n'.join(n.get('body', '') for n in nodes))
     if [[ "$PRIMARY_CAPTURED" != "true" ]]; then
       PRIMARY_DISC_ID="$DISC_ID"
       PRIMARY_CURRENT_BODY="$CURRENT_BODY"
+      PRIMARY_DISC_PARTIAL="$_DISC_PARTIAL"
       PRIMARY_CAPTURED=true
     fi
     # END D#2372 discussion-targeting-fix
@@ -479,6 +486,7 @@ print('\n'.join(n.get('body', '') for n in nodes))
   DISCUSSION="$FIRST_DISCUSSION"
   DISC_ID="$PRIMARY_DISC_ID"
   CURRENT_BODY="$PRIMARY_CURRENT_BODY"
+  _DISC_PARTIAL="$PRIMARY_DISC_PARTIAL"
   # END D#2372 discussion-targeting-fix
 fi
 
@@ -553,6 +561,12 @@ if ! hook_event_has_step "completion_block"; then
     detect_umbrella "$CURRENT_BODY"
     discussion_close_decision "$CURRENT_BODY" "$MERGED_FOR_CB" "$UMBRELLA_IS_UMBRELLA" "${SPEC_COMMENTS_TEXT:-}"
 
+    # The same hold as the close step: a partial read never writes the block.
+    if [[ "${_DISC_PARTIAL:-true}" == "true" && "$CLOSE_DECISION" == "close" ]]; then
+      CLOSE_DECISION="hold"
+      CLOSE_REASON="the comment read was incomplete, so a later planned_prs declaration may have been missed"
+    fi
+
     WRITE_COMPLETION=true
     if [[ "$CLOSE_DECISION" != "close" ]]; then
       echo "[post-merge-hook] Discussion #$DISCUSSION: skipping completion_block — $CLOSE_REASON"
@@ -589,24 +603,22 @@ except Exception as e:
             "$ACTUAL_HOURS" "$PR_MERGED_AT" "$PR")
 
           # Remove any existing COMPLETION block, then append fresh one
-          UPDATED_BODY=$(python3 -c "
+          UPDATED_BODY=$(printf '%s' "$CURRENT_BODY" | python3 -c "
 import sys, re
-body = sys.argv[1]
-block = sys.argv[2]
+body = sys.stdin.read()
+block = sys.argv[1]
 # Strip existing block (including optional leading newline)
 cleaned = re.sub(r'\n?<!-- COMPLETION -->.*?<!-- /COMPLETION -->', '', body, flags=re.DOTALL)
 print(cleaned.rstrip() + block)
-" "$CURRENT_BODY" "$COMPLETION_BLOCK" 2>/dev/null || echo "")
+" "$COMPLETION_BLOCK" 2>/dev/null || echo "")
 
           if [[ -n "$UPDATED_BODY" ]]; then
-            ESCAPED_BODY=$(python3 -c "import json,sys; print(json.dumps(sys.argv[1]))" "$UPDATED_BODY" 2>/dev/null || echo "")
-            if [[ -n "$ESCAPED_BODY" ]]; then
-              gh api graphql \
-                -f query="mutation { updateDiscussion(input:{discussionId:\"$DISC_ID\", body:$ESCAPED_BODY}) { discussion { id } } }" \
-                2>/dev/null \
-                || echo "[post-merge-hook] Warning: updateDiscussion COMPLETION block failed (non-fatal)" >&2
-              echo "[post-merge-hook] Discussion #$DISCUSSION COMPLETION block written (actual_hours=$ACTUAL_HOURS)"
-            fi
+            printf '%s' "$UPDATED_BODY" | gh api graphql \
+              -f query='mutation($id:ID!,$body:String!){ updateDiscussion(input:{discussionId:$id, body:$body}) { discussion { id } } }' \
+              -f id="$DISC_ID" -F body=@- \
+              2>/dev/null \
+              || echo "[post-merge-hook] Warning: updateDiscussion COMPLETION block failed (non-fatal)" >&2
+            echo "[post-merge-hook] Discussion #$DISCUSSION COMPLETION block written (actual_hours=$ACTUAL_HOURS)"
           fi
         else
           echo "[post-merge-hook] Warning: could not compute actual_hours for Discussion #$DISCUSSION (non-fatal)" >&2
@@ -1076,22 +1088,22 @@ PYEOF
   # atomically — all rows or none, never a partial prefix (D#2524 PR-a). One
   # of cost_per_merged_pr_usd / cost_attribution_unresolved_count is appended
   # below depending on resolver provenance (D#2282).
-  python3 - <<PYEOF
+  _PMH_REPO_ROOT="${REPO_ROOT:-}" _PMH_PR="${PR:-}" _PMH_DISC_TAG="${DISC_TAG:-}" _PMH_FIX_CYCLE_COUNT="${FIX_CYCLE_COUNT:-}" _PMH_COST_USD="${COST_USD:-}" _PMH_COST_SOURCE="${COST_SOURCE:-}" _PMH_CONFLICT_SCORE="${CONFLICT_SCORE:-}" _PMH_PR_CREATED_AT="${PR_CREATED_AT:-}" _PMH_SPEC_READY_TS="${SPEC_READY_TS:-}" _PMH_REVIEWER_ACCEPT_TS="${REVIEWER_ACCEPT_TS:-}" python3 - <<'PYEOF'
 import sys, os
-sys.path.insert(0, "$REPO_ROOT/fx_engine")
+sys.path.insert(0, os.path.join(os.environ["_PMH_REPO_ROOT"], "fx_engine"))
 from stats_writer import record_many
 from stats.batch_attempt import mark_batch_attempt
 import datetime
 
-pr = "$PR"
-disc_tag = "$DISC_TAG" or "unknown"
-fix_cycles_str = "$FIX_CYCLE_COUNT"
-cost_usd_str = "$COST_USD"
-cost_source_str = "$COST_SOURCE" or "none"
-conflict_str = "$CONFLICT_SCORE"
-pr_created = "$PR_CREATED_AT"
-spec_ready_ts_str = "$SPEC_READY_TS"
-reviewer_accept_ts_str = "$REVIEWER_ACCEPT_TS"
+pr = os.environ.get("_PMH_PR", "")
+disc_tag = os.environ.get("_PMH_DISC_TAG", "") or "unknown"
+fix_cycles_str = os.environ.get("_PMH_FIX_CYCLE_COUNT", "")
+cost_usd_str = os.environ.get("_PMH_COST_USD", "")
+cost_source_str = os.environ.get("_PMH_COST_SOURCE", "") or "none"
+conflict_str = os.environ.get("_PMH_CONFLICT_SCORE", "")
+pr_created = os.environ.get("_PMH_PR_CREATED_AT", "")
+spec_ready_ts_str = os.environ.get("_PMH_SPEC_READY_TS", "")
+reviewer_accept_ts_str = os.environ.get("_PMH_REVIEWER_ACCEPT_TS", "")
 
 fix_cycles = int(fix_cycles_str) if fix_cycles_str.strip().lstrip('-').isdigit() else -1
 cost_usd = float(cost_usd_str) if cost_usd_str.strip().replace('.','',1).isdigit() else 0.0
@@ -1147,7 +1159,6 @@ rows = [
 ]
 
 # Resolver provenance (D#2282): cost_tracker's by-discussion entry already
-# (no backticks in this block: the shell expands the heredoc and would run them).
 # carries which resolver produced total_cost_usd — "agent_run" (authoritative),
 # "budget_blackboard" (a different, lossier instrument), or no entry at all
 # (mapped to "none" above). Emitting all three as the same cost_per_merged_pr_usd

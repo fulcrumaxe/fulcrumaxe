@@ -61,6 +61,9 @@
 # like "# This is the single source of truth" — are excluded. A dynamic
 # source (`source "$SOME_VAR"`, no literal .sh in the quoted text) is not
 # matched; none of D#2163's four suites need one resolved.
+# No test may open the desktop's password window: git fails instead of asking.
+export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=true SSH_ASKPASS=
+
 _script_fixture_sourced_libs() {
   local file="$1"
   if [[ ! -f "$file" ]]; then

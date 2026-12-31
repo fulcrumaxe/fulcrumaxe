@@ -12,10 +12,10 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1987 |
-| project | 421 |
-| unclear | 1314 |
-| files | 703 |
+| engine | 1993 |
+| project | 423 |
+| unclear | 1321 |
+| files | 706 |
 
 | File | engine | project | unclear |
 |---|---|---|---|
@@ -311,7 +311,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/migrate-orphan-worktree-rate-unit.sh | 1 | 0 | 1 |
 | scripts/migrate-status-new-discussions.py | 1 | 0 | 1 |
 | scripts/post-agent-hook.sh | 13 | 0 | 6 |
-| scripts/post-merge-hook.sh | 13 | 0 | 3 |
+| scripts/post-merge-hook.sh | 12 | 0 | 5 |
 | scripts/pr-browser-preview.sh | 3 | 0 | 3 |
 | scripts/pre-spawn-check.sh | 19 | 0 | 13 |
 | scripts/preflight-fast.sh | 6 | 2 | 1 |
@@ -361,8 +361,10 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/telemetry-erase.sh | 4 | 0 | 1 |
 | scripts/test-auto-plan.sh | 3 | 0 | 0 |
 | scripts/test-spawn-agent-exit-trap.sh | 7 | 0 | 1 |
+| scripts/tests/test_auto_plan_exported_out.py | 2 | 2 | 0 |
 | scripts/tests/test_event_id_containment.py | 3 | 0 | 0 |
 | scripts/tests/test_hook_event_init_failure_reporting.py | 2 | 0 | 0 |
+| scripts/tests/test_post_merge_hook_stats_heredoc.py | 2 | 0 | 1 |
 | scripts/tests/test_pre_spawn_card_check.py | 2 | 1 | 0 |
 | scripts/tests/test_subagent_stop_dial_audit.py | 0 | 0 | 3 |
 | scripts/triage-orphan-diffs.sh | 0 | 15 | 5 |
@@ -510,7 +512,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_loop_merge_receipt.sh | 0 | 0 | 2 |
 | tests/test_loop_merge_sha_pin.sh | 3 | 0 | 4 |
 | tests/test_loop_metrics_path.sh | 7 | 2 | 3 |
-| tests/test_loop_phased_step5.sh | 10 | 0 | 33 |
+| tests/test_loop_phased_step5.sh | 11 | 0 | 33 |
 | tests/test_loop_preflight.sh | 3 | 0 | 0 |
 | tests/test_loop_snapshot_interpreter.py | 2 | 0 | 0 |
 | tests/test_memory_triage.sh | 5 | 0 | 1 |
@@ -549,14 +551,14 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_post_agent_hook_self_observe.sh | 3 | 0 | 1 |
 | tests/test_post_agent_hook_substrate.sh | 2 | 0 | 0 |
 | tests/test_post_merge_hook.py | 5 | 0 | 0 |
-| tests/test_post_merge_hook_ac_rate.sh | 2 | 0 | 1 |
+| tests/test_post_merge_hook_ac_rate.sh | 2 | 0 | 2 |
 | tests/test_post_merge_hook_browser_queue.sh | 2 | 0 | 4 |
 | tests/test_post_merge_hook_parse_iso.py | 2 | 0 | 0 |
 | tests/test_post_merge_hook_pull.sh | 5 | 0 | 0 |
 | tests/test_post_merge_hook_quality_score.py | 4 | 0 | 4 |
-| tests/test_post_merge_hook_stats_batch_attempt.sh | 2 | 0 | 7 |
+| tests/test_post_merge_hook_stats_batch_attempt.sh | 2 | 0 | 8 |
 | tests/test_post_merge_hook_unmerged_paths.sh | 2 | 0 | 0 |
-| tests/test_post_merge_hook_wiring.sh | 3 | 0 | 1 |
+| tests/test_post_merge_hook_wiring.sh | 3 | 0 | 2 |
 | tests/test_pr_artifacts.py | 8 | 0 | 1 |
 | tests/test_pr_browser_tree.sh | 2 | 0 | 0 |
 | tests/test_pr_dependents.sh | 5 | 0 | 5 |
@@ -593,6 +595,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_pytest_baseline.sh | 6 | 0 | 1 |
 | tests/test_quality_gate_errors.sh | 2 | 1 | 1 |
 | tests/test_quality_scorer_gate.py | 2 | 0 | 0 |
+| tests/test_read_discussion.sh | 2 | 0 | 1 |
 | tests/test_reap_spawn_budget.sh | 2 | 0 | 7 |
 | tests/test_reap_worktrees_throttle.sh | 3 | 0 | 2 |
 | tests/test_reaper_auto_triage.sh | 4 | 0 | 4 |

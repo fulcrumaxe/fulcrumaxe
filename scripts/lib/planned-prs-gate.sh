@@ -117,40 +117,41 @@ planned_prs_gate_check() {
   owner="${repo%%/*}"
   name="${repo##*/}"
 
-  # Same shape as scripts/post-merge-hook.sh's discussion_close step: body +
-  # first 100 comments in one read, including its hasNextPage warning. PMs
-  # post Specs — and therefore planned_prs — as comments (D#2064); a
-  # body-only query would silently miss two of the three verified
-  # auto-closes (D#2272's own Spec comment).
+  # Body + EVERY comment page, through the same reader the post-merge hook
+  # uses (scripts/lib/read_discussion.py). PMs post Specs - and therefore
+  # planned_prs - as comments (D#2064), and a Discussion past 100 comments
+  # used to be read from its first page only, so a declaration on a later
+  # page was reported as missing. The pages are merged inside the reader and
+  # reach this shell on stdout, never through argv or the environment.
   local disc_data
-  disc_data=$(gh api graphql \
-    -f query="query { repository(owner:\"${owner}\", name:\"${name}\") { discussion(number:$disc_num) { title body comments(first:100) { pageInfo { hasNextPage } nodes { body } } } } }" \
-    --jq '.data.repository.discussion' 2>/dev/null || echo "")
+  disc_data=$(python3 "$_PLANNED_PRS_GATE_DIR/read_discussion.py" "$disc_num" --repo "$repo" 2>/dev/null) || disc_data=""
 
-  if [[ -z "$disc_data" ]]; then
+  # `fetched` is the reader's word that at least one page arrived. The node id
+  # plays no part in this decision, so a reply without one does not refuse.
+  if ! printf '%s' "$disc_data" | python3 -c "import json,sys; sys.exit(0 if json.load(sys.stdin).get('fetched') is True else 1)" 2>/dev/null; then
     echo "planned_prs_gate_check: could not fetch Discussion #$disc_num (GraphQL read failed) — blocking spawn rather than trusting an unread Spec. Retry, or check GitHub API connectivity." >&2
     return 1
   fi
 
-  local body comments_text has_next
-  body=$(echo "$disc_data" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('body','') or '')" 2>/dev/null || echo "")
-  comments_text=$(echo "$disc_data" | python3 -c "
+  local body comments_text complete
+  body=$(printf '%s' "$disc_data" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('body','') or '')" 2>/dev/null || echo "")
+  comments_text=$(printf '%s' "$disc_data" | python3 -c "
 import json, sys
 d = json.load(sys.stdin)
 nodes = (d.get('comments') or {}).get('nodes') or []
 print('\n'.join(n.get('body', '') for n in nodes))
 " 2>/dev/null || echo "")
-  has_next=$(echo "$disc_data" | python3 -c "import json,sys; d=json.load(sys.stdin); print('true' if (d.get('comments') or {}).get('pageInfo',{}).get('hasNextPage') else 'false')" 2>/dev/null || echo "false")
-
-  if [[ "$has_next" == "true" ]]; then
-    echo "planned_prs_gate_check: Warning: Discussion #$disc_num has more than 100 comments — planned_prs resolution only saw the first 100, a later comment may be missed (non-fatal)" >&2
-  fi
+  # Anything but a literal complete:true is an incomplete read.
+  complete=$(printf '%s' "$disc_data" | python3 -c "import json,sys; d=json.load(sys.stdin); print('true' if d.get('complete') is True else 'false')" 2>/dev/null || echo "false")
 
   _panel_gate "$disc_num" "$disc_data" || return 1
 
   resolve_planned_prs "$body" "$comments_text"
 
   if [[ -n "$PLANNED_PRS" ]]; then
+    if [[ "$complete" != "true" ]]; then
+      echo "planned_prs_gate_check: Warning: the comment read of Discussion #$disc_num was incomplete (a page failed to load) — a later comment may govern planned_prs (non-fatal, a declaration was found)" >&2
+    fi
     return 0
   fi
 
@@ -162,6 +163,12 @@ print('\n'.join(n.get('body', '') for n in nodes))
     fi
     echo "WARN: SPAWN_AGENT_ALLOW_NO_PLANNED_PRS override for Discussion #$disc_num — reason: $reason" >&2
     return 0
+  fi
+
+  if [[ "$complete" != "true" ]]; then
+    echo "Spawn blocked: the comment read of Discussion #$disc_num was incomplete (a page failed to load) and no 'planned_prs:' declaration was found in the part that was read - it may sit in the part that was not. Retry, or check GitHub API connectivity." >&2
+    echo "  Override (only if you know the declaration exists): SPAWN_AGENT_ALLOW_NO_PLANNED_PRS=1 plus SPAWN_AGENT_ALLOW_NO_PLANNED_PRS_REASON=\"...\"." >&2
+    return 1
   fi
 
   echo "Spawn blocked: Discussion #$disc_num's Spec (body or comments) carries no anchored 'planned_prs:' declaration." >&2

@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # tests/helpers/assert.sh - shared assertions for the shell tests. Source it,
 # then finish with `summary` (prints the tally, exits non-zero on any FAIL).
+# No test may open the desktop's password window: git fails instead of asking.
+export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=true SSH_ASKPASS=
+
 PASS=0
 FAIL=0
 

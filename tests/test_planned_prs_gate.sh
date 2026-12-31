@@ -47,17 +47,17 @@ full="$*"
 case "$full" in
   *"discussion(number:100)"*)
     cat <<'JSON'
-{"body":"<!-- STATUS:SPEC_READY -->\n\n---\nplanned_prs: 1\n---\n\n## Spec\nOne PR.","comments":{"pageInfo":{"hasNextPage":false},"nodes":[]}}
+{"id":"D_100","body":"<!-- STATUS:SPEC_READY -->\n\n---\nplanned_prs: 1\n---\n\n## Spec\nOne PR.","comments":{"pageInfo":{"hasNextPage":false},"nodes":[]}}
 JSON
     ;;
   *"discussion(number:101)"*)
     cat <<'JSON'
-{"body":"<!-- STATUS:SPEC_READY -->\n\n## Spec\nNo frontmatter here at all.","comments":{"pageInfo":{"hasNextPage":false},"nodes":[{"body":"just a comment, no field"}]}}
+{"id":"D_101","body":"<!-- STATUS:SPEC_READY -->\n\n## Spec\nNo frontmatter here at all.","comments":{"pageInfo":{"hasNextPage":false},"nodes":[{"body":"just a comment, no field"}]}}
 JSON
     ;;
   *"discussion(number:102)"*)
     cat <<'JSON'
-{"body":"<!-- STATUS:SPEC_READY -->\n\n## Spec\nNo frontmatter in the body — it lives in a comment.","comments":{"pageInfo":{"hasNextPage":false},"nodes":[{"body":"## Spec\n\n---\nplanned_prs: 2\n---\n\nTwo planned PRs."}]}}
+{"id":"D_102","body":"<!-- STATUS:SPEC_READY -->\n\n## Spec\nNo frontmatter in the body — it lives in a comment.","comments":{"pageInfo":{"hasNextPage":false},"nodes":[{"body":"## Spec\n\n---\nplanned_prs: 2\n---\n\nTwo planned PRs."}]}}
 JSON
     ;;
   *"discussion(number:103)"*)
@@ -66,7 +66,12 @@ JSON
     ;;
   *"discussion(number:104)"*)
     cat <<'JSON'
-{"body":"<!-- STATUS:SPEC_READY -->\n\n## Spec\nNo frontmatter anywhere.","comments":{"pageInfo":{"hasNextPage":true},"nodes":[{"body":"page 1 of many, no field here"}]}}
+{"id":"D_104","body":"<!-- STATUS:SPEC_READY -->\n\n## Spec\nNo frontmatter anywhere.","comments":{"pageInfo":{"hasNextPage":true},"nodes":[{"body":"page 1 of many, no field here"}]}}
+JSON
+    ;;
+  *"discussion(number:105)"*)
+    cat <<'JSON'
+{"body":"planned_prs: 1","comments":{"pageInfo":{"hasNextPage":false},"nodes":[]}}
 JSON
     ;;
   *)
@@ -137,10 +142,10 @@ if [[ $RC -eq 1 ]]; then
 else
   _fail "discussion 104: expected rc=1, got rc=$RC"
 fi
-if [[ "$MSG" == *"more than 100 comments"* ]]; then
-  _pass "discussion 104: warns about truncated comment page"
+if [[ "$MSG" == *"comment read of Discussion #104 was incomplete"* ]]; then
+  _pass "discussion 104: says the comment read was incomplete"
 else
-  _fail "discussion 104: missing >100-comments warning: $MSG"
+  _fail "discussion 104: missing incomplete-read message: $MSG"
 fi
 
 echo ""
@@ -164,6 +169,16 @@ if [[ "$MSG" == *"umbrella sub-PR, parent D#9000 owns planned_prs"* ]]; then
   _pass "override warning includes the stated reason"
 else
   _fail "override warning does not surface the reason: $MSG"
+fi
+
+echo ""
+echo "--- A reply without a node id: the decision does not need one ---"
+MSG=$(PATH="$STUBDIR:$PATH" planned_prs_gate_check 105 2>&1)
+RC=$?
+if [[ $RC -eq 0 ]]; then
+  _pass "discussion 105 (no id in the reply): gate passes on the declaration"
+else
+  _fail "discussion 105: expected pass, got rc=$RC: $MSG"
 fi
 
 rm -rf "$TMPDIR"
