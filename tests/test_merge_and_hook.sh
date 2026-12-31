@@ -335,7 +335,7 @@ PYEOF
   # different list, which is the defect this gate exists to close.
   cp "$MERGE_GATE_LABELS_LIB" "$tmpdir/scripts/lib/merge-gate-labels.sh"
   # The mirroring guards and what they source; off without "plane_mirror".
-  cp "$(dirname "$MERGE_GATE_LABELS_LIB")"/{plane-merge-guards,plane-config,plane-parity}.sh "$tmpdir/scripts/lib/"
+  cp "$(dirname "$MERGE_GATE_LABELS_LIB")"/{plane-merge-guards,plane-config,plane-parity,merge-check-only}.sh "$tmpdir/scripts/lib/"
   # D#2566 PR-2: two-gate-check.sh sources gate1-receipt-check.sh relative to
   # its own copied path, and that in turn sources gate1-receipt.sh the same
   # way — both have to sit right beside it here too, or sourcing itself

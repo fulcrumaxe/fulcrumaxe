@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # check-pr-dashboard-touched.sh <PR_NUMBER> [REPO]
 #
-# Exit 0 if the PR touches any file under dashboard/; exit 1 otherwise.
+# Exit 0 if the PR touches any file under dashboard/, 1 if it does not, 2 if the
+# changed files cannot be read (callers must not take that for "no").
 # Used by Team Lead and workflow_runner to gate browser-tester spawns.
 #
 # [REPO] is optional (D#2563): a PR number is not always on the code plane, so
@@ -36,5 +37,10 @@ if [ -z "${_REPO}" ]; then
   exit 0
 fi
 
-gh pr diff --name-only "$PR" --repo "$_REPO" \
-  | grep -q '^dashboard/' && exit 0 || exit 1
+# Read the whole list first: a failed read must not answer "not touched", and
+# with pipefail a `grep -q` that stops early can fail the pipeline too.
+if ! _FILES="$(gh pr diff --name-only "$PR" --repo "$_REPO")"; then
+  echo "[check-pr-dashboard-touched] ERROR: could not read the changed files of PR #${PR}." >&2
+  exit 2
+fi
+grep -q '^dashboard/' <<<"$_FILES" && exit 0 || exit 1

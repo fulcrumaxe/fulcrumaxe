@@ -1018,8 +1018,10 @@ _dashboard_touched() {
   if _step5_test_mode; then
     [ "${DASHBOARD_TOUCHED:-no}" = "yes" ] && return 0 || return 1
   fi
-  bash "$SCRIPT_DIR/check-pr-dashboard-touched.sh" "$pr" 2>/dev/null
-  return $?
+  # Only exit 1 means "not touched"; an unreadable diff asks for the browser test.
+  local rc=0
+  bash "$SCRIPT_DIR/check-pr-dashboard-touched.sh" "$pr" 2>/dev/null || rc=$?
+  [ "$rc" -ne 1 ]
 }
 
 # -----------------------------------------------------------------------
