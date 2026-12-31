@@ -38,6 +38,7 @@ case "$args" in
     [ -f "$STUB/protection.json" ] || { echo "gh: Branch not protected (HTTP 404)" >&2; exit 1; }
     answer protection.json ;;
   *"/rules/branches/"*) answer rules.json ;;
+  *"/branches/main --jq"*) answer branch.json ;;
   *"/commits/abc123/check-runs"*) answer runs.json ;;
   *"/commits/abc123/statuses"*) answer statuses.json ;;
   *) echo "gh stub: unhandled: $args" >&2; exit 1 ;;
@@ -73,6 +74,12 @@ reset() {
   rules 1 check e2e fx-gate1
   runs "$(run_json check completed '"success"')"
   echo '[]' > "$STUB/statuses.json"
+  branch off
+}
+branch() { # branch <enforcement_level> <context...>: what GET branches/main says of classic protection
+  local level="$1" c list=""; shift
+  for c in "$@"; do list="$list,\"$c\""; done
+  printf '{"protection":{"required_status_checks":{"enforcement_level":"%s","contexts":[%s],"checks":[]}}}\n' "$level" "${list#,}" > "$STUB/branch.json"
 }
 gate() { # gate <handoff 0|1> -> OUT="rc state", ERR
   OUT="$(env HANDOFF="$1" bash -c 'source "$1/scripts/lib/ci-status-check.sh"
@@ -99,7 +106,7 @@ expect_eq "the environment cannot say there is a handoff" "$OUT" "1"
 echo "-- red or cancelled refuses, wherever it is reported"
 reset; runs "$(run_json check completed '"success"')" "$(run_json e2e completed '"failure"')"; gate 1
 expect_eq "a red left context" "$OUT" "1 fail"
-expect_contains "named" "$ERR" "red or cancelled on this head: e2e"
+expect_contains "named" "$ERR" "red, cancelled or skipped on this head: e2e"
 reset; runs "$(run_json check completed '"success"')" "$(run_json e2e completed '"cancelled"')"; gate 1
 expect_eq "a cancelled one" "$OUT" "1 fail"
 reset; runs "$(run_json check completed '"success"')" "$(run_json e2e completed '"timed_out"' other-app)"; gate 1
@@ -112,7 +119,9 @@ expect_eq "green in an older suite, cancelled in the newest" "$OUT" "1 fail"
 reset; runs "$(run_json check completed '"success"')" "$(suite failure 1)" '{"name":"e2e","status":"completed","conclusion":"success","app":{"slug":"other-app"},"check_suite":{"id":9}}'; gate 1
 expect_eq "another app's newer green does not cover a red run" "$OUT" "1 fail"
 reset; runs "$(run_json check completed '"success"')" "$(run_json e2e completed '"skipped"')"; gate 1
-expect_eq "a skipped one is left to the queue" "$OUT" "0 pass"
+expect_eq "a skipped one refuses: GitHub would count it as passed" "$OUT" "1 fail"
+reset; runs "$(run_json check completed '"success"')" "$(run_json e2e completed '"neutral"')"; gate 1
+expect_eq "so does a neutral one" "$OUT" "1 fail"
 reset; echo '[{"context":"fx-gate1","state":"failure"}]' > "$STUB/statuses.json"; gate 1
 expect_eq "a red commit status" "$OUT" "1 fail"
 reset; echo '[{"context":"fx-gate1","state":"success"},{"context":"fx-gate1","state":"failure"}]' > "$STUB/statuses.json"; gate 1
@@ -141,6 +150,21 @@ expect_contains "named" "$ERR" "legacy"
 reset; rules 1 check e2e legacy; echo 500 > "$STUB/protection.fail"; gate 1
 expect_eq "branch protection that cannot be read leaves nothing to the queue" "$OUT" "1 fail"
 expect_contains "so every context is required" "$ERR" "e2e"
+
+echo "-- a 404 on branch protection: the branch itself has to say there is none"
+reset; branch non_admins legacy; rules 1 check e2e legacy; gate 1
+expect_eq "a context the branch lists stays required" "$OUT" "1 fail"
+expect_contains "named" "$ERR" "legacy"
+reset; branch off legacy; gate 1
+expect_eq "listed while enforcement is off: still required" "$OUT" "1 fail"
+reset; branch non_admins; gate 1
+expect_eq "enforced but nothing listed: unclear, full set" "$OUT" "1 fail"
+reset; rm "$STUB/branch.json"; gate 1
+expect_eq "the branch cannot be read: full set" "$OUT" "1 fail"
+reset; echo '{"protection":{}}' > "$STUB/branch.json"; gate 1
+expect_eq "no answer in it: full set" "$OUT" "1 fail"
+reset; gate 1
+expect_contains "the audit row names what was left" "$(cat "$WORK/audit.jsonl")" "left to the queue: e2e, fx-gate1"
 
 echo ""
 echo "Results: $PASS passed, $FAIL failed"

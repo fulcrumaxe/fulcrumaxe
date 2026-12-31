@@ -228,24 +228,37 @@ _ci_is_engine_repo() {
   return 1
 }
 
+# A branch name as one URL path segment.
+_ci_url_ref() { python3 -c 'import sys, urllib.parse; sys.stdout.write(urllib.parse.quote(sys.argv[1], safe=""))' "$1"; }
+
 # Echoes required context names (one per line) from branch protection and from
 # rulesets on <branch>; returns 1 when neither yields any name (or neither is
 # readable — 403/404 both mean "not available to us", fall through to step 2).
 # With <classic-file>, the branch protection (not ruleset) names of this one read
-# are written there under a first line "read"; a read that failed with anything
-# but a 404 writes nothing, so no caller takes it for "none".
+# are written there under a first line "read". A 404 can also mean "may not see
+# it", so the branch itself is then read: "none" only when it says enforcement is
+# off and lists no context. Whatever cannot be told writes nothing, so no caller
+# takes it for "none".
 _ci_protection_required_checks() {
-  local repo="$1" branch="$2" classic="${3:-}" out=""
+  local repo="$1" branch="$2" classic="${3:-}" out="" ref
   [ -n "$branch" ] || return 1
-  local a b err="${3:+$3.err}"
-  if a="$(gh api "repos/${repo}/branches/${branch}/protection/required_status_checks" \
+  local a b seen level err="${3:+$3.err}"
+  ref="$(_ci_url_ref "$branch")" || return 1
+  if a="$(gh api "repos/${repo}/branches/${ref}/protection/required_status_checks" \
         --jq '([.contexts[]?] + [.checks[]?.context])[]' 2>"${err:-/dev/null}")"; then
     [ -z "$classic" ] || printf 'read\n%s\n' "$a" > "$classic"
   else
     a=""
-    [ -z "$classic" ] || ! grep -q 'HTTP 404' "$err" || printf 'read\n' > "$classic"
+    if [ -n "$classic" ] && grep -q 'HTTP 404' "$err" &&
+       seen="$(gh api "repos/${repo}/branches/${ref}" --jq '.protection.required_status_checks
+          | select((.enforcement_level | type) == "string" and (.contexts | type) == "array")
+          | .enforcement_level, .contexts[], .checks[]?.context' 2>/dev/null)" && [ -n "$seen" ]; then
+      level="${seen%%$'\n'*}"
+      [ "$seen" = "$level" ] || a="${seen#*$'\n'}"
+      [ "$level" != off ] && [ -z "$a" ] || printf 'read\n%s\n' "$a" > "$classic"
+    fi
   fi
-  b="$(gh api "repos/${repo}/rules/branches/${branch}" \
+  b="$(gh api "repos/${repo}/rules/branches/${ref}" \
         --jq '.[]? | select(.type=="required_status_checks") | .parameters.required_status_checks[]?.context' 2>/dev/null)" || b=""
   out="$(printf '%s\n%s\n' "$a" "$b" | sed '/^$/d' | sort -u)"
   [ -n "$out" ] || return 1
@@ -450,14 +463,15 @@ _ci_inflight_runs() {
 # can only report there. With a handoff, the ruleset having the queue, and the
 # project's ci.required_checks committed on the default branch, the project's
 # list is what has to be green here. Every other context the ruleset asks for
-# refuses only when it is red or cancelled; absent or running, it is left to
-# the queue and named. Anything that cannot be told keeps the full set.
+# refuses when it is red, cancelled, skipped or neutral; only an absent or
+# running one is left to the queue, and named. Anything that cannot be told keeps
+# the full set.
 
 # rc 0 = <branch>'s rulesets have a merge queue (read now).
 _ci_has_merge_queue() {
   local repo="$1" branch="$2" out
   [ -n "$branch" ] || return 1
-  out="$(gh api "repos/${repo}/rules/branches/${branch}" --jq '.[]? | select(.type=="merge_queue") | .type' 2>/dev/null)" || return 1
+  out="$(gh api "repos/${repo}/rules/branches/$(_ci_url_ref "$branch")" --jq '.[]? | select(.type=="merge_queue") | .type' 2>/dev/null)" || return 1
   [ -n "$out" ]
 }
 
@@ -484,8 +498,9 @@ sys.exit(0 if ok else 1)
 ' "$names"
 }
 
-# After the required set passed: look at what was left to the queue. rc 0 = none
-# is red or cancelled (they are named); rc 1 = refuse, reason set. Check runs of
+# After the required set passed: look at what was left to the queue. rc 0 = each
+# is absent, running or green (they are named); rc 1 = refuse, reason set. A
+# skipped one refuses too: GitHub counts it as passed. Check runs of
 # any app, each app's by the evaluator's own newest-run rule, and commit
 # statuses; unreadable refuses.
 _ci_check_left_to_queue() {
@@ -530,7 +545,7 @@ except Exception:
   fi
   [ "$out" = OK ] || red="${red:+$red,}${out#OK}"
   if [ -n "$red" ]; then
-    CI_STATUS_FAIL_REASON="required check(s) red or cancelled on this head: ${red}"
+    CI_STATUS_FAIL_REASON="required check(s) red, cancelled or skipped on this head: ${red}"
     CI_STATUS_FAILING_CHECKS="$red"
     return 1
   fi
@@ -587,7 +602,7 @@ _ci_resolve_required() {
     }
   fi
   if [ "$crc" = 0 ]; then
-    local protected="" classic="" asked_classic=""
+    local protected="" classic=""
     [ "${CI_STATUS_QUEUE_HANDOFF:-}" != "1" ] || classic="$(mktemp)" || classic=""
     if ! protected="$(_ci_protection_required_checks "$repo" "$base" "$classic")"; then
       # Without branch protection a named check comes from the PR's own
@@ -1206,7 +1221,8 @@ if left:
         for r in entries:
             groups.setdefault((name, (r.get("app") or {}).get("slug")), []).append(r)
     red = sorted({name for (name, _), entries in groups.items()
-                  if _bucket(min(_surviving_candidates(entries, name), key=lambda r: _BUCKET_RANK[_bucket(r)])) == "failing"})
+                  if _bucket(min(_surviving_candidates(entries, name), key=lambda r: _BUCKET_RANK[_bucket(r)]))
+                  in ("failing", "did_not_run")})
     print("STATUS=" + ("fail" if red else "pass"))
     print("FAILING=" + ",".join(red))
     sys.exit(0)
@@ -1400,7 +1416,9 @@ check_ci_status() {
         # read and found green — see the CI_GATE_VERIFIED_KIND comment
         # near the top of this file for why this is the only place it
         # needs to be written.
-        ci_write_audit "$CI_GATE_VERIFIED_KIND" "$pr" "$sha" "" "" "required checks green"
+        local left_note=""
+        [ "${#CI_LEFT_TO_QUEUE[@]}" -eq 0 ] || left_note="$(printf ', %s' "${CI_LEFT_TO_QUEUE[@]}")"
+        ci_write_audit "$CI_GATE_VERIFIED_KIND" "$pr" "$sha" "" "" "required checks green${left_note:+; left to the queue: ${left_note#, }}"
         return 0
         ;;
       fail)

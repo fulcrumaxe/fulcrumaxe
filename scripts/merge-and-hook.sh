@@ -290,7 +290,7 @@ fi
 [[ -z "$_MERGE_GATE" ]] || MC_ALL="${MC_ALL/ same_head/ merge_gate same_head}"
 # A run that ends in the handoff leaves the queue's own contexts to the queue
 # (ci-status-check.sh). A check does not: its "ok" may be merged on by hand.
-[[ -z "$_HANDOFF" || "$CHECK_ONLY" == "true" ]] || CI_STATUS_QUEUE_HANDOFF=1
+[[ -z "$_HANDOFF" || "$CHECK_ONLY" == "true" ]] || { CI_STATUS_QUEUE_HANDOFF=1; mc_head "$_HEAD" "$PR" "$_PR_REPO"; }
 # How this run was asked, for both scripts: flag names only, never the reason.
 _FORCE_USED=""
 [[ "$FORCE_NO_CI" != "true" ]] || _FORCE_USED+=" --force-no-ci"
@@ -909,6 +909,11 @@ fi
 if [[ -n "$_HANDOFF" ]]; then
   _cloud_decide_gate
   _require_same_head
+  # The queue follows the base's ruleset, and the CI gate above read this base's.
+  if ! mc_same_base "$PR" "$_PR_REPO"; then
+    echo "[merge-and-hook] ERROR: the base of PR #$PR changed or could not be read, start again." >&2
+    exit 1
+  fi
   _HOOK_RC=0
   ph_run "$TRUSTED_ROOT" "$_HANDOFF" "$_PR_REPO" "$PR" "$_MERGE_SHA" "${_RESOLVED_DISC:-}" "$PR_PLANE_NAME" </dev/null >&2 || _HOOK_RC=$?
   if [[ "$_HOOK_RC" -eq 0 || "$_HOOK_RC" -eq 3 ]]; then
