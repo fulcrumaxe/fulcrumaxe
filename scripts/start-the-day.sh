@@ -886,6 +886,10 @@ except Exception as e:
   fi
 fi
 
+# ── Time to merge, as GitHub says it ─────────────────────────────────────────
+# Also adds pull requests merged without the post-merge hook. Never blocks.
+timeout --kill-after=5s 120 python3 "$REPO_ROOT/fx_engine/stats_merge_times.py" 2>&1 | sed 's/^/  /' || true
+
 # ── Auto-generate today's plan if absent ─────────────────────────────────────
 TODAY=$(date '+%Y-%m-%d')
 PLAN_TODAY=".autonomous-team/PLAN-${TODAY}.md"
