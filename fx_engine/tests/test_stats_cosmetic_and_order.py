@@ -432,8 +432,8 @@ class TestRetiredMetrics:
         assert record["reason"]
 
     def test_unretired_metric_is_not_retired(self):
-        assert is_retired("spec_to_first_pr_latency_seconds") is False
-        assert "spec_to_first_pr_latency_seconds" not in RETIRED_METRICS
+        assert is_retired("reviewer_acceptance_latency_seconds") is False
+        assert "reviewer_acceptance_latency_seconds" not in RETIRED_METRICS
 
     def test_mutation_check_removing_entry_flips_is_retired(self):
         # Item 6: removing the retired entry must flip is_retired() back to

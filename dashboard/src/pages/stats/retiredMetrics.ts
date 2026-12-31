@@ -38,6 +38,16 @@ export const RETIRED_METRICS: Record<string, RetiredInfo> = {
       'by the same person working from that same criterion text. It never ' +
       'measured anything.',
   },
+  fix_cycle_count: {
+    retiredByPr: '444',
+    retiredDate: '2026-12-31',
+    reason: 'it repeated fix_rounds_per_pr, the same count under a second name.',
+  },
+  spec_to_first_pr_latency_seconds: {
+    retiredByPr: '444',
+    retiredDate: '2026-12-31',
+    reason: 'nothing decided anything with it; rows already stored stay.',
+  },
 }
 
 /** True when `name` has an explicit retirement record. */

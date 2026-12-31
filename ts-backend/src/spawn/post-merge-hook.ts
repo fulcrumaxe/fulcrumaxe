@@ -30,8 +30,7 @@
  *   - bash scripts/post-merge-wiki.sh                  (git push to gh-pages wiki)
  *   - gh api graphql closeDiscussion / updateDiscussion (GitHub GraphQL mutations)
  *   - gh api graphql addDiscussionComment              (GitHub GraphQL mutations)
- *   - python3 fx_engine/cost_tracker.py by-discussion    (discussion spend lookup)
- *   - python3 fx_engine/cost_formatter.py                (spend markdown formatter)
+ *   - python3 fx_engine/ai_use_report.py                 (estimated AI use of a Discussion)
  *   - python3 fx_engine/quality_scorer.py score          (PR quality scoring)
  *   - python3 fx_engine/lessons.py / LessonsStore        (lessons DB write)
  *   - bash scripts/rotate-team-log.sh comment "..."    (GitHub issue comment)
@@ -494,56 +493,20 @@ function stepDiscussionClose(discussions: string[], pr: string): void {
 }
 
 // ---------------------------------------------------------------------------
-// Step 2a: cost_comment — post per-Discussion spend
+// Step 2a: cost_comment — post the Discussion's estimated AI use
+// ai_use_report.py prints nothing when no agent of the Discussion was measured.
 // ---------------------------------------------------------------------------
 
 function stepCostComment(discussion: string, discId: string): void {
-  const root = repoRoot();
-  const costResult = runPythonNonFatal(
-    [join(root, "fx_engine", "cost_tracker.py"), "by-discussion", "--discussion", discussion, "--json"],
-    "cost_tracker"
+  const report = runPythonNonFatal(
+    [join(repoRoot(), "fx_engine", "ai_use_report.py"), "--discussion", discussion],
+    "ai_use_report"
   );
-
-  if (!costResult.stdout.trim() || costResult.stdout.trim() === "null") {
-    process.stdout.write(
-      `[post-merge-hook] cost_comment: no spend record for Discussion #${discussion} — skipping\n`
-    );
-    return;
-  }
-
-  let costTotal = 0;
-  try {
-    const d = JSON.parse(costResult.stdout.trim()) as { total_cost_usd?: number };
-    costTotal = d?.total_cost_usd ?? 0;
-  } catch { /* non-fatal */ }
-
-  if (costTotal <= 0) {
-    process.stdout.write(
-      `[post-merge-hook] cost_comment: total_cost=0 for Discussion #${discussion} — skipping comment\n`
-    );
-    return;
-  }
-
-  // cost_formatter reads from stdin in bash; pass via env to avoid stdin pipe
-  const formatterResult = runPythonNonFatal(
-    ["-c",
-     `import sys, json\ndata = json.loads(sys.argv[1])\nprint("Cost summary: total $" + str(data.get("total_cost_usd", 0)))\n`,
-     costResult.stdout.trim(),
-    ],
-    "cost_formatter_inline"
-  );
-
-  // Try the real cost_formatter.py if available
-  const fmtResult = runShellNonFatal(
-    ["python3", join(root, "fx_engine", "cost_formatter.py")],
-    "cost_formatter",
-    { env: { COST_JSON: costResult.stdout.trim() } }
-  );
-  const costMd = (fmtResult.exitCode === 0 ? fmtResult.stdout : formatterResult.stdout).trim();
+  const costMd = report.stdout.trim();
 
   if (!costMd) {
-    process.stderr.write(
-      `[post-merge-hook] Warning: cost_formatter returned empty output for Discussion #${discussion} (non-fatal)\n`
+    process.stdout.write(
+      `[post-merge-hook] cost_comment: AI use of Discussion #${discussion} not measured — skipping\n`
     );
     return;
   }
@@ -556,9 +519,7 @@ function stepCostComment(discussion: string, discId: string): void {
     ],
     `cost_comment #${discussion}`
   );
-  process.stdout.write(
-    `[post-merge-hook] Cost comment posted to Discussion #${discussion} (total: $${costTotal})\n`
-  );
+  process.stdout.write(`[post-merge-hook] AI use comment posted to Discussion #${discussion}\n`);
 }
 
 // ---------------------------------------------------------------------------
@@ -1121,10 +1082,9 @@ export interface StatsMetricsInput {
   pr: string;
   discTag: string;
   fixCycleCount: number;
-  costUsd: number;
+  costUsd: number | null;
   conflictScore: number;
   prCreatedAt: string;
-  specReadyTs: string;
   reviewerAcceptTs: string;
 }
 
@@ -1139,17 +1099,12 @@ export async function stepStatsMetrics(
     costUsd,
     conflictScore,
     prCreatedAt,
-    specReadyTs,
     reviewerAcceptTs,
   } = input;
 
   const nowDt = new Date();
   const createdDt = parseIso(prCreatedAt);
   const elapsed = createdDt ? Math.max(0, (nowDt.getTime() - createdDt.getTime()) / 1000) : 0;
-
-  const specDt = parseIso(specReadyTs);
-  const specLatency =
-    specDt && createdDt ? Math.max(0, (createdDt.getTime() - specDt.getTime()) / 1000) : -1;
 
   const reviewerDt = parseIso(reviewerAcceptTs);
   const reviewerLatency =
@@ -1161,21 +1116,21 @@ export async function stepStatsMetrics(
 
   const rows: MetricRow[] = [
     { metric: "time_to_merge_seconds",               value: elapsed,       unit: "seconds", tags, source: "post-merge-hook" },
-    { metric: "fix_cycle_count",                     value: fixCycleCount, unit: "count",   tags, source: "post-merge-hook" },
-    { metric: "cost_per_merged_pr_usd",              value: costUsd,       unit: "usd",     tags, source: "post-merge-hook" },
     { metric: "pr_file_conflict_score",              value: conflictScore, unit: "count",   tags, source: "post-merge-hook" },
-    { metric: "spec_to_first_pr_latency_seconds",    value: specLatency,   unit: "seconds", tags, source: "post-merge-hook" },
     { metric: "reviewer_acceptance_latency_seconds", value: reviewerLatency, unit: "seconds", tags, source: "post-merge-hook" },
     { metric: "fix_rounds_per_pr",                   value: fixCycleCount, unit: "count",   tags, source: "post-merge-hook" },
   ];
+  if (costUsd !== null) {
+    rows.push({ metric: "cost_per_merged_pr_usd", value: costUsd, unit: "usd", tags, source: "post-merge-hook" });
+  }
 
   await recordMetrics(rows, overrideStatsDb);
 
   process.stdout.write(
-    `[post-merge-hook] stats: time_to_merge=${elapsed.toFixed(0)}s fix_cycles=${fixCycleCount} cost=${costUsd.toFixed(4)} conflict=${conflictScore}\n`
+    `[post-merge-hook] stats: time_to_merge=${elapsed.toFixed(0)}s fix_cycles=${fixCycleCount} estimated_ai_use=${costUsd === null ? "not-measured" : costUsd.toFixed(4)} conflict=${conflictScore}\n`
   );
   process.stdout.write(
-    `[post-merge-hook] stats: spec_latency=${specLatency.toFixed(0)}s reviewer_latency=${reviewerLatency.toFixed(0)}s\n`
+    `[post-merge-hook] stats: reviewer_latency=${reviewerLatency.toFixed(0)}s\n`
   );
   process.stdout.write(
     `[post-merge-hook] stats: fix_rounds_per_pr=${fixCycleCount}\n`
@@ -1287,26 +1242,15 @@ function gatherStatsInputs(pr: string, discussion: string | null): StatsMetricsI
   );
   const fixCycleCount = parseInt(fixCycleResult.stdout.trim() || "0", 10) || 0;
 
-  // Cost for Discussion — via cost_tracker.py, the single source of truth
-  // for cost. (This used to shell out to `budget.py status` and re-price by
-  // hand with an inline copy of the pricing table, mirroring the bash
-  // implementation byte-for-byte; that read a store — budget/agents/ — that
-  // could silently stop being written, and it duplicated pricing rates that
-  // already lived in cost_tracker.py.)
-  let costUsd = 0;
+  // Estimated AI use of the Discussion; null unless all its agents were measured.
+  let costUsd: number | null = null;
   if (discussion) {
     const costResult = runPythonNonFatal(
-      [`${root}/fx_engine/cost_tracker.py`, "by-discussion", "--discussion", discussion, "--json"],
+      [`${root}/fx_engine/ai_use_report.py`, "--discussion", discussion, "--total"],
       "stats costUsd"
     );
-    try {
-      const parsed = costResult.stdout.trim()
-        ? JSON.parse(costResult.stdout.trim())
-        : null;
-      costUsd = parsed && typeof parsed.total_cost_usd === "number" ? parsed.total_cost_usd : 0;
-    } catch {
-      costUsd = 0;
-    }
+    const said = costResult.stdout.trim();
+    costUsd = said && Number.isFinite(Number(said)) ? Number(said) : null;
   }
 
   // PR file conflict score: overlap with PRs merged in previous 6h.
@@ -1317,24 +1261,6 @@ function gatherStatsInputs(pr: string, discussion: string | null): StatsMetricsI
   // person, without following an argv position by hand. Same computation, one
   // fewer process, and the plane is now visible at the call site.
   const conflictScore = _prFileConflictScore(pr, codeRepo);
-
-  // SPEC_READY timestamp from Discussion body
-  let specReadyTs = "";
-  let discBody = "";
-  if (discussion) {
-    const discBodyResult = runShellNonFatal(
-      [
-        "gh", "api", "graphql",
-        "-f",
-        `query=query { repository(owner:"${repoOwner}", name:"${repoName}") { discussion(number:${discussion}) { body } } }`,
-        "--jq", ".data.repository.discussion.body",
-      ],
-      "stats discBody"
-    );
-    discBody = discBodyResult.stdout.trim();
-    const srMatch = discBody.match(/STATUS:SPEC_READY SINCE:([^\s>]+)/);
-    specReadyTs = srMatch?.[1] ?? "";
-  }
 
   // Reviewer acceptance latency: PR open -> first code-review-passed label
   const reviewerResult = runShellNonFatal(
@@ -1357,7 +1283,6 @@ function gatherStatsInputs(pr: string, discussion: string | null): StatsMetricsI
     costUsd,
     conflictScore,
     prCreatedAt,
-    specReadyTs,
     reviewerAcceptTs,
   };
 }

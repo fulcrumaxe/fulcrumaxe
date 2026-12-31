@@ -175,7 +175,7 @@ fi
 # run_hook_fixture <hook_src> <out_dir> [hook args...]
 # Stages <hook_src> as the shipping post-merge-hook.sh (with its real
 # scripts/lib/*.sh deps) into a fresh hermetic fixture, stubs `gh`,
-# cost_tracker.py and cost_formatter.py, and runs it once against a PR
+# ai_use_report.py, and runs it once against a PR
 # closing three Discussions: 4001 (first), 4002, 4003 (last). Writes
 # <out_dir>/gh-calls.txt (every outbound gh invocation, argv boundary),
 # <out_dir>/output.txt and <out_dir>/rc.
@@ -232,19 +232,10 @@ PY
   # A cost comment posting at all is itself evidence the right Discussion was
   # resolved — if the leaked-loop-var bug is present, $DISCUSSION is 4003 at
   # this point, total_cost is 0 for 4003, and cost_comment silently skips.
-  cat > "$tmpdir/fx_engine/cost_tracker.py" <<'PY'
+  cat > "$tmpdir/fx_engine/ai_use_report.py" <<'PY'
 import sys
-if "--discussion" in sys.argv:
-    n = sys.argv[sys.argv.index("--discussion") + 1]
-    if n == "4001":
-        print('{"total_cost_usd": 3.5, "source": "agent_run"}')
-    else:
-        print('{"total_cost_usd": 0, "source": "none"}')
-PY
-  cat > "$tmpdir/fx_engine/cost_formatter.py" <<'PY'
-import sys
-sys.stdin.read()
-print("| Discussion | Cost |\n|---|---|\n| fixture | \\$3.50 |")
+if sys.argv[sys.argv.index("--discussion") + 1] == "4001":
+    print("3.5000" if "--total" in sys.argv else "| Role | Estimate |\n|---|---|\n| fixture | \\$3.50 |")
 PY
 
   mkdir -p "$tmpdir/mockbin"

@@ -21,7 +21,7 @@
  *   agent_feed           — bash calls agent-feed-append.sh (JSONL disk append)
  *   wiki_sync            — bash calls scripts/post-merge-wiki.sh (git push wiki)
  *   discussion_close     — bash calls gh api graphql (GitHub mutations)
- *   cost_comment         — bash calls cost_tracker.py + cost_formatter.py + gh
+ *   cost_comment         — bash calls ai_use_report.py + gh
  *   completion_block     — bash calls gh graphql updateDiscussion
  *   worktree_merge_registry — bash sources worktree-registry.sh
  *   quality_score        — bash calls fx_engine/quality_scorer.py
@@ -139,7 +139,6 @@ async function readMetricRows(dbPath: string): Promise<MetricEventRow[]> {
 // ---------------------------------------------------------------------------
 
 const SAMPLE_PR_CREATED = "2026-05-30T10:00:00Z";
-const SAMPLE_SPEC_READY = "2026-05-30T09:00:00Z";
 const SAMPLE_REVIEWER_ACCEPT = "2026-05-30T11:00:00Z";
 
 const SAMPLE_INPUT: StatsMetricsInput = {
@@ -149,7 +148,6 @@ const SAMPLE_INPUT: StatsMetricsInput = {
   costUsd: 0.042,
   conflictScore: 3,
   prCreatedAt: SAMPLE_PR_CREATED,
-  specReadyTs: SAMPLE_SPEC_READY,
   reviewerAcceptTs: SAMPLE_REVIEWER_ACCEPT,
 };
 
@@ -163,11 +161,9 @@ const SAMPLE_INPUT: StatsMetricsInput = {
 
 const EXPECTED_METRIC_NAMES = [
   "cost_per_merged_pr_usd",
-  "fix_cycle_count",
   "fix_rounds_per_pr",
   "pr_file_conflict_score",
   "reviewer_acceptance_latency_seconds",
-  "spec_to_first_pr_latency_seconds",
   "time_to_merge_seconds",
 ];
 
@@ -191,7 +187,7 @@ describe("post-merge-hook parity", () => {
   });
 
   // ── 1. recordMetrics: all 7 expected metric names written ──────────────────
-  it("recordMetrics writes all 7 expected metric names", async () => {
+  it("recordMetrics writes all 5 expected metric names", async () => {
     const rows: MetricRow[] = EXPECTED_METRIC_NAMES.map((metric) => ({
       metric,
       value: 1.0,
@@ -248,8 +244,7 @@ describe("post-merge-hook parity", () => {
     const written = await readMetricRows(tsStatsDb);
     const byName = Object.fromEntries(written.map((r) => [r.metric, r]));
 
-    // fix_cycle_count and fix_rounds_per_pr must equal fixCycleCount
-    expect(byName["fix_cycle_count"]!.value).toBe(2);
+    // fix_rounds_per_pr must equal fixCycleCount
     expect(byName["fix_rounds_per_pr"]!.value).toBe(2);
 
     // cost_per_merged_pr_usd must equal costUsd
@@ -257,10 +252,6 @@ describe("post-merge-hook parity", () => {
 
     // pr_file_conflict_score must equal conflictScore
     expect(byName["pr_file_conflict_score"]!.value).toBe(3);
-
-    // spec_to_first_pr_latency_seconds: created - specReady = 3600s
-    // (specReady=09:00, prCreated=10:00 → 3600s)
-    expect(byName["spec_to_first_pr_latency_seconds"]!.value).toBeCloseTo(3600, 0);
 
     // reviewer_acceptance_latency_seconds: reviewerAccept - prCreated = 3600s
     // (prCreated=10:00, reviewerAccept=11:00 → 3600s)
@@ -275,7 +266,7 @@ describe("post-merge-hook parity", () => {
     await stepStatsMetrics(SAMPLE_INPUT, tsStatsDb);
 
     const written = await readMetricRows(tsStatsDb);
-    expect(written.length).toBe(7);
+    expect(written.length).toBe(5);
     for (const row of written) {
       expect(row.source).toBe("post-merge-hook");
       // tags JSON must contain pr and tag fields
@@ -286,10 +277,9 @@ describe("post-merge-hook parity", () => {
   });
 
   // ── 5. stepStatsMetrics: missing timestamps produce -1 latency values ──────
-  it("stepStatsMetrics uses -1 for missing spec/reviewer timestamps", async () => {
+  it("stepStatsMetrics uses -1 for a missing reviewer timestamp", async () => {
     const input: StatsMetricsInput = {
       ...SAMPLE_INPUT,
-      specReadyTs: "",
       reviewerAcceptTs: "",
     };
     await stepStatsMetrics(input, tsStatsDb);
@@ -297,7 +287,6 @@ describe("post-merge-hook parity", () => {
     const written = await readMetricRows(tsStatsDb);
     const byName = Object.fromEntries(written.map((r) => [r.metric, r]));
 
-    expect(byName["spec_to_first_pr_latency_seconds"]!.value).toBe(-1);
     expect(byName["reviewer_acceptance_latency_seconds"]!.value).toBe(-1);
   });
 
@@ -341,7 +330,7 @@ describe("post-merge-hook parity", () => {
     const all = lines.join("");
     expect(all).toContain("[post-merge-hook] stats: time_to_merge=");
     expect(all).toContain("fix_cycles=2");
-    expect(all).toContain("cost=0.0420");
+    expect(all).toContain("estimated_ai_use=0.0420");
     expect(all).toContain("[post-merge-hook] stats: fix_rounds_per_pr=2");
   });
 
@@ -476,10 +465,8 @@ describe("post-merge-hook parity", () => {
         "tags = {'pr': '999', 'tag': 'Feature'}\n" +
         "rows = [\n" +
         "    {'metric': 'time_to_merge_seconds',               'value': 100.0, 'unit': 'seconds', 'tags': tags, 'source': 'post-merge-hook'},\n" +
-        "    {'metric': 'fix_cycle_count',                     'value': 2.0,   'unit': 'count',   'tags': tags, 'source': 'post-merge-hook'},\n" +
         "    {'metric': 'cost_per_merged_pr_usd',              'value': 0.042, 'unit': 'usd',     'tags': tags, 'source': 'post-merge-hook'},\n" +
         "    {'metric': 'pr_file_conflict_score',              'value': 3.0,   'unit': 'count',   'tags': tags, 'source': 'post-merge-hook'},\n" +
-        "    {'metric': 'spec_to_first_pr_latency_seconds',    'value': 3600.0,'unit': 'seconds', 'tags': tags, 'source': 'post-merge-hook'},\n" +
         "    {'metric': 'reviewer_acceptance_latency_seconds', 'value': 3600.0,'unit': 'seconds', 'tags': tags, 'source': 'post-merge-hook'},\n" +
         "    {'metric': 'fix_rounds_per_pr',                   'value': 2.0,   'unit': 'count',   'tags': tags, 'source': 'post-merge-hook'},\n" +
         "]\n" +
@@ -500,7 +487,6 @@ describe("post-merge-hook parity", () => {
         costUsd: 0.042,
         conflictScore: 3,
         prCreatedAt: new Date(Date.now() - 100_000).toISOString(), // 100s ago
-        specReadyTs: new Date(Date.now() - 100_000 - 3_600_000).toISOString(), // 1h before prCreated
         reviewerAcceptTs: new Date(Date.now() - 100_000 + 3_600_000).toISOString(), // 1h after prCreated
       };
 
@@ -526,7 +512,6 @@ describe("post-merge-hook parity", () => {
       }
 
       // Values that should be identical (not time-dependent)
-      expect(tsByName["fix_cycle_count"]!.value).toBeCloseTo(bashByName["fix_cycle_count"]!.value, 4);
       expect(tsByName["fix_rounds_per_pr"]!.value).toBeCloseTo(bashByName["fix_rounds_per_pr"]!.value, 4);
       expect(tsByName["cost_per_merged_pr_usd"]!.value).toBeCloseTo(bashByName["cost_per_merged_pr_usd"]!.value, 4);
       expect(tsByName["pr_file_conflict_score"]!.value).toBeCloseTo(bashByName["pr_file_conflict_score"]!.value, 4);
@@ -567,8 +552,8 @@ describe("post-merge-hook parity", () => {
 //     TS    → same argv via spawnSync (non-fatal)
 //
 //   cost_comment:
-//     bash  → python3 fx_engine/cost_tracker.py by-discussion --json | cost_formatter.py
-//     TS    → same argv chains via spawnSync (non-fatal)
+//     bash  → python3 fx_engine/ai_use_report.py --discussion N
+//     TS    → same argv via spawnSync (non-fatal)
 //
 //   completion_block:
 //     bash  → gh api graphql updateDiscussion with COMPLETION block
