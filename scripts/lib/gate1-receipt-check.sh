@@ -223,6 +223,7 @@ _g1rc_decide() {
   python3 - "$@" <<'PYEOF'
 import fnmatch
 import json
+import os
 import posixpath
 import re
 import sys
@@ -477,13 +478,32 @@ def norm(path):
 
 
 # What a pattern never covers, whatever it says: what decides how code is built,
-# tested or merged, and the project's own hook files and ledger.
+# tested, deployed or merged, what steers an agent, any dot path, and the
+# project's own hook files and ledger.
 MANIFESTS = ("package.json", "package-lock.json", "npm-shrinkwrap.json", "composer.json",
              "composer.lock", "deno.json", "cmakelists.txt", "requirements*.txt",
-             "constraints*.txt")
+             "constraints*.txt", "vercel.json", "now.json", "tsconfig*.json", "jsconfig*.json",
+             "turbo.json", "nx.json", "angular.json", "lerna.json", "firebase.json",
+             "wrangler.json", "app.json", "manifest.json", "renovate.json", "*.config.json")
+STEERING_NAMES = ("claude.md", "agents.md", "skill.md")
+STEERING_DIRS = ("agents", "skills", "commands", "prompts", "hooks", "scripts", "loop-bootstrap")
+# Files that cannot run anything, and two that the engine generates and guards.
+INERT_ENDINGS = (".md", ".txt", ".rst", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico",
+                 ".woff", ".woff2", ".ttf", ".otf", ".eot")
+GENERATED = ("engine/manifest.json", "docs/dev/repo-root-classification.md")
+project_root = posixpath.dirname(posixpath.dirname(config_file)) if config_file else ""
+
+
+def resolved(path):
+    """Where a path of the project really leads, links followed, from its root."""
+    if not project_root or not path:
+        return path
+    root = os.path.realpath(project_root)
+    return posixpath.relpath(os.path.realpath(os.path.join(root, path)), root)
+
+
 own_files = []
 if project_ledger_path and config_file:
-    project_root = posixpath.dirname(posixpath.dirname(config_file))
     own_files.append(norm(posixpath.relpath(project_ledger_path, project_root)))
     try:
         with open(config_file) as f:
@@ -493,19 +513,37 @@ if project_ledger_path and config_file:
         own_files += [norm(v) for v in named if isinstance(v, str)]
     except Exception:
         patterns = {}
+own_files += [resolved(own) for own in own_files]
+
+
+def guarded(path):
+    """A dot path, what decides build or merge, agent text, or the project's hooks."""
+    parts = path.split("/")
+    low = [p.lower() for p in parts]
+    return (path.startswith("/") or any(p.startswith(".") for p in parts)
+            or low[-1] in STEERING_NAMES
+            or any(p in STEERING_DIRS for p in low[:-1])
+            or any(fnmatch.fnmatchcase(low[-1], m) for m in MANIFESTS)
+            or any(path == own or path.startswith(own + "/") for own in own_files))
 
 
 def covered_by_pattern(path):
-    parts = path.split("/")
-    if (path.startswith(("/", "scripts/")) or ".." in parts
-            or not path.endswith((".md", ".json", ".txt"))
-            or {".claude", ".github", "scripts", "hooks"} & set(parts[:-1])
-            or (parts[:-1] == [".autonomous-team"] and parts[-1] in ("config.json", "project.json"))
-            or any(fnmatch.fnmatchcase(parts[-1].lower(), m) for m in MANIFESTS)
-            or any(path == own or path.startswith(own + "/") for own in own_files)):
+    if (not path.endswith((".md", ".json", ".txt"))
+            or guarded(path) or guarded(resolved(path))):
         return False
     return any(reason_given(why) and fnmatch.fnmatchcase(path, norm(glob))
                for glob, why in patterns.items())
+
+
+def inert(path):
+    if path in GENERATED and resolved(path) == path:
+        return True
+    for p in (path, resolved(path)):
+        name = p.split("/")[-1].lower()
+        if (guarded(p) or any("prompt" in s or "template" in s for s in p.lower().split("/"))
+                or not (name.endswith(INERT_ENDINGS) or name in ("license", "licence"))):
+            return False
+    return True
 
 
 ledger = {norm(k): v for k, v in ledger.items()}
@@ -513,14 +551,18 @@ null_entries = [r for r in routing if r.get("suite") is None]
 real_entries = [r for r in routing if r.get("suite") is not None]
 all_null = len(real_entries) == 0
 
-# Every changed file needs its own cover: a suite that takes one file says
-# nothing about another.
+# A suite that takes one file says nothing about another: each file needs its
+# own cover. Beside tested files, one that cannot run anything is only listed.
 if null_entries:
     unledgered = []
+    listed = []
     for r in null_entries:
         path = norm(r.get("file", ""))
         if not reason_given(ledger.get(path)) and not covered_by_pattern(path):
-            unledgered.append(path)
+            (listed if real_entries and inert(path) else unledgered).append(path)
+    if listed:
+        print("[gate1-receipt] not covered by a test, listed only: " + ", ".join(listed),
+              file=sys.stderr)
     if unledgered:
         emit(
             "unrouted",

@@ -75,10 +75,19 @@ own output; `FX_START_DAY_FULL=1` shows everything, or print a line with
 
 The same shape as `scripts/ci/gate1-routing-ledger.json`, added to it: `ledger`
 maps an exact path to why it needs no test. It may also hold `patterns`, a glob
-to a reason, which covers only `.md`, `.json` and `.txt` files, and never
-anything under `scripts/`, `hooks/`, `.claude/` or `.github/`, the engine's
-config, a package manifest or lockfile, your hook files or the ledger itself. A
-reason is a non-empty text. A `.py` file is never covered.
+to a reason, which covers only `.md`, `.json` and `.txt` files. A pattern never
+covers a path with a part starting with a dot, `CLAUDE.md`, `AGENTS.md` or
+`SKILL.md`, anything under `agents/`, `skills/`, `commands/`, `prompts/`,
+`hooks/`, `scripts/` or `loop-bootstrap/`, a manifest, lockfile or build and
+deploy setting (`package.json`, `vercel.json`, `tsconfig.json`, `*.config.json`
+and the like), your hook files or the ledger itself. An exact entry still
+counts. A reason is a non-empty text. A `.py` file is never covered. Links are
+followed before the comparison.
 
-Every changed file needs its own cover: a test suite, the router or a ledger. A
-file that nothing covers stops the merge, whatever covers the others.
+Every changed file needs its own cover: a test suite, the router or a ledger.
+There is one exception. When a suite takes some file of the change, another
+uncovered file is only listed if it cannot run anything: a `.md`, `.txt` or
+`.rst` document, a licence, a picture or font (not `.svg`), and the generated
+`engine/manifest.json` and `docs/dev/repo-root-classification.md`. Anything a
+pattern never covers is not in this group, nor is a path naming a prompt or
+template. A change with no tested file needs every file covered.

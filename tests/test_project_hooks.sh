@@ -168,13 +168,15 @@ caller = {"pr": 1, "repo": "acme/app", "pr_head_sha": sha, "tree_root": "/t",
           "written_at": "2026-01-01T00:00:00Z", "receipt_path": "/r/receipt.json"}
 print(json.dumps({"schema": 1, "caller": caller,
                   "head_reported": {"partial": False, "routing": [{"file": path, "suite": None}]
-                                    + ([{"file": also, "suite": "pytest"}] if also else []),
+                                    + [{"file": f, "suite": None if f.startswith("+") else "pytest"}
+                                       for f in also.split()],
                                     "tests_run": [], "measured_tree": {"pr_head_sha": sha}}}))
 PY
 )"
   local says="Gate 1: N/A"
   [[ -z "${ALSO:-}" ]] || says="Gate 1: PASS"
-  _g1rc_decide "$receipt" 1 "$HEAD_SHA" "$TMP/engine.json" "$says" acme/app "$2" 2>/dev/null | head -1
+  _g1rc_decide "$receipt" 1 "$HEAD_SHA" "$TMP/engine.json" "$says" acme/app "$2" \
+    "$W/.autonomous-team/config.json" 2>/dev/null | head -1
 }
 _assert_eq "ledger: an exact entry" "ok" "$(decide apps/a.sh "$TMP/own.json")"
 _assert_eq "ledger: without the project's file it refuses" "unrouted" "$(decide apps/a.sh "")"
@@ -192,11 +194,33 @@ done
 _assert_eq "ledger: a wide pattern still covers a document" "ok" "$(decide notes/x.md "$TMP/wide.json")"
 _assert_eq "ledger: paths are compared tidied" "ok" "$(decide apps/b.sh "$TMP/wide.json")"
 _assert_eq "ledger: null is no reason" "unrouted" "$(decide apps/c.sh "$TMP/wide.json")"
-# A file one suite takes says nothing about its neighbour.
+# A file one suite takes says nothing about its neighbour, but what cannot run
+# is only listed.
 ALSO=fx_engine/x.sh
 _assert_eq "each file needs its own cover" "unrouted" "$(decide apps/zz.sh "$TMP/own.json")"
 _assert_eq "each file: covered is fine" "ok" "$(decide apps/a.sh "$TMP/own.json")"
+for f in README.md notes.rst LICENSE img/a.png engine/manifest.json docs/dev/repo-root-classification.md; do
+  _assert_eq "beside code: $f only listed" "ok" "$(decide "$f" "")"
+done
+for f in tools/x.sh CLAUDE.md docs/AGENTS.md agents/a.md commands/c.md skills/s/SKILL.md \
+  x/spawn_templates/t.md docs/prompt-main.txt .github/notes.md img/.x/a.png requirements.txt a.svg x.json; do
+  _assert_eq "beside code: $f needs cover" "unrouted" "$(decide "$f" "")"
+done
 ALSO=""
+_assert_eq "documents only: as before" "unrouted" "$(decide README.md "")"
+
+# Links are compared by where they lead.
+mkdir -p "$W/notes"
+ln -s ../scripts/local/router.sh "$W/notes/link.md"
+_assert_eq "ledger: a link to a hook is not covered" "unrouted" "$(decide notes/link.md "$TMP/wide.json")"
+rm "$W/notes/link.md"
+cp "$W/scripts/local/router.sh" "$W/apps/real-router.sh"
+ln -s ../../apps/real-router.sh "$W/scripts/local/linked.sh"
+hooks '{"test_router":"scripts/local/linked.sh"}'
+run_tests apps/a.txt apps/real-router.sh
+_assert_eq "router: the target of its link is itself ($OUT)" "project-router null" \
+  "$(suite_of apps/a.txt) $(suite_of apps/real-router.sh)"
+rm "$W/scripts/local/linked.sh" "$W/apps/real-router.sh"
 
 echo '{' >"$TMP/broken.json"
 _assert_eq "ledger: a broken one covers nothing" "unrouted" "$(decide apps/a.sh "$TMP/broken.json")"

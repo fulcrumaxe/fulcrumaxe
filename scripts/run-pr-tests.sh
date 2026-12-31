@@ -550,8 +550,9 @@ fi
 # the project's own test command. Never an engine file, the config or itself.
 _router_takes() {
   [ -n "${_ROUTER_CLAIMS[$1]:-}" ] || return 1
-  if _is_engine_owned "$1" || [ "$1" = .autonomous-team/config.json ] ||
-     [ "$_ROUTER_ROOT/$1" = "$ROUTER" ]; then
+  if _is_engine_owned "$1" ||
+     ! ph_differs "$_ROUTER_ROOT/$1" "$_ROUTER_ROOT/.autonomous-team/config.json" ||
+     ! ph_differs "$_ROUTER_ROOT/$1" "$ROUTER"; then
     return 1
   fi
   case "$2" in
