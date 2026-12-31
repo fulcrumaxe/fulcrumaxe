@@ -238,6 +238,14 @@ if sys.argv[sys.argv.index("--discussion") + 1] == "4001":
     print("3.5000" if "--total" in sys.argv else "| Role | Estimate |\n|---|---|\n| fixture | \\$3.50 |")
 PY
 
+  # The project's own post-merge script (docs/project-hooks.md).
+  if [[ -n "${MOCK_PROJECT_HOOK:-}" ]]; then
+    mkdir -p "$tmpdir/local/post-merge.d"
+    printf '{"project_hooks":{"post_merge_dir":"local/post-merge.d"}}\n' > "$tmpdir/.autonomous-team/config.json"
+    printf 'echo "own hook: pr=$FX_MERGED_PR pushed=$FX_SYNC_PUSHED pull=$FX_MAIN_PULL"\nexit 7\n' \
+      > "$tmpdir/local/post-merge.d/x.sh"
+  fi
+
   mkdir -p "$tmpdir/mockbin"
   local gh_call_log="$tmpdir/gh-calls.txt"
   : > "$gh_call_log"
@@ -388,6 +396,13 @@ if grep -qF -- 'addDiscussionComment(input:{discussionId:"D_disc4001id"' "$FIXED
 else
   fail "fixed: cost_comment mutation call not found — cannot check for --repo"
 fi
+
+# ── The project's own script runs after the pull, and its failure is only said ─
+MOCK_PROJECT_HOOK=1 run_hook_fixture "$HOOK" "$FIXTURE_ROOT/own" --discussion 4001
+assert_log_contains "own script: runs with what the sync and the pull did" \
+  "own hook: pr=4242 pushed=no pull=" "$FIXTURE_ROOT/own/output.txt"
+assert_log_contains "own script: its failure is said" "x.sh failed (exit 7" "$FIXTURE_ROOT/own/output.txt"
+assert_log_contains "own script: the hook goes on to the end" "0" "$FIXTURE_ROOT/own/rc.txt"
 
 # ── Without --discussion, a PR that only mentions Discussions counts for none ─
 run_hook_fixture "$HOOK" "$FIXTURE_ROOT/mentioned"

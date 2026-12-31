@@ -1045,6 +1045,12 @@ python3 -I "$REPO_ROOT/scripts/lib/project_test_command.py" "$OWN_ROOT" check ||
 python3 -I "$REPO_ROOT/scripts/lib/code_copy.py" "$OWN_ROOT" --behind || true
 # Two repositories: one line while the plans repository lacks the engine's settings.
 python3 -I "$REPO_ROOT/scripts/lib/two_repo_gate.py" missing "$OWN_ROOT" || true
+# The project's own start-of-day scripts (docs/project-hooks.md). They only report.
+if [ -f "$SCRIPT_DIR/lib/project-hooks.sh" ]; then
+  # shellcheck source=scripts/lib/project-hooks.sh
+  source "$SCRIPT_DIR/lib/project-hooks.sh"
+  if _HOOKS_ROOT="$(ph_root)"; then ph_run_dir "$_HOOKS_ROOT" start_the_day_dir start-the-day; fi
+fi
 echo "Merging a pull request: after review and green CI the Team Lead runs gate1-invoke.sh --pr N once (it runs that code on this computer), then merge-and-hook.sh."
 
 echo ""

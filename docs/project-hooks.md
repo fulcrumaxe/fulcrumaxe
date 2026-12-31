@@ -1,0 +1,71 @@
+# What a project can add to the engine's steps
+
+A project sometimes needs a step of its own that an engine update must not
+overwrite. It keeps the script in its own tree and names it in
+`.autonomous-team/config.json`:
+
+```json
+"project_hooks": {
+  "test_router": "scripts/local/route-tests.sh",
+  "post_merge_dir": "scripts/local/post-merge.d",
+  "start_the_day_dir": "scripts/local/start-the-day.d",
+  "routing_ledger": "scripts/local/routing-ledger.json",
+  "timeout_seconds": 300
+}
+```
+
+Every path is inside the project. The setting and the file are read from the
+main checkout, never from the tree of the pull request under test. A setting
+that is left out is off.
+
+| Setting | Kind | If it fails, or is named and missing |
+|---|---|---|
+| `test_router` | check | the test run is refused |
+| `plane_mirror_scan_hook` | check | the push is refused |
+| `post_merge_dir` | report | said, and the run goes on |
+| `start_the_day_dir` | report | said, and the run goes on |
+| `routing_ledger` | report | said; only the engine's ledger counts |
+
+`timeout_seconds` (1 to 3600, default 300) bounds the router's `route` call and
+each script in the two folders.
+
+## test_router
+
+`bash <script> route <list-file>` runs in the main checkout. The list file holds
+the changed paths, one per line; the script prints the ones it has tests for.
+`bash <script> run <tree> <list-file>` then runs those tests in `<tree>` and
+exits non-zero if they fail (time limit: `RUN_PR_TESTS_PROJECT_TIMEOUT`, 900).
+
+The router adds coverage and replaces none. It can take a file that no engine
+suite claims, or one that was going to the project's test command; when it takes
+all of those, that command is not run. It cannot take an engine file,
+`config.json` or itself.
+
+## The scan hook
+
+`plane_mirror_scan_hook`, a top-level setting, is an extra check before a push
+in a project that mirrors a public repository: see
+[two-repositories.md](two-repositories.md#the-scan-hook).
+
+## post_merge_dir
+
+Every `*.sh` in the folder, in name order, after the merge and after the main
+checkout was pulled. It may run again when the post-merge hook is run again.
+
+| Variable | Meaning |
+|---|---|
+| `FX_MERGED_PR`, `FX_MERGED_PLANE` | what was merged |
+| `FX_SYNC_PUSHED` | `yes` if the mirror sync pushed to private main; `no`; `unknown` if an earlier run did that step |
+| `FX_SYNC_FROM`, `FX_SYNC_TO` | private main before and after that push |
+| `FX_MAIN_PULL` | `ok`, `failed` or `unknown` |
+
+## start_the_day_dir
+
+Every `*.sh` in the folder, at the end of `start-the-day.sh`.
+
+## routing_ledger
+
+The same shape as `scripts/ci/gate1-routing-ledger.json`, added to it: `ledger`
+maps an exact path to why it needs no test. It may also hold `patterns`, a glob
+to a reason, which covers only `.md`, `.json` and `.txt` files outside
+`scripts/`. A `.py` file is never covered.

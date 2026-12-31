@@ -111,6 +111,24 @@ _g1rc_ledger_path() {
   printf '%s' "${GATE1_RECEIPT_LEDGER_PATH:-$_G1RC_SCRIPT_DIR/../ci/gate1-routing-ledger.json}"
 }
 
+# The project's own ledger (project_hooks.routing_ledger in the trusted main
+# checkout), added to the engine's. Nothing if there is none; a setting that
+# cannot be used is said and counts as none, which only refuses more.
+_g1rc_project_ledger() {
+  local root path rc=0
+  [[ -f "$_G1RC_SCRIPT_DIR/project-hooks.sh" ]] || return 0
+  # shellcheck source=scripts/lib/project-hooks.sh
+  source "$_G1RC_SCRIPT_DIR/project-hooks.sh"
+  root="$(ph_root)" || return 0
+  path="$(ph_path "$root" routing_ledger)" || rc=$?
+  [[ "$rc" -ne 1 ]] || return 0
+  if [[ "$rc" -ne 0 || ! -f "$path" ]]; then
+    echo "[gate1-receipt] WARNING: project_hooks.routing_ledger names no file that can be used; only the engine's ledger counts" >&2
+    return 0
+  fi
+  printf '%s' "$path"
+}
+
 _g1rc_pr_body() {
   local pr="$1" repo="$2" mock="GATE1_RECEIPT_PR_BODY_${pr}"
   if [ -n "${!mock:-}" ]; then
@@ -195,11 +213,13 @@ PYEOF
 # lines back).
 _g1rc_decide() {
   python3 - "$@" <<'PYEOF'
+import fnmatch
 import json
 import re
 import sys
 
 raw, pr, head_sha, ledger_path, pr_body, repo = sys.argv[1:7]
+project_ledger_path = sys.argv[7] if len(sys.argv) > 7 else ""
 
 
 def emit(state, reason):
@@ -424,6 +444,27 @@ try:
 except Exception:
     ledger = {}
 
+# The project's own: exact entries as above, and "patterns" (glob to reason) for
+# documents and settings only, never anything that can be run.
+patterns = {}
+if project_ledger_path:
+    try:
+        with open(project_ledger_path) as f:
+            own = json.load(f)
+        ledger = {**own.get("ledger", {}), **ledger}
+        patterns = dict(own.get("patterns", {}))
+    except Exception:
+        print("[gate1-receipt] WARNING: the project's routing ledger cannot be read; "
+              "only the engine's counts", file=sys.stderr)
+
+
+def covered_by_pattern(path):
+    if (path.startswith(("/", "scripts/")) or ".." in path.split("/")
+            or not path.endswith((".md", ".json", ".txt"))):
+        return False
+    return any(str(why).strip() and fnmatch.fnmatchcase(path, glob) for glob, why in patterns.items())
+
+
 null_entries = [r for r in routing if r.get("suite") is None]
 real_entries = [r for r in routing if r.get("suite") is not None]
 all_null = len(real_entries) == 0
@@ -433,7 +474,7 @@ if all_null and null_entries:
     for r in null_entries:
         path = r.get("file", "")
         reason = ledger.get(path)
-        if not reason or not str(reason).strip():
+        if (not reason or not str(reason).strip()) and not covered_by_pattern(path):
             unledgered.append(path)
     if unledgered:
         emit(
@@ -528,7 +569,7 @@ gate1_receipt_check() {
 
   local ledger_path result state reason
   ledger_path="$(_g1rc_ledger_path)"
-  result="$(_g1rc_decide "$receipt_json" "$pr" "$head_sha" "$ledger_path" "$body" "$repo")"
+  result="$(_g1rc_decide "$receipt_json" "$pr" "$head_sha" "$ledger_path" "$body" "$repo" "$(_g1rc_project_ledger)")"
   state="$(printf '%s\n' "$result" | sed -n '1p')"
   reason="$(printf '%s\n' "$result" | sed -n '2,$p')"
 
