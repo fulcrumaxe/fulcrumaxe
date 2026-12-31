@@ -42,6 +42,16 @@ def status_line(*, blocked=None, status="SPEC_READY", order="blocked-first"):
     return "<!-- " + " ".join(p for p in parts if p) + " -->"
 
 
+def spec_ready_body(*, blocked=None, status="SPEC_READY"):
+    """``status_line()`` plus a declared file list (D#21's spawn gate).
+
+    These BLOCKED-BY tests exercise ``partition_spec_ready`` and need to clear
+    the "no file list" gate on a Spec that has nothing else to say, so their
+    fixture bodies use this instead of a bare ``status_line()``.
+    """
+    return status_line(blocked=blocked, status=status) + "\n\n```py acceptance/placeholder.py\n```\n"
+
+
 # ---------------------------------------------------------------------------
 # Item 1 — parse the field
 # ---------------------------------------------------------------------------
@@ -345,9 +355,9 @@ def test_selector_makes_one_round_trip_for_a_whole_batch():
     """The selector-level entry point: many Discussions, still one fetch."""
     calls = []
     discussions = [
-        {"number": 1746, "title": "a", "body": status_line(blocked="#1691,#1750,#1771")},
-        {"number": 1748, "title": "b", "body": status_line(blocked="D#1746")},
-        {"number": 1761, "title": "c", "body": status_line()},
+        {"number": 1746, "title": "a", "body": spec_ready_body(blocked="#1691,#1750,#1771")},
+        {"number": 1748, "title": "b", "body": spec_ready_body(blocked="D#1746")},
+        {"number": 1761, "title": "c", "body": spec_ready_body()},
         {"number": 1900, "title": "d", "body": "<!-- STATUS:DISCUSSING SINCE:X -->"},
     ]
     r = BlockerResolver(
@@ -370,7 +380,7 @@ def test_selector_makes_one_round_trip_for_a_whole_batch():
 def test_no_blocked_by_is_backward_compatible():
     """A body with no BLOCKED-BY behaves exactly as before — and fetches nothing."""
     calls = []
-    discussions = [{"number": 1761, "title": "c", "body": status_line()}]
+    discussions = [{"number": 1761, "title": "c", "body": spec_ready_body()}]
     r = BlockerResolver(fetcher=fetcher(counter=calls))
     ready, blocked = partition_spec_ready(discussions, resolver=r)
     assert [d["number"] for d in ready] == [1761]
@@ -399,7 +409,8 @@ def test_space_after_comma_still_honours_the_second_ref():
         {
             "number": 1761,
             "title": "parked",
-            "body": "<!-- STATUS:SPEC_READY BLOCKED-BY:#1691, D#1746 SINCE:X -->\n\nSpec.\n",
+            "body": "<!-- STATUS:SPEC_READY BLOCKED-BY:#1691, D#1746 SINCE:X -->\n\n"
+            "```py acceptance/placeholder.py\n```\n",
         }
     ]
     r = BlockerResolver(
@@ -440,7 +451,7 @@ def test_resolution_failure_costs_one_fetch_for_the_whole_batch():
         raise TimeoutError("gh api graphql timed out")
 
     discussions = [
-        {"number": 1700 + i, "title": str(i), "body": status_line(blocked=f"#{1800 + i}")}
+        {"number": 1700 + i, "title": str(i), "body": spec_ready_body(blocked=f"#{1800 + i}")}
         for i in range(5)
     ]
     ready, blocked = partition_spec_ready(discussions, resolver=BlockerResolver(fetcher=boom))

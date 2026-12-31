@@ -12,10 +12,10 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1984 |
-| project | 421 |
-| unclear | 1311 |
-| files | 700 |
+| engine | 1989 |
+| project | 423 |
+| unclear | 1312 |
+| files | 702 |
 
 | File | engine | project | unclear |
 |---|---|---|---|
@@ -360,6 +360,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/telemetry-erase.sh | 4 | 0 | 1 |
 | scripts/test-auto-plan.sh | 3 | 0 | 0 |
 | scripts/test-spawn-agent-exit-trap.sh | 7 | 0 | 1 |
+| scripts/tests/test_auto_plan_exported_out.py | 2 | 2 | 0 |
 | scripts/tests/test_event_id_containment.py | 3 | 0 | 0 |
 | scripts/tests/test_hook_event_init_failure_reporting.py | 2 | 0 | 0 |
 | scripts/tests/test_pre_spawn_card_check.py | 2 | 1 | 0 |
@@ -509,7 +510,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_loop_merge_receipt.sh | 0 | 0 | 2 |
 | tests/test_loop_merge_sha_pin.sh | 3 | 0 | 4 |
 | tests/test_loop_metrics_path.sh | 7 | 2 | 3 |
-| tests/test_loop_phased_step5.sh | 10 | 0 | 33 |
+| tests/test_loop_phased_step5.sh | 11 | 0 | 33 |
 | tests/test_loop_preflight.sh | 3 | 0 | 0 |
 | tests/test_loop_snapshot_interpreter.py | 2 | 0 | 0 |
 | tests/test_memory_triage.sh | 5 | 0 | 1 |
@@ -591,6 +592,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_pytest_baseline.sh | 6 | 0 | 1 |
 | tests/test_quality_gate_errors.sh | 2 | 1 | 1 |
 | tests/test_quality_scorer_gate.py | 2 | 0 | 0 |
+| tests/test_read_discussion.sh | 2 | 0 | 1 |
 | tests/test_reap_spawn_budget.sh | 2 | 0 | 7 |
 | tests/test_reap_worktrees_throttle.sh | 3 | 0 | 2 |
 | tests/test_reaper_auto_triage.sh | 4 | 0 | 4 |

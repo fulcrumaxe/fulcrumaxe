@@ -337,6 +337,22 @@ def format_reasons(blocked: list[tuple[str, str]]) -> str:
     return "; ".join(f"{ref} ({reason})" for ref, reason in blocked)
 
 
+# A SPEC_READY Discussion whose Spec names no files is not spawnable — an
+# executor given no declared scope has nothing to check its diff against, and
+# an empty file list is exactly how an epic (or any Discussion the PM never
+# broke into files) reads today. How epics get marked or split (TYPE:EPIC,
+# child Discussions, ...) is undecided; this gate does not guess at that. It
+# only answers the question extract_file_list already answers: did the Spec
+# name any files at all.
+#
+# Pinned verbatim by the D#21 Spec (acceptance criterion 2) so tools can grep
+# it — do not reword without a correction comment on D#21.
+NO_FILE_LIST_REASON = (
+    "no file scope — Spec declares no acceptance_files or file-headed code "
+    "blocks; not spawnable as one task"
+)
+
+
 def partition_spec_ready(discussions: Iterable[dict], resolver: Optional[BlockerResolver] = None):
     """Split raw Discussion nodes into (spawnable, blocked).
 
@@ -349,14 +365,26 @@ def partition_spec_ready(discussions: Iterable[dict], resolver: Optional[Blocker
     it, so the two cannot drift apart — which is the failure D#1755 was filed
     about. One shared resolver across the whole batch keeps this to a single
     round trip per iteration.
+
+    A Discussion with no declared file list (``extract_file_list`` returns
+    ``[]``) is reported as blocked with ``NO_FILE_LIST_REASON``, the same way
+    an unresolved ``BLOCKED-BY`` ref is reported — never silently dropped
+    (D#21). Unlike an earlier draft of this gate, a zero-file Discussion is
+    NOT excluded from BLOCKED-BY resolution: its refs still join the batch, so
+    a Discussion that is both BLOCKED-BY an open ref and has zero files
+    reports both reasons, joined the same way ``format_reasons`` joins
+    multiple refs. This costs no extra round trip — the batch is still
+    resolved with exactly one call, whether or not any candidate also fails
+    the file-scope check.
     """
     from fx_engine.discussion_status import is_spec_ready  # noqa: PLC0415
+    from fx_engine.spec_file_list import extract_file_list  # noqa: PLC0415
 
     resolver = resolver or BlockerResolver()
-    candidates = [
-        (d, extract_blocked_by(d.get("body", "")))
-        for d in discussions
-        if is_spec_ready(d.get("body", ""))
+    spec_ready = [d for d in discussions if is_spec_ready(d.get("body", ""))]
+
+    candidates: list[tuple[dict, list[str]]] = [
+        (d, extract_blocked_by(d.get("body", ""))) for d in spec_ready
     ]
 
     # Resolve every ref in the batch with one call, then answer each Discussion
@@ -371,11 +399,17 @@ def partition_spec_ready(discussions: Iterable[dict], resolver: Optional[Blocker
     all_refs = [ref for _, refs in candidates for ref in refs]
     reason_by_ref = dict(resolver.unresolved(all_refs)) if all_refs else {}
 
-    ready, blocked = [], []
+    ready = []
+    blocked: list[tuple[int, str]] = []
     for d, refs in candidates:
         outstanding = [(ref, reason_by_ref[ref]) for ref in refs if ref in reason_by_ref]
+        reasons: list[str] = []
         if outstanding:
-            blocked.append((d.get("number", 0), format_reasons(outstanding)))
+            reasons.append(format_reasons(outstanding))
+        if not extract_file_list(d.get("body", "")):
+            reasons.append(NO_FILE_LIST_REASON)
+        if reasons:
+            blocked.append((d.get("number", 0), "; ".join(reasons)))
         else:
             ready.append({"number": d.get("number", 0), "title": d.get("title", "")})
     return ready, blocked

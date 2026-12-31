@@ -518,6 +518,9 @@ CI_GATE_UNVERIFIED_MERGE_KIND="ci_gate_unverified_merge"
 # per the Spec's documented fallback choice.
 CI_MAX_WAIT_SECONDS="${CI_MAX_WAIT_SECONDS:-1200}"
 CI_POLL_INTERVAL="${CI_POLL_INTERVAL:-25}"
+# How long every pending check must have stayed `queued` before the wait loop
+# says that nothing is picking the jobs up. A message only.
+CI_QUEUED_WARN_SECONDS="${CI_QUEUED_WARN_SECONDS:-300}"
 
 CI_STATUS_FAIL_REASON=""
 CI_STATUS_FAILING_CHECKS=""
@@ -999,6 +1002,9 @@ def _surviving_candidates(entries, name):
 _GENERATED_CHECK = "fulcrumaxe-ci / test"
 
 missing, pending, failing, did_not_run = [], [], [], []
+# Whether every pending check is still `queued` (nothing has picked it up).
+# It only feeds a message in the wait loop, never STATUS.
+queued_only = True
 for name in required:
     entries = by_name.get(name)
     if entries and name == _GENERATED_CHECK:
@@ -1014,6 +1020,7 @@ for name in required:
         continue
     elif bucket == "pending":
         pending.append(name)
+        queued_only = queued_only and worst.get("status") == "queued"
     elif bucket == "did_not_run":
         did_not_run.append((name, worst.get("html_url") or ""))
     else:
@@ -1058,6 +1065,7 @@ elif pending:
     print("REASON=required check(s) still pending: " + ",".join(pending))
     print("FAILING=")
     print("URL=")
+    print("QUEUED_ONLY=" + ("1" if queued_only else "0"))
 else:
     print("STATUS=pass")
     print("REASON=")
@@ -1107,10 +1115,14 @@ check_ci_status() {
     [ "$max_iters" -lt 1 ] && max_iters=1
   fi
 
+  # The iteration the current queued-only streak began on; empty when none.
+  local queued_since="" queued_warned=0
+
   local i
   for (( i = 1; i <= max_iters; i++ )); do
     local sha="${CI_STATUS_PIN:-}"
-    [ -n "$sha" ] || sha="$(_ci_fetch_head_sha "$pr" "$repo")"
+    # `|| sha=""`: under `set -e` a failed read must reach the refusal below.
+    [ -n "$sha" ] || sha="$(_ci_fetch_head_sha "$pr" "$repo")" || sha=""
     if [ -z "$sha" ]; then
       CI_STATUS_STATE="fail"
       CI_STATUS_FAIL_REASON="could not resolve head SHA for PR #$pr (gh pr view failed)"
@@ -1153,14 +1165,16 @@ check_ci_status() {
       return 1
     fi
 
-    local result status="" reason="" failing="" url=""
-    result="$(printf '%s' "$raw" | _ci_evaluate "${CI_REQUIRED_SET[@]}")"
+    local result status="" reason="" failing="" url="" queued_only="0"
+    # An evaluator that dies leaves status empty, which the `*)` arm refuses.
+    result="$(printf '%s' "$raw" | _ci_evaluate "${CI_REQUIRED_SET[@]}")" || result=""
     while IFS='=' read -r k v; do
       case "$k" in
-        STATUS)  status="$v" ;;
-        REASON)  reason="$v" ;;
-        FAILING) failing="$v" ;;
-        URL)     url="$v" ;;
+        STATUS)      status="$v" ;;
+        REASON)      reason="$v" ;;
+        FAILING)     failing="$v" ;;
+        URL)         url="$v" ;;
+        QUEUED_ONLY) queued_only="$v" ;;
       esac
     done <<< "$result"
 
@@ -1207,6 +1221,15 @@ check_ci_status() {
         ;;
       pending)
         CI_STATUS_STATE="pending"
+        if [ "$queued_only" = "1" ]; then
+          [ -n "$queued_since" ] || queued_since="$i"
+          if [ "$queued_warned" -eq 0 ] && [ $(( (i - queued_since) * CI_POLL_INTERVAL )) -ge "$CI_QUEUED_WARN_SECONDS" ]; then
+            echo "[ci-status] no runner is picking up jobs — every pending check is still queued; check the repository's runners" >&2
+            queued_warned=1
+          fi
+        else
+          queued_since=""
+        fi
         if [ "$wait_mode" = "--wait" ] && [ "$i" -lt "$max_iters" ]; then
           CI_STATUS_FAIL_REASON="$reason"
           sleep "$CI_POLL_INTERVAL"
@@ -1214,6 +1237,9 @@ check_ci_status() {
         fi
         if [ "$wait_mode" = "--wait" ]; then
           CI_STATUS_FAIL_REASON="CI wait timed out after ${CI_MAX_WAIT_SECONDS}s — $reason"
+          if [ "$queued_warned" -eq 1 ] && [ "$queued_only" = "1" ]; then
+            CI_STATUS_FAIL_REASON="$CI_STATUS_FAIL_REASON — no runner picked up the job"
+          fi
         else
           CI_STATUS_FAIL_REASON="$reason"
         fi

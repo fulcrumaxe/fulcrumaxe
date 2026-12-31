@@ -67,18 +67,18 @@ _require_plan_code_repo() {
 today_merged_prs() {
   local date="$1"
   local yesterday="$2"
-  local out
+  local _ap_resp
   _require_plan_code_repo "merged PRs" || return
-  out=$(gh pr list \
+  _ap_resp=$(gh pr list \
     --repo "$CODE_REPO" \
     --state merged \
     --search "merged:>=${yesterday} merged:<${date}" \
     --json number,title,mergedAt \
     --limit 50 \
-    2>&1) || { echo "- (data source unavailable: gh pr list merged — $out)"; return; }
+    2>&1) || { echo "- (data source unavailable: gh pr list merged — $_ap_resp)"; return; }
 
   local count
-  count=$(echo "$out" | python3 -c "import json,sys; prs=json.load(sys.stdin); print(len(prs))" 2>/dev/null || echo 0)
+  count=$(echo "$_ap_resp" | python3 -c "import json,sys; prs=json.load(sys.stdin); print(len(prs))" 2>/dev/null || echo 0)
   if [[ "$count" -eq 0 ]]; then
     echo "- (no PRs merged on ${yesterday})"
     return
@@ -86,29 +86,37 @@ today_merged_prs() {
 
   echo "| PR | Title | Verdict |"
   echo "|---|---|---|"
-  echo "$out" | python3 -c "
+  local _ap_errfile _ap_table _ap_rc
+  _ap_errfile=$(mktemp)
+  _ap_table=$(echo "$_ap_resp" | python3 -c "
 import json, sys
 prs = json.load(sys.stdin)
 for p in sorted(prs, key=lambda x: x.get('number', 0)):
     title = p['title'][:70].replace('|', '\\\\|')
-    print(f\"| #{p['number']} | {title} | |\")" 2>/dev/null \
-    || echo "- (parse error reading merged PRs)"
+    print(f\"| #{p['number']} | {title} | |\")" 2>"$_ap_errfile")
+  _ap_rc=$?
+  if [[ $_ap_rc -eq 0 ]]; then
+    echo "$_ap_table"
+  else
+    echo "- (parse error reading merged PRs: $(tail -1 "$_ap_errfile"))"
+  fi
+  rm -f "$_ap_errfile"
 }
 
 today_new_discussions() {
   local date="$1"
   local threshold="${date}T00:00:00Z"
-  local out
-  out=$(gh api graphql -f query="query {
+  local _ap_resp
+  _ap_resp=$(gh api graphql -f query="query {
     repository(owner:\"$REPO_OWNER\", name:\"$REPO_NAME\") {
       discussions(first:50, orderBy:{field:CREATED_AT, direction:DESC}) {
         nodes { number title createdAt }
       }
     }
-  }" 2>&1) || { echo "- (data source unavailable: discussions GraphQL — $out)"; return; }
+  }" 2>&1) || { echo "- (data source unavailable: discussions GraphQL — $_ap_resp)"; return; }
 
   local items
-  items=$(echo "$out" | python3 -c "
+  items=$(echo "$_ap_resp" | python3 -c "
 import json, sys
 data = json.load(sys.stdin)
 nodes = data.get('data', {}).get('repository', {}).get('discussions', {}).get('nodes', [])
@@ -154,20 +162,21 @@ latest_run_analyst_findings() {
 }
 
 spec_ready_backlog() {
-  local out
-  out=$(gh api graphql -f query="query {
+  local _ap_resp
+  _ap_resp=$(gh api graphql -f query="query {
     repository(owner:\"$REPO_OWNER\", name:\"$REPO_NAME\") {
       discussions(first:50, states:OPEN) {
         nodes { number title body }
       }
     }
-  }" 2>&1) || { echo "- (data source unavailable: spec_ready GraphQL — $out)"; return; }
+  }" 2>&1) || { echo "- (data source unavailable: spec_ready GraphQL — $_ap_resp)"; return; }
 
-  local items
+  local _ap_errfile _ap_items _ap_rc
+  _ap_errfile=$(mktemp)
   # Uses the same shared parse as the loop selector, so this report cannot claim
   # a Discussion is ready that the selector would refuse (D#1755). Blocked ones
   # are listed as blocked rather than counted as ready or dropped.
-  items=$(echo "$out" | python3 -c '
+  _ap_items=$(echo "$_ap_resp" | python3 -c '
 import json, sys
 sys.path.insert(0, sys.argv[1])
 from fx_engine.blocked_by import partition_spec_ready
@@ -186,28 +195,35 @@ if blocked:
     print(f"**{len(blocked)} SPEC_READY but BLOCKED (not spawnable):**")
     for num, reasons in blocked[:20]:
         print(f"- D#{num}: blocked by {reasons}")
-' "$REPO_ROOT" 2>/dev/null || echo "- (parse error reading SPEC_READY backlog)")
-
-  echo "$items"
+' "$REPO_ROOT" 2>"$_ap_errfile")
+  _ap_rc=$?
+  if [[ $_ap_rc -eq 0 ]]; then
+    echo "$_ap_items"
+  else
+    echo "- (parse error reading SPEC_READY backlog: $(tail -1 "$_ap_errfile"))"
+  fi
+  rm -f "$_ap_errfile"
 }
 
 open_prs() {
-  local out
+  local _ap_resp
   _require_plan_code_repo "open PRs" || return
-  out=$(gh pr list \
+  _ap_resp=$(gh pr list \
     --repo "$CODE_REPO" \
     --state open \
     --json number,title,labels \
     --limit 30 \
-    2>&1) || { echo "- (data source unavailable: open PRs — $out)"; return; }
+    2>&1) || { echo "- (data source unavailable: open PRs — $_ap_resp)"; return; }
 
   local count
-  count=$(echo "$out" | python3 -c "import json,sys; print(len(json.load(sys.stdin)))" 2>/dev/null || echo 0)
+  count=$(echo "$_ap_resp" | python3 -c "import json,sys; print(len(json.load(sys.stdin)))" 2>/dev/null || echo 0)
   if [[ "$count" -eq 0 ]]; then
     echo "- (no open PRs)"
     return
   fi
-  echo "$out" | python3 -c "
+  local _ap_errfile _ap_list _ap_rc
+  _ap_errfile=$(mktemp)
+  _ap_list=$(echo "$_ap_resp" | python3 -c "
 import json, sys
 prs = json.load(sys.stdin)
 for p in sorted(prs, key=lambda x: x.get('number', 0)):
@@ -215,7 +231,14 @@ for p in sorted(prs, key=lambda x: x.get('number', 0)):
     flags = ' '.join(f'[{l[:18]}]' for l in labels if 'review' in l or 'needs' in l)
     title = p['title'][:70].replace('|', '\\\\|')
     print(f\"- #{p['number']}: {title} {flags}\".rstrip())
-" 2>/dev/null || echo "- (parse error reading open PRs)"
+" 2>"$_ap_errfile")
+  _ap_rc=$?
+  if [[ $_ap_rc -eq 0 ]]; then
+    echo "$_ap_list"
+  else
+    echo "- (parse error reading open PRs: $(tail -1 "$_ap_errfile"))"
+  fi
+  rm -f "$_ap_errfile"
 }
 
 # ── Collect data ──────────────────────────────────────────────────────────────

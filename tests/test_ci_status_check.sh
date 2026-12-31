@@ -240,6 +240,24 @@ assert_exit_1 "CS-6b: in-progress required check blocked, not merged" "$RC"
 unset CI_STATUS_OVERRIDE_20006 CI_STATUS_HEAD_SHA_20006
 
 echo ""
+echo "=== CS-6b2: every pending check still queued -> says no runner, still blocked ==="
+QUEUED_RUN="${PENDING_RUN//in_progress/queued}"
+export CI_STATUS_OVERRIDE_20061="$QUEUED_RUN" CI_STATUS_HEAD_SHA_20061="deadbeef61"
+export CI_STATUS_OVERRIDE_20062="$PENDING_RUN" CI_STATUS_HEAD_SHA_20062="deadbeef62"
+OUT=$(CI_QUEUED_WARN_SECONDS=0 CI_MAX_WAIT_SECONDS=1 CI_POLL_INTERVAL=1 _run_status 20061 --wait 2>&1); RC=$?
+assert_exit_1 "CS-6b2: queued checks stay blocked" "$RC"
+assert_contains "CS-6b2: warns that nothing picks the jobs up" "no runner is picking up jobs" "$OUT"
+assert_contains "CS-6b2: the timeout reason says so" "no runner picked up the job" "$OUT"
+OUT=$(CI_QUEUED_WARN_SECONDS=0 CI_MAX_WAIT_SECONDS=1 CI_POLL_INTERVAL=1 _run_status 20062 --wait 2>&1); RC=$?
+assert_exit_1 "CS-6b2: running check stays blocked" "$RC"
+if [[ "$OUT" == *"no runner"* ]]; then
+  echo "  FAIL: CS-6b2: a running check is not reported as unclaimed"; FAIL=$((FAIL + 1))
+else
+  echo "  PASS: CS-6b2: a running check is not reported as unclaimed"; PASS=$((PASS + 1))
+fi
+unset CI_STATUS_OVERRIDE_20061 CI_STATUS_HEAD_SHA_20061 CI_STATUS_OVERRIDE_20062 CI_STATUS_HEAD_SHA_20062
+
+echo ""
 echo "=== CS-6c: simulated gh api error -> hard block ==="
 export CI_STATUS_OVERRIDE_20007="GH_API_ERROR"
 export CI_STATUS_HEAD_SHA_20007="deadbeef07"

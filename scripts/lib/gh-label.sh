@@ -124,7 +124,7 @@ except Exception:
 # Resolves both node ids first — either missing is a real, reported failure.
 _gh_label_graphql_mutate() {
   local mutation="$1" pr="$2" label="$3"
-  local pr_id lbl_id out rc
+  local pr_id lbl_id _gl_out rc
 
   pr_id="$(_gh_label_pr_node_id "$pr")"
   if [[ -z "$pr_id" ]]; then
@@ -138,10 +138,10 @@ _gh_label_graphql_mutate() {
     return 1
   fi
 
-  out=$(gh api graphql -f query="mutation { ${mutation}(input:{labelableId:\"${pr_id}\", labelIds:[\"${lbl_id}\"]}) { clientMutationId } }" 2>&1)
+  _gl_out=$(gh api graphql -f query="mutation { ${mutation}(input:{labelableId:\"${pr_id}\", labelIds:[\"${lbl_id}\"]}) { clientMutationId } }" 2>&1)
   rc=$?
   if [[ $rc -ne 0 ]]; then
-    echo "${mutation}: failed for #${pr}/${label}: ${out}" >&2
+    echo "${mutation}: failed for #${pr}/${label}: ${_gl_out}" >&2
   fi
   return $rc
 }
@@ -230,11 +230,11 @@ apply_label() {
     return $wrc
   fi
 
-  local out rc
-  out=$(gh api -X POST "repos/${_GH_LABEL_REPO}/issues/${pr}/labels" -f "labels[]=${label}" 2>&1)
+  local _gl_out rc
+  _gl_out=$(gh api -X POST "repos/${_GH_LABEL_REPO}/issues/${pr}/labels" -f "labels[]=${label}" 2>&1)
   rc=$?
   if [[ $rc -ne 0 ]]; then
-    echo "apply_label: failed to add '${label}' to #${pr}: ${out}" >&2
+    echo "apply_label: failed to add '${label}' to #${pr}: ${_gl_out}" >&2
   else
     _gh_label_clear_opposites "$pr" "$label"
     _gh_label_emit_gate "$pr" "$label" "$reviewed"
@@ -259,13 +259,13 @@ remove_label() {
     return $?
   fi
 
-  local encoded_label out rc
+  local encoded_label _gl_out rc
   encoded_label=$(printf '%s' "$label" | jq -sRr @uri)
-  out=$(gh api -X DELETE "repos/${_GH_LABEL_REPO}/issues/${pr}/labels/${encoded_label}" 2>&1)
+  _gl_out=$(gh api -X DELETE "repos/${_GH_LABEL_REPO}/issues/${pr}/labels/${encoded_label}" 2>&1)
   rc=$?
-  if [[ $rc -eq 0 || "$out" == *"404"* || "$out" == *"Not Found"* ]]; then
+  if [[ $rc -eq 0 || "$_gl_out" == *"404"* || "$_gl_out" == *"Not Found"* ]]; then
     return 0
   fi
-  echo "remove_label: failed to remove '${label}' from #${pr}: ${out}" >&2
+  echo "remove_label: failed to remove '${label}' from #${pr}: ${_gl_out}" >&2
   return $rc
 }
