@@ -108,6 +108,21 @@ Run as `bash <hook> --commit <sha> --base <sha>` or `bash <hook> --text
 with a time limit (`PLANE_SCAN_HOOK_TIMEOUT` seconds, 300). Exit 0 passes; lines
 starting `WARNING: ` are shown.
 
+## Merging a private pull request by your own step
+
+`merge-and-hook.sh --pr N --plane discussion --check-only` runs every gate and
+merges nothing. It prints one JSON line and exits 0 only when `"ok"` is true:
+
+```json
+{"repo": "owner/private", "pr": 7, "head_sha": "...", "base": "main", "plane": "discussion",
+ "ok": true, "force_flags": [], "gates": {"overlay_only": "passed", "ci": "passed", "...": "..."}}
+```
+
+A gate reads `passed`, `overridden`, `refused` (it ended the run) or `not run`.
+A script of your own that merges after this should name the gates it needs, ask
+that each one says `passed`, and merge `head_sha` only (`gh pr merge
+--match-head-commit`).
+
 ## Not included
 
 `open` does not close and reopen a pull request when no CI run appears for it.
