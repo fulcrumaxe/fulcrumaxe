@@ -701,6 +701,9 @@ jobs:
       - name: A test run without a result leaves no earlier one standing
         run: bash tests/test_gate1_invoke.sh
 
+      - name: The two pytest settings and the plane of a test run
+        run: bash tests/test_gate1_options.sh
+
       - name: The bash loops merge only the commit with a test result
         run: bash tests/test_loop_merge_receipt.sh
 

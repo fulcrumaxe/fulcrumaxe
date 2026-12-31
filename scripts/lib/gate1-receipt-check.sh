@@ -193,6 +193,8 @@ def problem(receipt):
         if entry.get("ground_lost", False) is not False:
             return f"the tree vanished while a test ran: `{command}`"
         code = entry.get("exit_code")
+        if entry.get("skipped", False) is not False:
+            return f"a test was skipped and not run: `{command}` ({_show(entry.get('skip_reason', 'no reason recorded'))})"
         if type(code) is not int or code != 0:
             return f"a test failed: `{command}` exited {_show(json.dumps(code))}"
     if not tests and any(isinstance(r, dict) and r.get("suite") is not None for r in routing):
