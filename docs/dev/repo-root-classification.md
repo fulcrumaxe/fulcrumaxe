@@ -14,7 +14,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 |---|---|
 | engine | 2021 |
 | project | 423 |
-| unclear | 1333 |
+| unclear | 1332 |
 | files | 714 |
 
 | File | engine | project | unclear |
@@ -180,7 +180,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/backfill-agent-runs.sh | 1 | 1 | 0 |
 | scripts/backfill-codex-runs.sh | 1 | 1 | 0 |
 | scripts/backfill-loop-metrics.sh | 1 | 1 | 0 |
-| scripts/bootstrap-deps.sh | 2 | 1 | 6 |
+| scripts/bootstrap-deps.sh | 2 | 1 | 5 |
 | scripts/build-proof-report.sh | 1 | 1 | 7 |
 | scripts/build-public-seed.sh | 6 | 2 | 1 |
 | scripts/capture-proof.sh | 9 | 1 | 1 |
