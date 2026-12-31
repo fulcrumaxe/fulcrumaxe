@@ -1211,6 +1211,28 @@ _cpp_net() {
   "${run[@]}"
 }
 
+# _cpp_plane_lib <script> <arguments> — run a library that sits beside this
+# file. A lone copy (see the header) has none: that is fine unless the project
+# mirrors, where a missing check refuses.
+_cpp_plane_lib() {
+  local lib cfg="${AUTONOMOUS_TEAM_CONFIG:-}" top
+  lib="$(dirname "${BASH_SOURCE[0]}")/$1"
+  shift
+  if [[ -f "$lib" ]]; then
+    bash "$lib" "$@"
+    return
+  fi
+  if [[ -z "$cfg" ]]; then
+    top="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+    [[ -n "$top" ]] && cfg="$top/.autonomous-team/config.json"
+  fi
+  [[ -n "$cfg" && -f "$cfg" ]] || return 0
+  python3 -I -c 'import json,sys; sys.exit(1 if json.load(open(sys.argv[1])).get("plane_mirror") is True else 0)' \
+    "$cfg" 2>/dev/null && return 0
+  _cpp_err "this project mirrors (plane_mirror, or its config cannot be read) and $lib is missing beside this copy — refusing"
+  return 5
+}
+
 
 # _cpp_require_public_parent <remote> <sha> — a push sends the commit and every
 # ancestor the remote does not have, so private history must not be one of them.
@@ -1237,7 +1259,7 @@ _cpp_require_public_parent() {
     fi
   done <<<"$urls"
   # A project that mirrors also pins the host (run, not sourced: see item 12).
-  bash "$(dirname "${BASH_SOURCE[0]}")/plane-parity.sh" push-host "$remote" || return 1
+  _cpp_plane_lib plane-parity.sh push-host "$remote" || return 1
   branch="$(_cpp_default_ref)"; branch="${branch#code-plane/}"
   ref="refs/remotes/${remote}/${branch}"
   if ! _cpp_net fetch --quiet "$remote" "+refs/heads/${branch}:${ref}" 2>/dev/null; then
@@ -1347,7 +1369,7 @@ code_plane_pr_push() {
   rm -f "$list"
   _cpp_check_overlay push "" "${changed[@]}" || return $?
   # A project that mirrors also scans what goes out. Not skipped by --skip-guards.
-  bash "$(dirname "${BASH_SOURCE[0]}")/plane-scan.sh" push "$commit" || return 5
+  _cpp_plane_lib plane-scan.sh push "$commit" || return 5
 
   # Every `build` starts fresh from --target-ref rather than the previous
   # round's commit (see the header comment), so a second round's commit is a

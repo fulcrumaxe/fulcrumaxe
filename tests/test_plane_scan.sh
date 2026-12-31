@@ -32,6 +32,8 @@ EOF
 ON='{"plane_mirror": true, "code_repo": "acme/public"}'
 config() { printf '%s\n' "$1" >"$W/.autonomous-team/config.json"; }
 config "$ON"
+mkdir -p "$W/scripts/ci"
+printf 'private/\tT\nsecret.md\tT\n' >"$W/scripts/ci/publish-denylist.local"
 git -C "$W" init -q -b main
 git -C "$W" add -A
 git -C "$W" commit -qm base
@@ -137,6 +139,50 @@ config "$PUSH_ON"
 push "$SHA"
 _assert_eq "code-plane-pr push: a clean commit goes out" "0" "$RC"
 _assert_eq "code-plane-pr push: to the public repository" "$SHA" "$(pushed)"
+
+# ── the private list ─────────────────────────────────────────────────────────
+for p in private/notes.md Secret.md; do
+  commit_with "$p" 'nothing forbidden in here\n'
+  config "$PUSH_ON"
+  push "$SHA"
+  _assert_eq "private path: $p is refused at push" "5" "$RC"
+  _assert_contains "private path: $p is named" "private path, never published: $p" "$OUT"
+done
+commit_with apps/a.txt 'fine\n'
+config "$PUSH_ON"
+list="$W/scripts/ci/publish-denylist.local"
+cp "$list" "$TMP/list"
+: >"$list"
+scan commit "$SHA" "$BASE"
+_assert_eq "private path: an empty list refuses" "5" "$RC"
+rm "$list"
+scan commit "$SHA" "$BASE"
+_assert_eq "private path: a missing list refuses" "5" "$RC"
+cp "$TMP/list" "$list"
+
+# ── a lone copy, as the header of code-plane-pr.sh allows ────────────────────
+mkdir -p "$TMP/lone"
+cp "$SRC/scripts/lib/code-plane-pr.sh" "$TMP/lone/"
+git -C "$PUB" update-ref -d refs/heads/work
+lone() { RC=0; OUT="$(cd "$W" && bash "$TMP/lone/code-plane-pr.sh" push --remote code-plane --branch work --commit "$1" --skip-guards test 2>&1)" || RC=$?; }
+commit_with apps/a.txt 'fine\n'
+config "$PUSH_ON"
+lone "$SHA"
+_assert_eq "lone copy: a mirroring project is refused" "1" "$RC"
+_assert_eq "lone copy: and nothing is pushed" "none" "$(pushed)"
+config '{"code_repo": "acme/public"}'
+lone "$SHA"
+_assert_eq "lone copy: pushes when mirroring is off" "0" "$RC"
+_assert_eq "lone copy: the commit is there" "$SHA" "$(pushed)"
+
+# ── warnings of the project's own scan ───────────────────────────────────────
+commit_with apps/a.txt 'fine\n'
+printf 'echo "WARNING: a word about money at a.txt:1"; echo "quiet line"\n' >"$W/notes/scan.sh"
+config "$HOOKED"
+scan commit "$SHA" "$BASE"
+_assert_eq "warnings: a passing scan still passes" "0" "$RC"
+_assert_contains "warnings: are shown" "WARNING: a word about money at a.txt:1" "$OUT"
+_assert_not_contains "warnings: nothing else of its output is" "quiet line" "$OUT"
 
 rm "$W/scripts/check-forbidden-identifiers.sh"
 config "$ON"

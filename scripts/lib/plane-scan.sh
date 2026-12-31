@@ -8,7 +8,8 @@
 #                                           the parent, only when the project
 #                                           mirrors (plane_mirror); else nothing
 #
-# Checks: merge-conflict markers (commit), the forbidden-identifier rules, and
+# Checks: no path on the private list (commit, in a project that mirrors),
+# merge-conflict markers (commit), the forbidden-identifier rules, and
 # the project's own scan if config.json names one in "plane_mirror_scan_hook"
 # (a path inside the project, run with --commit SHA --base SHA, or --text
 # label=file ...). A scan that is missing or cannot run refuses.
@@ -49,12 +50,43 @@ _ps_conflict_markers() {
   fi
 }
 
-# _ps_run <what> <command...> — show a scan's output only when it refuses.
+# A path on the private list (scripts/ci/publish-denylist.local, the list the
+# parity check uses) never goes out, whatever it holds. Case is ignored. A list
+# that is missing, empty or malformed refuses.
+_ps_private_paths() {
+  local root path entry lower hit=0 listed
+  pp_mirror_on || return 0
+  root="$(fx_own_project_root)"
+  pp_overlay_load "$root/$PP_OVERLAY_PATH" || { _ps_err "$PP_ERR — refusing"; return 5; }
+  listed="$(mktemp)" || return 5
+  if ! git diff --name-only -z --no-renames "$2" "$1" >"$listed"; then
+    rm -f "$listed"
+    _ps_err "could not list what the commit changes — refusing"
+    return 5
+  fi
+  while IFS= read -r -d '' path; do
+    lower="${path,,}"
+    for entry in ${PP_OVERLAY_EXACT[@]+"${PP_OVERLAY_EXACT[@]}"}; do
+      [[ "$lower" == "${entry,,}" ]] && { _ps_err "private path, never published: $path"; hit=5; }
+    done
+    for entry in ${PP_OVERLAY_PREFIXES[@]+"${PP_OVERLAY_PREFIXES[@]}"}; do
+      [[ "$lower" == "${entry,,}"* ]] && { _ps_err "private path, never published: $path"; hit=5; }
+    done
+  done <"$listed"
+  rm -f "$listed"
+  return "$hit"
+}
+
+# _ps_run <what> <command...> — show a scan's output when it refuses; of a
+# passing one only its "WARNING: " lines.
 _ps_run() {
   local what="$1" out rc=0
   shift
   out="$("$@" 2>&1)" || rc=$?
-  [[ "$rc" -eq 0 ]] && return 0
+  if [[ "$rc" -eq 0 ]]; then
+    printf '%s\n' "$out" | grep '^WARNING: ' | sed 's/^/plane-scan: /' >&2
+    return 0
+  fi
   _ps_err "$what FAILED (exit $rc):"
   printf '%s\n' "$out" | head -n 40 | sed 's/^/    /' >&2
   return 5
@@ -89,6 +121,7 @@ ps_main() {
     commit)
       sha="$(git rev-parse -q --verify "${1:?sha}^{commit}")" || { _ps_err "cannot resolve the commit — refusing"; return 5; }
       base="$(git rev-parse -q --verify "${2:?base}^{commit}")" || { _ps_err "cannot resolve the base — refusing"; return 5; }
+      _ps_private_paths "$sha" "$base" || return 5
       _ps_conflict_markers "$sha" "$base" || return 5
       _ps_scan --commit "$sha" --base "$base" || return 5
       # The commit message is published with it.
