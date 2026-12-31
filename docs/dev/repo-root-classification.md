@@ -12,10 +12,10 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 1993 |
+| engine | 2002 |
 | project | 423 |
-| unclear | 1321 |
-| files | 706 |
+| unclear | 1322 |
+| files | 709 |
 
 | File | engine | project | unclear |
 |---|---|---|---|
@@ -311,7 +311,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/migrate-orphan-worktree-rate-unit.sh | 1 | 0 | 1 |
 | scripts/migrate-status-new-discussions.py | 1 | 0 | 1 |
 | scripts/post-agent-hook.sh | 13 | 0 | 6 |
-| scripts/post-merge-hook.sh | 12 | 0 | 5 |
+| scripts/post-merge-hook.sh | 13 | 0 | 5 |
 | scripts/pr-browser-preview.sh | 3 | 0 | 3 |
 | scripts/pre-spawn-check.sh | 19 | 0 | 13 |
 | scripts/preflight-fast.sh | 6 | 2 | 1 |
@@ -364,6 +364,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/tests/test_auto_plan_exported_out.py | 2 | 2 | 0 |
 | scripts/tests/test_event_id_containment.py | 3 | 0 | 0 |
 | scripts/tests/test_hook_event_init_failure_reporting.py | 2 | 0 | 0 |
+| scripts/tests/test_planned_prs_correction.py | 3 | 0 | 0 |
 | scripts/tests/test_post_merge_hook_stats_heredoc.py | 2 | 0 | 1 |
 | scripts/tests/test_pre_spawn_card_check.py | 2 | 1 | 0 |
 | scripts/tests/test_subagent_stop_dial_audit.py | 0 | 0 | 3 |
@@ -460,6 +461,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_dial_state_summary_job.sh | 2 | 0 | 1 |
 | tests/test_discussion_cache.py | 0 | 0 | 1 |
 | tests/test_discussion_close_guard.sh | 2 | 0 | 0 |
+| tests/test_discussion_close_guard_correction.sh | 2 | 0 | 0 |
 | tests/test_discussion_merge_count.sh | 7 | 0 | 1 |
 | tests/test_dispatcher_manifest_change.sh | 2 | 0 | 0 |
 | tests/test_docs_writer.py | 3 | 7 | 1 |
@@ -551,6 +553,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_post_agent_hook_self_observe.sh | 3 | 0 | 1 |
 | tests/test_post_agent_hook_substrate.sh | 2 | 0 | 0 |
 | tests/test_post_merge_hook.py | 5 | 0 | 0 |
+| tests/test_post_merge_hook.sh | 3 | 0 | 1 |
 | tests/test_post_merge_hook_ac_rate.sh | 2 | 0 | 2 |
 | tests/test_post_merge_hook_browser_queue.sh | 2 | 0 | 4 |
 | tests/test_post_merge_hook_parse_iso.py | 2 | 0 | 0 |

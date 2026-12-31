@@ -685,4 +685,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    sys.path.append(str(_THIS_DIR.parent / "lib"))
+    import no_prompt
+    no_prompt.unless_a_person()
     raise SystemExit(main())

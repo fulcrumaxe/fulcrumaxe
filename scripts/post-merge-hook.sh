@@ -232,14 +232,20 @@ _PR_REPO="${PR_PLANE_REPO:?plane unresolved}"
 # Discussions, so the plural case is live, not hypothetical.
 #
 # Builds DISCUSSIONS array; DISCUSSION is set to first entry for backward compat.
+#
+# Auto-detection (no --discussion given) does not feed DISCUSSIONS: a PR that
+# only mentions a Discussion used to count toward planned_prs and could close
+# it outright. HG-7 in merge-and-hook.sh
+# already refuses to merge an unplanned PR with no resolvable Discussion
+# reference; this print is purely informational for whatever still reaches
+# this hook without --discussion (e.g. a direct/manual invocation).
 declare -a DISCUSSIONS=()
 if [[ -n "$DISCUSSION" ]]; then
   DISCUSSIONS=("$DISCUSSION")
 else
   while IFS= read -r CAND; do
     [[ -n "$CAND" ]] || continue
-    DISCUSSIONS+=("$CAND")
-    echo "[post-merge-hook] Auto-detected Discussion #$CAND from PR #$PR body"
+    echo "[post-merge-hook] PR #$PR references D#$CAND in its body but was merged without --discussion — not counted toward planned_prs and not closed. Merge with --discussion $CAND if this PR is one of D#$CAND's planned PRs."
   done < <(resolve_pr_discussion "$PR" "$_PR_REPO" "$_DISCUSSION_REPO" --all || true)
 fi
 
@@ -324,6 +330,11 @@ if ! hook_event_has_step "discussion_close"; then
   PRIMARY_DISC_PARTIAL=true
   PRIMARY_CAPTURED=false
   # END D#2372 discussion-targeting-fix
+  # Same reasoning as PRIMARY_DISC_ID/PRIMARY_CURRENT_BODY above —
+  # CORRECTION_OVERRIDE is reused as a loop-local var, so its value after
+  # `done` is the LAST Discussion's, not FIRST_DISCUSSION's. completion_block
+  # (2b, below) needs the primary Discussion's own override.
+  PRIMARY_CORRECTION_OVERRIDE=""
   for DISCUSSION in "${DISCUSSIONS[@]}"; do
     # Fetch Discussion body and id together. An empty/unreadable body here
     # (fetch degraded but the node id still resolved) used to run the close
@@ -336,7 +347,7 @@ if ! hook_event_has_step "discussion_close"; then
     # SPEC_COMMENTS_TEXT is newline-joined comment bodies; discussion-close-
     # guard.sh does the max-across-body-and-comments resolution, not this
     # hub file.
-    DISC_DATA=$(python3 "$SCRIPT_DIR/lib/read_discussion.py" "$DISCUSSION" --repo "$_DISCUSSION_REPO") || DISC_DATA=""
+    DISC_DATA=$(python3 "$SCRIPT_DIR/lib/read_discussion.py" "$DISCUSSION" --repo "$_DISCUSSION_REPO" --with-authors) || DISC_DATA=""
     _DISC_PARTIAL=true
     if printf '%s' "$DISC_DATA" | python3 -c "import json,sys; sys.exit(0 if json.load(sys.stdin).get('complete') is True else 1)" 2>/dev/null; then
       _DISC_PARTIAL=false
@@ -351,6 +362,36 @@ print('\n'.join(n.get('body', '') for n in nodes))
 " 2>/dev/null || echo "")
     if [[ "$_DISC_PARTIAL" == "true" ]]; then
       echo "[post-merge-hook] Warning: Discussion #$DISCUSSION comment read was incomplete — not closing on a partial planned_prs read" >&2
+    fi
+
+    # Trusted correction override — the only piece of the resolution
+    # that can move planned_prs DOWN as well as up. Fed the same DISC_DATA
+    # this iteration already fetched, so no second GraphQL round trip. A
+    # helper failure (bad exit, unparsable output) fails closed to the
+    # maximum rule computed by resolve_planned_prs inside
+    # discussion_close_decision — CORRECTION_OVERRIDE stays empty, never a
+    # stale or invented value.
+    CORRECTION_OVERRIDE=""
+    CORRECTION_JSON=$(printf '%s' "$DISC_DATA" | python3 "$REPO_ROOT/scripts/lib/planned_prs_correction.py" 2>/dev/null) || CORRECTION_JSON=""
+    if [[ -n "$CORRECTION_JSON" ]]; then
+      CORRECTION_OVERRIDE=$(printf '%s' "$CORRECTION_JSON" | python3 -c "
+import json, sys
+try:
+    d = json.load(sys.stdin)
+    v = d.get('planned_prs')
+    print(v if v is not None else '')
+except Exception:
+    print('')
+" 2>/dev/null || echo "")
+      printf '%s' "$CORRECTION_JSON" | python3 -c "
+import json, sys
+try:
+    d = json.load(sys.stdin)
+    for w in (d.get('warnings') or []):
+        print(f'[post-merge-hook] Warning: {w}', file=sys.stderr)
+except Exception:
+    pass
+" || true
     fi
 
     # Record this merge in the pr_state registry (D#2021 §3) — becomes the
@@ -379,7 +420,7 @@ print('\n'.join(n.get('body', '') for n in nodes))
     # a count is greater than one, never that it equals one.
     detect_umbrella "$CURRENT_BODY"
 
-    discussion_close_decision "$CURRENT_BODY" "$MERGED_FOR_GUARD" "$UMBRELLA_IS_UMBRELLA" "${SPEC_COMMENTS_TEXT:-}"
+    discussion_close_decision "$CURRENT_BODY" "$MERGED_FOR_GUARD" "$UMBRELLA_IS_UMBRELLA" "${SPEC_COMMENTS_TEXT:-}" "${CORRECTION_OVERRIDE:-}"
 
     # A later comment may raise planned_prs: never close on a partial read.
     if [[ "$_DISC_PARTIAL" == "true" && "$CLOSE_DECISION" == "close" ]]; then
@@ -473,6 +514,8 @@ print('\n'.join(n.get('body', '') for n in nodes))
       PRIMARY_DISC_ID="$DISC_ID"
       PRIMARY_CURRENT_BODY="$CURRENT_BODY"
       PRIMARY_DISC_PARTIAL="$_DISC_PARTIAL"
+      # Same first-iteration-only capture for the correction override.
+      PRIMARY_CORRECTION_OVERRIDE="${CORRECTION_OVERRIDE:-}"
       PRIMARY_CAPTURED=true
     fi
     # END D#2372 discussion-targeting-fix
@@ -487,6 +530,7 @@ print('\n'.join(n.get('body', '') for n in nodes))
   DISC_ID="$PRIMARY_DISC_ID"
   CURRENT_BODY="$PRIMARY_CURRENT_BODY"
   _DISC_PARTIAL="$PRIMARY_DISC_PARTIAL"
+  CORRECTION_OVERRIDE="$PRIMARY_CORRECTION_OVERRIDE"
   # END D#2372 discussion-targeting-fix
 fi
 
@@ -559,7 +603,7 @@ if ! hook_event_has_step "completion_block"; then
   if [[ -n "$DISCUSSION" && -n "${DISC_ID:-}" && -n "${CURRENT_BODY:-}" ]]; then
     MERGED_FOR_CB=$(resolve_merged_count "$DISCUSSION")
     detect_umbrella "$CURRENT_BODY"
-    discussion_close_decision "$CURRENT_BODY" "$MERGED_FOR_CB" "$UMBRELLA_IS_UMBRELLA" "${SPEC_COMMENTS_TEXT:-}"
+    discussion_close_decision "$CURRENT_BODY" "$MERGED_FOR_CB" "$UMBRELLA_IS_UMBRELLA" "${SPEC_COMMENTS_TEXT:-}" "${CORRECTION_OVERRIDE:-}"
 
     # The same hold as the close step: a partial read never writes the block.
     if [[ "${_DISC_PARTIAL:-true}" == "true" && "$CLOSE_DECISION" == "close" ]]; then

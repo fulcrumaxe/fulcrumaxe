@@ -694,6 +694,16 @@ else:
     print("unknown")
 PYEOF
 
+# A gh call that hangs would hold the merge gate for good: end it, and the
+# caller treats it like any failed read. Without `timeout`, gh runs as before.
+_ci_gh() {
+  if command -v timeout >/dev/null 2>&1; then
+    timeout --kill-after=5s "${CI_GH_TIMEOUT_SECONDS:-20}" gh "$@"
+  else
+    gh "$@"
+  fi
+}
+
 _ci_kill_switch_state() {
   local repo="$1"
 
@@ -711,7 +721,7 @@ _ci_kill_switch_state() {
   fi
 
   local raw
-  raw="$(gh api -i "repos/${repo}/actions/variables/CI_DISABLED" 2>&1)" || true
+  raw="$(_ci_gh api -i "repos/${repo}/actions/variables/CI_DISABLED" 2>&1)" || true
   printf '%s' "$raw" | python3 -c "$_CI_KILL_SWITCH_PY" 2>/dev/null || printf 'unknown'
 }
 
@@ -738,7 +748,7 @@ _ci_fetch_head_sha() {
     fi
     echo "_ci_fetch_head_sha: ignoring ${mock_var} — set CI_STATUS_TEST_MODE=1 to honour it" >&2
   fi
-  gh pr view "$pr" --repo "$repo" --json headRefOid --jq .headRefOid 2>/dev/null
+  _ci_gh pr view "$pr" --repo "$repo" --json headRefOid --jq .headRefOid 2>/dev/null
 }
 
 _ci_fetch_check_runs_json() {
@@ -756,7 +766,7 @@ _ci_fetch_check_runs_json() {
     fi
     echo "_ci_fetch_check_runs_json: ignoring ${mock_var} — set CI_STATUS_TEST_MODE=1 to honour it" >&2
   fi
-  gh api "repos/${repo}/commits/${sha}/check-runs" --jq '.check_runs' 2>/dev/null
+  _ci_gh api "repos/${repo}/commits/${sha}/check-runs" --jq '.check_runs' 2>/dev/null
 }
 
 # ── Pure evaluation: check_runs JSON (list) -> STATUS/REASON/FAILING/URL ────
