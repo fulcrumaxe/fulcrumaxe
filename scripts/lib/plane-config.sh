@@ -94,7 +94,7 @@ pc_parity_report() {
   if ! out="$(cd "$root" && _pp_fetch "$remote" 2>&1)"; then
     echo "  🔴 could not fetch the '$remote' remote — plane parity not checked."
     echo "     Add it with: git remote add $remote <public repo url>"
-    printf '%s\n' "$out" | sed 's/^/     /'
+    printf '%s\n' "$out" | sed -e 's#//[^/@[:space:]]*@#//#g' -e 's/^/     /'
     return 2
   fi
   out="$(cd "$root" && bash "$_PC_LIB_DIR/plane-parity.sh" check 2>&1)" || rc=$?

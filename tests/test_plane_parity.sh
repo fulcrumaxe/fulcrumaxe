@@ -62,7 +62,7 @@ _assert_eq "classify: an unloaded list is never 'not overlay'" "2" "$NOLOAD"
 
 # ── fixture repositories ─────────────────────────────────────────────────────
 OVERLAY_LIST=$'.autonomous-team/\tops\nCLAUDE.md\tops\nscripts/ci/publish-denylist.local\tlist\n'
-ON='{"plane_mirror": true, "repo": "acme/plans", "code_repo": "acme/public"}'
+ON='{"plane_mirror": true, "repo": "acme/plans", "code_repo": "acme/public", "plane_mirror_host": "local"}'
 
 # new_world — fresh bare repos + a checkout "$W" (origin=private, code-plane=public).
 new_world() {
@@ -210,7 +210,7 @@ pp sync
 _assert_eq "sync: a push refused twice exits 4" "4" "$RC"
 
 # ── the sync hook ────────────────────────────────────────────────────────────
-HOOKED='{"plane_mirror": true, "repo": "acme/plans", "code_repo": "acme/public", "plane_mirror_sync_hook": "hook.sh"}'
+HOOKED='{"plane_mirror": true, "repo": "acme/plans", "code_repo": "acme/public", "plane_mirror_host": "local", "plane_mirror_sync_hook": "hook.sh"}'
 # hook_writing <path> — a hook that adds <path> to the tree it is given.
 hook_writing() {
   cat > "$W/hook.sh" <<EOF
@@ -284,9 +284,54 @@ _assert_eq "remotes: a fork as the public remote exits 2" "2" "$RC"
 _assert_contains "remotes: names the configured code_repo" "acme/public" "$OUT"
 
 new_world
-config '{"plane_mirror": true, "repo": "acme/other", "code_repo": "acme/public"}'
+config '{"plane_mirror": true, "repo": "acme/other", "code_repo": "acme/public", "plane_mirror_host": "local"}'
 pp check
 _assert_eq "remotes: a private remote that is not the configured one exits 2" "2" "$RC"
+
+new_world
+config '{"plane_mirror": true, "code_repo": "acme/public", "plane_mirror_host": "local"}'
+printf '%s\n' '{"repo": "acme/plans", "code_repo": "acme/public"}' > "$W/.autonomous-team/project.json"
+pp check
+_assert_eq "config: the private repository may be named in project.json only" "0" "$RC"
+
+# ── the host, the token, the second look and no password prompts ─────────────
+new_world
+config "${ON/, \"plane_mirror_host\": \"local\"/}"
+pp check
+_assert_eq "host: without plane_mirror_host only github.com counts" "2" "$RC"
+_assert_contains "host: names the configured host" "github.com" "$OUT"
+
+# Built from parts: not a real token.
+tok="not-a-"real-token
+for where in "https://x:$tok@other.example/acme/plans.git" "https://$tok@other.example"; do
+  new_world; public_commit apps/new.txt n
+  git -C "$W" remote set-url --push origin "$where"
+  leaks "a push address on another host"
+  _assert_not_contains "push: the sentence holds no token" "$tok" "$OUT"
+done
+
+new_world; public_commit apps/new.txt n; config "$HOOKED"
+printf 'git remote set-url --push origin %q\nprintf "%%s\\n" "$1"\n' "$PUB" > "$W/hook.sh"
+before="$(priv_tip)"; pub_before="$(pub_tip)"
+pp sync
+_assert_eq "push: an address the hook changed is seen before the push" "2" "$RC"
+_assert_eq "push: the public repository is untouched" "$pub_before" "$(pub_tip)"
+_assert_eq "push: the private repository is untouched" "$before" "$(priv_tip)"
+
+mkdir -p "$TMP/envgit"
+cat > "$TMP/envgit/git" <<EOF
+#!/usr/bin/env bash
+case "\$1" in
+  push|fetch) echo "\$1 prompt=\${GIT_TERMINAL_PROMPT:-unset} askpass=\${GIT_ASKPASS:-unset} ssh=\${SSH_ASKPASS:-none}" >> "$TMP/envgit.log" ;;
+esac
+exec "$(command -v git)" "\$@"
+EOF
+chmod +x "$TMP/envgit/git"
+new_world; public_commit apps/new.txt n
+PATH="$TMP/envgit:$PATH" GIT_TERMINAL_PROMPT=1 GIT_ASKPASS=/bin/false SSH_ASKPASS=/bin/false pp sync
+_assert_eq "prompts: the sync still works" "0" "$RC"
+_assert_contains "prompts: the push asks nothing" "push prompt=0 askpass=true ssh=none" "$(cat "$TMP/envgit.log")"
+_assert_eq "prompts: nor does any fetch" "" "$(grep -v ' prompt=0 askpass=true ssh=none' "$TMP/envgit.log" || true)"
 
 # A public file on the private list cannot be in private main at all.
 new_world; public_commit CLAUDE.md theirs
@@ -335,7 +380,9 @@ cat > "$TMP/killer/git" <<EOF
 #!/usr/bin/env bash
 if [[ "\$1" == push ]]; then
   [[ "\$KILL_AT" == after ]] && "$(command -v git)" "\$@"
-  kill -KILL \$PPID
+  script=\$PPID  # the script, or the "timeout" it runs a push under
+  [[ "\$(ps -o comm= -p \$script)" == timeout ]] && script=\$(ps -o ppid= -p \$script)
+  kill -KILL \$script
   exit 1
 fi
 exec "$(command -v git)" "\$@"

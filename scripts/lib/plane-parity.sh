@@ -212,7 +212,8 @@ _pp_plain_tree_of() { _pp_ls "$1" | _pp_filter plain | _pp_tree_of_records; }
 # _pp_url_slug <git url> — "owner/repo" of a GitHub-style remote URL; for any
 # other URL the last two path components. Lower-cased.
 _pp_url_slug() {
-  local u="$1" repo owner
+  # Whatever stands before an "@" may be a token: it is never kept or printed.
+  local u="${1##*@}" repo owner
   u="${u%/}"
   u="${u%.git}"
   u="${u//://}"
@@ -222,22 +223,53 @@ _pp_url_slug() {
   printf '%s/%s' "$owner" "$repo" | tr '[:upper:]' '[:lower:]'
 }
 
-# _pp_fetch <remote> — a fetch that cannot hang the day or a merge. Without a
-# `timeout` command there is no limit.
-_pp_fetch() {
-  local run=(git fetch --quiet "$1")
-  command -v timeout >/dev/null 2>&1 && run=(timeout "${PP_FETCH_TIMEOUT:-120}" "${run[@]}")
+# _pp_url_host <git url> — the host it names, lower-cased; "local" for a path.
+_pp_url_host() {
+  local u="$1"
+  case "$u" in
+    file://*) u=local ;;
+    *://*) u="${u#*://}"; u="${u##*@}"; u="${u%%/*}"; u="${u%%:*}" ;;
+    /*|./*|../*) u=local ;;
+    *:*) u="${u##*@}"; u="${u%%:*}" ;;
+    *) u=local ;;
+  esac
+  printf '%s' "$u" | tr '[:upper:]' '[:lower:]'
+}
+
+# _pp_on_host <remote> <url> — the same owner/name on another host is another
+# repository. config.json "plane_mirror_host", github.com when unset.
+_pp_on_host() {
+  local want host
+  want="$(_pp_slug_of_config plane_mirror_host)"
+  host="$(_pp_url_host "$2")"
+  [[ "$host" == "${want:-github.com}" ]] && return 0
+  _pp_err "the remote '$1' is on $host, not on the configured host (${want:-github.com}; config.json plane_mirror_host) — refusing."
+  return 2
+}
+
+# _pp_net <git arguments> — a git call that talks to a remote. It never asks for
+# a password, in a terminal or in a window, and cannot hang the day or a merge
+# (without a `timeout` command there is no time limit).
+_pp_net() {
+  local run=(env GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=true SSH_ASKPASS= SSH_ASKPASS_REQUIRE=never GCM_INTERACTIVE=never git "$@")
+  command -v timeout >/dev/null 2>&1 && run=(timeout "${PP_NET_TIMEOUT:-120}" "${run[@]}")
   "${run[@]}"
 }
 
-# _pp_slug_of_config <key>... — the first of those config.json keys that is set,
+_pp_fetch() { _pp_net fetch --quiet "$1"; }
+
+# _pp_slug_of_config <key>... — the first of those keys that is set, in
+# config.json, then in project.json (the two files pc_assert_mirror reads),
 # lower-cased and without blanks.
 _pp_slug_of_config() {
-  local key value
-  for key in "$@"; do
-    value="$(_repo_config_field "$key" | tr '[:upper:]' '[:lower:]')"
-    value="${value//[[:space:]]/}"
-    [[ -n "$value" ]] && break
+  local root file key value=""
+  root="$(_repo_project_root)"
+  for file in config project; do
+    for key in "$@"; do
+      value="$(_repo_json_field "$root/.autonomous-team/$file.json" "$key" | tr '[:upper:]' '[:lower:]')"
+      value="${value//[[:space:]]/}"
+      [[ -n "$value" ]] && break 2
+    done
   done
   printf '%s' "$value"
 }
@@ -263,7 +295,7 @@ _pp_refuse_same_repo() {
   code_repo="$(_pp_slug_of_config code_repo)"
   discussion="$(_pp_slug_of_config discussion_repo repo)"
   if [[ -z "$code_repo" || -z "$discussion" || "$code_repo" == "$discussion" ]]; then
-    _pp_err "config.json must name the private repository (discussion_repo or repo) and a different code_repo — refusing."
+    _pp_err "config.json (or project.json) must name the private repository (discussion_repo or repo), and config.json a different code_repo — refusing."
     return 2
   fi
   if [[ "$pub_slug" != "$code_repo" ]]; then
@@ -285,7 +317,9 @@ _pp_refuse_same_repo() {
     _pp_err "the private remote '$PP_PRIVATE_REMOTE' pushes to $(_pp_url_slug "$push_urls"), not to the configured private repository ($discussion) — refusing."
     return 2
   fi
-  return 0
+  _pp_on_host "$PP_PUBLIC_REMOTE" "$pub_url" || return 2
+  _pp_on_host "$PP_PRIVATE_REMOTE" "$priv_url" || return 2
+  _pp_on_host "$PP_PRIVATE_REMOTE" "$push_urls" || return 2
 }
 
 # _pp_resolve_refs — set _PP_PRIV / _PP_PUB (full ref names), or fail with a
@@ -438,9 +472,15 @@ _pp_sync_once() {
     | git commit-tree "$new_tree" -p "$priv_sha" -p "$pub_sha")" \
     || { _pp_err "could not create the sync commit (is user.name/user.email set?)"; return 2; }
 
-  if ! git push --quiet "$PP_PRIVATE_REMOTE" "$commit:refs/heads/$PP_PRIVATE_BRANCH" 2>/dev/null; then
-    return 4
+  # Asked again right before the push: the sync hook ran in between.
+  _pp_refuse_same_repo || return 2
+  local push_rc=0
+  _pp_net push --quiet "$PP_PRIVATE_REMOTE" "$commit:refs/heads/$PP_PRIVATE_BRANCH" 2>/dev/null || push_rc=$?
+  if [[ "$push_rc" -eq 124 ]]; then
+    _pp_err "push to $PP_PRIVATE_REMOTE took too long; run sync again."
+    return 2
   fi
+  [[ "$push_rc" -eq 0 ]] || return 4
   echo "plane-parity: pushed sync commit ${commit:0:12} to $PP_PRIVATE_REMOTE/$PP_PRIVATE_BRANCH."
   _pp_fetch "$PP_PRIVATE_REMOTE" || { _pp_err "re-fetch after push failed"; return 2; }
   pp_check
