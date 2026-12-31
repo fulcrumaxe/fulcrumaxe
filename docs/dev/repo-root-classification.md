@@ -12,10 +12,10 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 2024 |
-| project | 424 |
-| unclear | 1339 |
-| files | 715 |
+| engine | 2028 |
+| project | 426 |
+| unclear | 1341 |
+| files | 716 |
 
 | File | engine | project | unclear |
 |---|---|---|---|
@@ -211,7 +211,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/ci/loop-idle-ratio-timestamp-guard.py | 1 | 0 | 1 |
 | scripts/ci/merge-gate-parity-guard.py | 5 | 0 | 5 |
 | scripts/ci/no-planted-spawn-ids-guard.py | 1 | 0 | 1 |
-| scripts/ci/pr-link-policy.sh | 1 | 3 | 0 |
+| scripts/ci/pr-link-policy.sh | 1 | 5 | 0 |
 | scripts/ci/project-liveness-guard.py | 1 | 1 | 1 |
 | scripts/ci/registry-queue-count-guard.py | 1 | 0 | 1 |
 | scripts/ci/registry-status-parity-guard.py | 1 | 0 | 1 |
@@ -343,7 +343,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | scripts/spec-context-oracle.py | 1 | 0 | 1 |
 | scripts/start-dashboard.sh | 6 | 0 | 3 |
 | scripts/start-live-analyst.sh | 3 | 0 | 0 |
-| scripts/start-the-day.sh | 43 | 0 | 4 |
+| scripts/start-the-day.sh | 43 | 0 | 5 |
 | scripts/stop-dashboard.sh | 1 | 0 | 0 |
 | scripts/stop-live-analyst.sh | 1 | 0 | 0 |
 | scripts/subagent-stop-hook.sh | 0 | 0 | 5 |
@@ -652,6 +652,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_security_trigger_diagnostic.sh | 2 | 0 | 0 |
 | tests/test_seed_memories.sh | 4 | 0 | 1 |
 | tests/test_self_observe_transcript_discovery.sh | 9 | 0 | 20 |
+| tests/test_selfheal_dial.sh | 4 | 0 | 0 |
 | tests/test_selfheal_leaves_tracked_config_clean.sh | 9 | 2 | 4 |
 | tests/test_set_ci_kill_switch.sh | 2 | 0 | 0 |
 | tests/test_setup_state_dir_project_json.sh | 0 | 0 | 1 |
@@ -675,7 +676,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_spawn_pr_number_plumbing.py | 1 | 0 | 2 |
 | tests/test_spawn_template_repo_plane.sh | 2 | 0 | 3 |
 | tests/test_spawn_templates_repo_var.py | 1 | 0 | 1 |
-| tests/test_spec_context_oracle.py | 3 | 0 | 1 |
+| tests/test_spec_context_oracle.py | 3 | 0 | 2 |
 | tests/test_spec_external_docs_first_party.py | 3 | 1 | 5 |
 | tests/test_spec_file_list.py | 1 | 0 | 1 |
 | tests/test_spec_frontmatter_placement.py | 2 | 0 | 1 |

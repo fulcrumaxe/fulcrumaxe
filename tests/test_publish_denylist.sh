@@ -549,6 +549,45 @@ else
   pass "a URL naming the resolved code-plane owner passes"
 fi
 
+# A project's own entries: publish-denylist.local next to the script.
+mkdir -p "$SCRATCH/own"
+cp "$DENYLIST" "$SCRATCH/own/publish-denylist.sh"
+# own <list> <added path> -> the gate's status over that one added file
+own() {
+  printf '%b' "$1" >"$SCRATCH/own/publish-denylist.local"
+  local dir
+  dir="$(new_repo "own-$RANDOM$RANDOM")"
+  git -C "$dir" checkout -q -b topic
+  commit_add "$dir" "$2"
+  (cd "$dir" && bash "$SCRATCH/own/publish-denylist.sh" main >/dev/null 2>&1)
+  echo $?
+}
+LIST='# ours\nplans/\tplanning\nnotes/todo.md\tplanning\n'
+for case in "plans/q1.md=1" "notes/todo.md=1" "notes/todo.md.bak=0" "plansx/q1.md=0" "archive/x.md=1"; do
+  got="$(own "$LIST" "${case%=*}")"
+  [[ "$got" == "${case#*=}" ]] && pass "own list: ${case%=*} -> $got" || fail "own list: ${case%=*} -> $got, want ${case#*=}"
+done
+for bad_list in 'plans/\n' 'plans/*\tx\n' '/plans/\tx\n' 'a/../b\tx\n' 'plans/\tx\ty\n' ' plans/\tx\n'; do
+  got="$(own "$bad_list" docs/ok.md)"
+  [[ "$got" == 1 ]] && pass "own list: '$bad_list' is refused" || fail "own list: '$bad_list' -> $got, want 1"
+done
+
+# A PR that drops an entry from the list is still judged by the base's list.
+dir="$(new_repo "own-base-$RANDOM")"
+mkdir -p "$dir/scripts/ci"
+cp "$DENYLIST" "$dir/scripts/ci/publish-denylist.sh"
+printf 'plans/\tplanning\n' >"$dir/scripts/ci/publish-denylist.local"
+git -C "$dir" add scripts/ci
+git -C "$dir" -c user.email=t@example.invalid -c user.name=t commit -qm settings
+git -C "$dir" checkout -q -b topic
+: >"$dir/scripts/ci/publish-denylist.local"
+git -C "$dir" -c user.email=t@example.invalid -c user.name=t commit -qam "empty the list"
+commit_add "$dir" plans/q1.md
+base="$(git -C "$dir" rev-parse 'topic~2')"
+(cd "$dir" && bash scripts/ci/publish-denylist.sh "$base" >/dev/null 2>&1)
+got=$?
+[[ "$got" == 1 ]] && pass "own list: an entry the PR removes still denies" || fail "own list: removed entry -> $got, want 1"
+
 echo
 echo "=== summary: $PASS passed, $FAIL failed ==="
 [[ $FAIL -eq 0 ]] || exit 1

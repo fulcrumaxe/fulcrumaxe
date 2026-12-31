@@ -67,7 +67,7 @@ case "$A" in
       sep=,
     done
     printf ']' ;;
-  *timeline*) echo '{}' ;;
+  *timeline*) printf '2026-01-01T00:00:00Z\tlabeled\tcode-review-passed\t1\n' ;;
   "label "*) ;;
   "issue list"*|"pr list"*) echo '[]' ;;
   *"--json headRefOid"*) echo "${STUB_SHA:-}" ;;

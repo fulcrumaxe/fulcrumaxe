@@ -48,8 +48,11 @@ jobs:
     if: vars.CI_DISABLED != 'true'
     timeout-minutes: 5
     steps:
+      # Full history: the policy also reads its settings at the base commit.
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       # The body is read from the event payload on disk and written to a
       # file. It is NOT passed through `env:`, which is how this first
@@ -70,6 +73,11 @@ jobs:
       - name: PR body link policy
         env:
           PR_BODY_FILE: ${{ runner.temp }}/pr-body.txt
+          # Read only when pr-link-policy.local names an app_login.
+          PR_AUTHOR_LOGIN: ${{ github.event.pull_request.user.login }}
+          PR_AUTHOR_TYPE: ${{ github.event.pull_request.user.type }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           jq -r '.pull_request.body // ""' "$GITHUB_EVENT_PATH" > "$PR_BODY_FILE"
           bash scripts/ci/pr-link-policy.sh

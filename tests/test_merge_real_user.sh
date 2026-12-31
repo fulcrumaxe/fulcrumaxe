@@ -58,8 +58,8 @@ case "$A" in
     printf '[{"name":"test","status":"completed","conclusion":"%s","app":{"slug":"github-actions"},"html_url":""}]\n' \
       "$(cat "$S/checks")" ;;
   *"/issues/77/timeline"*)
-    printf '2026-01-01T00:00:00Z\tcommitted\t\n'
-    while IFS= read -r l; do printf '2026-01-02T00:00:00Z\tlabeled\t%s\n' "$l"; done < "$S/labels" ;;
+    printf '2026-01-01T00:00:00Z\tcommitted\t\t\n'
+    while IFS= read -r l; do printf '2026-01-02T00:00:00Z\tlabeled\t%s\t1\n' "$l"; done < "$S/labels" ;;
   "api repos/acme/widget/branches/main"*) git --git-dir="$W/origin.git" rev-parse main ;;
   *compare/*) echo 0 ;;
   "api repos/acme/widget --jq .full_name") echo acme/widget ;;

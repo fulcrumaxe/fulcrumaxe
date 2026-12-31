@@ -396,8 +396,14 @@ RAW_PATTERNS=()
 ALL_PATTERNS=()
 while IFS= read -r t; do
   filled="$(fill_tokens "$t")"
-  # A {TOKEN} is a brace around a name; a regex repeat such as {20,} is not one.
-  if [[ "$filled" =~ \{[A-Za-z_][A-Za-z0-9_]*\} ]]; then
+  # Any {...} left over is a token nothing filled, and would match nothing.
+  # Only a regex repeat ({3} {3,} {,3} {3,5}) may stay.
+  rest="$filled" unfilled=0
+  while [[ "$rest" =~ \{([^{}]*)\}(.*) ]]; do
+    inner="${BASH_REMATCH[1]}" rest="${BASH_REMATCH[2]}"
+    [[ "$inner" =~ ^([0-9]+(,[0-9]*)?|,[0-9]+)$ ]] || unfilled=1
+  done
+  if [[ "$unfilled" -eq 1 ]]; then
     if [[ "$t" == "{SELF_LOGIN}" ]]; then
       if [[ "$LIST_ONLY" -eq 1 ]]; then
         # D4: list mode always emits the token literally, resolvable or not.

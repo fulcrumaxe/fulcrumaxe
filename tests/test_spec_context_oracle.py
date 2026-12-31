@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import importlib
 import json
+import os
 import subprocess
 import sys
 import time
@@ -50,6 +51,24 @@ def _load_oracle(tmp_path: Path, monkeypatch):
 # ---------------------------------------------------------------------------
 # Fixtures
 # ---------------------------------------------------------------------------
+
+def test_a_relative_state_dir_does_not_break_the_retro_read(tmp_path: Path):
+    """The retro reader falls back to the in-repo file instead of raising."""
+    code = (
+        "import importlib.util, sys; sys.path.insert(0, sys.argv[1]);"
+        "s = importlib.util.spec_from_file_location('o', sys.argv[1] + '/scripts/spec-context-oracle.py');"
+        "m = importlib.util.module_from_spec(s); s.loader.exec_module(m);"
+        "print(len(m._retros_files()))"
+    )
+    env = {k: v for k, v in os.environ.items() if k not in ("PYTEST_CURRENT_TEST", "AF_RETROS_FILE")}
+    env["AUTONOMOUS_TEAM_STATE_DIR"] = "relative/state"
+    run = subprocess.run(
+        [sys.executable, "-c", code, str(_REPO_ROOT)],
+        env=env, cwd=tmp_path, capture_output=True, text=True, timeout=60,
+    )
+    assert run.returncode == 0, run.stderr
+    assert run.stdout.strip() == "1"
+
 
 SAMPLE_BODY = """
 <!-- STATUS:SPEC_READY SINCE:2026-05-19T00:00:00Z -->

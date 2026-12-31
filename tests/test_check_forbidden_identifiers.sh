@@ -188,6 +188,20 @@ BASE="$(commit_baseline "$R")"
 OUT="$(run_scan "$R" "$BASE")"; RC=$?
 assert_rc "a {NAME} nothing fills is refused -> rc 1" 1 "$RC" "$OUT"
 assert_contains "and says why" "unresolved {TOKEN}" "$OUT"
+n=0
+for token in '{OWNER-LOGIN}' '{ OWNER }' '{2ND}' '{}'; do
+  n=$((n + 1))
+  R="$(make_repo "unfilled$n")"
+  write_synthetic_rules "$R" "zz${token}x{3}"
+  BASE="$(commit_baseline "$R")"
+  OUT="$(run_scan "$R" "$BASE")"; RC=$?
+  assert_rc "$token nothing fills is refused -> rc 1" 1 "$RC" "$OUT"
+done
+R="$(make_repo repeat_forms)"
+write_synthetic_rules "$R" 'zz[0-9]{,3}q' 'yy[0-9]{3,5}'
+BASE="$(commit_baseline "$R")"
+OUT="$(run_scan "$R" "$BASE")"; RC=$?
+assert_rc "rules with {,3} and {3,5} -> rc 0" 0 "$RC" "$OUT"
 
 echo "=== A. a brand-new UNTRACKED file is scanned ==="
 # git diff cannot see an untracked file at all, so without explicit

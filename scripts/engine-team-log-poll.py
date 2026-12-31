@@ -17,6 +17,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 import unicodedata
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -214,8 +215,10 @@ def check_open_asks(repo, c, sdir, seen):
 
 
 def issue_asks(repo, c, sdir, seen):
-    """Open issues labelled needs-boss are asks too: raise once, clear when closed or unlabelled."""
-    asks = c.setdefault("open_issue_asks", {})
+    """Open issues labelled needs-boss are asks too: raise once, clear when closed or unlabelled.
+
+    open_issue_asks is in the cursor only once a look-up has worked, so "none
+    open" and "could not look" differ; open_issue_asks_at says when it last did."""
     try:  # REST, paginated: an ask past the first page is never mistaken for a closed one
         pages = json.loads(gh(["api", "--paginate", "--slurp",
                                "repos/%s/issues?labels=%s&state=open&per_page=100" % (repo, ISSUE_ASK_LABEL)]))
@@ -226,7 +229,9 @@ def issue_asks(repo, c, sdir, seen):
     for r in rows:
         if isinstance(r.get("number"), int):
             seen[h16("issue:%d" % r["number"])] = about_issue(repo, r)
-    changed = False
+    changed = "open_issue_asks" not in c
+    asks = c.setdefault("open_issue_asks", {})
+    c["open_issue_asks_at"] = int(time.time())
     for aid, num in now.items():
         if aid not in asks:
             engine_emit.emit("ask_raised", {"ask_id": aid, "ask_kind": "other", "source": "issue_label",
@@ -270,9 +275,14 @@ def main():
         write_cursor(cpath, c)
     # The cursor changes only when the source did: its mtime is the team_log age on the heartbeat.
     changed = check_open_asks(repo, c, sdir, seen)
+    looked = c.get("open_issue_asks_at")
     changed = issue_asks(repo, c, sdir, seen) or changed
     if changed or first:
         write_cursor(cpath, c)
+    elif c.get("open_issue_asks_at") != looked:
+        was = os.stat(cpath)  # only the time of the look-up moved: the mtime stays
+        write_cursor(cpath, c)
+        os.utime(cpath, ns=(was.st_atime_ns, was.st_mtime_ns))
     write_titles(sdir, c, seen)
     return 0
 

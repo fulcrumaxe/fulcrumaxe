@@ -383,7 +383,7 @@ for bad in '{"repo": "example-org/product"}' 'not json' '{"repo": 7}'; do
     fi
   done
 done
-for good in '{"repo": "Example-Org/Planning"}' '{}' ''; do
+for good in '{"repo": "Example-Org/Planning"}' '{"repo": null}' '{}' ''; do
   _guarded "$good" false comment hi
   if [ "$RC" -eq 0 ] && grep -q 'issue comment 7 --repo example-org/planning' <<<"$CALLS"; then
     _pass "project.json '$good': the comment is posted"
