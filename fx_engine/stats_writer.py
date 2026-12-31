@@ -846,11 +846,11 @@ def registered_metrics() -> frozenset[str]:
         "spawn_hourly_stats_heartbeat",     # scripts/spawn-hourly-stats.sh (D#2501 — unconditional liveness row)
         # post-merge-hook.sh writers:
         "time_to_merge_seconds",
-        "fix_cycle_count",
         "cost_per_merged_pr_usd",
         "cost_attribution_unresolved_count",  # D#2282 — suppression counter when the resolver isn't agent_run
         "pr_file_conflict_score",
-        "spec_to_first_pr_latency_seconds",
+        # "fix_cycle_count" and "spec_to_first_pr_latency_seconds" are retired
+        # (stats/metric_order.py): old rows stay, nothing writes them.
         # "acceptance_criteria_pass_rate" intentionally NOT here (D#2476):
         # the writer was retired in scripts/post-merge-hook.sh — its scorer
         # was a lexical-overlap check between two documents the same author

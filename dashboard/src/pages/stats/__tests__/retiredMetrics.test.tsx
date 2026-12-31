@@ -27,8 +27,8 @@ describe('RETIRED_METRICS / isRetiredMetric / getRetiredInfo', () => {
   })
 
   it('a metric with no retirement record is not retired', () => {
-    expect(isRetiredMetric('spec_to_first_pr_latency_seconds')).toBe(false)
-    expect(getRetiredInfo('spec_to_first_pr_latency_seconds')).toBeUndefined()
+    expect(isRetiredMetric('reviewer_acceptance_latency_seconds')).toBe(false)
+    expect(getRetiredInfo('reviewer_acceptance_latency_seconds')).toBeUndefined()
   })
 })
 

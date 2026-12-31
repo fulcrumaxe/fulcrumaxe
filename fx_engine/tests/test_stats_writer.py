@@ -1246,7 +1246,6 @@ class TestRegisteredMetrics:
         """Metrics written by external scripts are also registered."""
         expected_external = {
             "time_to_merge_seconds",
-            "fix_cycle_count",
             "cost_per_merged_pr_usd",
         }
         all_metrics = sw.registered_metrics()
