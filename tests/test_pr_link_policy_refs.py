@@ -143,6 +143,63 @@ def test_self_test_always_reports_success_on_a_passing_run() -> None:
 
 
 # ---------------------------------------------------------------------------
+# A project's own settings: pr-link-policy.local next to the script.
+# ---------------------------------------------------------------------------
+
+_RUN = "123e4567-e89b-42d3-a456-426614174000"
+_APP = {"PR_AUTHOR_LOGIN": "example-app[bot]", "PR_AUTHOR_TYPE": "Bot", "PR_HEAD_REF": "fx/p-" + _RUN}
+_TWIN = "Refs D#1\nhttps://github.com/testowner/planning/discussions/3"
+
+
+def _with_settings(tmp_path: Path, settings: str | None, body: str, **extra: str) -> int:
+    script = tmp_path / "scripts" / "ci" / "pr-link-policy.sh"
+    script.parent.mkdir(parents=True, exist_ok=True)
+    script.write_text(_PR_LINK_POLICY.read_text())
+    if settings is not None:
+        (script.parent / "pr-link-policy.local").write_text(settings)
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("PR_", "GITHUB_"))}
+    env.update(PR_BODY=body, GITHUB_REPOSITORY="testowner/product", **extra)
+    return subprocess.run(["bash", str(script)], env=env, capture_output=True, text=True, timeout=_TIMEOUT).returncode
+
+
+def test_without_settings_another_repo_of_the_owner_passes(tmp_path: Path) -> None:
+    assert _with_settings(tmp_path, None, _TWIN) == 0
+
+
+@pytest.mark.parametrize(
+    "settings,body,code",
+    [
+        ("# repo names count\n", _TWIN, 1),
+        ("# repo names count\n", "Refs D#1\nhttps://github.com/TestOwner/Product/pull/2", 0),
+        ("allow_repo testowner/planning\n", _TWIN, 0),
+        ("allow_repo testowner/planning\n", "Refs D#1 github.com/elsewhere/planning", 1),
+        ("allow_repo planning\n", "Refs D#1", 1),
+        ("allow_repos testowner/planning\n", "Refs D#1", 1),
+    ],
+)
+def test_settings_compare_repo_names(tmp_path: Path, settings: str, body: str, code: int) -> None:
+    assert _with_settings(tmp_path, settings, body) == code
+
+
+@pytest.mark.parametrize(
+    "change,code",
+    [
+        ({}, 0),
+        ({"PR_AUTHOR_LOGIN": "someone"}, 1),
+        ({"PR_AUTHOR_TYPE": "User"}, 1),
+        ({"PR_HEAD_REF": "feature/x"}, 1),
+    ],
+)
+def test_a_named_apps_run_stands_in_for_a_reference(tmp_path: Path, change: dict, code: int) -> None:
+    settings = "app_login example-app[bot]\n"
+    assert _with_settings(tmp_path, settings, "Run: " + _RUN, **{**_APP, **change}) == code
+
+
+def test_no_app_is_trusted_unless_named(tmp_path: Path) -> None:
+    assert _with_settings(tmp_path, None, "Run: " + _RUN, **_APP) == 1
+
+
+# ---------------------------------------------------------------------------
 # scripts/lib/resolve-pr-discussion.sh — resolve_pr_discussion()
 #
 # gh is stubbed: `gh pr view ... --json body` returns STUB_PR_BODY, and

@@ -70,6 +70,10 @@ jobs:
       - name: PR body link policy
         env:
           PR_BODY_FILE: ${{ runner.temp }}/pr-body.txt
+          # Read only when pr-link-policy.local names an app_login.
+          PR_AUTHOR_LOGIN: ${{ github.event.pull_request.user.login }}
+          PR_AUTHOR_TYPE: ${{ github.event.pull_request.user.type }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
         run: |
           jq -r '.pull_request.body // ""' "$GITHUB_EVENT_PATH" > "$PR_BODY_FILE"
           bash scripts/ci/pr-link-policy.sh
