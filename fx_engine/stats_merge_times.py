@@ -7,7 +7,8 @@ page fails, nothing is changed. Running it again changes nothing more.
 
 A stored row carries only a number, and a second repository can use the same
 numbers, so a row is corrected only when it was written from five minutes
-before to two days after that pull request was merged.
+before to two days after that pull request was merged, and not when the other
+repository merged the same number nearer to it.
 
     python3 fx_engine/stats_merge_times.py
 """
@@ -46,8 +47,13 @@ def github_merged(repo: str) -> dict[int, tuple[float, float]] | None:
         return None
 
 
-def repair(conn, merged: dict[int, tuple[float, float]]) -> tuple[int, int]:
-    """(rows corrected, rows added), in one transaction."""
+def repair(conn, merged: dict[int, tuple[float, float]],
+           other: dict[int, tuple[float, float]] | None = None) -> tuple[int, int]:
+    """(rows corrected, rows added), in one transaction.
+
+    *other* is what a second repository merged, whose rows are not touched.
+    """
+    other = other or {}
     rows = conn.execute(
         "SELECT epoch(ts), CAST(ts AS VARCHAR), CAST(tags AS VARCHAR), value "
         "FROM metric_event WHERE metric = ?", [METRIC]).fetchall()
@@ -61,6 +67,10 @@ def repair(conn, merged: dict[int, tuple[float, float]]) -> tuple[int, int]:
             continue
         at, seconds = merged[int(number)]
         if not at - BEFORE_S <= written <= at + AFTER_S:
+            continue
+        theirs = other.get(int(number), (None,))[0]
+        if (theirs is not None and theirs - BEFORE_S <= written
+                and abs(written - theirs) < abs(written - at)):
             continue
         have.add(int(number))
         if abs(value - seconds) >= 1:
@@ -90,12 +100,15 @@ def main() -> int:
         if not db.exists():
             return 0
         merged = github_merged(_repo.CODE_REPO)
-        if merged is None:
+        other = {}
+        if _repo.DISCUSSION_REPO != _repo.CODE_REPO:
+            other = github_merged(_repo.DISCUSSION_REPO)
+        if merged is None or other is None:
             print("merge times: GitHub did not answer; nothing was changed", file=sys.stderr)
             return 3
         conn = agent_run_measured._connect()
         try:
-            corrected, added = repair(conn, merged)
+            corrected, added = repair(conn, merged, other)
         finally:
             conn.close()
     except Exception as exc:  # noqa: BLE001 - said in a sentence, not a traceback

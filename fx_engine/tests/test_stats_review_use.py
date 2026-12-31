@@ -83,3 +83,13 @@ def test_a_reread_cut_off_goes_to_the_back(tmp_path, monkeypatch):
     except CutOff:
         pass
     assert (tmp_path / "first.settle").stat().st_mtime > (tmp_path / "second.settle").stat().st_mtime
+
+
+def test_the_new_lines_say_how_many_rows_they_left_out():
+    review = {"pr": None, "head": None, "verdict": None}
+    real = {name: {"review": review, "models": {}} for name in ("old1", "old2")}
+    rows = {name: {"review": review, "models": {}, "end": 0} for name in real}
+    lines = stats_check._reviews_and_use(real, {"rows": rows, "heads": {}}, {}, "")
+    said = {line["number"]: line["detail"] for line in lines}
+    for number in ("review verdicts", ai_use_price.WORDING):
+        assert said[number] == "2 rows from before these were recorded left out"

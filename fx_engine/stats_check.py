@@ -207,10 +207,14 @@ def _reviews_and_use(real: dict, store: dict, merged: dict | None, note: str) ->
     # A row without the cache split was written before these were recorded.
     new = [a for a in real if any("cache_write_5m" in used
                                   for used in rows[a].get("models", {}).values())]
+    old = len(real) - len(new)
+    left = f"; {old} rows from before these were recorded left out" if old else ""
     reviewed = [a for a in new if real[a]["review"]["verdict"] or rows[a]["review"]["verdict"]]
     lines = [_each("review verdicts", len(reviewed), [
         f"{a[:8]} stored {rows[a]['review']['verdict']}, really {real[a]['review']['verdict']}"
-        for a in reviewed if rows[a]["review"] != real[a]["review"]], note)]
+        for a in reviewed if rows[a]["review"] != real[a]["review"]], note + left)]
+    if not reviewed:
+        lines[0]["detail"] = (note + left).lstrip("; ")
 
     # The last code review of exactly the head that was merged; nothing else counts.
     verdicts = {}
@@ -240,11 +244,12 @@ def _reviews_and_use(real: dict, store: dict, merged: dict | None, note: str) ->
     if without:
         detail += f"; {without} more not measured, no price for {', '.join(sorted(unpriced))}"
     if wrong:
-        lines.append(_each(ai_use_price.WORDING, len(new), wrong))
+        lines.append(_each(ai_use_price.WORDING, len(new), wrong, left))
     elif total or priced:
-        lines.append(_line(ai_use_price.WORDING, f"${total:.2f}", detail))
+        lines.append(_line(ai_use_price.WORDING, f"${total:.2f}", detail + left))
     else:
-        lines.append(_line(ai_use_price.WORDING, "not measured", detail if without else ""))
+        lines.append(_line(ai_use_price.WORDING, "not measured",
+                           ((detail if without else "") + left).lstrip("; ")))
     return lines
 
 

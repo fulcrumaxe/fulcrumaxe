@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 import pytest
 
 from fx_engine import stats_merge_times as m
+from fx_engine import stats_reader
 
 duckdb = pytest.importorskip("duckdb")
 
@@ -57,3 +58,19 @@ def test_the_answer_is_read(monkeypatch):
     monkeypatch.setattr(m.subprocess, "run",
                         lambda *a, **k: subprocess.CompletedProcess(a, 0, out, ""))
     assert m.github_merged("o/r") == {7: (AT, 3600.0)}
+
+
+def test_a_row_the_other_repository_merged_nearer_to_is_not_overwritten(tmp_path):
+    conn = store(tmp_path, ("2026-03-02 12:01:00", 7, 3720.0), ("2026-03-02 20:00:00", 7, 111.0))
+    theirs = {7: (AT + 8 * 3600 - 60, 111.0)}
+    assert m.repair(conn, {7: (AT, 3600.0)}, theirs) == (1, 0)
+    assert values(conn) == [("7", 111.0), ("7", 3600.0)]
+
+
+def test_the_distribution_counts_a_merge_recorded_twice_once(tmp_path, monkeypatch, capsys):
+    conn = store(tmp_path, ("2026-03-02 12:01:00", 7, 60.0), ("2026-03-02 12:30:00", 7, 60.0),
+                 ("2026-02-01 00:00:00", 7, 90.0))
+    conn.close()
+    monkeypatch.setenv("STATS_DB_PATH", str(tmp_path / "stats.duckdb"))
+    assert stats_reader.main(["distribution", m.METRIC]) in (0, None)
+    assert json.loads(capsys.readouterr().out)["n"] == 2
