@@ -67,6 +67,28 @@ def test_a_row_the_other_repository_merged_nearer_to_is_not_overwritten(tmp_path
     assert values(conn) == [("7", 111.0), ("7", 3600.0)]
 
 
+def test_the_other_repositorys_rows_get_its_times_and_it_gets_no_new_rows(tmp_path):
+    conn = store(tmp_path, ("2026-03-02 12:01:00", 7, 9.0))
+    theirs = {7: (AT, 111.0), 8: (AT, 222.0)}
+    assert m.repair(conn, {}, theirs) == (1, 0)
+    assert values(conn) == [("7", 111.0)]
+    assert m.repair(conn, {}, theirs) == (0, 0)
+
+
+@pytest.mark.parametrize("discussions", ["", "o/code"])
+def test_with_no_second_repository_only_the_code_one_is_asked(tmp_path, monkeypatch, discussions):
+    from fx_engine import _repo, agent_run_measured, stats_check
+
+    conn = store(tmp_path)
+    asked = []
+    monkeypatch.setattr(_repo, "CODE_REPO", "o/code")
+    monkeypatch.setattr(_repo, "DISCUSSION_REPO", discussions)
+    monkeypatch.setattr(stats_check, "store_path", lambda: tmp_path / "stats.duckdb")
+    monkeypatch.setattr(agent_run_measured, "_connect", lambda: conn)
+    monkeypatch.setattr(m, "github_merged", lambda repo: asked.append(repo) or {})
+    assert m.main() == 0 and asked == ["o/code"]
+
+
 def test_the_distribution_counts_a_merge_recorded_twice_once(tmp_path, monkeypatch, capsys):
     conn = store(tmp_path, ("2026-03-02 12:01:00", 7, 60.0), ("2026-03-02 12:30:00", 7, 60.0),
                  ("2026-02-01 00:00:00", 7, 90.0))

@@ -93,3 +93,13 @@ def test_the_new_lines_say_how_many_rows_they_left_out():
     said = {line["number"]: line["detail"] for line in lines}
     for number in ("review verdicts", ai_use_price.WORDING):
         assert said[number] == "2 rows from before these were recorded left out"
+
+
+def test_the_check_says_the_other_repositorys_merges_are_not_checked(monkeypatch):
+    from fx_engine import _repo
+
+    monkeypatch.setattr(_repo, "CODE_REPO", "o/code")
+    monkeypatch.setattr(_repo, "DISCUSSION_REPO", "o/plans")
+    assert stats_check._has_second_repository()
+    monkeypatch.setattr(_repo, "DISCUSSION_REPO", "")
+    assert not stats_check._has_second_repository()

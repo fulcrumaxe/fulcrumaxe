@@ -195,6 +195,16 @@ def _each(number: str, total: int, wrong: list[str], note: str = "") -> dict:
     return _line(number, f"wrong for {len(wrong)} of {total}", named + note)
 
 
+def _has_second_repository() -> bool:
+    """Whether Discussions live in a repository other than the code one."""
+    try:
+        from fx_engine import _repo  # noqa: PLC0415
+
+        return _repo.DISCUSSION_REPO not in ("", _repo.CODE_REPO)
+    except Exception:  # noqa: BLE001 - no repository resolved: nothing to say
+        return False
+
+
 def _clock(seconds: float | None) -> str:
     if seconds is None:
         return "nothing"
@@ -327,6 +337,9 @@ def compare(truth: dict, store: dict, merged: dict | None) -> list[dict]:
             f"#{n} stored {store['merged'][n]:.0f} s, really {merged[n]:.0f} s"
             for n in sorted(both)
             if abs(store["merged"][n] - merged[n]) > max(TOLERANCE * merged[n], 1.0)]))
+        if _has_second_repository():
+            lines.append(_line("merges of the other repository", "not measured",
+                               "not checked: only the code repository's merges are compared"))
 
     for count, number, why in (
             (running, "agents still running",

@@ -7,8 +7,8 @@ page fails, nothing is changed. Running it again changes nothing more.
 
 A stored row carries only a number, and a second repository can use the same
 numbers, so a row is corrected only when it was written from five minutes
-before to two days after that pull request was merged, and not when the other
-repository merged the same number nearer to it.
+before to two days after a merge of that number, from whichever repository
+merged it nearest to the row.
 
     python3 fx_engine/stats_merge_times.py
 """
@@ -51,7 +51,8 @@ def repair(conn, merged: dict[int, tuple[float, float]],
            other: dict[int, tuple[float, float]] | None = None) -> tuple[int, int]:
     """(rows corrected, rows added), in one transaction.
 
-    *other* is what a second repository merged, whose rows are not touched.
+    *other* is what a second repository merged: its rows are corrected from its
+    own times, and none are added for it.
     """
     other = other or {}
     rows = conn.execute(
@@ -63,16 +64,18 @@ def repair(conn, merged: dict[int, tuple[float, float]],
     conn.execute("BEGIN TRANSACTION")
     for written, ts, tags, value in rows:
         number = str((json.loads(tags) if tags else {}).get("pr", ""))
-        if not number.isdigit() or int(number) not in merged:
+        if not number.isdigit():
             continue
-        at, seconds = merged[int(number)]
-        if not at - BEFORE_S <= written <= at + AFTER_S:
+        # The merge of this number, in either repository, nearest to the row.
+        near = [(abs(written - found[int(number)][0]), mine, found[int(number)][1])
+                for mine, found in ((True, merged), (False, other))
+                if int(number) in found
+                and found[int(number)][0] - BEFORE_S <= written <= found[int(number)][0] + AFTER_S]
+        if not near:
             continue
-        theirs = other.get(int(number), (None,))[0]
-        if (theirs is not None and theirs - BEFORE_S <= written
-                and abs(written - theirs) < abs(written - at)):
-            continue
-        have.add(int(number))
+        _, mine, seconds = min(near)
+        if mine:
+            have.add(int(number))
         if abs(value - seconds) >= 1:
             conn.execute(
                 "UPDATE metric_event SET value = ? WHERE metric = ? "
@@ -101,7 +104,7 @@ def main() -> int:
             return 0
         merged = github_merged(_repo.CODE_REPO)
         other = {}
-        if _repo.DISCUSSION_REPO != _repo.CODE_REPO:
+        if _repo.DISCUSSION_REPO not in ("", _repo.CODE_REPO):  # "": no second one
             other = github_merged(_repo.DISCUSSION_REPO)
         if merged is None or other is None:
             print("merge times: GitHub did not answer; nothing was changed", file=sys.stderr)
