@@ -48,6 +48,9 @@
 
 set -uo pipefail
 
+_NO_PROMPT="$(dirname "${BASH_SOURCE[0]}")/../../lib/no-prompt.sh"
+[[ ! -f "$_NO_PROMPT" ]] || source "$_NO_PROMPT"
+
 MARKER_REF="${ENGINE_SYNC_MARKER_REF:-refs/synced/code-plane}"
 REMOTE="${ENGINE_SYNC_REMOTE:-code-plane}"
 REMOTE_BRANCH="${ENGINE_SYNC_REMOTE_BRANCH:-main}"

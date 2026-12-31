@@ -411,4 +411,6 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    import no_prompt
+    no_prompt.unless_a_person()
     sys.exit(main(sys.argv))

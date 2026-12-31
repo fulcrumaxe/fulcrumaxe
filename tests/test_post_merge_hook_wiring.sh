@@ -128,11 +128,10 @@ check "the region branches on the return code" \
 # ── D#2372: cost_comment / completion_block / stats_metrics targeting ────────
 # Unlike everything above, this section actually RUNS the hook (hermetically
 # — see tests/lib/script-fixture.sh) against a stubbed multi-Discussion PR
-# shaped exactly like the real PR #2224 (three "Closes D#" references,
-# ascending), with every outbound `gh` call captured at the argv boundary. It
-# proves cost_comment/completion_block/stats_metrics target the FIRST
-# Discussion (matching the `DISCUSSIONS[0]` assignment and its comment above
-# the loop), not the LAST one the discussion_close loop happens to finish on.
+# shaped like a real one (three "Closes D#" references), with every outbound
+# `gh` call captured at the argv boundary. It proves cost_comment,
+# completion_block and stats_metrics target the Discussion named with
+# --discussion, and that a PR merged without it counts for none of them.
 #
 # D#2369: the needle checked below (`--repo`) starts with a dash.
 # `assert_not_contains` is vacuous for exactly that shape in some suites —
@@ -173,7 +172,7 @@ else
   fail "selftest: grep -qF -- '--repo' failed to detect '--repo' in a haystack that has it — vacuous assertion, do not trust the assertions below"
 fi
 
-# run_hook_fixture <hook_src> <out_dir>
+# run_hook_fixture <hook_src> <out_dir> [hook args...]
 # Stages <hook_src> as the shipping post-merge-hook.sh (with its real
 # scripts/lib/*.sh deps) into a fresh hermetic fixture, stubs `gh`,
 # cost_tracker.py and cost_formatter.py, and runs it once against a PR
@@ -182,6 +181,7 @@ fi
 # <out_dir>/output.txt and <out_dir>/rc.
 run_hook_fixture() {
   local hook_src="$1" out_dir="$2"
+  shift 2
   local tmpdir stageroot
 
   tmpdir="$(mktemp -d)"
@@ -199,8 +199,9 @@ run_hook_fixture() {
   cp "$hook_src" "$stageroot/scripts/post-merge-hook.sh"
   cp -r "$TESTS_DIR/../scripts/lib" "$stageroot/scripts/lib"
   stage_script_with_libs "$stageroot" "post-merge-hook.sh" "$tmpdir/scripts"
-  # Run by path, not sourced, so the fixture helper does not see it.
-  cp "$stageroot/scripts/lib/read_discussion.py" "$tmpdir/scripts/lib/"
+  # Run by path, not sourced, so the fixture helper does not see them. Without
+  # the correction helper the hook holds every close.
+  cp "$stageroot"/scripts/lib/*.py "$tmpdir/scripts/lib/"
   rm -rf "$stageroot"
 
   local s
@@ -350,7 +351,7 @@ GH
     export PATH="$tmpdir/mockbin:$PATH"
     REPO_ROOT="$tmpdir" AUTONOMOUS_TEAM_REPO="test-org/test-repo" \
       AUTONOMOUS_TEAM_STATE_DIR="$tmpdir/state" \
-      bash "$tmpdir/scripts/post-merge-hook.sh" --pr 4242 > "$tmpdir/output.txt" 2>&1
+      bash "$tmpdir/scripts/post-merge-hook.sh" --pr 4242 "$@" > "$tmpdir/output.txt" 2>&1
     echo "$?" > "$tmpdir/rc.txt"
   )
 
@@ -365,7 +366,7 @@ GH
 FIXTURE_ROOT="$(mktemp -d)"
 
 # ── GREEN: the shipping (fixed) hook ─────────────────────────────────────────
-run_hook_fixture "$HOOK" "$FIXTURE_ROOT/fixed"
+run_hook_fixture "$HOOK" "$FIXTURE_ROOT/fixed" --discussion 4001
 FIXED_LOG="$FIXTURE_ROOT/fixed/gh-calls.txt"
 
 assert_log_contains "fixed: completion_block queries createdAt for Discussion #4001 (first)" \
@@ -397,45 +398,21 @@ else
   fail "fixed: cost_comment mutation call not found — cannot check for --repo"
 fi
 
-# ── RED: the same hook with the D#2372 fix mechanically reverted ───────────
-# Strips only the lines this PR added (each wrapped in its own BEGIN/END
-# D#2372 marker) — restoring the leaked-loop-variable bug byte-for-byte, per
-# item 1's "then break the fix — restore the leaked loop variable" — and
-# confirms the exact same assertions now go red, naming Discussion #4003
-# (the LAST one) instead of #4001.
-MUTANT_HOOK="$FIXTURE_ROOT/mutant-post-merge-hook.sh"
-sed '/# BEGIN D#2372 discussion-targeting-fix/,/# END D#2372 discussion-targeting-fix/d' \
-  "$HOOK" > "$MUTANT_HOOK"
-
-if bash -n "$MUTANT_HOOK"; then
-  pass "mutant hook still parses after the mechanical revert"
-else
-  fail "mutant hook does not parse — the revert produced broken bash"
-fi
-
-run_hook_fixture "$MUTANT_HOOK" "$FIXTURE_ROOT/mutant"
-MUTANT_LOG="$FIXTURE_ROOT/mutant/gh-calls.txt"
-
-if grep -qF -- 'discussion(number:4003) { createdAt }' "$MUTANT_LOG"; then
-  pass "RED (expected): with the fix reverted, completion_block now wrongly targets Discussion #4003 (last)"
-else
-  fail "RED (expected) did not reproduce: reverting the fix should have flipped completion_block to Discussion #4003 — the test is not actually sensitive to this bug"
-fi
-if grep -qF -- 'discussion(number:4001) { createdAt }' "$MUTANT_LOG"; then
-  fail "RED (expected) did not reproduce: reverted hook still queried Discussion #4001 for completion_block — the test is not actually sensitive to this bug"
-else
-  pass "RED (expected): with the fix reverted, completion_block no longer queries Discussion #4001 (first)"
-fi
-
-if grep -qF -- 'discussion(number:4003) { title }' "$MUTANT_LOG"; then
-  pass "RED (expected): with the fix reverted, stats_metrics now wrongly targets Discussion #4003 (last)"
-else
-  fail "RED (expected) did not reproduce: reverting the fix should have flipped stats_metrics to Discussion #4003"
-fi
+# ── Without --discussion, a PR that only mentions Discussions counts for none ─
+run_hook_fixture "$HOOK" "$FIXTURE_ROOT/mentioned"
+for n in 4001 4002 4003; do
+  assert_log_absent "no --discussion: Discussion #$n is not closed" \
+    "closeDiscussion(input:{discussionId:\"D_disc${n}id\"" "$FIXTURE_ROOT/mentioned/gh-calls.txt"
+  assert_log_contains "no --discussion: one line says #$n was left alone" \
+    "references D#$n in its body but was merged without --discussion" "$FIXTURE_ROOT/mentioned/output.txt"
+done
+tail -n 3 "$FIXTURE_ROOT/mentioned/output.txt" > "$FIXTURE_ROOT/mentioned/last.txt"
+assert_log_contains "no --discussion: the last lines say what still works" \
+  "post-merge-hook.sh --pr 4242 --discussion 4001" "$FIXTURE_ROOT/mentioned/last.txt"
 
 echo ""
 echo "A partial read, and a body over the argument limit"
-MOCK_PARTIAL=4001 run_hook_fixture "$HOOK" "$FIXTURE_ROOT/partial"
+MOCK_PARTIAL=4001 run_hook_fixture "$HOOK" "$FIXTURE_ROOT/partial" --discussion 4001
 assert_log_absent "partial read: no completion block is written" \
   'actual_hours:' "$FIXTURE_ROOT/partial/bodies.txt"
 assert_log_absent "partial read: the completion step asks for no createdAt" \
@@ -443,7 +420,7 @@ assert_log_absent "partial read: the completion step asks for no createdAt" \
 assert_log_absent "partial read: Discussion #4001 is not closed" \
   'closeDiscussion(input:{discussionId:"D_disc4001id"' "$FIXTURE_ROOT/partial/gh-calls.txt"
 
-MOCK_BIG=4001 run_hook_fixture "$HOOK" "$FIXTURE_ROOT/big"
+MOCK_BIG=4001 run_hook_fixture "$HOOK" "$FIXTURE_ROOT/big" --discussion 4001
 assert_log_contains "large body: the status is written" \
   '<!-- STATUS:DONE' "$FIXTURE_ROOT/big/bodies.txt"
 assert_log_contains "large body: the completion block is written" \

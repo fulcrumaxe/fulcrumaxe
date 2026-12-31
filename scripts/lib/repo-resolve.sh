@@ -21,6 +21,12 @@
 # with the real slug, so step 1 always resolves here and step 3 is never
 # reached in our own runtime.
 
+# Whatever loads this goes on to talk to the repositories: no password window
+# when no person is there (scripts/lib/no-prompt.sh).
+_REPO_NO_PROMPT="$(dirname "${BASH_SOURCE[0]}")/no-prompt.sh"
+[[ ! -f "$_REPO_NO_PROMPT" ]] || source "$_REPO_NO_PROMPT"
+unset _REPO_NO_PROMPT
+
 # Treat a whitespace-only value the same as an unset one at every precedence
 # step below (D#2536). A bare `[[ -n ]]` test lets "   " win a step and get
 # echoed as a resolved slug — `_require_code_repo`'s own `-z` guard is built

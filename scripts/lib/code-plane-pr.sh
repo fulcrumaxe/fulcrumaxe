@@ -195,6 +195,9 @@
 
 set -uo pipefail
 
+# No password window when no person is there to answer it.
+[[ ! -f "$(dirname "${BASH_SOURCE[0]}")/no-prompt.sh" ]] || source "$(dirname "${BASH_SOURCE[0]}")/no-prompt.sh"
+
 code_plane_pr_usage() {
   cat <<'EOF'
 scripts/lib/code-plane-pr.sh — build a code-plane commit without touching a
