@@ -41,6 +41,8 @@ check_two_gate_markers() {
   local repo="${2:-}"
   local pinned_head="${3:-}"
   TWO_GATE_FAIL_REASON=""
+  # A refusal before the receipt check must not leave the last pull request's line.
+  GATE1_RECEIPT_CHECK_NOTICE=""
 
   # Fetch PR body — test-mode override or real gh call.
   local body

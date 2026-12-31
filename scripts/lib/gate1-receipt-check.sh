@@ -228,6 +228,9 @@ import posixpath
 import re
 import sys
 
+sys.path.insert(0, os.environ["G1RC_LIB"])
+from guarded_files import Guarded, shown  # noqa: E402
+
 raw, pr, head_sha, ledger_path, pr_body, repo = sys.argv[1:7]
 project_ledger_path = sys.argv[7] if len(sys.argv) > 7 else ""
 config_file = sys.argv[8] if len(sys.argv) > 8 else ""
@@ -327,7 +330,7 @@ for _entry in routing:
         emit(
             "malformed",
             f"Gate 1 receipt for PR #{pr}: head_reported.routing entry for "
-            f"{_file} has 'suite'={_suite!r} -- must be null or a non-empty "
+            f"{ascii(_file)} has 'suite'={_suite!r} -- must be null or a non-empty "
             "string, never an empty string, a boolean, or a number",
         )
 
@@ -440,7 +443,7 @@ for _entry in routing:
     if _entry.get("suite") is None and _entry.get("file", "").endswith(".py"):
         emit(
             "unrouted",
-            f"Gate 1: {_entry.get('file')} is a .py module routing to no "
+            f"Gate 1: {shown(_entry.get('file'))} is a .py module routing to no "
             "suite -- never eligible for scripts/ci/gate1-routing-"
             "ledger.json, and an unrelated file in the same PR routing to "
             "a real suite does not change that" + _no_tests,
@@ -487,9 +490,6 @@ MANIFESTS = ("package.json", "package-lock.json", "npm-shrinkwrap.json", "compos
              "wrangler.json", "app.json", "manifest.json", "renovate.json", "*.config.json")
 STEERING_NAMES = ("claude.md", "agents.md", "skill.md")
 STEERING_DIRS = ("agents", "skills", "commands", "prompts", "hooks", "scripts", "loop-bootstrap")
-sys.path.insert(0, os.environ["G1RC_LIB"])
-from guarded_files import Guarded  # noqa: E402
-
 # The config, the ledger and every file the config names as a hook.
 own_files = Guarded(config_file)
 if not own_files.readable:
@@ -530,11 +530,11 @@ if null_entries:
                  if not reason_given(ledger.get(p)) and not covered_by_pattern(p)]
     unledgered = [p for p in uncovered if not real_entries or p in own_files]
     if uncovered and not unledgered:
-        print("[gate1-receipt] no test covers: " + ", ".join(uncovered), file=sys.stderr)
+        print("[gate1-receipt] no test covers: " + ", ".join(map(shown, uncovered)), file=sys.stderr)
     if unledgered:
         emit(
             "unrouted",
-            f"Gate 1: {unledgered[0]} routes to no suite and is not covered "
+            f"Gate 1: {shown(unledgered[0])} routes to no suite and is not covered "
             "by scripts/ci/gate1-routing-ledger.json -- unrouted status "
             "never authorizes a merge, whatever the PR body claims" + _no_tests,
         )
@@ -549,7 +549,7 @@ if not all_null and declares_na:
     emit(
         "na_but_routed",
         f"Gate 1 declared N/A but routing names suite '{r0.get('suite')}' "
-        f"for {r0.get('file')} -- N/A requires every changed file to route "
+        f"for {shown(r0.get('file'))} -- N/A requires every changed file to route "
         "to no suite",
     )
 
@@ -557,21 +557,39 @@ emit("ok", "authorized")
 PYEOF
 }
 
-# _g1rc_notice <routing-json> — sets and prints GATE1_RECEIPT_CHECK_NOTICE when
-# a changed file in it decides what runs on this computer, or when that cannot
-# be worked out.
+# _g1rc_say <line> — adds a line a person should read before merging.
+_g1rc_say() {
+  GATE1_RECEIPT_CHECK_NOTICE="${GATE1_RECEIPT_CHECK_NOTICE:+$GATE1_RECEIPT_CHECK_NOTICE; }$1"
+  echo "[gate1-receipt] $1" >&2
+}
+
+# _g1rc_notice <routing-json> — says so when a changed file in it decides what
+# runs on this computer, or when that cannot be worked out.
 _g1rc_notice() {
-  local altered
+  local altered config not="what runs on your computer after the merge was not checked"
   _g1rc_noticed=1
-  if [ -z "$1" ] || ! altered="$(printf '%s' "$1" |
-    python3 -I "$_G1RC_SCRIPT_DIR/guarded_files.py" "$(_g1rc_project_config)" --shown)"; then
-    GATE1_RECEIPT_CHECK_NOTICE="what runs on your computer after the merge was not checked (the reason is above)"
+  config="$(_g1rc_project_config)"
+  if [ -z "$config" ]; then
+    _g1rc_say "$not (the project folder was not found)"
+  elif [ "$1" = "[]" ]; then
+    _g1rc_say "$not (the receipt lists no changed file)"
+  elif [ -z "$1" ] || ! altered="$(printf '%s' "$1" |
+    python3 -I "$_G1RC_SCRIPT_DIR/guarded_files.py" "$config" --shown)"; then
+    _g1rc_say "$not (the reason is above)"
   elif [ -n "$altered" ]; then
-    GATE1_RECEIPT_CHECK_NOTICE="this change alters what runs on your computer after the merge: $altered"
-  else
-    return 0
+    _g1rc_say "this change alters what runs on your computer after the merge: $altered"
   fi
-  echo "[gate1-receipt] $GATE1_RECEIPT_CHECK_NOTICE" >&2
+}
+
+# _g1rc_removed <receipt-json> — says which tests the runner saw the change remove.
+_g1rc_removed() {
+  local removed
+  removed="$(printf '%s' "$1" | python3 -I -c 'import json, sys
+sys.path.insert(0, sys.argv[1])
+from guarded_files import shown
+names = json.load(sys.stdin)["head_reported"]["measured_tree"].get("removes_tests") or []
+print(", ".join(map(shown, names)))' "$_G1RC_SCRIPT_DIR" 2>/dev/null)"
+  [ -z "$removed" ] || _g1rc_say "this change removes tests: $removed"
 }
 
 # The same from the pull request's own file list, for when no receipt names them.
@@ -668,6 +686,7 @@ _g1rc_check() {
 r = json.load(sys.stdin)
 "source" in r or print(json.dumps(r["head_reported"]["routing"]))' 2>/dev/null)"
   [ -z "$routing" ] || _g1rc_notice "$routing"
+  _g1rc_removed "$receipt_json"
 
   # A receipt the engine did not write: only the project's own checker can vouch
   # for it, and without one it is refused below as before.

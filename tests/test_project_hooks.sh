@@ -62,7 +62,7 @@ _assert_eq "router: succeeds ($OUT)" "0" "$RC"
 _assert_eq "router: takes the file" "project-router" "$(suite_of apps/a.txt)"
 _assert_eq "router: ran the tests of that file only" "$W apps/a.txt" "$(tr '\n' ' ' <"$TMP/saw" | sed 's/ $//')"
 _assert_eq "router: not itself" "null" "$(suite_of scripts/local/router.sh)"
-_assert_contains "uncovered: said" "no test covers: scripts/local/router.sh" "$OUT"
+_assert_contains "uncovered: said" 'no test covers: "scripts/local/router.sh"' "$OUT"
 _assert_eq "uncovered: in the manifest" "scripts/local/router.sh" "$(jq -r '.no_test_covers[0]' "$TMP/manifest")"
 
 RUN_RC=3 run_tests apps/a.txt
@@ -277,6 +277,13 @@ _assert_eq "notice: said with a project test command" \
   'this change alters what runs on your computer after the merge: "ops/bin/router.sh"' \
   "$(line src/a.py ops/bin/router.sh)"
 _assert_eq "notice: not for other files" "" "$(line src/a.py)"
+_assert_eq "notice: an empty list is not a check" \
+  "what runs on your computer after the merge was not checked (the receipt lists no changed file)" "$(line)"
+_assert_eq "notice: no project folder is not a check" \
+  "what runs on your computer after the merge was not checked (the project folder was not found)" \
+  "$(bash -c 'source "$0"; _g1rc_project_config() { :; }; GATE1_RECEIPT_CHECK_NOTICE=""
+    _g1rc_notice "[{\"file\":\"a\"}]" 2>/dev/null; printf "%s" "$GATE1_RECEIPT_CHECK_NOTICE"' \
+    "$SRC/scripts/lib/gate1-receipt-check.sh")"
 
 echo '{' >"$TMP/broken.json"
 _assert_eq "ledger: a broken one covers nothing" "unrouted" "$(decide apps/a.sh "$TMP/broken.json")"

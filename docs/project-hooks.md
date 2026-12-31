@@ -117,7 +117,9 @@ test command of its own. With one, that command takes every file, so this line
 is all there is and the reviewer decides.
 
 A deleted test script, or the old name of a renamed one, runs nothing and needs
-cover like any file no test claims. Not covered: names that differ only in upper
+cover like any file no test claims. The merge check says "this change removes
+tests: ..." for those, pytest files too, also in `notice`; it says "was not
+checked" where it cannot work out what runs after the merge. Not covered: names that differ only in upper
 and lower case count as different files, though a Mac's disk treats them as one.
 
 A change with no tested file needs every file covered. When a test covers some

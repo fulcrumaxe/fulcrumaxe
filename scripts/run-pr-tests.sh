@@ -764,16 +764,6 @@ fi
 # Assemble the routing manifest + the "nothing claims this" stderr line.
 # A denylisted file has an empty suite too, but it's not unrouted — it was
 # claimed and deliberately skipped, which ROUTING_REASONS records.
-UNROUTED_FILES=()
-for _i in "${!ROUTING_FILES[@]}"; do
-  if [ -z "${ROUTING_SUITES[$_i]}" ] && [ -z "${ROUTING_REASONS[$_i]}" ]; then
-    UNROUTED_FILES+=("${ROUTING_FILES[$_i]}")
-  fi
-done
-if [ ${#UNROUTED_FILES[@]} -gt 0 ]; then
-  echo "[run-pr-tests] no suite claims: ${UNROUTED_FILES[*]}" >&2
-fi
-
 ROUTING_JSON=$(python3 -I -c '
 import json, sys
 # Always split (never guard on "argv is falsy -> []"): by this point in the
@@ -795,15 +785,39 @@ for f, s, r in zip(files, suites, reasons):
 print(json.dumps(out))
 ' "$(IFS=$'\x1e'; echo "${ROUTING_FILES[*]:-}")" "$(IFS=$'\x1e'; echo "${ROUTING_SUITES[*]:-}")" "$(IFS=$'\x1e'; echo "${ROUTING_REASONS[*]:-}")")
 
-# Files no test covers, beside tested ones: said, and kept in the receipt.
+# Said for the reader: files no suite claims, and (kept in the receipt) files no
+# test covers beside tested ones and tests the change removes. Names are quoted,
+# because the pull request chose them.
 NO_TEST_JSON="$(python3 -I -c '
-import json, sys
-routing = json.loads(sys.argv[1])
+import json, os, sys
+routing, tree = json.loads(sys.argv[1]), sys.argv[2]
+
+def say(what, names):
+    quoted = ["\"%s\"" % "".join(c if c.isprintable() and c != "\"" else "?" for c in n) for n in names]
+    print("[run-pr-tests] " + what + ": " + " ".join(quoted), file=sys.stderr)
+
+def is_test(path):
+    name = os.path.basename(path)
+    if name.endswith(".sh"):
+        return path.startswith("tests/")
+    return name.endswith(".py") and (name.startswith("test_") or name.endswith("_test.py")) \
+        and "fixtures" not in path.split("/")
+
+unclaimed = [e["file"] for e in routing if e["suite"] is None and not e.get("skipped")]
+if unclaimed:
+    say("no suite claims", unclaimed)
+kept = {}
 none = [e["file"] for e in routing if e["suite"] is None]
 if none and len(none) < len(routing):
-    print("[run-pr-tests] no test covers: " + " ".join(none), file=sys.stderr)
-    print(",\"no_test_covers\":" + json.dumps(none))
-' "$ROUTING_JSON")"
+    say("no test covers", none)
+    kept["no_test_covers"] = none
+removed = [e["file"] for e in routing
+           if is_test(e["file"]) and not os.path.lexists(os.path.join(tree, e["file"]))]
+if removed:
+    say("this change removes tests", removed)
+    kept["removes_tests"] = removed
+print("".join(",%s:%s" % (json.dumps(k), json.dumps(v)) for k, v in kept.items()))
+' "$ROUTING_JSON" "$REPO_ROOT")"
 PROJECT_TESTS_JSON+="$NO_TEST_JSON"
 
 # The changed files that run on this computer after the merge, kept in the receipt.
