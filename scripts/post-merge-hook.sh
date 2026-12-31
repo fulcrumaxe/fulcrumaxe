@@ -1148,7 +1148,9 @@ reviewer_latency = max(0.0, (reviewer_dt - created_dt).total_seconds()) if (revi
 
 tags = {"pr": pr, "tag": disc_tag}
 rows = [
-    {"metric": "time_to_merge_seconds",              "value": elapsed,           "unit": "seconds", "tags": tags, "source": "post-merge-hook"},
+    # Stamped with GitHub's merge time, in UTC, not this machine's clock: a
+    # clock an hour off cannot misplace the row, and a second run adds none.
+    {"metric": "time_to_merge_seconds",              "value": elapsed,           "unit": "seconds", "tags": tags, "source": "post-merge-hook", "ts": merged_dt},
     {"metric": "pr_file_conflict_score",             "value": float(conflict_score), "unit": "count","tags": tags, "source": "post-merge-hook"},
     {"metric": "reviewer_acceptance_latency_seconds","value": reviewer_latency,  "unit": "seconds", "tags": tags, "source": "post-merge-hook"},
     # Phase 3 metric: fix_rounds_per_pr — raw per-PR round count for avg_fix_rounds_24h aggregation
