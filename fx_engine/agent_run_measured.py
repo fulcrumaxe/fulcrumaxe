@@ -47,10 +47,12 @@ MAX_TRIES = 5  # of a write that did not fail because the store was held
 _ROLE = re.compile(r"[a-z][a-z-]{0,40}")
 _NEW_COLUMNS = {"real_agent_id": "VARCHAR", "active_s": "DOUBLE",
                 "model_usage": "VARCHAR", "measured_at": "TIMESTAMPTZ",
-                "first_measured_at": "TIMESTAMPTZ"}
+                "first_measured_at": "TIMESTAMPTZ", "review_pr": "INTEGER",
+                "review_head": "VARCHAR", "review_verdict": "VARCHAR"}
 _COUNTS = ("start_ts = ?, end_ts = ?, duration_s = ?, active_s = ?, total_turns = ?, "
            "model = ?, model_usage = ?, input_tok = ?, output_tok = ?, cache_read = ?, "
-           "cache_write = ?, cache_creation_tokens = ?")
+           "cache_write = ?, cache_creation_tokens = ?, review_pr = ?, review_head = ?, "
+           "review_verdict = ?")
 SETTLE_AFTER_S = 60  # by then what was stamped before the read is in the file
 # A long agent passes 2^31 cache-read tokens.
 _WIDE_COLUMNS = ("input_tok", "output_tok", "cache_read", "cache_write", "cache_creation_tokens")
@@ -127,7 +129,8 @@ def _counts(measured: dict) -> list:
             measured["end"] - measured["start"], measured["active_s"], measured["answers"],
             measured["model"], json.dumps(measured["models"], sort_keys=True),
             measured["input"], measured["output"], measured["cache_read"],
-            measured["cache_write"], measured["cache_write"]]
+            measured["cache_write"], measured["cache_write"],
+            *(measured["review"][key] for key in ("pr", "head", "verdict"))]
 
 
 def record_stopped(agent_id: str, transcript: str, role: str = "", event_id: str | None = None,
@@ -221,6 +224,13 @@ def pending(folder: Path | None = None) -> list[Path]:
     return sorted((folder or _pending_dir()).glob("*.json"), key=age)
 
 
+def _to_back(note: Path) -> None:
+    try:
+        os.utime(note)
+    except OSError:  # gone or not ours: the read that follows says so
+        pass
+
+
 def recount_pending(limit: int = 3) -> int:
     """Do up to *limit* of the writes that did not happen. Returns how many did."""
     import duckdb  # noqa: PLC0415
@@ -236,11 +246,11 @@ def recount_pending(limit: int = 3) -> int:
         except (OSError, ValueError, KeyError, TypeError):
             note.unlink(missing_ok=True)  # not a note
             continue
+        _to_back(note)  # first: a run cut off at the time limit must not be first again
         try:
             written = writer(agent_id, **what)
         except duckdb.IOException as exc:  # the store is held: not the note's fault
             logger.warning("agent_run_measured: %s still not written: %s", note.stem, exc)
-            os.utime(note)  # to the back
         except Exception as exc:  # noqa: BLE001
             logger.warning("agent_run_measured: %s not written: %s", note.stem, exc)
             _count_try(note, told)
@@ -271,13 +281,13 @@ def settle_pending(skip: str = "", limit: int = 3) -> int:
             aged.append((written, note))
     grew = 0
     for _, note in sorted(aged)[:limit]:
+        _to_back(note)
         try:
             with agent_measure._regular_file(str(note)) as handle:
                 transcript = json.loads(handle.read(1 << 16))["transcript"]
             grew += _settle(note.stem, str(transcript))
         except duckdb.IOException as exc:  # the store is held: try again later
             logger.warning("agent_run_measured: %s not read again: %s", note.stem, exc)
-            os.utime(note)
             continue
         except Exception as exc:  # noqa: BLE001 - the row stays as first read
             logger.warning("agent_run_measured: %s not read again: %s", note.stem, exc)

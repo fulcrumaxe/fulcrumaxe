@@ -28,17 +28,22 @@ _ENGINE_ROOT = str(Path(__file__).resolve().parent.parent)
 if _ENGINE_ROOT not in sys.path:
     sys.path.insert(0, _ENGINE_ROOT)
 
-from fx_engine import agent_measure, agent_run_measured, agent_run_tracker  # noqa: E402
+from fx_engine import agent_measure, agent_run_measured, agent_run_tracker, ai_use_price  # noqa: E402
 
 TOLERANCE = 0.02  # for times; counts must match exactly
+RUNNING_S = 600   # an agent with no stop that wrote this recently is still at work
 NAMED = 5         # mismatches named on a line
+
+
+def project_root() -> str:
+    from fx_engine import project_paths, state_owner  # noqa: PLC0415
+
+    return str(state_owner.main_checkout(str(project_paths.install_root())))
 
 
 def transcripts_dir() -> Path:
     """Where Claude Code files this project's transcripts."""
-    from fx_engine import project_paths, state_owner  # noqa: PLC0415
-
-    root = state_owner.main_checkout(str(project_paths.install_root()))
+    root = project_root()
     name = re.sub(r"[^A-Za-z0-9]", "-", root)
     return Path.home() / ".claude" / "projects" / name
 
@@ -56,8 +61,13 @@ def store_path() -> Path:
     return db
 
 
-def read_truth(folder: Path, since: float) -> dict[str, dict]:
-    """Every agent with a transcript line since *since*, measured."""
+def read_truth(folder: Path, since: float, root: str | None = None,
+               others: list | None = None) -> dict[str, dict]:
+    """Every agent with a transcript line since *since*, measured.
+
+    Two folders can share a transcript folder's name ("a/b-c" and "a/b/c"), so
+    with *root* an agent that worked elsewhere goes to *others* instead.
+    """
     found = {}
     for path in Path(folder).glob("**/subagents/**/agent-*.jsonl"):
         try:
@@ -66,7 +76,11 @@ def read_truth(folder: Path, since: float) -> dict[str, dict]:
         except OSError:
             continue
         measured = agent_measure.measure(str(path))
-        if measured and measured["end"] >= since:
+        cwd = measured and measured["cwd"]
+        if root and cwd and cwd != root and not cwd.startswith(root.rstrip("/") + "/"):
+            if others is not None:
+                others.append(path.stem)
+        elif measured and measured["end"] >= since:
             found[path.stem[len("agent-"):]] = {**measured, "path": str(path)}
     return found
 
@@ -95,6 +109,16 @@ def read_store(db: Path, since: datetime) -> dict:
                     ("start", "end", "duration", "active_s", "answers", "model",
                      "input", "output", "cache_read", "cache_write", "measured_at",
                      "first_measured_at"), row[1:]))
+            if "model_usage" in columns["agent_run"]:
+                extra = ["review_pr", "review_head", "review_verdict"]
+                if "review_head" not in columns["agent_run"]:
+                    extra = ["NULL", "NULL", "NULL"]
+                for row in conn.execute(
+                        "SELECT real_agent_id, role, model_usage, " + ", ".join(extra)
+                        + " FROM agent_run WHERE real_agent_id IS NOT NULL").fetchall():
+                    store["rows"][row[0]].update(
+                        role=row[1], models=json.loads(row[2] or "{}"),
+                        review=dict(zip(("pr", "head", "verdict"), row[3:])))
             earliest = "measured_at"
             if "first_measured_at" in columns["agent_run"]:  # a resumed agent moves measured_at
                 earliest = "COALESCE(first_measured_at, measured_at)"
@@ -126,8 +150,12 @@ def read_store(db: Path, since: datetime) -> dict:
         conn.close()
 
 
-def read_merged(source: Path | None, since: datetime) -> dict[int, float] | None:
-    """{number: seconds from opened to merged} of PRs merged since *since*; None if unknown."""
+def read_merged(source: Path | None, since: datetime,
+                heads: dict | None = None) -> dict[int, float] | None:
+    """{number: seconds from opened to merged} of PRs merged since *since*; None if unknown.
+
+    *heads* receives {number: full sha of the merged head} where GitHub says it.
+    """
     try:
         if source:
             prs = json.loads(Path(source).read_text())
@@ -136,15 +164,18 @@ def read_merged(source: Path | None, since: datetime) -> dict[int, float] | None
 
             done = subprocess.run(
                 ["gh", "pr", "list", "--repo", _repo.CODE_REPO, "--state", "merged",
-                 "--limit", "1000", "--json", "number,createdAt,mergedAt"],
+                 "--limit", "1000", "--json", "number,createdAt,mergedAt,headRefOid"],
                 capture_output=True, text=True, timeout=120, check=True)
             prs = json.loads(done.stdout)
 
         def when(text: str) -> datetime:
             return datetime.fromisoformat(text.replace("Z", "+00:00"))
 
+        prs = [p for p in prs if when(p["mergedAt"]) >= since]
+        if heads is not None:
+            heads.update({p["number"]: p["headRefOid"] for p in prs if p.get("headRefOid")})
         return {p["number"]: (when(p["mergedAt"]) - when(p["createdAt"])).total_seconds()
-                for p in prs if when(p["mergedAt"]) >= since}
+                for p in prs}
     except Exception:  # noqa: BLE001 - no GitHub, no file: the numbers are not measured
         return None
 
@@ -170,10 +201,58 @@ def _clock(seconds: float | None) -> str:
     return datetime.fromtimestamp(seconds, timezone.utc).strftime("%m-%dT%H:%M:%S")
 
 
+def _reviews_and_use(real: dict, store: dict, merged: dict | None, note: str) -> list[dict]:
+    """Review verdicts and the estimate of AI use, of the agents compared above."""
+    rows = store["rows"]
+    # A row without the cache split was written before these were recorded.
+    new = [a for a in real if any("cache_write_5m" in used
+                                  for used in rows[a].get("models", {}).values())]
+    reviewed = [a for a in new if real[a]["review"]["verdict"] or rows[a]["review"]["verdict"]]
+    lines = [_each("review verdicts", len(reviewed), [
+        f"{a[:8]} stored {rows[a]['review']['verdict']}, really {real[a]['review']['verdict']}"
+        for a in reviewed if rows[a]["review"] != real[a]["review"]], note)]
+
+    # The last code review of exactly the head that was merged; nothing else counts.
+    verdicts = {}
+    for row in sorted(rows.values(), key=lambda r: r["end"] or 0):
+        review = row.get("review")
+        if row.get("role") == "code-reviewer" and review and review["head"]:
+            verdicts[(review["pr"], review["head"])] = review["verdict"]
+    found = [verdicts.get((n, store["heads"].get(n))) for n in merged or ()]
+    passed, back = found.count("pass"), found.count("needs-fix")
+    if passed or back:
+        lines.append(_line("code review of merged head", f"{passed} passed, {back} sent back",
+                           f"{len(found) - passed - back} of {len(found)} not measured"))
+    else:
+        lines.append(_line("code review of merged head", "not measured"))
+
+    wrong, total, priced, unpriced, without = [], 0.0, 0, set(), 0
+    for agent in new:
+        dollars, unknown = ai_use_price.estimate(real[agent]["models"])
+        stored, _ = ai_use_price.estimate(rows[agent]["models"])
+        if abs(stored - dollars) > 0.005:
+            wrong.append(f"{agent[:8]} stored ${stored:.2f}, really ${dollars:.2f}")
+        total += dollars
+        unpriced.update(unknown)
+        without += bool(unknown)
+        priced += not unknown
+    detail = f"{priced} agents"
+    if without:
+        detail += f"; {without} more not measured, no price for {', '.join(sorted(unpriced))}"
+    if wrong:
+        lines.append(_each(ai_use_price.WORDING, len(new), wrong))
+    elif total or priced:
+        lines.append(_line(ai_use_price.WORDING, f"${total:.2f}", detail))
+    else:
+        lines.append(_line(ai_use_price.WORDING, "not measured", detail if without else ""))
+    return lines
+
+
 def compare(truth: dict, store: dict, merged: dict | None) -> list[dict]:
     begun = store["measured_from"]
     rows, lines = store["rows"], []
     real, missing, unseen_end, before, grew = {}, [], set(store["unstopped"]), 0, 0
+    running = 0
     # Rows no transcript is left for, and rows whose counts have no known moment.
     gone = sum(1 for agent, row in rows.items()
                if agent not in truth and (row["end"] or 0) >= store.get("since", 0))
@@ -184,6 +263,8 @@ def compare(truth: dict, store: dict, merged: dict | None) -> list[dict]:
             before += 1
         elif row is None and agent in store["seen"]:
             unseen_end.add(agent)
+        elif row is None and whole["end"] > store.get("now", float("inf")) - RUNNING_S:
+            running += 1
         elif row is None:
             missing.append(agent)
         elif row["measured_at"] is not None and whole["end"] > row["measured_at"] \
@@ -228,6 +309,8 @@ def compare(truth: dict, store: dict, merged: dict | None) -> list[dict]:
             f"{a[:8]} stored {rows[a][kind]}, really {real[a][kind]}"
             for a in compared if rows[a][kind] != real[a][kind]], note))
 
+    lines += _reviews_and_use(real, store, merged, note)
+
     if merged is None:
         lines += [_line("pull requests merged", "not measured", "GitHub could not be read"),
                   _line("time to merge", "not measured", "GitHub could not be read")]
@@ -241,6 +324,10 @@ def compare(truth: dict, store: dict, merged: dict | None) -> list[dict]:
             if abs(store["merged"][n] - merged[n]) > max(TOLERANCE * merged[n], 1.0)]))
 
     for count, number, why in (
+            (running, "agents still running",
+             "wrote in the last few minutes, no stop seen yet"),
+            (store.get("others", 0), "agents of another folder",
+             "their transcripts share this folder's name, left out"),
             (before, "agents from before measuring", "ran before the measured date"),
             (len(unseen_end), "agents with no stop reported",
              "started, end not seen; some may still be running"),
@@ -292,14 +379,19 @@ def _run(args: argparse.Namespace) -> int:
         print(f"not measured: there is no stats store at {db}", file=sys.stderr)
         return 2
     since = datetime.now(timezone.utc) - timedelta(days=args.days)
-    truth = read_truth(args.transcripts or transcripts_dir(), since.timestamp())
+    others: list = []
+    truth = read_truth(args.transcripts or transcripts_dir(), since.timestamp(),
+                       None if args.transcripts else project_root(), others)
     store = read_store(db, since)
+    store["others"] = len(others)
+    store["now"] = datetime.now(timezone.utc).timestamp()
+    store["heads"] = {}
     notes = db.parent / "agent-stats-pending"
     store["waiting"] = sum(p.name.startswith("stopped-")
                            for p in agent_run_measured.pending(notes))
     store["dropped"] = len(list(notes.glob("*.dropped")))
     store["since"] = since.timestamp()
-    lines = compare(truth, store, read_merged(args.merged_prs, since))
+    lines = compare(truth, store, read_merged(args.merged_prs, since, store["heads"]))
     begun = store["measured_from"]
     begun = datetime.fromtimestamp(begun, timezone.utc).isoformat(timespec="seconds") \
         if begun else None
