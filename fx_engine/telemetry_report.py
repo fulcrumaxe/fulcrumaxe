@@ -37,6 +37,14 @@ RELEASE = ("0.4.9", "2026.12.10")
 WINDOW_HOURS = 24
 STATE_FILENAME = "telemetry-report.json"
 
+# Shared with fx_engine/panel_stats.py, so there is one way of counting merges.
+# A PR counts when its first row was written: a later run of the post-merge hook adds another.
+PRS_MERGED_SQL = (
+    "SELECT count(*) FROM (SELECT min(ts) AS first FROM metric_event "
+    "WHERE metric = 'time_to_merge_seconds' AND json_extract_string(tags, '$.pr') IS NOT NULL "
+    "GROUP BY json_extract_string(tags, '$.pr')) WHERE first >= CAST(? AS TIMESTAMP)"
+)
+
 
 def os_family(platform: str = sys.platform) -> str:
     if platform.startswith("linux"):
@@ -73,8 +81,7 @@ def read_counts(now: datetime | None = None) -> dict[str, int]:
         ),
         "prs_merged": (
             "metric_event",
-            "SELECT count(DISTINCT json_extract_string(tags, '$.pr')) FROM metric_event "
-            "WHERE metric = 'time_to_merge_seconds' AND ts >= CAST(? AS TIMESTAMP)",
+            PRS_MERGED_SQL,
             [since_utc],
         ),
         "gate_pass": ("metric_event", verdicts, [since_utc, "pass"]),
