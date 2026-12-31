@@ -12,7 +12,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 2020 |
+| engine | 2021 |
 | project | 423 |
 | unclear | 1330 |
 | files | 714 |
@@ -521,7 +521,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_memory_triage.sh | 5 | 0 | 1 |
 | tests/test_merge_and_hook.sh | 21 | 0 | 0 |
 | tests/test_merge_and_hook_product_pr.sh | 3 | 0 | 1 |
-| tests/test_merge_check_only.sh | 6 | 0 | 1 |
+| tests/test_merge_check_only.sh | 7 | 0 | 1 |
 | tests/test_merge_gate.sh | 4 | 0 | 17 |
 | tests/test_merge_gate_label_lane.sh | 2 | 0 | 0 |
 | tests/test_metrics.py | 1 | 2 | 0 |

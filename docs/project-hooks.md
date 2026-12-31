@@ -89,4 +89,4 @@ file of the change, the others do not stop the merge; they are listed as "no
 test covers: ..." and kept in the receipt. Always needing their own cover are
 `.autonomous-team/config.json`, every file it names as a hook, router, scan or
 ledger, and the ledger. A project that wants to be stricter does it in its own
-Gate 1 checker.
+Gate 1 checker. A renamed file counts under its old name too.
