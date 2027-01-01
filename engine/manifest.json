@@ -314,7 +314,7 @@
     "scripts/replay-debater.sh": "ac9abebfa6fa93aec0168650edd41edf232f3331afbd6adf4ea3fd2dd760fc11",
     "scripts/replay-hook-event.sh": "3fa7ce099a902929314defeb836380c7a4869b18c2b8956076c38db5d05d07ba",
     "scripts/rollback-cutover.sh": "a3ba29c05535c7e20699981d0bf48317c96760e0ddef8a443745a5026e85d2e6",
-    "scripts/rotate-team-log.sh": "2a7c6c0213466af762e688a11611f97887886da7e82f470f7cc5ff61f78a5029",
+    "scripts/rotate-team-log.sh": "a99fbf1a7280b73d768407ff259bb50cf14ebde87fea0405335121e464cbaf8e",
     "scripts/run-checklist.sh": "19145769587902512c5dbce8a590a0b49826b3160eecbc6c9abc3e7319dfb7f8",
     "scripts/run-pr-tests.sh": "f0691fc49ec5a6c21ec27ebb04465912d3fe906620979e22572c15ed98c4b9bc",
     "scripts/run-scenarios.sh": "e96613ca61083d9b721966c71bb6e15c935bab91bca96e9198a9fcd6047014c8",

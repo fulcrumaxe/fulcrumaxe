@@ -30,6 +30,9 @@ export CI_KILL_SWITCH_OVERRIDE=HTTP_404
 # repo. This suite's fixtures model that set under a fake slug, so name the
 # slug as an engine repo (honoured only in test mode).
 export CI_ENGINE_REPOS_EXTRA="test-owner/test-repo"
+# The checkout's own config may name required checks (ci.required_checks), and
+# those would replace the set these fixtures model. Read no config here.
+export CI_STATUS_CONFIG_FILE="$REAL_REPO_ROOT/tests/no-such-config.json"
 # D#2271 PR-a: check_ci_status's STATUS=pass branch now writes an audit row
 # (ci_write_audit) on every green result — several tests below reach that
 # branch (the ALL_GREEN fixtures). Pin CI_STATUS_TEST_AUDIT_FILE globally so
@@ -955,7 +958,11 @@ export CI_KILL_SWITCH_OVERRIDE=HTTP_404
 # ═══════════════════════════════════════════════════════════════════════════
 echo ""
 echo "=== CS-21a: the export-audit repository guard is job-level, not step-level ==="
-if python3 - "$REAL_REPO_ROOT/.github/workflows/ci.yml" <<'PYEOF'
+if [ -f "$REAL_REPO_ROOT/.autonomous-team/engine-files.json" ] &&
+   ! grep -q '^  export-audit:' "$REAL_REPO_ROOT/.github/workflows/ci.yml" 2>/dev/null; then
+  # An installed project's workflow is its own; the job belongs to the engine.
+  echo "  SKIP: CS-21a: this installed project's ci.yml has no export-audit job"
+elif python3 - "$REAL_REPO_ROOT/.github/workflows/ci.yml" <<'PYEOF'
 import sys, yaml
 
 job = yaml.safe_load(open(sys.argv[1]))["jobs"]["export-audit"]
