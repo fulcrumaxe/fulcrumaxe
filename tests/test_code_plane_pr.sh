@@ -2133,6 +2133,17 @@ unset AUTONOMOUS_TEAM_CONFIG
 rm -rf "$W"
 
 echo ""
+echo "=== Case: a flag with nothing after it refuses in words ==="
+for flag in --delete --allow-revert; do
+  OUT="$(bash "$HELPER" build "$flag" 2>&1)"; RC=$?
+  if [[ "$RC" -eq 2 && "$OUT" == *"build: $flag needs a value"* && "$OUT" != *"unbound variable"* ]]; then
+    _pass "build $flag without a value"
+  else
+    _fail "build $flag without a value: rc=$RC $OUT"
+  fi
+done
+
+echo ""
 echo "=== Results ==="
 echo "PASS: $PASS  FAIL: $FAIL"
 

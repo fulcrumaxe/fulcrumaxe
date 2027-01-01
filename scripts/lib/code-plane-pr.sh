@@ -935,6 +935,10 @@ code_plane_pr_build() {
 
   while [[ $# -gt 0 ]]; do
     case "$1" in
+      --base-ref|--target-ref|--branch|--message|--code-repo|--overlay-file|--mode|--delete|--merged|--allow-revert|--stack-on|--skip-guards)
+        [[ $# -ge 2 ]] || { _cpp_err "build: $1 needs a value"; return 2; } ;;
+    esac
+    case "$1" in
       --rebasing)     rebasing=true;     shift ;;
       --base-ref)     base_ref="$2";     shift 2 ;;
       --target-ref)   target_ref="$2";   shift 2 ;;
