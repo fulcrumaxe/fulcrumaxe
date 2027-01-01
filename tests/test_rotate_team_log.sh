@@ -400,11 +400,52 @@ else
   _fail "a pull request's number: expected exit 3 and no comment, got rc=$RC calls=$CALLS"
 fi
 _guarded '' 'no answer' comment hi
-if [ "$RC" -eq 0 ] && ! grep -q 'issue comment' <<<"$CALLS"; then
-  _pass "a number whose kind cannot be read: not posted"
+if [ "$RC" -eq 3 ] && ! grep -q 'issue comment' <<<"$CALLS"; then
+  _pass "a number whose kind cannot be read: not posted, and the exit code says so"
 else
-  _fail "unreadable kind: expected exit 0 and no comment, got rc=$RC calls=$CALLS"
+  _fail "unreadable kind: expected exit 3 and no comment, got rc=$RC calls=$CALLS"
 fi
+# Which project this is must be certain, or nothing is sent.
+_unsure() { # <label>
+  _guarded '{"repo": "example-org/planning"}' false comment hi
+  if [ "$RC" -eq 3 ] && [ -z "$CALLS" ]; then
+    _pass "$1: refused, nothing sent"
+  else
+    _fail "$1: expected exit 3 and no gh call, got rc=$RC calls=$CALLS"
+  fi
+}
+LIB="$GUARD_DIR/scripts/lib/project-root.sh"
+mv "$LIB" "$LIB.kept"
+_unsure "project-root.sh is missing"
+echo 'return 1' >"$LIB"
+_unsure "project-root.sh fails to load"
+echo 'fx_own_project_root() { :; }' >"$LIB"
+_unsure "the project root comes out empty"
+echo 'fx_own_project_root() { echo /somewhere/else; }' >"$LIB"
+_unsure "the two project roots differ"
+rm "$LIB"
+mkdir -p "$GUARD_DIR/elsewhere/scripts"
+cp -R "$GUARD_DIR/scripts/lib" "$GUARD_DIR/elsewhere/scripts/lib"
+mv "$LIB.kept" "$GUARD_DIR/elsewhere/scripts/lib/project-root.sh"
+mv "$GUARD_DIR/scripts/lib" "$GUARD_DIR/lib.kept"
+ln -s "$GUARD_DIR/elsewhere/scripts/lib" "$GUARD_DIR/scripts/lib"
+_unsure "scripts/lib linked in from another tree"
+rm "$GUARD_DIR/scripts/lib"
+mv "$GUARD_DIR/lib.kept" "$GUARD_DIR/scripts/lib"
+cp "$GUARD_DIR/elsewhere/scripts/lib/project-root.sh" "$LIB"
+# The same folder reached through a link is not another project.
+ln -s "$GUARD_DIR" "$GUARD_DIR.link"
+printf '%s\n' '{"repo": "example-org/planning"}' >"$GUARD_DIR/.autonomous-team/project.json"
+printf 'false\n' >"$GUARD_DIR/kind"
+: >"$GUARD_DIR/calls"
+RC=0
+PATH="$FAKE_BIN:$PATH" bash "$GUARD_DIR.link/scripts/rotate-team-log.sh" comment hi >/dev/null 2>&1 || RC=$?
+if [ "$RC" -eq 0 ] && grep -q 'issue comment 7 --repo example-org/planning' "$GUARD_DIR/calls"; then
+  _pass "the project reached through a linked folder: posted"
+else
+  _fail "linked project folder: expected the comment, got rc=$RC calls=$(cat "$GUARD_DIR/calls")"
+fi
+rm "$GUARD_DIR.link"
 # A mirroring project must be able to name its own repository.
 echo '{"repo": "example-org/planning", "plane_mirror": true, "code_repo": "example-org/product"}' \
   >"$GUARD_DIR/.autonomous-team/config.json"

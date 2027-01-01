@@ -288,5 +288,35 @@ no-such-pattern	docs/	stale
 check --base "$BASE"
 _assert_eq "exempt: a stale entry fails" "1" "$RC"
 
+# ── the switch missing from every checkout: the default branch is asked ──────
+rules
+default_config() { # <json> — commit it as the default branch's config.json
+  local blob tree
+  blob="$(printf '%s\n' "$1" | git -C "$W" hash-object -w --stdin)"
+  GIT_INDEX_FILE="$TMP/idx-default" git -C "$W" read-tree "$BASE"
+  GIT_INDEX_FILE="$TMP/idx-default" git -C "$W" update-index --add --cacheinfo "100644,$blob,.autonomous-team/config.json"
+  tree="$(GIT_INDEX_FILE="$TMP/idx-default" git -C "$W" write-tree)"
+  git -C "$W" update-ref refs/remotes/origin/main "$(git -C "$W" commit-tree "$tree" -p "$BASE" -m config)"
+}
+asked() { RC=0; OUT="$(cd "$W" && bash -c 'source scripts/lib/plane-parity.sh; pp_push_mirror' 2>&1)" || RC=$?; }
+TWO='{"repo": "acme/plans", "code_repo": "acme/public"}'
+config "$TWO"
+default_config "$ON"
+asked
+_assert_eq "default branch: on there, missing here, refuses" "2" "$RC"
+_assert_contains "default branch: says so" "the default branch's config.json has plane_mirror on" "$OUT"
+build "apps/b.txt=$(file n 'fine\n')"
+_assert_eq "default branch: and build refuses" "5" "$RC"
+default_config "$TWO"
+asked
+_assert_eq "default branch: off there too, does not mirror" "1" "$RC"
+git -C "$W" update-ref -d refs/remotes/origin/main
+asked
+_assert_eq "default branch: none, two repositories, refuses" "2" "$RC"
+_assert_contains "default branch: says it cannot be read" "cannot be read" "$OUT"
+config '{"repo": "acme/plans"}'
+asked
+_assert_eq "default branch: none, one repository, does not mirror" "1" "$RC"
+
 echo "Results: $PASS passed, $FAIL failed"
 [[ "$FAIL" -eq 0 ]]
