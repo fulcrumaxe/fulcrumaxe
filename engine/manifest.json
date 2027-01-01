@@ -89,7 +89,7 @@
     "scripts/ci/dangling-doc-commands.sh": "60d8f88690fa0d05734b75ab5498493e925b9cbd4c2863baf23c418ed0351d62",
     "scripts/ci/pr-link-policy.sh": "18ec76cdbb77382ba9fdee6a3a6d6d3a36f71ab0ecb7e41be5b0041f3fdae366",
     "scripts/ci/pr-mutation-evidence.sh": "aa5c2633fa8d97d85bb5772a3dd5961eafcc6b0d8d0077dbfb907b836c88a50e",
-    "scripts/ci/publish-denylist.sh": "d01bbe2b5cfc7fdd0e8568d71c3ba085b4de47de909e4c6b0ffbbe325addf9ae",
+    "scripts/ci/publish-denylist.sh": "c4256d737f9cb33f59e60dc62352b94d1316ad8dff71f93025789b8978f30299",
     "scripts/ci/readme-links.sh": "72249502612a712249ea6d08f120f4f1400e96f0be6354e200c80c930e79a2fb",
     "scripts/ci/repo-target-gate.sh": "24bb7385bdd7def7bc34bf6e11d77e37100fcb6676073d3527fe2beee96f4257",
     "scripts/ci/run-guards.sh": "63be7d7866a10c8ac7579ef3e303965ab7c07491a9818bd648edc0179b67cacd",
