@@ -61,14 +61,14 @@ class TestComputeAcceptKey(unittest.TestCase):
         """RFC 6455 §1.3 gives a known test vector."""
         from fx_engine.websocket import compute_accept_key
         # Known vector from RFC 6455
-        client_key = "dGhlIHNhbXBsZSBub25jZQ=="
+        client_key = "dGhlIHNhbXBsZSBub25jZQ=="  # gitleaks:allow
         expected = "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="
         self.assertEqual(compute_accept_key(client_key), expected)
 
     def test_strips_whitespace(self):
         """Key with surrounding whitespace should still produce correct result."""
         from fx_engine.websocket import compute_accept_key
-        client_key = "  dGhlIHNhbXBsZSBub25jZQ==  "
+        client_key = "  dGhlIHNhbXBsZSBub25jZQ==  "  # gitleaks:allow
         expected = "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="
         self.assertEqual(compute_accept_key(client_key), expected)
 
@@ -277,7 +277,7 @@ class TestAuthRejection(unittest.TestCase):
             query_params["token"] = token
         handler = WebSocketHandler(
             sock=mock_sock,
-            headers={"Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ=="},
+            headers={"Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ=="},  # gitleaks:allow
             auth_key=auth_key,
             query_params=query_params,
         )

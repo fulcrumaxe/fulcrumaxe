@@ -549,10 +549,23 @@ def _sha(path):
         return None
 
 
+def created_map(value):
+    """"created" of the manifest as {path: sha256 or None}.
+
+    It is written as [{"path":, "sha256":}]. Older installs wrote {path: sha256},
+    which secret scanners take for keys where a name says "token" or "auth".
+    """
+    if isinstance(value, dict):
+        return dict(value)
+    if isinstance(value, list):
+        return {r["path"]: r.get("sha256") for r in value if isinstance(r, dict) and isinstance(r.get("path"), str)}
+    return {}
+
+
 def record_created(target, manifest, real):
     """Write "created" into the manifest: what the installer itself brought.
 
-    {path: sha256 of what it wrote, or null}, for scripts/lib/add_installed.py.
+    Each path with the sha256 of what it wrote, or null, for scripts/lib/add_installed.py.
     A file that was in the project before (`real`, as it was before this run) is
     never in it. Earlier runs' entries are kept. A file the person has changed
     since keeps its old sum, so that their change is not force-added.
@@ -561,7 +574,7 @@ def record_created(target, manifest, real):
     data = json.loads(_read(path, root=target))
     old_text = _read(os.path.join(real, manifest))
     try:
-        before = dict(json.loads(old_text).get("created") or {}) if old_text else {}
+        before = created_map(json.loads(old_text).get("created")) if old_text else {}
     except (ValueError, TypeError, AttributeError, RecursionError):
         before = {}
     wrote = {row["path"]: row.get("sha256") for row in data["files"]}
@@ -578,7 +591,7 @@ def record_created(target, manifest, real):
         new, old = _sha(now), before.get(name)
         untouched = not existed or old is None or _sha(then) == old
         created[name] = new if untouched or wrote.get(name) == new else old
-    data["created"] = created
+    data["created"] = [{"path": name, "sha256": digest} for name, digest in created.items()]
     _write(path, json.dumps(data, indent=1) + "\n", target)
 
 
@@ -591,7 +604,7 @@ def hidden_files(target, manifest, real):
     tracked = _git(["-C", real, "ls-files", "-z"])
     paths = [p for p in installed_files(target, manifest) if p not in set(tracked.stdout.split("\0"))]
     rules = _read(os.path.join(target, ".gitignore")) or ""
-    created = json.loads(_read(os.path.join(target, manifest), root=target)).get("created") or {}
+    created = created_map(json.loads(_read(os.path.join(target, manifest), root=target)).get("created"))
     earlier = set()
     old_text = _read(os.path.join(real, manifest))
     if old_text:

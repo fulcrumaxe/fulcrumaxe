@@ -123,7 +123,7 @@ test_ws() {
   result=$(python3 - <<PYEOF 2>&1
 import socket, hashlib, base64
 host, port = "$HOST", $PORT
-key = "dGhlIHNhbXBsZSBub25jZQ=="
+key = "dGhlIHNhbXBsZSBub25jZQ=="  # the sample nonce of RFC 6455; gitleaks:allow
 sock = socket.socket()
 sock.settimeout(5)
 try:

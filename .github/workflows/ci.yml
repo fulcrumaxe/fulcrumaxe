@@ -654,6 +654,17 @@ jobs:
       - name: Install Python dependencies
         run: pip install -r requirements.txt
 
+      - name: Get gitleaks, pinned by checksum
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -sSfL -o gitleaks.tar.gz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf gitleaks.tar.gz gitleaks
+          echo "GITLEAKS_BIN=$RUNNER_TEMP/gitleaks" >> "$GITHUB_ENV"
+
+      - name: An install passes a default secret scan
+        run: FX_REQUIRE_GITLEAKS=1 AUTONOMOUS_TEAM_STATE_DIR="$(mktemp -d)" python3 -m pytest -q tests/test_install_secret_scan.py
+
       - name: The layout 2 guards refuse what they are for
         run: bash tests/test_layout2_guards.sh
 

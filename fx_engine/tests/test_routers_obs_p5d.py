@@ -64,7 +64,7 @@ def _disable_rate_limit(monkeypatch):
 # ---------------------------------------------------------------------------
 
 _AUTH_TOKEN = "test-secret-obs-p5d"
-_WRONG_TOKEN = "wrong-key-p5d"
+_WRONG_TOKEN = "wrong-key-p5d"  # gitleaks:allow
 
 
 # ---------------------------------------------------------------------------

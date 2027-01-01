@@ -692,7 +692,12 @@ def state_folder():
         return None
 
 
-CREATED = doc.get("created") if isinstance(doc.get("created"), dict) else {}
+# Written as [{"path":, "sha256":}]; older installs wrote {path: sha256}.
+CREATED = doc.get("created")
+if isinstance(CREATED, list):
+    CREATED = {r["path"]: r.get("sha256") for r in CREATED if isinstance(r, dict) and isinstance(r.get("path"), str)}
+elif not isinstance(CREATED, dict):
+    CREATED = {}
 LOCAL = ".claude/settings.local.json"
 
 
@@ -978,7 +983,8 @@ keep = [e for e in entries if e["path"] not in gone_set]
 if keep:
     out = {"schema": 1, "engine_commit": doc.get("engine_commit"), "files": [e["raw"] for e in sorted(keep, key=lambda e: e["path"])]}
     if CREATED:
-        out["created"] = CREATED   # a later run still knows which root files the install made
+        # A later run still knows which root files the install made.
+        out["created"] = [{"path": p, "sha256": CREATED[p]} for p in sorted(CREATED)]
     # Written through the same link-refusing directory chain as the deletes: a unique O_EXCL temp
     # in .autonomous-team, then a rename inside that directory's fd.
     mfd = open_dir_chain([".autonomous-team"])

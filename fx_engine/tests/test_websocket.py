@@ -99,13 +99,13 @@ def _make_recv_socket(data: bytes) -> MagicMock:
 class TestComputeAcceptKey:
     def test_rfc6455_example(self):
         # From RFC 6455 section 1.3
-        client_key = "dGhlIHNhbXBsZSBub25jZQ=="
+        client_key = "dGhlIHNhbXBsZSBub25jZQ=="  # gitleaks:allow
         expected = "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="
         assert compute_accept_key(client_key) == expected
 
     def test_strips_whitespace(self):
         # Leading/trailing whitespace should be ignored
-        client_key = "  dGhlIHNhbXBsZSBub25jZQ==  "
+        client_key = "  dGhlIHNhbXBsZSBub25jZQ==  "  # gitleaks:allow
         expected = compute_accept_key("dGhlIHNhbXBsZSBub25jZQ==")
         assert compute_accept_key(client_key) == expected
 
