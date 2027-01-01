@@ -119,7 +119,7 @@ def test_reads_are_checked_too(api):
 
 def test_a_websocket_from_elsewhere_is_refused_before_the_upgrade(api):
     upgrade = {"Upgrade": "websocket", "Connection": "Upgrade",
-               "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==", "Sec-WebSocket-Version": "13"}
+               "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==", "Sec-WebSocket-Version": "13"}  # gitleaks:allow
     assert send(api, "GET", "/ws", {**upgrade, "Origin": ELSEWHERE}) == 403
 
 

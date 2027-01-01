@@ -25,7 +25,7 @@ commit() { git -C "$1" -c user.name=t -c user.email=t@t commit -qm "$2"; }
 # What the installer put there, by its own record.
 recorded() { python3 -c 'import json,sys
 d=json.load(open(sys.argv[1]+"/.autonomous-team/engine-files.json"))
-print("\n".join(sorted({r["path"] for r in d["files"]} | set(d["created"]))))' "$1"; }
+print("\n".join(sorted({r["path"] for r in d["files"] + d["created"]})))' "$1"; }
 
 # The person's own files, all ignored by the rules of each case.
 theirs=(.mcp.json CLAUDE.md requirements.txt .claude/settings.json .claude/private.md
@@ -122,7 +122,7 @@ if install 2 "$p"; then
 import json, sys
 d = json.load(open(sys.argv[1]))
 for bad in (".env", ".claude/dir", ".claude/link/f", sys.argv[2], "../outside", ".git/config"):
-    d["created"][bad] = None
+    d["created"].append({"path": bad, "sha256": None})
 json.dump(d, open(sys.argv[1], "w"))
 EOF
   python3 "$p/.fulcrumaxe/engine/scripts/lib/add_installed.py" --root "$p" > "$WORK/add.out" 2>&1 \

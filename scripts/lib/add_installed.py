@@ -58,6 +58,15 @@ def _refusal(root, path, digest):
     return ""
 
 
+def created_map(value):
+    """"created" of the record as {path: sha256 or None}; a list, or the older {path: sha256}."""
+    if isinstance(value, dict):
+        return dict(value)
+    if isinstance(value, list):
+        return {r["path"]: r.get("sha256") for r in value if isinstance(r, dict) and isinstance(r.get("path"), str)}
+    return {}
+
+
 def to_add(root):
     """The recorded files that may be force-added, and the ones refused."""
     why = _refusal(root, RECORD, None)
@@ -66,7 +75,7 @@ def to_add(root):
     if why:
         return [], [(RECORD, why)]
     with open(os.path.join(root, RECORD), encoding="utf-8") as f:
-        created = json.load(f).get("created") or {}
+        created = created_map(json.load(f).get("created"))
     paths, skipped = [], []
     for path, digest in sorted(created.items()):
         why = _refusal(root, path, digest)
@@ -157,7 +166,7 @@ def commit(root):
             print(f"  {name}")
     # A file that is no longer what the installer wrote holds edits from after it.
     wrote = {row.get("path"): row.get("sha256") for row in record.get("files", []) if isinstance(row, dict)}
-    wrote.update(record.get("created") or {})
+    wrote.update(created_map(record.get("created")))
     yours = [p for p in staged if wrote.get(p) and wrote[p] != _sum_now(root, p)]
     if yours:
         print("add_installed: your own edits are in these and were committed with them: " + ", ".join(yours))

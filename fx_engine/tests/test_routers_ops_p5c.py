@@ -50,7 +50,7 @@ from fx_engine.tests._envelope import assert_body_eq, envelope_error
 # ---------------------------------------------------------------------------
 
 _AUTH_TOKEN = "test-secret-p5c"
-_WRONG_TOKEN = "wrong-key-p5c"
+_WRONG_TOKEN = "wrong-key-p5c"  # gitleaks:allow
 
 
 # ---------------------------------------------------------------------------

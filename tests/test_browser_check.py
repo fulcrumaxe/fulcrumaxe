@@ -227,7 +227,7 @@ class Install(unittest.TestCase):
         self.assertIn("screens to check", self.terminal_install("y"))
         self.assertEqual(load(self.mcp)["mcpServers"][NAME]["args"][:6], ARGS)
         record = load(os.path.join(self.project, ".autonomous-team/engine-files.json"))
-        self.assertIn(".mcp.json", record["created"])
+        self.assertIn(".mcp.json", [row["path"] for row in record["created"]])
         self.assertNotIn("screens to check", self.terminal_install("n"))
         uninstall = ["bash", os.path.join(SRC, "scripts", "uninstall-engine.sh"),
                      "--engine-root", SRC, "--repo-root", self.project]
