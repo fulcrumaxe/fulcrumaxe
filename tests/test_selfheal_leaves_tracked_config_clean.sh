@@ -27,7 +27,7 @@ bad()  { echo "FAIL: $1"; [[ -n "${2:-}" ]] && echo "      $2"; FAIL=$((FAIL + 1
 P="$T/proj"
 mkdir -p "$P/scripts" "$P/hooks" "$P/fx_engine" "$P/.claude" "$P/.autonomous-team" "$T/home"
 cp "$REPO_ROOT/scripts/install-sandbox-hook.sh" "$REPO_ROOT/scripts/audit-registered-hooks.sh" "$P/scripts/"
-mkdir -p "$P/scripts/lib"; cp "$REPO_ROOT/scripts/lib/project-root.sh" "$(dirname "$REPO_ROOT/scripts/lib/project-root.sh")/fx-paths.sh" "$P/scripts/lib/"
+mkdir -p "$P/scripts/lib"; cp "$REPO_ROOT/scripts/lib/project-root.sh" "$(dirname "$REPO_ROOT/scripts/lib/project-root.sh")/fx-paths.sh" "$REPO_ROOT/scripts/lib/selfheal-dial.sh" "$P/scripts/lib/"
 cp "$REPO_ROOT"/hooks/*.py "$P/hooks/"
 cp "$REPO_ROOT"/fx_engine/*.py "$P/fx_engine/"
 cp "$REPO_ROOT/.gitignore" "$P/.gitignore"
@@ -45,6 +45,7 @@ BLOCK="$T/block.sh"
 {
   echo 'SELFHEAL_WARNS=()'
   echo 'REPO_ROOT="$PWD"'   # the engine tree; here the fixture itself
+  echo 'SCRIPT_DIR="$PWD/scripts"; OWN_ROOT="$PWD"'
   sed -n '/^# 2\. Sandbox hook/,/^# 4\. Dashboard ports/p' "$REPO_ROOT/scripts/start-the-day.sh" | sed '$d'
   echo 'printf "WARNS:%s\n" "${#SELFHEAL_WARNS[@]}"'
 } > "$BLOCK"
@@ -87,7 +88,7 @@ reset_proj() {  # $1=dir; fresh repo with an EMPTY tracked settings file
   local d="$1"
   rm -rf "$d"; mkdir -p "$d/scripts" "$d/hooks" "$d/fx_engine" "$d/.claude" "$d/.autonomous-team"
   cp "$REPO_ROOT/scripts/install-sandbox-hook.sh" "$REPO_ROOT/scripts/audit-registered-hooks.sh" "$d/scripts/"
-  mkdir -p "$d/scripts/lib"; cp "$REPO_ROOT/scripts/lib/project-root.sh" "$(dirname "$REPO_ROOT/scripts/lib/project-root.sh")/fx-paths.sh" "$d/scripts/lib/"
+  mkdir -p "$d/scripts/lib"; cp "$REPO_ROOT/scripts/lib/project-root.sh" "$(dirname "$REPO_ROOT/scripts/lib/project-root.sh")/fx-paths.sh" "$REPO_ROOT/scripts/lib/selfheal-dial.sh" "$d/scripts/lib/"
   cp "$REPO_ROOT"/hooks/*.py "$d/hooks/"; cp "$REPO_ROOT"/fx_engine/*.py "$d/fx_engine/"
   cp "$REPO_ROOT/.gitignore" "$d/.gitignore"
   echo '{}' > "$d/.claude/settings.json"; echo '{}' > "$d/.autonomous-team/config.json"
