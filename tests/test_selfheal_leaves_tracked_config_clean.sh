@@ -103,7 +103,7 @@ OUT3="$(run_in "$P3")"
 if echo "$OUT3" | grep -q 'Sandbox hook installed' && python3 - "$P3/.claude/settings.local.json" <<'PY'
 import json, sys
 s = json.load(open(sys.argv[1]))
-have = {e["matcher"] for e in s["hooks"]["PreToolUse"] for h in e["hooks"] if h["command"].endswith("hooks/sandbox.py")}
+have = {e["matcher"] for e in s["hooks"]["PreToolUse"] for h in e["hooks"] if h["command"] == 'python3 "$CLAUDE_PROJECT_DIR/hooks/sandbox.py"'}
 sys.exit(0 if {"Agent", "Bash", "Edit", "Write", "NotebookEdit", "EnterWorktree"} <= have else 1)
 PY
 then ok "empty tracked file plus enforcement hooks: sandbox hook is installed for all six tools"
@@ -170,7 +170,7 @@ PY
   if echo "$OUTX" | grep -q 'Sandbox hook installed' && python3 - "$PX/.claude/settings.local.json" <<'PY'
 import json, sys
 s = json.load(open(sys.argv[1]))
-have = {e["matcher"] for e in s["hooks"]["PreToolUse"] for h in e["hooks"] if h["command"] == "python3 $CLAUDE_PROJECT_DIR/hooks/sandbox.py"}
+have = {e["matcher"] for e in s["hooks"]["PreToolUse"] for h in e["hooks"] if h["command"] == 'python3 "$CLAUDE_PROJECT_DIR/hooks/sandbox.py"'}
 sys.exit(0 if {"Agent", "Bash", "Edit", "Write", "NotebookEdit", "EnterWorktree"} <= have else 1)
 PY
   then ok "tracked '$NAME' registration never runs the sandbox: it is installed locally"

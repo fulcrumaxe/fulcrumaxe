@@ -188,7 +188,7 @@
     "scripts/install-bash-retry-warn-hook.sh": "c92ce74fe24634bd0f8f2ce32bd10a4a6f90d94825b7aaf674a361e342ff0b38",
     "scripts/install-enforcement-hooks.sh": "36dbd9f6c47efa0317bca5ca54862757144ff274e4dab112be4d5a30f256d639",
     "scripts/install-pre-push-guard.sh": "59d5c07a1696d3fbbb2495dbf530224cfbaac82f579cf2ae7741cf4f3dca87fc",
-    "scripts/install-sandbox-hook.sh": "533d00eb4daba63429dc9cc10a3789192b76130529f6442a5f2c561b3554a324",
+    "scripts/install-sandbox-hook.sh": "ec415bbeb88b4c9cc8f12044c69901220239950f9ffbe0c94bfabe488a861005",
     "scripts/install-snapshot-timer.sh": "fe7a19a62666286d9a4a6b5e487660fa6cf2461e413c0d9ecbf86bdbab3aa19d",
     "scripts/interactive-metrics-tick.sh": "b7b357331fb0cf6e78df3917d6491ece66884ede3ecf1b2b9a363055ac888ff7",
     "scripts/lib/agent-scratchpad.sh": "1a4770cd481eedae11476fc6c08d2f940ef69b7c7431a91154208a6a1f03c997",
