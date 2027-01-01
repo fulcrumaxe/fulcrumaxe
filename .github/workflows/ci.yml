@@ -669,6 +669,9 @@ jobs:
       - name: The sandbox hook installer registers what it says
         run: bash tests/test_install_sandbox_hook.sh
 
+      - name: The state folder setup says when a state link is broken
+        run: bash tests/test_setup_state_dir_project_json.sh
+
       - name: Process sweeps leave other projects alone
         run: bash tests/test_sweeps_own_project.sh
 

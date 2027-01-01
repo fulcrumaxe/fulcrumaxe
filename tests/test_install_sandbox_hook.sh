@@ -334,6 +334,56 @@ else
   fail_test "out-of-root command untouched" "Bash entry command changed to: $FOREIGN_BASH_CMD"
 fi
 
+# 8b. A quoted "$CLAUDE_PROJECT_DIR/..." entry is the project's own and stays as
+#     written: only the old absolute-path form is rewritten.
+QUOTED_PROJ="$T/projE"
+mkdir -p "$QUOTED_PROJ/scripts/lib" "$QUOTED_PROJ/hooks" "$QUOTED_PROJ/.claude"
+cp "$INSTALLER_SRC" "$QUOTED_PROJ/scripts/install-sandbox-hook.sh"
+cp "$(dirname "$INSTALLER_SRC")/lib/project-root.sh" "$(dirname "$INSTALLER_SRC")/lib/fx-paths.sh" "$QUOTED_PROJ/scripts/lib/"
+: > "$QUOTED_PROJ/hooks/sandbox.py"
+: > "$QUOTED_PROJ/hooks/subagent_stop_dial_audit.py"
+
+# seed_quoted <file> <matcher written in the old flat shape, or "">
+seed_quoted() {
+  python3 - "$1" "$2" <<'PYEOF'
+import json, sys
+path, flat = sys.argv[1:3]
+cmd = 'python3 "$CLAUDE_PROJECT_DIR/hooks/sandbox.py"'
+stop = 'python3 "$CLAUDE_PROJECT_DIR/hooks/subagent_stop_dial_audit.py"'
+pre = []
+for m in ("Agent", "Bash", "Edit", "EnterWorktree", "NotebookEdit", "Write"):
+    entry = {"matcher": m, "hooks": [{"type": "command", "command": cmd}]}
+    pre.append({"matcher": m, "command": cmd} if m == flat else entry)
+json.dump({"hooks": {"PreToolUse": pre, "SubagentStop": [{"matcher": "", "hooks": [{"type": "command", "command": stop}]}]}},
+          open(path, "w"), indent=4)
+PYEOF
+}
+
+seed_quoted "$QUOTED_PROJ/.claude/settings.json" ""
+cp "$QUOTED_PROJ/.claude/settings.json" "$T/quoted.before"
+for mode in "" --local; do
+  HOME="$FAKE_HOME" bash "$QUOTED_PROJ/scripts/install-sandbox-hook.sh" $mode >"$T/quoted.log" 2>&1
+  if cmp -s "$T/quoted.before" "$QUOTED_PROJ/.claude/settings.json"; then
+    ok "quoted entries: settings.json is not edited (installer ${mode:-without --local})"
+  else
+    fail_test "quoted entries untouched (${mode:-without --local})" "$(head -c 600 "$QUOTED_PROJ/.claude/settings.json")"
+  fi
+done
+
+seed_quoted "$QUOTED_PROJ/.claude/settings.json" "Bash"
+HOME="$FAKE_HOME" bash "$QUOTED_PROJ/scripts/install-sandbox-hook.sh" >"$T/quoted.log" 2>&1
+QUOTED_FLAT=$(python3 - "$QUOTED_PROJ/.claude/settings.json" <<'PYEOF'
+import json, sys
+s = json.load(open(sys.argv[1]))
+print([h["command"] for e in s["hooks"]["PreToolUse"] if e["matcher"] == "Bash" for h in e.get("hooks", [])])
+PYEOF
+)
+if [[ "$QUOTED_FLAT" == "['python3 \"\$CLAUDE_PROJECT_DIR/hooks/sandbox.py\"']" ]]; then
+  ok "a quoted entry in the old flat shape gets the new shape and keeps its command"
+else
+  fail_test "flat quoted entry keeps its command" "$QUOTED_FLAT"
+fi
+
 # 9. Committed-registration regression test (the security-review blocking
 #    finding): this repo's own COMMITTED .claude/settings.json must already
 #    have all six PreToolUse matchers -- a fresh clone or `git worktree

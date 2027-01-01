@@ -204,22 +204,24 @@ for i, entry in enumerate(list(pre_tool_use)):
     if entry.get("matcher", "") not in required_matchers:
         continue
     if "command" in entry and "hooks" not in entry and _is_our_hook_command(entry.get("command")):
+        command = entry["command"]
         pre_tool_use[i] = {
             "matcher": entry.get("matcher", ""),
-            "hooks": [{"type": "command", "command": hook_command}],
+            "hooks": [{"type": "command", "command": hook_command if _legacy_path_is_ours(command) else command}],
         }
         rewrote_legacy = True
 
 # Upgrade any new-schema entries still carrying the legacy absolute-path
-# command to the $CLAUDE_PROJECT_DIR form, in place. Same matcher
-# restriction as above.
+# command to the $CLAUDE_PROJECT_DIR form, in place. A command already in that
+# form, quoted or not, stays as the project wrote it. Same matcher restriction
+# as above.
 for entry in pre_tool_use:
     if not isinstance(entry, dict):
         continue
     if entry.get("matcher", "") not in required_matchers:
         continue
     for h in entry.get("hooks", []) or []:
-        if isinstance(h, dict) and h.get("command") != hook_command and _is_our_hook_command(h.get("command")):
+        if isinstance(h, dict) and h.get("command") not in _HOOK_FORMS and _legacy_path_is_ours(h.get("command")):
             h["command"] = hook_command
             rewrote_legacy = True
 
@@ -277,7 +279,7 @@ for entry in subagent_stop:
     if not isinstance(entry, dict):
         continue
     for h in entry.get("hooks", []) or []:
-        if isinstance(h, dict) and h.get("command") != stop_hook_command and _is_our_stop_hook_command(h.get("command")):
+        if isinstance(h, dict) and h.get("command") not in _STOP_FORMS and _legacy_stop_path_is_ours(h.get("command")):
             h["command"] = stop_hook_command
             upgraded_stop_hook = True
 

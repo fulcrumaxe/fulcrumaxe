@@ -28,4 +28,33 @@ printf '{"state_dir": "relative/state"}\n' > "$TMP/tree/.autonomous-team/project
 run; rc=$?
 check "refuses a relative state_dir" "$([ "$rc" -ne 0 ] && echo refused || echo ran)" refused
 
+# No manifest: state links that are there are still checked.
+printf '{"state_dir": "%s"}\n' "$TMP/own-state" > "$TMP/tree/.autonomous-team/project.json"
+team="$TMP/tree/.autonomous-team"
+said() { grep -qF -- "$1" "$TMP/out" && echo yes || echo no; }
+
+: > "$team/audit.jsonl"
+run; check "installed project, real file and no link: fine" "$?" 0
+rm "$team/audit.jsonl"
+
+: > "$TMP/own-state/audit.jsonl"
+ln -s "$TMP/own-state/audit.jsonl" "$team/audit.jsonl"
+run; check "installed project, sound link: fine" "$?" 0
+
+ln -s "$TMP/own-state/gone.db" "$team/state.db"
+run; check "installed project, broken link: fails" "$?" 1
+check "names the broken link" "$(said "$team/state.db is a broken link")" yes
+rm "$team/state.db"
+
+: > "$team/state.db"
+run; check "installed project, real file beside a link: fails" "$?" 1
+check "names the real file" "$(said "$team/state.db is a real file")" yes
+rm "$team/state.db"
+
+# Neither a manifest nor an install record.
+rm "$team/engine-install.json"
+run; check "no manifest, sound link: fine" "$?" 0
+rm "$team/audit.jsonl"
+run; check "no manifest, nothing there: fails" "$?" 1
+
 exit "$FAIL"
