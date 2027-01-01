@@ -958,7 +958,7 @@ export CI_KILL_SWITCH_OVERRIDE=HTTP_404
 # ═══════════════════════════════════════════════════════════════════════════
 echo ""
 echo "=== CS-21a: the export-audit repository guard is job-level, not step-level ==="
-if [ -f "$REAL_REPO_ROOT/.autonomous-team/engine-files.json" ] &&
+if [ ! -f "$REAL_REPO_ROOT/engine/manifest.json" ] &&
    ! grep -q '^  export-audit:' "$REAL_REPO_ROOT/.github/workflows/ci.yml" 2>/dev/null; then
   # An installed project's workflow is its own; the job belongs to the engine.
   echo "  SKIP: CS-21a: this installed project's ci.yml has no export-audit job"
