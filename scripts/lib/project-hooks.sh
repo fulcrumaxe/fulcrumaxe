@@ -41,8 +41,8 @@ try:
         sys.exit(1)
     value = hooks[key]
     if key == "timeout_seconds":
-        if type(value) is not int or not 1 <= value <= 3600:
-            raise ValueError("must be a whole number from 1 to 3600")
+        if type(value) is not int or not 1 <= value <= 14400:
+            raise ValueError("must be a whole number from 1 to 14400")
     elif (not isinstance(value, str) or not value.strip() or os.path.isabs(value)
           or ".." in value.split("/") or not value.isprintable()
           or os.path.normpath(value) == "."):

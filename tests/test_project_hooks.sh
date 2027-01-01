@@ -35,7 +35,7 @@ case "$1" in
   route) [ -z "${ROUTE_FAIL:-}" ] || exit 1
          grep '^apps/' "$2" || true
          [ -z "${ROUTE_EXTRA:-}" ] || echo "$ROUTE_EXTRA" ;;
-  run) echo "$2" >"$ROUTER_SAW"; cat "$3" >>"$ROUTER_SAW"; exit "${RUN_RC:-0}" ;;
+  run) echo "$2" >"$ROUTER_SAW"; cat "$3" >>"$ROUTER_SAW"; sleep "${RUN_SLEEP:-0}"; exit "${RUN_RC:-0}" ;;
 esac
 EOF
 export ROUTER_SAW="$TMP/saw"
@@ -67,6 +67,19 @@ _assert_eq "uncovered: in the manifest" "scripts/local/router.sh" "$(jq -r '.no_
 
 RUN_RC=3 run_tests apps/a.txt
 _assert_eq "router: its failing tests fail the run" "3" "$RC"
+
+RUN_SLEEP=3 RUN_PR_TESTS_PROJECT_TIMEOUT=1 run_tests apps/a.txt
+_assert_eq "router time: without the setting the old limit" "124" "$RC"
+hooks '{"test_router":"scripts/local/router.sh","timeout_seconds":20}'
+RUN_SLEEP=3 RUN_PR_TESTS_PROJECT_TIMEOUT=1 run_tests apps/a.txt
+_assert_eq "router time: the trusted config's limit counts when set ($OUT)" "0" "$RC"
+hooks '{"test_router":"scripts/local/router.sh","timeout_seconds":1}'
+RUN_SLEEP=3 run_tests apps/a.txt
+_assert_eq "router time: and it does bound the run" "124" "$RC"
+hooks '{"test_router":"scripts/local/router.sh","timeout_seconds":14401}'
+run_tests apps/a.txt
+_assert_eq "router time: a value over the top refuses" "1" "$RC"
+hooks '{"test_router":"scripts/local/router.sh"}'
 
 ROUTE_FAIL=1 run_tests apps/a.txt
 _assert_eq "router: a failing route refuses" "1 no" "$RC $([[ -f "$TMP/manifest" ]] && echo yes || echo no)"

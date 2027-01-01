@@ -556,6 +556,17 @@ if [ -n "$ROUTER" ] && [ "$PROJECT_GATE_CHANGED" != true ]; then
     _ROUTER_CLAIMS["$_f"]=1
   done <<<"$_ROUTER_OUT"
   rm -f "$_ROUTER_LIST"
+  # Its tests may take longer than a customer project's: the time limit in the
+  # trusted config counts when set. Read from there and not the environment, so
+  # it also holds under GATE1_RUNNER_UID, where sudo drops the caller's variables.
+  _ROUTER_LIMIT_RC=0
+  _ROUTER_LIMIT="$(ph_value "$_ROUTER_ROOT" timeout_seconds)" || _ROUTER_LIMIT_RC=$?
+  if [ "$_ROUTER_LIMIT_RC" -eq 1 ]; then
+    _ROUTER_LIMIT="${RUN_PR_TESTS_PROJECT_TIMEOUT:-900}"
+  elif [ "$_ROUTER_LIMIT_RC" -ne 0 ]; then
+    echo "[run-pr-tests] the project's time limit cannot be used; no test is run" >&2
+    exit 1
+  fi
 fi
 
 # _router_takes <file> <suite the engine gave it> — the router adds coverage, it
@@ -1122,7 +1133,7 @@ if [ ${#ROUTER_FILES[@]} -gt 0 ]; then
   printf '%s\n' "${ROUTER_FILES[@]}" >"$_ROUTER_LIST"
   _ROUTER_STATE=$(mktemp -d)
   mkdir -p "$_ROUTER_STATE/gh-empty"
-  RUN_SUITE_TIMEOUT_SECONDS="${RUN_PR_TESTS_PROJECT_TIMEOUT:-900}" \
+  RUN_SUITE_TIMEOUT_SECONDS="$_ROUTER_LIMIT" \
     run_suite "project-router" "project test router" "$REPO_ROOT" \
     env GATE1_NO_GH=1 GH_CONFIG_DIR="$_ROUTER_STATE/gh-empty" AUTONOMOUS_TEAM_STATE_DIR="$_ROUTER_STATE" \
     bash "$ROUTER" run "$REPO_ROOT" "$_ROUTER_LIST"
