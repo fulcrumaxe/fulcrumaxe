@@ -38,6 +38,7 @@ git -C "$W" init -q -b main
 git -C "$W" add -A
 git -C "$W" commit -qm base
 BASE="$(git -C "$W" rev-parse HEAD)"
+git -C "$W" update-ref refs/remotes/origin/main "$BASE"
 
 # commit_with <path> <content> [message] — one commit on the base, its sha in SHA.
 commit_with() {
@@ -183,6 +184,34 @@ scan commit "$SHA" "$BASE"
 _assert_eq "warnings: a passing scan still passes" "0" "$RC"
 _assert_contains "warnings: are shown" "WARNING: a word about money at a.txt:1" "$OUT"
 _assert_not_contains "warnings: nothing else of its output is" "quiet line" "$OUT"
+
+# ── a hook this checkout lost ────────────────────────────────────────────────
+commit_with apps/a.txt 'fine\n'
+config "${ON%\}}, \"plane_mirror_scan_hook\": 7}"
+scan commit "$SHA" "$BASE"
+_assert_eq "lost hook: a value that is not a string refuses" "5" "$RC"
+_assert_contains "lost hook: says so" "is not a string" "$OUT"
+# The default branch names one; built with plumbing, the checkout stays as it is.
+config "$HOOKED"
+blob="$(git -C "$W" hash-object -w .autonomous-team/config.json)"
+NAMED="$(GIT_INDEX_FILE="$TMP/idx" git -C "$W" read-tree "$BASE" &&
+  GIT_INDEX_FILE="$TMP/idx" git -C "$W" update-index --cacheinfo "100644,$blob,.autonomous-team/config.json" &&
+  git -C "$W" commit-tree "$(GIT_INDEX_FILE="$TMP/idx" git -C "$W" write-tree)" -p "$BASE" -m named)"
+git -C "$W" update-ref refs/remotes/origin/main "$NAMED"
+config "$ON"
+scan commit "$SHA" "$BASE"
+_assert_eq "lost hook: named on the default branch only refuses" "5" "$RC"
+_assert_contains "lost hook: says which side" "the default branch's config.json names a scan" "$OUT"
+git -C "$W" update-ref -d refs/remotes/origin/main
+scan commit "$SHA" "$BASE"
+_assert_eq "lost hook: no default branch, one repository: as before" "0" "$RC"
+config "$PUSH_ON"
+scan commit "$SHA" "$BASE"
+_assert_eq "lost hook: no default branch, two repositories: refuses" "5" "$RC"
+_assert_contains "lost hook: says why" "cannot be read (fetch origin)" "$OUT"
+git -C "$W" update-ref refs/remotes/origin/main "$BASE"
+scan commit "$SHA" "$BASE"
+_assert_eq "lost hook: none named anywhere stays as it is" "0" "$RC"
 
 rm "$W/scripts/check-forbidden-identifiers.sh"
 config "$ON"

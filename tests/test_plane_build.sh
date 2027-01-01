@@ -47,6 +47,7 @@ git -C "$W" init -q -b main
 git -C "$W" add apps docs
 git -C "$W" commit -qm public
 BASE="$(git -C "$W" rev-parse HEAD)"
+git -C "$W" update-ref refs/remotes/origin/main "$BASE"  # a default branch to ask
 PUB="$TMP/acme/public.git"
 git init -q --bare -b main "$PUB"
 git -C "$W" push -q "$PUB" "$BASE:refs/heads/main"
