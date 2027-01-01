@@ -1297,6 +1297,8 @@ code_plane_pr_build() {
 # ── extract ───────────────────────────────────────────────────────────────────
 
 code_plane_pr_extract() {
+  # The files of the commit named, never of a replacement.
+  local -x GIT_NO_REPLACE_OBJECTS=1 GIT_GRAFT_FILE=/dev/null
   local ref=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -1580,9 +1582,13 @@ code_plane_pr_push() {
       return 7
     }
     theirs="$(awk -v ref="refs/heads/${branch}" '$2 == ref { print $1 }' <<<"$heads")"
-    if [[ -z "$theirs" ]]; then
-      expect=""   # no such branch: the lease then requires that there is none
-    elif [[ "$theirs" != "$expect" ]]; then
+    # A branch this worktree pushed, or one --expect names, that is no longer there was merged or removed: a
+    # forced push must not bring it back. With neither, the lease below requires that there is none.
+    if [[ -z "$theirs" && -n "$expect" ]]; then
+      _cpp_err "push: '$branch' is no longer on the code repository, though $expect was expected there — nothing was pushed. If it should be made again, push without --force"
+      return 1
+    fi
+    if [[ -n "$theirs" && "$theirs" != "$expect" ]]; then
       _cpp_net fetch --quiet --no-tags "$remote" "refs/heads/${branch}" 2>/dev/null || true
       author="$(git log -1 --format=%an "$theirs" 2>/dev/null | tr -d '[:cntrl:]' | cut -c1-60 || true)"
       _cpp_err "push: '$branch' on the code repository is at $theirs by ${author:-an unknown author}, which this worktree did not push — nothing was overwritten. git fetch $remote $branch, take what is there into your files, add --expect $theirs to the push, then build and push --force again"
