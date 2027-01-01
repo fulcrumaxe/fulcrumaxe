@@ -563,7 +563,7 @@ if null_entries:
         )
 
 gate1_line = re.search(
-    r"Gate[ \t]*1[^:]*:[ \t]*(PASS(ED)?|N/A|✓)", pr_body, re.IGNORECASE
+    r"Gate[ \t]*1[^:\n]*:[ \t]*(PASS(ED)?|N/A|✓)", pr_body, re.IGNORECASE
 )
 declares_na = bool(gate1_line and gate1_line.group(1).upper().startswith("N/A"))
 
