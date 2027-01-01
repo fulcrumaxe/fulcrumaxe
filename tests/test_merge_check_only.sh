@@ -36,6 +36,7 @@ check_ci_provenance_gate() { return 0; }
 check_ci_status() {
   CI_STATUS_HEAD_SHA="$(cat "$STUB_HEAD_FILE")"; CI_STATUS_FAILING_CHECKS=""; CI_STATUS_RUN_URL=""
   CI_STATUS_FAIL_REASON="stub ci"; CI_STATUS_STATE=stub
+  echo "queue=${CI_STATUS_QUEUE_HANDOFF:-}" >> "$STUB_CALLS"
   [ -z "${STUB_FORGE:-}" ] || bash -c 'echo FORGED >&3' 2>/dev/null || true
   [ -z "${STUB_MOVE_HEAD:-}" ] || echo "$STUB_MOVE_HEAD" > "$STUB_HEAD_FILE"
   return "${STUB_CI_RC:-0}"
@@ -58,7 +59,7 @@ cat > "$STUB/gh" <<'EOF'
 echo "gh $*" >> "$STUB_CALLS"
 case "$*" in
   *"--json labels"*) printf '%s\n' ${STUB_LABELS-code-review-passed}; exit 0 ;;
-  *"--json baseRefName"*) echo main; exit 0 ;;
+  *"--json baseRefName"*) cat "$STUB_HEAD_FILE.base" 2>/dev/null || echo main; exit 0 ;;
   *"--json headRefName"*) echo test-branch; exit 0 ;;
   *"--json headRefOid"*) cat "$STUB_HEAD_FILE"; exit 0 ;;
   *"/timeline"*) printf '2026-01-01T00:00:00Z\tlabeled\tcode-review-passed\t1\n'; exit 0 ;;
@@ -73,7 +74,7 @@ run_mah() {
   while [[ "$1" != "--" ]]; do envs+=("$1"); shift; done
   shift
   echo abc123 > "$TMP/head"
-  : > "$TMP/calls"; : > "$TMP/audit"; rm -f "$TMP/state/audit.jsonl"
+  : > "$TMP/calls"; : > "$TMP/audit"; rm -f "$TMP/state/audit.jsonl" "$TMP/head.base"
   RC=0
   OUT="$(env -u AUTONOMOUS_TEAM_REPO PATH="$STUB:$PATH" STUB_CALLS="$TMP/calls" STUB_AUDIT="$TMP/audit" \
       STUB_HEAD_FILE="$TMP/head" AUTONOMOUS_TEAM_STATE_DIR="$TMP/state" MERGE_AND_HOOK_LOG_DIR="$TMP/logs" \
@@ -250,7 +251,7 @@ _assert_eq "host: not a host name refuses" "refused" "$(pinned '{"plane_mirror":
 
 # The project's own merge gate and merge handoff.
 mkdir -p "$ROOT/scripts/local"
-printf 'echo "gate $*" >>"$STUB_CALLS"; [ -z "${GATE_MOVE:-}" ] || echo "$GATE_MOVE" >"$STUB_HEAD_FILE"; exit "${GATE_RC:-0}"\n' >"$ROOT/scripts/local/gate.sh"
+printf 'echo "gate $*" >>"$STUB_CALLS"; [ -z "${GATE_MOVE:-}" ] || echo "$GATE_MOVE" >"$STUB_HEAD_FILE"; [ -z "${GATE_BASE:-}" ] || echo "$GATE_BASE" >"$STUB_HEAD_FILE.base"; exit "${GATE_RC:-0}"\n' >"$ROOT/scripts/local/gate.sh"
 printf 'echo "handoff $*" >>"$STUB_CALLS"; exit "${HAND_RC:-0}"\n' >"$ROOT/scripts/local/hand.sh"
 hooks() { printf '{"repo":"acme/app","project_hooks":{%s}}\n' "$1" >"$ROOT/.autonomous-team/config.json"; }
 did() { echo "$RC $(grep -cE '^MERGE' "$TMP/calls") $(grep -c '^handoff' "$TMP/calls") $(grep -c '^HOOK' "$TMP/calls")"; }
@@ -274,6 +275,15 @@ hooks '"merge_handoff":"scripts/local/hand.sh"'
 run_mah --
 _assert_eq "handoff: not merged, no post-merge hook ($ERR)" "0 0 1 0" "$(did)"
 _assert_eq "handoff: told what" "handoff acme/app 7 abc123 3 code" "$(grep '^handoff' "$TMP/calls")"
+queue() { grep '^queue=' "$TMP/calls" | head -1; }
+_assert_eq "handoff: the CI gate is told the queue follows" "queue=1" "$(queue)"
+run_mah CI_STATUS_QUEUE_HANDOFF=1 -- --plane discussion
+_assert_eq "handoff: not on the other plane, whatever the environment says" "queue=" "$(queue)"
+run_mah -- --check-only
+_assert_eq "handoff: not for a check" "queue=" "$(queue)"
+# the script returns without queueing anything: the run still ends there
+run_mah --
+_assert_eq "a handoff script that queued nothing: still no merge" "0 0 1 0" "$(did)"
 run_mah HAND_RC=3 --
 _assert_eq "handoff: 3 is passed on" "3 0 1 0" "$(did)"
 run_mah HAND_RC=7 --
@@ -288,6 +298,9 @@ _assert_eq "handoff: the other plane merges as usual ($ERR)" "0 1 0 1" "$(did)"
 hooks '"merge_gate":"scripts/local/gate.sh","merge_handoff":"scripts/local/hand.sh"'
 run_mah GATE_MOVE=def456 --
 _assert_eq "handoff: not when the head moved" "1 0 0 0" "$(did)"
+run_mah GATE_BASE=other --
+_assert_eq "handoff: not when the base changed" "1 0 0 0" "$(did)"
+_assert_contains "and says so" "the base of PR #7 changed" "$ERR"
 hooks '"merge_handoff":"scripts/local/gone.sh"'
 run_mah --
 _assert_eq "handoff: a missing script refuses" "1 0 0 0" "$(did)"
