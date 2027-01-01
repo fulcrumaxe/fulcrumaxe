@@ -136,6 +136,40 @@ if [ "$RC_13" -ne 0 ]; then pass "item13-absent-rejects"; else fail "item13-abse
 echo "$OUT_13" | grep -q "STATE:absent" && pass "item13-state-is-absent" || fail "item13-state-is-absent" "$OUT_13"
 echo "$OUT_13" | grep -q "gate1-invoke.sh" && pass "item13-reason-quotes-the-command" || fail "item13-reason-quotes-the-command" "$OUT_13"
 
+# ── item 13b: the command names the repository the PR is on ────────────────
+# gate1-invoke.sh takes the code repository unless told, so for a pull request on
+# the Discussion repository the line has to say so. The settings read are those
+# of the engine copy that runs, hence the copy.
+PLANES_T="$(mktemp -d)"
+mkdir -p "$PLANES_T/.autonomous-team"
+cp -R "$REPO_ROOT/scripts" "$PLANES_T/scripts"
+# _reason <config json> <repo the PR is on>
+_reason() (
+  printf '%s' "$1" > "$PLANES_T/.autonomous-team/config.json"
+  unset AUTONOMOUS_TEAM_REPO
+  export STEP5_TEST_MODE=1 GATE1_RECEIPT_PR_BODY_20014="Gate 1: PASS" GATE1_RECEIPT_HEAD_SHA_20014="$GOOD_SHA"
+  export AUTONOMOUS_TEAM_STATE_DIR="$PLANES_T/state"
+  # shellcheck source=/dev/null
+  source "$PLANES_T/scripts/lib/gate1-receipt-check.sh"
+  gate1_receipt_check 20014 "$2" >/dev/null 2>&1
+  printf '%s' "$GATE1_RECEIPT_CHECK_REASON"
+)
+TWO='{"repo":"example-org/plans","code_repo":"example-org/code"}'
+OUT=$(_reason "$TWO" "example-org/plans")
+case "$OUT" in
+  *"gate1-invoke.sh --pr 20014 --plane discussion") pass "item13b-discussion-repo-is-named" ;;
+  *) fail "item13b-discussion-repo-is-named" "$OUT" ;;
+esac
+for case_ in "two-code|$TWO|example-org/code" "one-repo|{\"repo\":\"example-org/plans\"}|example-org/plans"; do
+  IFS='|' read -r label cfg repo <<<"$case_"
+  OUT=$(_reason "$cfg" "$repo")
+  case "$OUT" in
+    *"gate1-invoke.sh --pr 20014") pass "item13b-no-flag-$label" ;;
+    *) fail "item13b-no-flag-$label" "$OUT" ;;
+  esac
+done
+rm -rf "$PLANES_T"
+
 # ── item 20: malformed receipts never read as N/A or a pass ───────────────
 for label_json in "empty:" "truncated:{\"schema\":1,\"caller\":{" "wrong-schema:{\"foo\":1}"; do
   label="${label_json%%:*}"
