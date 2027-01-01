@@ -135,6 +135,19 @@ hooks '{"start_the_day_dir":"scripts/local/nothing"}'
 day
 _assert_contains "summary: a missing folder" "names no folder" "$(summary_of "$OUT")"
 
+# Late in a log full of other problems, it still stands in the summary.
+many="$(for i in $(seq 1 12); do echo "  [WARN] something else $i"; done)"
+_assert_contains "summary: not cut away by other problems" "names no folder" "$(summary_of "$many"$'\n'"$OUT")"
+
+# The folder run after a merge is looked at by the start of day too.
+hooks '{"post_merge_dir":"scripts/local/nothing"}'
+said="$(ph_dir "$W" post_merge_dir start-the-day 2>&1)" || true
+_assert_contains "summary: a missing post-merge folder" "project_hooks.post_merge_dir names no folder" "$(summary_of "$many"$'\n'"$said")"
+_assert_eq "post-merge folder: said once" "1" "$(grep -c '\[WARN\]' <<<"$said")"
+hooks '{}'
+_assert_eq "post-merge folder: off when not named" "" "$(ph_dir "$W" post_merge_dir start-the-day 2>&1)"
+_assert_contains "start of day asks about it" 'ph_dir "$_HOOKS_ROOT" post_merge_dir' "$(cat "$SRC/scripts/start-the-day.sh")"
+
 # No timeout command: a check is refused, a report script is skipped and said.
 hooks '{"start_the_day_dir":"scripts/local/day"}'
 mkdir -p "$TMP/nt"

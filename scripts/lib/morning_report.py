@@ -65,7 +65,8 @@ def problems_of(lines):
         if i + 1 < len(lines) and lines[i + 1].strip().startswith("Run: "):
             text += "\n    " + lines[i + 1].strip()
         found.append(text)
-    return list(dict.fromkeys(found))
+    # The project's own scripts come late in the log: first here, so the cap never hides them.
+    return sorted(dict.fromkeys(found), key=lambda p: not ("project hook " in p or "[WARN] project_hooks." in p))
 
 
 def some(items, most):
