@@ -299,6 +299,12 @@ _ci_require_generated() {
   [ "$gen" = 1 ] || return 0
   for n in "${CI_REQUIRED_SET[@]}"; do [ "$n" = "$CI_GENERATED_CHECK" ] && return 0; done
   CI_REQUIRED_SET+=("$CI_GENERATED_CHECK")
+  # Required now, so it is no longer one of the contexts left to the queue.
+  local left=()
+  for n in ${CI_LEFT_TO_QUEUE[@]+"${CI_LEFT_TO_QUEUE[@]}"}; do
+    [ "$n" = "$CI_GENERATED_CHECK" ] || left+=("$n")
+  done
+  CI_LEFT_TO_QUEUE=(${left[@]+"${left[@]}"})
   if ! printf '%s\n' "$ran" | grep -qxF -- "$CI_GENERATED_CHECK"; then
     CI_REQUIRED_SOURCE="pending"
     CI_STATUS_FAIL_REASON="$CI_GENERATED_HINT"
