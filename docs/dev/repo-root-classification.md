@@ -12,8 +12,8 @@ or mixes both). Rules are in the script. `--list` prints every use.
 
 | Class | Uses |
 |---|---|
-| engine | 2028 |
-| project | 426 |
+| engine | 2029 |
+| project | 428 |
 | unclear | 1341 |
 | files | 716 |
 
@@ -430,7 +430,7 @@ or mixes both). Rules are in the script. `--list` prints every use.
 | tests/test_check_tests_fixed_tmp_paths.sh | 2 | 0 | 0 |
 | tests/test_check_tests_live_state_paths.sh | 19 | 30 | 4 |
 | tests/test_ci_ported_export_checks.sh | 5 | 0 | 0 |
-| tests/test_ci_status_check.sh | 4 | 2 | 0 |
+| tests/test_ci_status_check.sh | 5 | 4 | 0 |
 | tests/test_ci_status_required_source.sh | 2 | 0 | 0 |
 | tests/test_ci_zero_actions_minutes.sh | 1 | 0 | 1 |
 | tests/test_cleanup_pre_845_pm_dupes.py | 2 | 0 | 0 |
