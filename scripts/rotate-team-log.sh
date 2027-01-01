@@ -31,7 +31,8 @@ _guard_repo() {
   # A mirroring project has a public repository beside its own, so it must be
   # able to name its own: project.json with a "repo" (the check above compares it).
   local root rc=0
-  root="$(_repo_project_root)"
+  source "$SCRIPT_DIR/lib/project-root.sh"
+  root="$(fx_own_project_root)"
   source "$SCRIPT_DIR/lib/plane-config.sh" && { pc_mirror_wanted "$root" || rc=$?; } || rc=2
   if [[ "$rc" -ne 1 && -z "$(_repo_trim "$(_repo_json_field "$root/.autonomous-team/project.json" repo)")" ]]; then
     _log "ERROR: plane_mirror is on and project.json names no repo — nothing sent"

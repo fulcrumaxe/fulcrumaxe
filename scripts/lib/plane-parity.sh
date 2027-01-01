@@ -130,9 +130,11 @@ _pp_committed_config() {
     [[ -z "$ref" ]] || ! _fx_git -C "$root" rev-parse -q --verify "$ref^{commit}" >/dev/null 2>&1 || break
   done
   [[ -n "$ref" ]] || return 1
-  listed="$(_fx_git -C "$root" ls-tree --name-only "$ref" -- .autonomous-team/config.json 2>/dev/null)" || return 1
+  # A path inside the branch's tree, not one on disk.
+  local dir=".autonomous-team"
+  listed="$(_fx_git -C "$root" ls-tree --name-only "$ref" -- "$dir/config.json" 2>/dev/null)" || return 1
   [[ -n "$listed" ]] || { echo '{}'; return 0; }
-  _fx_git -C "$root" show "$ref:.autonomous-team/config.json" 2>/dev/null
+  _fx_git -C "$root" show "$ref:$dir/config.json" 2>/dev/null
 }
 
 # _pp_config_state <key> <str|bool> — a config.json on stdin: prints "none" (the

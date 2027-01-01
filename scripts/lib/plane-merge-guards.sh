@@ -39,6 +39,8 @@ _pm_mirror_state() {
   esac
   _pp_two_repos "$root" || return 1
   echo "[merge-and-hook] ERROR: this project has two repositories and plane_mirror in the default branch's config.json cannot be read (fetch origin; it must be true or false), so whether the public-repository checks apply is unknown. Refusing to merge." >&2
+  # Where the default branch is not there at all, say why and what to run.
+  python3 -I "$_PM_LIB_DIR/two_repo_gate.py" missing "$root" >&2 || true
   return 2
 }
 
