@@ -512,7 +512,19 @@ if [[ "$RESOLVED_SHA_D2498_2" =~ ^[0-9a-f]{40}$ ]] && grep -qE "\b$RESOLVED_SHA_
 else
   _fail "D#2498: extract's stderr does not contain the resolved sha $RESOLVED_SHA_D2498_2: $(cat "$TEST_SCRATCH/d2498-2.err")"
 fi
-rm -rf "$DIR_D2498_2" "$FX_D2498_2"
+rm -rf "$DIR_D2498_2"
+
+# A replace ref changes nothing: extract gives the files of the commit named.
+BLOB_REPL="$(printf 'replacement content\n' | git -C "$FX_D2498_2" hash-object -w --stdin)"
+TREE_REPL="$(printf '100644 blob %s\tfile.txt\n' "$BLOB_REPL" | git -C "$FX_D2498_2" mktree)"
+git -C "$FX_D2498_2" replace "$COMMIT_D2498_2" "$(git -C "$FX_D2498_2" commit-tree "$TREE_REPL" -m replacement)"
+DIR_REPL="$(cd "$FX_D2498_2" && code_plane_pr extract --ref "$COMMIT_D2498_2" 2>/dev/null)"
+if [[ "$(cat "$DIR_REPL/file.txt" 2>/dev/null)" == "extract case content" ]]; then
+  _pass "extract ignores a replace ref"
+else
+  _fail "extract followed a replace ref: '$(cat "$DIR_REPL/file.txt" 2>/dev/null)'"
+fi
+rm -rf "$DIR_REPL" "$FX_D2498_2"
 
 # ── D#2498 Case: the moving-ref sequence, end to end (item 3, binding) ───────
 # extract at commit A; the ref advances to commit B, moving the exact path
@@ -2018,6 +2030,30 @@ else
   _fail "no record: rc=$RC $(cat "$TEST_SCRATCH/pp.out")"
 fi
 
+# A branch that is gone was merged or removed: a forced push does not bring it back.
+git -C "$W" update-ref refs/worktree/code-plane-pr/pushed/fix-round "$SECOND"
+git -C "$PUB" update-ref -d refs/heads/fix-round
+_send "$FIRST" --force
+if [[ "$RC" -eq 1 ]] && grep -q "no longer on the code repository" "$TEST_SCRATCH/pp.out" \
+   && ! git -C "$PUB" rev-parse -q --verify refs/heads/fix-round >/dev/null; then
+  _pass "push --force leaves a branch it pushed and that is gone"
+else
+  _fail "forced push onto a gone branch: rc=$RC $(cat "$TEST_SCRATCH/pp.out")"
+fi
+git -C "$W" update-ref -d refs/worktree/code-plane-pr/pushed/fix-round
+_send "$FIRST" --force --expect "$SECOND"
+if [[ "$RC" -eq 1 ]] && ! git -C "$PUB" rev-parse -q --verify refs/heads/fix-round >/dev/null; then
+  _pass "push --force --expect leaves a branch that is gone"
+else
+  _fail "forced push with --expect onto a gone branch: rc=$RC $(cat "$TEST_SCRATCH/pp.out")"
+fi
+_send "$FIRST" --force
+if [[ "$RC" -eq 0 && "$(git -C "$PUB" rev-parse refs/heads/fix-round)" == "$FIRST" ]]; then
+  _pass "push --force with nothing known still makes a new branch"
+else
+  _fail "forced push of a new branch: rc=$RC $(cat "$TEST_SCRATCH/pp.out")"
+fi
+
 # Two worktrees of one clone, as two agents have them: each has its own record.
 W2="$TEST_SCRATCH/push-case/second-worktree"
 git -C "$W" worktree add -q --detach --no-checkout "$W2" "$TIP"
@@ -2095,6 +2131,17 @@ printf '{}\n' > "$TEST_SCRATCH/cfg-push.json"
 _refused "when no code_repo is set" "$GOOD" 1 "code_repo is not set"
 unset AUTONOMOUS_TEAM_CONFIG
 rm -rf "$W"
+
+echo ""
+echo "=== Case: a flag with nothing after it refuses in words ==="
+for flag in --delete --allow-revert; do
+  OUT="$(bash "$HELPER" build "$flag" 2>&1)"; RC=$?
+  if [[ "$RC" -eq 2 && "$OUT" == *"build: $flag needs a value"* && "$OUT" != *"unbound variable"* ]]; then
+    _pass "build $flag without a value"
+  else
+    _fail "build $flag without a value: rc=$RC $OUT"
+  fi
+done
 
 echo ""
 echo "=== Results ==="

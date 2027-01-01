@@ -75,31 +75,69 @@ def report(path: str, code: str) -> tuple[set[str], dict[str, str], set[str]] | 
     return (failed, passed, ran) if (code == "0") == (not failed) else None
 
 
-def bindings(body: list[ast.stmt]) -> dict[str, ast.stmt]:
-    """name -> statement binding it, in one scope, also inside if/try/with/for."""
-    found: dict[str, ast.stmt] = {}
+def bound(body: list[ast.stmt]):
+    """(name, statement) for each binding in one scope, also inside if/try/with/for."""
     for node in body:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            found[node.name] = node
+            yield node.name, node
         elif isinstance(node, (ast.Import, ast.ImportFrom)):
-            found.update({(a.asname or a.name).split(".")[0]: node for a in node.names})
+            for a in node.names:
+                yield (a.asname or a.name).split(".")[0], node
         elif isinstance(node, (ast.Assign, ast.AnnAssign)):
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-            found.update({n.id: node for t in targets for n in ast.walk(t) if isinstance(n, ast.Name)})
+            for t in targets:
+                for n in ast.walk(t):
+                    if isinstance(n, ast.Name):
+                        yield n.id, node
         else:
             for part in ("body", "orelse", "finalbody", "handlers"):
                 inner = getattr(node, part, None)
                 if isinstance(inner, list):
-                    found.update(bindings(inner))
-    return found
+                    yield from bound(inner)
+
+
+def binds_unseen(body: list[ast.stmt]) -> bool:
+    """True when the scope binds names in a way bound() does not follow."""
+    todo: list[ast.AST] = list(body)
+    while todo:
+        node = todo.pop()
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+            continue  # another scope
+        if isinstance(node, ast.NamedExpr) or type(node).__name__ == "Match":
+            return True
+        if isinstance(node, (ast.For, ast.AsyncFor, ast.comprehension)):
+            targets = [node.target]
+        elif isinstance(node, ast.withitem):
+            targets = [node.optional_vars] if node.optional_vars else []
+        else:
+            targets = []
+        if not isinstance(node, ast.comprehension) and any(
+                isinstance(n, ast.Name) for t in targets for n in ast.walk(t)):
+            return True
+        todo.extend(ast.iter_child_nodes(node))
+    return False
+
+
+def is_bare_testcase(base: ast.expr, module: dict[str, ast.stmt]) -> bool:
+    """unittest.TestCase itself, which brings no tests."""
+    if isinstance(base, ast.Attribute):
+        owner, name = base.value, base.attr
+        node = module.get(owner.id) if isinstance(owner, ast.Name) else None
+        return name == "TestCase" and isinstance(node, ast.Import) and any(
+            a.name == "unittest" and a.asname in (None, owner.id) for a in node.names)
+    node = module.get(base.id) if isinstance(base, ast.Name) else None
+    return isinstance(node, ast.ImportFrom) and node.module == "unittest" and node.level == 0 and any(
+        a.name == "TestCase" and (a.asname or a.name) == base.id for a in node.names)
 
 
 def no_longer_defined(repo: str, sha: str, file: str, ident: str) -> bool:
     """True only when that commit's version of the file surely lost the test.
 
     The file is read as a syntax tree, never imported. Anything that could still
-    make the test (a base class, a star import, names made at run time, a file
-    that cannot be read) answers False, so the test counts as not run.
+    make the test (a base class other than object or unittest.TestCase, a class
+    decorator or keyword, a star import, names made or bound in ways not followed
+    here, a class bound twice, a file that cannot be read) answers False, so the
+    test counts as not run.
     """
     classname, _, name = ident.partition("::")
     name = name.split("[", 1)[0]
@@ -111,18 +149,28 @@ def no_longer_defined(repo: str, sha: str, file: str, ident: str) -> bool:
         tree = ast.parse(source)
     except (OSError, subprocess.CalledProcessError, SyntaxError, ValueError):
         return False
-    if any(isinstance(n, ast.Name) and n.id in ("globals", "locals", "vars", "setattr", "__getattr__")
-           for n in ast.walk(tree)):
-        return False
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Name) and n.id in ("globals", "locals", "vars", "setattr", "__getattr__", "exec"):
+            return False
+        if isinstance(n, ast.Global):
+            return False
+        if isinstance(n, ast.Attribute) and n.attr == "modules" and isinstance(n.value, ast.Name) and n.value.id == "sys":
+            return False
+        if isinstance(n, ast.ImportFrom) and any(a.name == "*" for a in n.names):
+            return False
+    top = dict(bound(tree.body))
     body, inherits = tree.body, False
     for part in [p for p in classname[len(module):].split(".") if p] + [name]:
-        names = bindings(body)
-        if part not in names:
-            return not inherits and "*" not in names
-        node = names[part]
-        if not isinstance(node, ast.ClassDef):
+        if binds_unseen(body):
             return False
-        inherits = any(not (isinstance(b, ast.Name) and b.id == "object") for b in node.bases)
+        found = [node for bound_name, node in bound(body) if bound_name == part]
+        if not found:
+            return not inherits
+        node = found[-1]
+        if not isinstance(node, ast.ClassDef) or len(found) > 1 or node.decorator_list or node.keywords:
+            return False
+        inherits = any(not (isinstance(b, ast.Name) and b.id == "object") and not is_bare_testcase(b, top)
+                       for b in node.bases)
         body = node.body
     return False
 
@@ -144,6 +192,7 @@ def main(pr_xml: str, base_xml: str, base_code: str, repo: str, base_sha: str, p
     not_run = sorted(set(missing) - set(gone))
     found = {"pr_failing": len(pr[0]), "base_failing": len(base[0]),
              "new_failures_count": len(new), "new_failures": new[:50],
+             "known_failures_count": len(pr[0] & base[0]),
              "known_failures": sorted(pr[0] & base[0])[:200]}
     skipped = sorted(ident for ident in base[1] if ident in pr[2] - pr[0] - set(pr[1]))
     if skipped:

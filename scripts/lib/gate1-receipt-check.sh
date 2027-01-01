@@ -214,6 +214,11 @@ if why:
         if missing:
             why += f"; these passed on the merge base and did not run: {', '.join(_show(n) for n in missing[:10])}"
             why += " ..." if len(missing) > 10 else ""
+            if any(str(n).endswith("]") for n in missing):
+                why += (" (a parametrize case dropped on purpose counts while its test is still there:"
+                        " keep it as pytest.param(..., marks=pytest.mark.skip). Renaming the test helps only"
+                        " in a file the gate can read for certain; with a star import, globals or exec, or an"
+                        " inherited or decorated class, keep the skip or rename the file)")
     except (AttributeError, KeyError, TypeError, ValueError):
         pass
     print(f"Gate 1: {why}. Fix it and run gate1-invoke.sh again.")
@@ -558,7 +563,7 @@ if null_entries:
         )
 
 gate1_line = re.search(
-    r"Gate[ \t]*1[^:]*:[ \t]*(PASS(ED)?|N/A|✓)", pr_body, re.IGNORECASE
+    r"Gate[ \t]*1[^:\n]*:[ \t]*(PASS(ED)?|N/A|✓)", pr_body, re.IGNORECASE
 )
 declares_na = bool(gate1_line and gate1_line.group(1).upper().startswith("N/A"))
 

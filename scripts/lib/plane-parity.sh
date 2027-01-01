@@ -119,6 +119,71 @@ sys.exit(0 if value else 1)
 ' "$1"
 }
 
+# A checkout's config.json may be stale or half edited, so the checks that a
+# missing key would switch off also ask the one committed on the default branch.
+
+# _pp_committed_config <root> — prints that config.json, or {} when the branch
+# has no such file. rc 1 when there is no default branch or it cannot be read.
+_pp_committed_config() {
+  local root="$1" ref listed
+  for ref in origin/HEAD origin/main origin/master ""; do
+    [[ -z "$ref" ]] || ! _fx_git -C "$root" rev-parse -q --verify "$ref^{commit}" >/dev/null 2>&1 || break
+  done
+  [[ -n "$ref" ]] || return 1
+  # A path inside the branch's tree, not one on disk.
+  local dir=".autonomous-team"
+  listed="$(_fx_git -C "$root" ls-tree --name-only "$ref" -- "$dir/config.json" 2>/dev/null)" || return 1
+  [[ -n "$listed" ]] || { echo '{}'; return 0; }
+  _fx_git -C "$root" show "$ref:$dir/config.json" 2>/dev/null
+}
+
+# _pp_config_state <key> <str|bool> — a config.json on stdin: prints "none" (the
+# key is missing, "" or false), "on", or "bad" (there with another type). rc 1
+# when it is not a JSON object.
+_pp_config_state() {
+  python3 -I -c '
+import json, sys
+try:
+    data = json.load(sys.stdin)
+except ValueError:
+    sys.exit(1)
+if not isinstance(data, dict):
+    sys.exit(1)
+key, kind = sys.argv[1], {"str": str, "bool": bool}[sys.argv[2]]
+if key not in data:
+    print("none")
+elif not isinstance(data[key], kind):
+    print("bad")
+else:
+    print("on" if data[key] else "none")
+' "$1" "$2"
+}
+
+# _pp_two_repos <root> — 0 when config.json or project.json names a code_repo
+# and a private repository that is another one.
+_pp_two_repos() {
+  python3 -I -c '
+import json, sys
+def load(path):
+    try:
+        with open(path) as fh:
+            data = json.load(fh)
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+def first(*pairs):
+    for data, key in pairs:
+        value = data.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip().lower()
+    return ""
+c, p = load(sys.argv[1]), load(sys.argv[2])
+code = first((c, "code_repo"), (p, "code_repo"))
+private = first((c, "discussion_repo"), (c, "repo"), (p, "discussion_repo"), (p, "repo"))
+sys.exit(0 if code and private and code != private else 1)
+' "$1/.autonomous-team/config.json" "$1/.autonomous-team/project.json"
+}
+
 # pp_push_mirror — does the project this push comes from mirror? Asked for what
 # leaves the checkout, so more than the engine's own config.json is read: the
 # one of the current worktree, of its main checkout and the file

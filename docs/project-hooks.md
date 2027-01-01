@@ -36,15 +36,18 @@ script is skipped with a warning.
 | `start_the_day_dir` | report | said, and the run goes on |
 | `routing_ledger` | report | said; only the engine's ledger counts |
 
-`timeout_seconds` (1 to 3600, default 300) bounds the router's `route` call and
-each script in the two folders.
+`timeout_seconds` (1 to 14400, default 300) bounds each script named here: the
+router's `route` call, the merge scripts and each script in the two folders.
+When it is set it also bounds the router's test run.
 
 ## test_router
 
 `bash <script> route <list-file>` runs in the main checkout. The list file holds
 the changed paths, one per line; the script prints the ones it has tests for.
 `bash <script> run <tree> <list-file>` then runs those tests in `<tree>` and
-exits non-zero if they fail (time limit: `RUN_PR_TESTS_PROJECT_TIMEOUT`, 900).
+exits non-zero if they fail. Time limit: `timeout_seconds` of the main checkout
+when set, else `RUN_PR_TESTS_PROJECT_TIMEOUT`, 900. Limits the script sets on
+its own suites still apply inside it, and the lower one wins.
 
 The router adds coverage and replaces none. It can take a file that no engine
 suite claims, or one that was going to the project's test command; when it takes

@@ -284,7 +284,8 @@ fi
 FIXTURE_DIR=$(mktemp -d)
 mkdir -p "$FIXTURE_DIR/scripts/lib" "$FIXTURE_DIR/.autonomous-team"
 cp "$SCRIPT" "$FIXTURE_DIR/scripts/rotate-team-log.sh"
-cp "$(dirname "$SCRIPT")/lib/repo-resolve.sh" "$FIXTURE_DIR/scripts/lib/repo-resolve.sh"
+cp "$(dirname "$SCRIPT")"/lib/{repo-resolve,plane-config,plane-parity,project-root,fx-paths}.sh "$FIXTURE_DIR/scripts/lib/"
+git init -q "$FIXTURE_DIR"
 
 LIVE_SLUG="fixture-org/fixture-live-repo"
 STALE_SLUG="fixture-org/fixture-stale-repo"
@@ -350,7 +351,8 @@ fi
 GUARD_DIR=$(mktemp -d)
 mkdir -p "$GUARD_DIR/scripts/lib" "$GUARD_DIR/.autonomous-team"
 cp "$SCRIPT" "$GUARD_DIR/scripts/rotate-team-log.sh"
-cp "$(dirname "$SCRIPT")/lib/repo-resolve.sh" "$GUARD_DIR/scripts/lib/repo-resolve.sh"
+cp "$(dirname "$SCRIPT")"/lib/{repo-resolve,plane-config,plane-parity,project-root,fx-paths}.sh "$GUARD_DIR/scripts/lib/"
+git init -q "$GUARD_DIR"
 echo '{"repo": "example-org/planning"}' >"$GUARD_DIR/.autonomous-team/config.json"
 cat > "$FAKE_BIN/gh" << GHEOF
 #!/usr/bin/env bash
@@ -402,6 +404,23 @@ if [ "$RC" -eq 0 ] && ! grep -q 'issue comment' <<<"$CALLS"; then
   _pass "a number whose kind cannot be read: not posted"
 else
   _fail "unreadable kind: expected exit 0 and no comment, got rc=$RC calls=$CALLS"
+fi
+# A mirroring project must be able to name its own repository.
+echo '{"repo": "example-org/planning", "plane_mirror": true, "code_repo": "example-org/product"}' \
+  >"$GUARD_DIR/.autonomous-team/config.json"
+for nameless in '' '{}' '{"repo": null}' '{"repo": "  "}'; do
+  _guarded "$nameless" false comment hi
+  if [ "$RC" -eq 3 ] && [ -z "$CALLS" ]; then
+    _pass "mirroring, project.json '$nameless': refused, nothing sent"
+  else
+    _fail "mirroring, project.json '$nameless': expected exit 3 and no gh call, got rc=$RC calls=$CALLS"
+  fi
+done
+_guarded '{"repo": "example-org/planning"}' false comment hi
+if [ "$RC" -eq 0 ] && grep -q 'issue comment 7 --repo example-org/planning' <<<"$CALLS"; then
+  _pass "mirroring, project.json names the repo: posted"
+else
+  _fail "mirroring, project.json names the repo: expected the comment, got rc=$RC calls=$CALLS"
 fi
 rm -rf "$GUARD_DIR"
 

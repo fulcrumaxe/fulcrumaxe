@@ -239,6 +239,14 @@ else
   fail "item14-na-but-routed-rejected" "rc=$RC_14 out=$OUT_14"
 fi
 
+# Only a line that says it: prose naming Gate 1 above a "Gate 2: N/A" line.
+OUT_14B=$(_run 20014 $'Gate 1 is described here\nGate 2: N/A (overlay only)\nGate 1: PASS' "$GOOD_SHA" "$GOOD_RECEIPT" "$LEDGER_EMPTY" 2>&1)
+if ! echo "$OUT_14B" | grep -q "STATE:na_but_routed"; then
+  pass "gate-2-na-line-is-not-gate-1-na"
+else
+  fail "gate-2-na-line-is-not-gate-1-na" "out=$OUT_14B"
+fi
+
 # ── item 17: only changed file is scripts/lib/two-gate-check.sh — routes
 #    null, not ledgered — rejected as unrouted, never N/A ──────────────────
 UNROUTED_ROUTING='[{"file":"scripts/lib/two-gate-check.sh","suite":null}]'

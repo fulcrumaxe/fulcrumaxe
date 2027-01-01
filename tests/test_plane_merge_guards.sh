@@ -109,6 +109,25 @@ new_case() {
   local proj_extra=""
   if [[ "$2" == *code_repo* && "${PROJECT_HALF_FLIP:-0}" != 1 ]]; then proj_extra=",\"code_repo\":\"$PUB\""; fi
   printf '{"repo":"%s"%s}\n' "$PRIV" "$proj_extra" > "$ROOT/.autonomous-team/project.json"
+  default_branch '{}'
+}
+# default_branch <json> — what config.json says on the default branch
+default_branch() {
+  local blob sub tree commit
+  blob="$(printf '%s\n' "$1" | git -C "$ROOT" hash-object -w --stdin)"
+  sub="$(printf '100644 blob %s\tconfig.json\n' "$blob" | git -C "$ROOT" mktree)"
+  tree="$(printf '040000 tree %s\t.autonomous-team\n' "$sub" | git -C "$ROOT" mktree)"
+  commit="$(GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid \
+    git -C "$ROOT" commit-tree "$tree" -m config)"
+  git -C "$ROOT" update-ref refs/remotes/origin/main "$commit"
+}
+no_default_branch() { git -C "$ROOT" update-ref -d refs/remotes/origin/main; }
+# guards <plane> — pm_merge_guards itself, without the config check before it
+guards() {
+  RC=0
+  OUT="$(env -u AUTONOMOUS_TEAM_REPO PATH="$STUB:$PATH" FAKE="$FAKE" bash -c '
+    source "$1/scripts/lib/plane-merge-guards.sh" && pm_merge_guards "$1" "$2" "$3" "$4"' \
+    _ "$ROOT" "$PR" "$([[ "$1" == code ]] && echo "$PUB" || echo "$PRIV")" "$1" 2>&1)" || RC=$?
 }
 DIVERGED=",\"code_repo\":\"$PUB\",\"discussion_repo\":\"$PRIV\""
 
@@ -390,5 +409,40 @@ exists_on "$PRIV"; files_of "$PRIV" "apps/web/page.tsx"
 run_mah --pr "$PR" --plane discussion
 _assert_contains "off: a private product PR reaches the next gate" "$NEXT_GATE" "$OUT"
 _assert_not_contains "off: no changed-files lookup for the guard" "/files --paginate" "$(calls)"
+
+# ── a working copy that lost or broke the switch ─────────────────────────────
+for value in '' ',"plane_mirror":false' ',"plane_mirror":"true"'; do
+  MIRROR=0 new_case lost "$DIVERGED$value"
+  default_branch '{"plane_mirror":true}'
+  exists_on "$PUB"; author_of "$PUB" "stranger"; collab alice
+  guards code
+  _assert_eq "lost switch (${value:-missing}): the author guard refuses" "1" "$RC"
+  run_mah --pr "$PR" --plane code
+  _assert_not_contains "lost switch (${value:-missing}): the merge stops before the next gate" "$NEXT_GATE" "$OUT"
+  files_of "$PRIV" "apps/web/page.tsx"
+  guards discussion
+  _assert_eq "lost switch (${value:-missing}): the overlay guard refuses" "1" "$RC"
+done
+
+MIRROR=0 new_case text_true_both "$DIVERGED,\"plane_mirror\":\"true\""
+guards code
+_assert_eq "a text \"true\" refuses whatever the default branch says" "1" "$RC"
+
+MIRROR=0 new_case default_text "$DIVERGED"
+default_branch '{"plane_mirror":"true"}'
+guards code
+_assert_eq "default branch with a text value refuses with two repositories" "1" "$RC"
+
+MIRROR=0 new_case no_default "$DIVERGED"
+no_default_branch
+guards code
+_assert_eq "no default branch, two repositories: refuses" "1" "$RC"
+_assert_contains "no default branch: says why" "cannot be read (fetch origin" "$OUT"
+
+new_case no_default_one_repo ""
+no_default_branch
+guards code
+_assert_eq "no default branch, one repository: as before" "0" "$RC"
+_assert_eq "no default branch, one repository: silent" "" "$OUT"
 
 summary

@@ -52,6 +52,7 @@ git -C "$W" init -q -b main
 git -C "$W" add apps
 git -C "$W" commit -qm public
 BASE="$(git -C "$W" rev-parse HEAD)"
+git -C "$W" update-ref refs/remotes/origin/main "$BASE"  # a default branch to ask
 PUB="$TMP/acme/public.git"
 git init -q --bare -b main "$PUB"
 git -C "$W" push -q "$PUB" "$BASE:refs/heads/main"
@@ -228,6 +229,7 @@ git -C "$P" init -q -b main
 git -C "$P" add -A
 git -C "$P" commit -qm base
 pbase="$(git -C "$P" rev-parse HEAD)"
+git -C "$P" update-ref refs/remotes/origin/main "$pbase"  # a default branch to ask
 layout() {
   printf '%s\n' "$1" >"$P/apps/a.txt"
   git -C "$P" add apps/a.txt

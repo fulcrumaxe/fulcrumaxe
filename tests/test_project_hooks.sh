@@ -35,7 +35,7 @@ case "$1" in
   route) [ -z "${ROUTE_FAIL:-}" ] || exit 1
          grep '^apps/' "$2" || true
          [ -z "${ROUTE_EXTRA:-}" ] || echo "$ROUTE_EXTRA" ;;
-  run) echo "$2" >"$ROUTER_SAW"; cat "$3" >>"$ROUTER_SAW"; exit "${RUN_RC:-0}" ;;
+  run) echo "$2" >"$ROUTER_SAW"; cat "$3" >>"$ROUTER_SAW"; sleep "${RUN_SLEEP:-0}"; exit "${RUN_RC:-0}" ;;
 esac
 EOF
 export ROUTER_SAW="$TMP/saw"
@@ -67,6 +67,19 @@ _assert_eq "uncovered: in the manifest" "scripts/local/router.sh" "$(jq -r '.no_
 
 RUN_RC=3 run_tests apps/a.txt
 _assert_eq "router: its failing tests fail the run" "3" "$RC"
+
+RUN_SLEEP=3 RUN_PR_TESTS_PROJECT_TIMEOUT=1 run_tests apps/a.txt
+_assert_eq "router time: without the setting the old limit" "124" "$RC"
+hooks '{"test_router":"scripts/local/router.sh","timeout_seconds":20}'
+RUN_SLEEP=3 RUN_PR_TESTS_PROJECT_TIMEOUT=1 run_tests apps/a.txt
+_assert_eq "router time: the trusted config's limit counts when set ($OUT)" "0" "$RC"
+hooks '{"test_router":"scripts/local/router.sh","timeout_seconds":1}'
+RUN_SLEEP=3 run_tests apps/a.txt
+_assert_eq "router time: and it does bound the run" "124" "$RC"
+hooks '{"test_router":"scripts/local/router.sh","timeout_seconds":14401}'
+run_tests apps/a.txt
+_assert_eq "router time: a value over the top refuses" "1" "$RC"
+hooks '{"test_router":"scripts/local/router.sh"}'
 
 ROUTE_FAIL=1 run_tests apps/a.txt
 _assert_eq "router: a failing route refuses" "1 no" "$RC $([[ -f "$TMP/manifest" ]] && echo yes || echo no)"
@@ -121,6 +134,19 @@ _assert_not_contains "summary: not reported as none" "Problems: none found" "$(s
 hooks '{"start_the_day_dir":"scripts/local/nothing"}'
 day
 _assert_contains "summary: a missing folder" "names no folder" "$(summary_of "$OUT")"
+
+# Late in a log full of other problems, it still stands in the summary.
+many="$(for i in $(seq 1 12); do echo "  [WARN] something else $i"; done)"
+_assert_contains "summary: not cut away by other problems" "names no folder" "$(summary_of "$many"$'\n'"$OUT")"
+
+# The folder run after a merge is looked at by the start of day too.
+hooks '{"post_merge_dir":"scripts/local/nothing"}'
+said="$(ph_dir "$W" post_merge_dir start-the-day 2>&1)" || true
+_assert_contains "summary: a missing post-merge folder" "project_hooks.post_merge_dir names no folder" "$(summary_of "$many"$'\n'"$said")"
+_assert_eq "post-merge folder: said once" "1" "$(grep -c '\[WARN\]' <<<"$said")"
+hooks '{}'
+_assert_eq "post-merge folder: off when not named" "" "$(ph_dir "$W" post_merge_dir start-the-day 2>&1)"
+_assert_contains "start of day asks about it" 'ph_dir "$_HOOKS_ROOT" post_merge_dir' "$(cat "$SRC/scripts/start-the-day.sh")"
 
 # No timeout command: a check is refused, a report script is skipped and said.
 hooks '{"start_the_day_dir":"scripts/local/day"}'

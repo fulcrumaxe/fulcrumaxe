@@ -17,13 +17,37 @@ _PM_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib/plane-config.sh
 source "$_PM_LIB_DIR/plane-config.sh"
 
+# _pm_mirror_state <root> — 0 mirroring is on, 1 it is off and that can be
+# believed, 2 refuse (said). Off in the working copy is not believed when the
+# default branch has it on.
+_pm_mirror_state() {
+  local root="${1:-$(fx_own_project_root)}" rc=0 committed theirs=""
+  pc_mirror_wanted "$root" || rc=$?
+  [[ "$rc" -ne 0 ]] || return 0
+  if [[ "$rc" -gt 1 ]]; then
+    echo "[merge-and-hook] ERROR: config.json of $root cannot be read, so whether it mirrors a public repository is unknown. Refusing to merge." >&2
+    return 2
+  fi
+  if committed="$(_pp_committed_config "$root")"; then
+    theirs="$(_pp_config_state plane_mirror bool <<<"$committed")" || theirs=""
+  fi
+  case "$theirs" in
+    none) return 1 ;;
+    on)
+      echo "[merge-and-hook] ERROR: the default branch's config.json has plane_mirror on and the checkout at $root does not. Refusing to merge; bring the checkout up to date." >&2
+      return 2 ;;
+  esac
+  _pp_two_repos "$root" || return 1
+  echo "[merge-and-hook] ERROR: this project has two repositories and plane_mirror in the default branch's config.json cannot be read (fetch origin; it must be true or false), so whether the public-repository checks apply is unknown. Refusing to merge." >&2
+  # Where the default branch is not there at all, say why and what to run.
+  python3 -I "$_PM_LIB_DIR/two_repo_gate.py" missing "$root" >&2 || true
+  return 2
+}
+
 pm_merge_config_ok() {
   local rc=0
-  pc_mirror_wanted "$1" || rc=$?
-  if [[ "$rc" -gt 1 ]]; then
-    echo "[merge-and-hook] ERROR: config.json of $1 cannot be read, so whether it mirrors a public repository is unknown. Refusing to merge." >&2
-    return 1
-  fi
+  _pm_mirror_state "$1" || rc=$?
+  [[ "$rc" -le 1 ]] || return 1
   if ! pc_assert_mirror "$1"; then
     echo "[merge-and-hook] ERROR: refusing to merge while plane_mirror is only half configured." >&2
     return 1
@@ -142,8 +166,10 @@ _pm_overlay_only() {
 }
 
 pm_merge_guards() {
-  local root="$1" pr="$2" repo="$3" plane="$4"
-  pc_mirror_wanted "$root" || return 0
+  local root="$1" pr="$2" repo="$3" plane="$4" state=0
+  _pm_mirror_state "$root" || state=$?
+  [[ "$state" -ne 1 ]] || return 0
+  [[ "$state" -eq 0 ]] || return 1
   case "$plane" in
     code) _pm_author_trusted "$pr" "$repo" ;;
     discussion) _pm_overlay_only "$root" "$pr" "$repo" ;;

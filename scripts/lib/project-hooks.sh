@@ -41,8 +41,8 @@ try:
         sys.exit(1)
     value = hooks[key]
     if key == "timeout_seconds":
-        if type(value) is not int or not 1 <= value <= 3600:
-            raise ValueError("must be a whole number from 1 to 3600")
+        if type(value) is not int or not 1 <= value <= 14400:
+            raise ValueError("must be a whole number from 1 to 14400")
     elif (not isinstance(value, str) or not value.strip() or os.path.isabs(value)
           or ".." in value.split("/") or not value.isprintable()
           or os.path.normpath(value) == "."):
@@ -164,15 +164,23 @@ ph_run() {
   (cd "$root" && timeout -k 5 "$seconds" bash "$@")
 }
 
-ph_run_dir() {
-  local root="$1" key="$2" label="$3" dir script rc=0
-  dir="$(ph_path "$root" "$key")" || rc=$?
-  [[ "$rc" -ne 1 ]] || return 0
+# ph_dir <root> <key> <label> — the folder the key names. 1, and nothing printed,
+# when it is not set or cannot be used; the latter is said.
+ph_dir() {
+  local dir rc=0
+  dir="$(ph_path "$1" "$2")" || rc=$?
+  [[ "$rc" -ne 1 ]] || return 1
   # "[WARN]" is what the start-of-day summary lists as a problem.
   if [[ "$rc" -ne 0 || ! -d "$dir" ]]; then
-    echo "[$label] [WARN] project_hooks.$key names no folder that can be used; nothing was run for it" >&2
-    return 0
+    echo "[$3] [WARN] project_hooks.$2 names no folder that can be used; nothing is run for it" >&2
+    return 1
   fi
+  printf '%s\n' "$dir"
+}
+
+ph_run_dir() {
+  local root="$1" key="$2" label="$3" dir script rc=0
+  dir="$(ph_dir "$root" "$key" "$label")" || return 0
   for script in "$dir"/*.sh; do
     [[ -f "$script" ]] || continue
     rc=0

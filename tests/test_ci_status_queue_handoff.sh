@@ -32,7 +32,11 @@ case "$args" in
   *"actions/variables/CI_DISABLED"*) echo "HTTP/2.0 404 Not Found"; exit 1 ;;
   "pr view"*"headRefOid"*) echo "abc123" ;;
   "pr view"*"baseRefName"*) echo "main" ;;
-  *"/contents/.github/workflows/fulcrumaxe-ci.yml"*) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
+  *"/contents/.github/workflows/fulcrumaxe-ci.yml"*)
+    [ -f "$STUB/generated" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+    echo ".github/workflows/fulcrumaxe-ci.yml" ;;
+  *"/pulls/7/files"*) answer files.json ;;
+  "pr view"*"changedFiles"*) echo 1 ;;
   *"/protection/required_status_checks"*)
     [ ! -f "$STUB/protection.fail" ] || { echo "gh: Server Error (HTTP $(cat "$STUB/protection.fail"))" >&2; exit 1; }
     [ -f "$STUB/protection.json" ] || { echo "gh: Branch not protected (HTTP 404)" >&2; exit 1; }
@@ -134,6 +138,15 @@ reset; runs "$(run_json check completed '"failure"')"; gate 1
 expect_eq "a red named check" "$OUT" "1 fail"
 reset; runs; gate 1
 expect_eq "an absent named check is not left to the queue" "${OUT%% *}" "1"
+
+echo "-- a name that ends up required is not also named as left"
+generated() { touch "$STUB/generated"; echo '[{"filename":"a.txt"}]' > "$STUB/files.json"; rules 1 check e2e "fulcrumaxe-ci / test"; }
+reset; generated; runs "$(run_json check completed '"success"')" "$(run_json "fulcrumaxe-ci / test" completed '"success"')"; gate 1
+expect_eq "passes with the generated job green" "$OUT" "0 pass"
+expect_eq "only the others are named as left" "$(grep -F "left to GitHub's queue" <<< "$ERR")" "[ci-status] left to GitHub's queue: e2e"
+expect_eq "the audit row agrees" "$(grep -c 'left to the queue: e2e, fulcrumaxe' "$WORK/audit.jsonl")" "0"
+reset; generated; gate 1
+expect_eq "absent, the generated job is still required" "${OUT%% *}" "1"
 
 echo "-- anything that is not as it must be keeps the full set"
 reset; rules 0 check e2e fx-gate1; gate 1

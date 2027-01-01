@@ -198,6 +198,27 @@ _ps_run() {
   return 5
 }
 
+# _ps_no_hook_ok <root> — 0 when this checkout names no scan of its own and that
+# can be believed; 5 when the value is not a path, or the default branch names a
+# scan this checkout has lost.
+_ps_no_hook_ok() {
+  local root="$1" file="$1/.autonomous-team/config.json" here=none committed theirs
+  if [[ -f "$file" ]]; then
+    here="$(_pp_config_state plane_mirror_scan_hook str <"$file")" ||
+      { _ps_err "config.json cannot be read, so the project's scan is unknown — refusing"; return 5; }
+  fi
+  [[ "$here" != bad ]] || { _ps_err "plane_mirror_scan_hook in config.json is not a string — refusing"; return 5; }
+  [[ "$here" == none ]] || return 0
+  if committed="$(_pp_committed_config "$root")" &&
+     theirs="$(_pp_config_state plane_mirror_scan_hook str <<<"$committed")"; then
+    [[ "$theirs" == none ]] ||
+      { _ps_err "the default branch's config.json names a scan (plane_mirror_scan_hook) and this checkout's does not — refusing; bring the checkout up to date"; return 5; }
+  elif _pp_two_repos "$root"; then
+    _ps_err "the default branch's config.json cannot be read (fetch origin), so it is not known whether this project has a scan of its own — refusing"
+    return 5
+  fi
+}
+
 # _ps_scan <scanner arguments> — the identifier rules, then the project's hook.
 _ps_scan() {
   local root hook limit="${PLANE_SCAN_HOOK_TIMEOUT:-300}" scanner="$_PS_LIB_DIR/../check-forbidden-identifiers.sh"
@@ -205,6 +226,7 @@ _ps_scan() {
   _ps_run "forbidden-identifier scan" bash "$scanner" "$@" || return 5
   _pp_load_resolvers
   root="$(fx_own_project_root)"
+  _ps_no_hook_ok "$(_repo_project_root)" || return 5
   hook="$(_repo_config_field plane_mirror_scan_hook)"
   [[ -n "$hook" ]] || return 0
   if ! _pp_path_ok "$hook" || [[ ! -f "$root/$hook" ]]; then

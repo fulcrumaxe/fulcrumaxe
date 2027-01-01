@@ -1055,7 +1055,11 @@ python3 -I "$REPO_ROOT/scripts/lib/two_repo_gate.py" missing "$OWN_ROOT" || true
 if [ -f "$SCRIPT_DIR/lib/project-hooks.sh" ]; then
   # shellcheck source=scripts/lib/project-hooks.sh
   source "$SCRIPT_DIR/lib/project-hooks.sh"
-  if _HOOKS_ROOT="$(ph_root)"; then ph_run_dir "$_HOOKS_ROOT" start_the_day_dir start-the-day; fi
+  if _HOOKS_ROOT="$(ph_root)"; then
+    ph_run_dir "$_HOOKS_ROOT" start_the_day_dir start-the-day
+    # Used after a merge, where its warning is easy to miss: looked at here too.
+    ph_dir "$_HOOKS_ROOT" post_merge_dir start-the-day >/dev/null || true
+  fi
 fi
 echo "Merging a pull request: after review and green CI the Team Lead runs gate1-invoke.sh --pr N once (it runs that code on this computer), then merge-and-hook.sh."
 

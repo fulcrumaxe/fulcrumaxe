@@ -158,7 +158,7 @@ read_local() { # <where from>; entries on stdin, added to LOCAL_ENTRIES
     path="${line%%$'\t'*}"
     # Exactly path, one TAB, authority; a plain relative path with no blanks at
     # its ends, no glob or backslash, no empty, "." or ".." segment.
-    if [[ "$line" != *$'\t'* || "${line#*$'\t'}" == *$'\t'* || -z "${line#*$'\t'}" || -z "$path" ||
+    if [[ "$line" != *$'\t'* || "${line#*$'\t'}" == *$'\t'* || "${line#*$'\t'}" =~ ^[[:space:]]*$ || -z "$path" ||
           "$path" =~ ^[[:space:]]|[[:space:]]$|[][*?\\] || "/$path" =~ //|/\.\.?(/|$) ]]; then
       echo "FAIL: malformed entry at $1:$lineno — expected '<path><TAB><authority>' with a plain relative path" >&2
       exit 1
