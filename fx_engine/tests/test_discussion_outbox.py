@@ -11,6 +11,9 @@ No test touches the network — every GitHub call goes through FakeGitHubClient.
 from __future__ import annotations
 
 import json
+import os
+import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -326,20 +329,53 @@ def test_body_allowed_only_for_project_manager(tmp_path):
     assert client.calls == []
 
 
-def test_body_posted_for_project_manager(tmp_path):
+# Whether a repository is the engine's own is read from the engine copy that runs, so each
+# case below brings its own copy: the answer does not depend on where this file is installed.
+ENGINE_REPO = "example-org/engine-repo"
+
+
+def use_engine_copy(monkeypatch, engine: Path) -> None:
+    (engine / "scripts" / "lib").mkdir(parents=True)
+    (engine / "scripts" / "lib" / "engine-identity.sh").write_text(
+        f'FX_ENGINE_REPOS=("{ENGINE_REPO}")\n', encoding="utf-8"
+    )
+    monkeypatch.setattr(do, "__file__", str(engine / "fx_engine" / "discussion_outbox.py"))
+
+
+def post_spec_ready_body(tmp_path: Path, repo: str) -> tuple[list[dict], FakeGitHubClient]:
     wt = make_worktree(tmp_path)
     event_id = "project-manager-403-1111111118"
     make_transcript(wt, event_id)
     register(event_id, "project-manager", 403)
     write_outbox(wt, body="<!-- STATUS:SPEC_READY SINCE:2026-09-27T00:00:00Z -->\nnew body")
-    repo_root = make_repo_root(tmp_path)
     client = FakeGitHubClient()
     rows = run(
         {"cwd": str(wt), "agent_id": "a1", "agent_type": "project-manager", "agent_transcript_path": str(wt / "agent-x.jsonl")},
-        repo_root,
+        make_repo_root(tmp_path, repo=repo),
         client,
     )
+    return rows, client
+
+
+def test_body_posted_for_project_manager(tmp_path, monkeypatch):
+    use_engine_copy(monkeypatch, tmp_path / "engine-checkout")
+    rows, _client = post_spec_ready_body(tmp_path, ENGINE_REPO)
     assert rows[0]["outcome"] == "posted"
+
+
+@pytest.mark.parametrize(
+    "engine_at, repo",
+    [
+        ("project-checkout", "example-org/some-project"),
+        # Under .fulcrumaxe/engine even a listed name is a project's own install.
+        ("project-checkout/.fulcrumaxe/engine", ENGINE_REPO),
+    ],
+)
+def test_installed_project_spec_ready_needs_the_persons_yes(tmp_path, monkeypatch, engine_at, repo):
+    use_engine_copy(monkeypatch, tmp_path / engine_at)
+    rows, client = post_spec_ready_body(tmp_path, repo)
+    assert rows[0]["outcome"] == "refused:needs_the_persons_yes"
+    assert not [c for c in client.calls if c[0] == "update_body"]
 
 
 # ---------------------------------------------------------------------------
@@ -991,16 +1027,57 @@ def test_hook_entry_point_swallows_process_stop_event_exceptions(tmp_path, monke
     discussion_outbox_stop.main()  # must not raise
 
 
-def test_settings_json_subagent_stop_entries_preserved():
-    repo_root = Path(__file__).resolve().parent.parent.parent
-    settings_path = repo_root / ".claude" / "settings.json"
-    data = json.loads(settings_path.read_text(encoding="utf-8"))
-    commands = [h["hooks"][0]["command"] for h in data["hooks"]["SubagentStop"]]
-    joined = " ".join(commands)
-    assert "subagent-stop-hook.sh" in joined
-    assert "subagent_stop_dial_audit.py" in joined
-    assert "fleet_unregister.py" in joined
-    assert "discussion_outbox_stop.py" in joined
+# The installer's two settings steps, run on settings built here. The settings.json of the
+# project this file sits in is never read: a project's own hooks are its own.
+BOOTSTRAP_DIR = Path(__file__).resolve().parents[2] / "loop-bootstrap"
+
+
+def _stop_entry(command: str) -> dict:
+    return {"matcher": "", "hooks": [{"type": "command", "command": command}]}
+
+
+@pytest.mark.parametrize(
+    "before",
+    [
+        # the shape of the engine's own repository
+        [
+            "bash $CLAUDE_PROJECT_DIR/scripts/subagent-stop-hook.sh",
+            "python3 $CLAUDE_PROJECT_DIR/hooks/subagent_stop_dial_audit.py",
+            "python3 $CLAUDE_PROJECT_DIR/hooks/fleet_unregister.py",
+            "python3 $CLAUDE_PROJECT_DIR/hooks/discussion_outbox_stop.py",
+        ],
+        # a project being installed into, with a hook of its own
+        ["bash $CLAUDE_PROJECT_DIR/their-own-stop-hook.sh"],
+    ],
+    ids=["engines-own", "installed-project"],
+)
+def test_settings_json_subagent_stop_entries_preserved(tmp_path, before):
+    if not (BOOTSTRAP_DIR / "bootstrap.sh").is_file():
+        pytest.skip("the installer (loop-bootstrap/) is not part of an installed project")
+    installer = (BOOTSTRAP_DIR / "bootstrap.sh").read_text(encoding="utf-8")
+    settings = tmp_path / "proj" / ".claude" / "settings.json"
+    settings.parent.mkdir(parents=True)
+    settings.write_text(json.dumps({"hooks": {"SubagentStop": [_stop_entry(c) for c in before]}}), encoding="utf-8")
+    adapter = 'bash "$CLAUDE_PROJECT_DIR/scripts/subagent-stop-hook.sh"'
+    outbox = 'python3 "$CLAUDE_PROJECT_DIR/hooks/discussion_outbox_stop.py"'
+    sandbox = 'python3 "$CLAUDE_PROJECT_DIR/hooks/sandbox.py"'
+    stale = 'bash "$CLAUDE_PROJECT_DIR/scripts/post-agent-hook.sh"'
+    for marker, args in (
+        ("STOP_SETTINGS_PY", [adapter, stale, "/scripts/subagent-stop-hook.sh"]),
+        ("SETTINGS_PY", [sandbox, outbox, "false"]),
+    ):
+        step = re.search(rf"<<'{marker}'\n(.*?)\n{marker}\n", installer, re.S)
+        assert step, f"the installer no longer has the step {marker}"
+        subprocess.run(
+            [sys.executable, "-", str(settings), *args],
+            input=step.group(1), text=True, check=True, capture_output=True,
+            env={**os.environ, "FX_BOOTSTRAP_DIR": str(BOOTSTRAP_DIR)},
+        )
+    data = json.loads(settings.read_text(encoding="utf-8"))
+    commands = [h["command"] for entry in data["hooks"]["SubagentStop"] for h in entry["hooks"]]
+    assert set(before) <= set(commands)
+    assert sum("subagent-stop-hook.sh" in c for c in commands) == 1
+    assert sum("discussion_outbox_stop.py" in c for c in commands) == 1
 
 
 # ---------------------------------------------------------------------------

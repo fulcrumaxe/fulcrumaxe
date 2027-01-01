@@ -114,10 +114,18 @@ pre_tool_use = hooks.setdefault("PreToolUse", [])
 engine_rel = sys.argv[4]
 
 def _command(script):
-    """(the form written, every form accepted). bootstrap.sh writes the quoted one."""
+    """(the form written, every form accepted). The quoted one is written, as bootstrap.sh does."""
     bare = f"python3 $CLAUDE_PROJECT_DIR/{engine_rel}{script}"
     quoted = f'python3 "$CLAUDE_PROJECT_DIR/{engine_rel}{script}"'
-    return (quoted if engine_rel else bare), (bare, quoted)
+    return quoted, (bare, quoted)
+
+# Unquoted, a command breaks only where the project's path has a space. Only
+# there is an entry that is already present rewritten for its quotes.
+spaced_path = any(c.isspace() for c in sys.argv[2] + repo_root)
+
+def _needs_rewrite(cmd, forms, legacy_is_ours):
+    """True for the old absolute-path form, and for the unquoted form where it cannot work."""
+    return legacy_is_ours(cmd) or (spaced_path and cmd == forms[0])
 
 hook_command, _HOOK_FORMS = _command("hooks/sandbox.py")
 _HOOK_LEGACY_SUFFIX = "/hooks/sandbox.py"
@@ -204,22 +212,24 @@ for i, entry in enumerate(list(pre_tool_use)):
     if entry.get("matcher", "") not in required_matchers:
         continue
     if "command" in entry and "hooks" not in entry and _is_our_hook_command(entry.get("command")):
+        command = entry["command"]
         pre_tool_use[i] = {
             "matcher": entry.get("matcher", ""),
-            "hooks": [{"type": "command", "command": hook_command}],
+            "hooks": [{"type": "command", "command": hook_command
+                       if _needs_rewrite(command, _HOOK_FORMS, _legacy_path_is_ours) else command}],
         }
         rewrote_legacy = True
 
 # Upgrade any new-schema entries still carrying the legacy absolute-path
-# command to the $CLAUDE_PROJECT_DIR form, in place. Same matcher
-# restriction as above.
+# command (or, in a path with a space, the unquoted one), in place. Any other
+# command stays as the project wrote it. Same matcher restriction as above.
 for entry in pre_tool_use:
     if not isinstance(entry, dict):
         continue
     if entry.get("matcher", "") not in required_matchers:
         continue
     for h in entry.get("hooks", []) or []:
-        if isinstance(h, dict) and h.get("command") != hook_command and _is_our_hook_command(h.get("command")):
+        if isinstance(h, dict) and _needs_rewrite(h.get("command"), _HOOK_FORMS, _legacy_path_is_ours):
             h["command"] = hook_command
             rewrote_legacy = True
 
@@ -277,7 +287,7 @@ for entry in subagent_stop:
     if not isinstance(entry, dict):
         continue
     for h in entry.get("hooks", []) or []:
-        if isinstance(h, dict) and h.get("command") != stop_hook_command and _is_our_stop_hook_command(h.get("command")):
+        if isinstance(h, dict) and _needs_rewrite(h.get("command"), _STOP_FORMS, _legacy_stop_path_is_ours):
             h["command"] = stop_hook_command
             upgraded_stop_hook = True
 
@@ -292,6 +302,20 @@ if not _stop_hook_installed():
 # -----------------------------------------------------------------------
 # Write back
 # -----------------------------------------------------------------------
+
+unquoted = sum(
+    1
+    for source in (settings, tracked_settings)
+    for event in ("PreToolUse", "SubagentStop")
+    for entry in (source.get("hooks", {}) or {}).get(event, []) or []
+    if isinstance(entry, dict)
+    for h in entry.get("hooks", []) or []
+    if isinstance(h, dict) and h.get("command") in (_HOOK_FORMS[0], _STOP_FORMS[0])
+)
+if unquoted:
+    print(f"note: {unquoted} hook command(s) use an unquoted $CLAUDE_PROJECT_DIR; " + (
+        "this project's path has a space, so they do not run: add the quotes" if spaced_path
+        else "left as written"))
 
 if not missing_matchers and not rewrote_legacy and not added_stop_hook and not upgraded_stop_hook:
     print("already installed")

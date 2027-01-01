@@ -698,7 +698,7 @@ _g1rc_check() {
 
   if [ -z "$receipt_json" ]; then
     GATE1_RECEIPT_CHECK_STATE="absent"
-    GATE1_RECEIPT_CHECK_REASON="$(_g1rc_unpushed "")Gate 1 receipt absent for PR #$pr: $(_g1rc_run_line "$pr")"
+    GATE1_RECEIPT_CHECK_REASON="$(_g1rc_unpushed "")Gate 1 receipt absent for PR #$pr: $(_g1rc_run_line "$pr" "$repo")"
     return 1
   fi
 
@@ -751,15 +751,27 @@ r = json.load(sys.stdin)
   # ("routes to no suite"): then the push comes first.
   local unpushed=""
   [ "$state" = "tests_failed" ] || unpushed="$(_g1rc_unpushed "")"
-  [ -z "$unpushed" ] || GATE1_RECEIPT_CHECK_REASON="$unpushed$(_g1rc_run_line "$pr")
+  [ -z "$unpushed" ] || GATE1_RECEIPT_CHECK_REASON="$unpushed$(_g1rc_run_line "$pr" "$repo")
 $reason"
   return 1
 }
 
-# _g1rc_run_line <pr> — who records a test run, and the command as it can be run.
+# _g1rc_run_line <pr> <repo> — who records a test run, and the command as it can be run.
 _g1rc_run_line() {
-  printf 'no test run is recorded for this commit. The Team Lead runs it once, after review and green CI (it runs this pull request'\''s code on your computer), then the merge step again.\n  Run: bash %q --pr %s' \
-    "$(dirname "$_G1RC_SCRIPT_DIR")/gate1-invoke.sh" "$1"
+  printf 'no test run is recorded for this commit. The Team Lead runs it once, after review and green CI (it runs this pull request'\''s code on your computer), then the merge step again.\n  Run: bash %q --pr %s%s' \
+    "$(dirname "$_G1RC_SCRIPT_DIR")/gate1-invoke.sh" "$1" "$(_g1rc_plane_flag "$2")"
+}
+
+# _g1rc_plane_flag <repo> — " --plane discussion" when <repo> is the Discussion
+# repository and not the code one: without it gate1-invoke.sh takes the code one.
+_g1rc_plane_flag() {
+  (
+    source "$(dirname "${BASH_SOURCE[0]}")/repo-resolve.sh" >/dev/null 2>&1 || exit 0
+    code="$(_resolve_code_repo 2>/dev/null)" || exit 0
+    disc="$(_resolve_discussion_repo 2>/dev/null)" || exit 0
+    [ "${1,,}" != "${disc,,}" ] || [ "${1,,}" = "${code,,}" ] || printf ' --plane discussion'
+  )
+  return 0
 }
 
 # _g1rc_unpushed <project_root> — in a two-repository project that has not
@@ -824,7 +836,7 @@ gate1_loop_refuses() {
   # follows a pass says it.
   if ! _g1rc_check "$pr" "$repo"; then
     if [ "$GATE1_RECEIPT_CHECK_STATE" = "absent" ] && gate1_receipt_validate_sha "$GATE1_RECEIPT_CHECK_HEAD"; then
-      GATE1_RECEIPT_CHECK_REASON="Gate 1: $(_g1rc_run_line "$pr")"
+      GATE1_RECEIPT_CHECK_REASON="Gate 1: $(_g1rc_run_line "$pr" "$repo")"
     fi
     return 0
   fi

@@ -30,9 +30,15 @@ _guard_repo() {
   fi
   # A mirroring project has a public repository beside its own, so it must be
   # able to name its own: project.json with a "repo" (the check above compares it).
-  local root rc=0
-  source "$SCRIPT_DIR/lib/project-root.sh"
-  root="$(fx_own_project_root)"
+  # Which project that is must be certain: a library that cannot be read, or one
+  # linked in from another tree, would otherwise answer "no mirroring".
+  local root="" ours="" rc=0
+  source "$SCRIPT_DIR/lib/project-root.sh" && root="$(fx_own_project_root)" || root=""
+  ours="$(_repo_project_root)"
+  if [[ -z "$root" || -z "$ours" || "$(readlink -f "$root")" != "$(readlink -f "$ours")" ]]; then
+    _log "ERROR: cannot tell which project this log belongs to (project-root.sh is unreadable, says nothing or disagrees) — nothing sent"
+    exit 3
+  fi
   source "$SCRIPT_DIR/lib/plane-config.sh" && { pc_mirror_wanted "$root" || rc=$?; } || rc=2
   if [[ "$rc" -ne 1 && -z "$(_repo_trim "$(_repo_json_field "$root/.autonomous-team/project.json" repo)")" ]]; then
     _log "ERROR: plane_mirror is on and project.json names no repo — nothing sent"
@@ -163,6 +169,8 @@ cmd_rotate() {
 # cmd_comment: post a message to the active team-log Issue.
 # Proactively rotates if comment count >= THRESHOLD.
 # On HTTP 422 "more than 2500 comments", rotates and retries once.
+# When it cannot tell whether the number is an Issue, drops the message and
+# returns 3, so that a lost message is noticed.
 # Non-fatal on all other errors — prints WARN to stderr, exits 0.
 cmd_comment() {
   local msg="$1"
@@ -181,8 +189,8 @@ cmd_comment() {
   fi
 
   if ! _refuse_if_pull_request "$n"; then
-    _log "WARN: could not tell whether #$n is an Issue — message dropped: $msg"
-    return 0
+    _log "ERROR: could not tell whether #$n is an Issue — message dropped: $msg"
+    return 3
   fi
 
   # Proactive threshold check

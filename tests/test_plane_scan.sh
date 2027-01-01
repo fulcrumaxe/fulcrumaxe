@@ -96,8 +96,17 @@ scan push "$SHA"
 _assert_eq "push: scans when the project mirrors" "5" "$RC"
 config '{"code_repo": "acme/public"}'
 scan push "$SHA"
+_assert_eq "push: off only in the checkout, on at the default branch, refuses" "5" "$RC"
+# Off on the default branch too: a commit there whose config.json lacks the switch.
+OFF_BLOB="$(git -C "$W" hash-object -w "$W/.autonomous-team/config.json")"
+GIT_INDEX_FILE="$TMP/idx-off" git -C "$W" read-tree "$BASE"
+GIT_INDEX_FILE="$TMP/idx-off" git -C "$W" update-index --cacheinfo "100644,$OFF_BLOB,.autonomous-team/config.json"
+OFF_TREE="$(GIT_INDEX_FILE="$TMP/idx-off" git -C "$W" write-tree)"
+git -C "$W" update-ref refs/remotes/origin/main "$(git -C "$W" commit-tree "$OFF_TREE" -p "$BASE" -m off)"
+scan push "$SHA"
 _assert_eq "push: nothing when it does not" "0" "$RC"
 _assert_eq "push: and says nothing" "" "$OUT"
+git -C "$W" update-ref refs/remotes/origin/main "$BASE"
 
 HOOKED="${ON%\}}, \"plane_mirror_scan_hook\": \"notes/scan.sh\"}"
 commit_with apps/a.txt 'fine\n'

@@ -188,11 +188,14 @@ sys.exit(0 if code and private and code != private else 1)
 # leaves the checkout, so more than the engine's own config.json is read: the
 # one of the current worktree, of its main checkout and the file
 # AUTONOMOUS_TEAM_CONFIG names. Any of them can switch the checks on; none can
-# switch them off for another.
+# switch them off for another. Off in all of them is believed only when the
+# default branch's config.json does not have it on either.
 #   0  mirrors
 #   1  does not
-#   2  refuse: plane_mirror is not true or false, a config cannot be read, or
-#      the engine running is another project's than the one pushed from.
+#   2  refuse: plane_mirror is not true or false, a config cannot be read, the
+#      default branch has it on and no checkout does, a project with two
+#      repositories has no readable answer there, or the engine running is
+#      another project's than the one pushed from.
 pp_push_mirror() {
   _pp_load_resolvers
   local own top common main="" rc=0 theirs ours
@@ -209,7 +212,21 @@ pp_push_mirror() {
     [[ "$rc" -le 1 ]] || return 2
     [[ "$rc" -eq 0 ]] && on=0
   done
-  [[ "$on" -eq 0 ]] || return 1
+  if [[ "$on" -ne 0 ]]; then
+    local at="${top:-$own}" committed said=""
+    if committed="$(_pp_committed_config "$at")"; then
+      said="$(_pp_config_state plane_mirror bool <<<"$committed")" || said=""
+    fi
+    case "$said" in
+      none) return 1 ;;
+      on)
+        _pp_err "the default branch's config.json has plane_mirror on and the checkout at $at does not — refusing; bring the checkout up to date"
+        return 2 ;;
+    esac
+    _pp_two_repos "$at" || return 1
+    _pp_err "this project has two repositories and plane_mirror in the default branch's config.json cannot be read (fetch origin; it must be true or false) — refusing"
+    return 2
+  fi
   ours="$(_fx_git -C "$own" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
   theirs="$common"
   if [[ -z "$ours" || "$ours" != "$theirs" ]]; then

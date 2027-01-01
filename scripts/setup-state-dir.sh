@@ -65,6 +65,31 @@ make_state_dir() {
 }
 
 # ---------------------------------------------------------------------------
+# Without a manifest nothing is moved, but state links that are there are checked.
+# ---------------------------------------------------------------------------
+# A broken link is reported, and so is a real file beside links: that is a place
+# where a link belongs. A project with no link at all may hold real files there.
+links=0
+if [[ ! -f "$MANIFEST" ]]; then
+  state_entries=(stats.duckdb state.db audit.jsonl circuit-breaker-history.jsonl blackboard)
+  for name in "${state_entries[@]}"; do
+    if [[ -L "$TEAM_DIR/$name" ]]; then links=$((links + 1)); fi
+  done
+  bad=0
+  for name in "${state_entries[@]}"; do
+    path="$TEAM_DIR/$name"
+    if [[ -L "$path" && ! -e "$path" ]]; then
+      warn "$path is a broken link (target missing: $(readlink "$path"))"
+      bad=1
+    elif [[ "$links" -gt 0 && ! -L "$path" && -e "$path" ]]; then
+      warn "$path is a real file where a state link belongs"
+      bad=1
+    fi
+  done
+  [[ "$bad" -eq 0 ]] || exit 1
+fi
+
+# ---------------------------------------------------------------------------
 # Guard: manifest must exist
 # ---------------------------------------------------------------------------
 # An installed project ships no manifest: it has no state files inside the
@@ -72,6 +97,10 @@ make_state_dir() {
 if [[ ! -f "$MANIFEST" && -f "$TEAM_DIR/engine-install.json" ]]; then
   make_state_dir
   info "State dir  : $STATE_DIR (no in-repository state files to move)"
+  exit 0
+fi
+if [[ ! -f "$MANIFEST" && "$links" -gt 0 ]]; then
+  info "No manifest: nothing moved; $links state link(s) under $TEAM_DIR are sound."
   exit 0
 fi
 if [[ ! -f "$MANIFEST" ]]; then
